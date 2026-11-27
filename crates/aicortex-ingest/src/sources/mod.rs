@@ -20,16 +20,20 @@ use crate::cursor::Cursor;
 use crate::upload::{Staging, UploadId};
 
 pub mod chat_export;
+pub mod extract;
 
 /// The option every upload backed adapter takes: the id of a staged file.
 pub const UPLOAD_OPTION: &str = "upload";
+
+/// The option that turns the extraction of B-3 off for a run.
+pub const EXTRACT_OPTION: &str = "extract";
 
 /// Parsed items, kept between the pages of one run so a large export is read
 /// and parsed once rather than once per page.
 #[derive(Debug, Default)]
 pub(crate) struct Loaded(Mutex<Option<Held>>);
 
-type Held = (Scope, UploadId, Arc<Vec<RawItem>>);
+type Held = (Scope, UploadId, bool, Arc<Vec<RawItem>>);
 
 impl Loaded {
     /// The items of the upload the run names, parsed with `parse` on first
@@ -38,13 +42,15 @@ impl Loaded {
         &self,
         staging: &Staging,
         ctx: &AdapterContext,
+        extract: bool,
         parse: impl FnOnce(&[u8]) -> AdapterResult<Vec<RawItem>>,
     ) -> AdapterResult<Arc<Vec<RawItem>>> {
         let (scope, id) = upload_of(ctx)?;
         let mut held = self.0.lock().map_err(|_| poisoned())?;
-        if let Some((held_scope, held_id, items)) = held.as_ref()
+        if let Some((held_scope, held_id, held_extract, items)) = held.as_ref()
             && *held_scope == scope
             && *held_id == id
+            && *held_extract == extract
         {
             return Ok(Arc::clone(items));
         }
@@ -52,7 +58,7 @@ impl Loaded {
             AdapterError::Fatal("the upload is not staged for this scope".to_owned())
         })?;
         let items = Arc::new(parse(&bytes)?);
-        *held = Some((scope, id, Arc::clone(&items)));
+        *held = Some((scope, id, extract, Arc::clone(&items)));
         Ok(items)
     }
 
@@ -84,6 +90,15 @@ pub(crate) fn upload_of(ctx: &AdapterContext) -> AdapterResult<(Scope, UploadId)
                 .map_err(|_| AdapterError::Fatal("the run names a malformed upload id".to_owned()))
         })?;
     Ok((scope, id))
+}
+
+/// Whether the run asks for the deterministic extraction of B-3: the option
+/// `extract`, on unless it is `false`.
+pub(crate) fn extracts(ctx: &AdapterContext) -> bool {
+    ctx.options()
+        .get(EXTRACT_OPTION)
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
 }
 
 /// The page of `items` that starts where `cursor` says (an item offset).

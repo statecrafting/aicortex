@@ -148,6 +148,9 @@ pub fn digest(candidate: &Candidate) -> String {
     if let Some(reference) = &candidate.conversation {
         hasher.update(format!("turn:{}:{}", reference.id, reference.turn).as_bytes());
     }
+    if let Some(derivation) = &candidate.derived {
+        hasher.update(format!("from:{}:{}", derivation.from_item, derivation.extractor).as_bytes());
+    }
     hasher.finalize().to_hex().to_string()
 }
 
@@ -163,6 +166,22 @@ pub fn memory_parts(
     run: &RunId,
     item: &RawItem,
     candidate: &Candidate,
+    trust: TrustClass,
+    now: UnixSeconds,
+) -> Result<MemoryParts, Error> {
+    memory_parts_from(scope, source, run, item, candidate, None, trust, now)
+}
+
+/// [`memory_parts`] for a candidate that may be a derivative: `parent` is the
+/// memory its `derived` names, resolved by the runner (031 D-7).
+#[allow(clippy::too_many_arguments)]
+pub fn memory_parts_from(
+    scope: &Scope,
+    source: &SourceId,
+    run: &RunId,
+    item: &RawItem,
+    candidate: &Candidate,
+    parent: Option<MemoryId>,
     trust: TrustClass,
     now: UnixSeconds,
 ) -> Result<MemoryParts, Error> {
@@ -183,9 +202,15 @@ pub fn memory_parts(
         actor: actor_of(run, source, &candidate.author)?,
         provenance: {
             let provenance = Provenance::captured(origin, item.timestamp, now);
-            match &candidate.conversation {
+            let provenance = match &candidate.conversation {
                 Some(reference) => provenance.in_conversation(reference.clone()),
                 None => provenance,
+            };
+            match (&candidate.derived, parent) {
+                (Some(derivation), Some(parent)) => {
+                    provenance.derived(vec![parent], derivation.extractor.clone())
+                }
+                _ => provenance,
             }
         },
         trust,

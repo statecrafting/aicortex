@@ -19,7 +19,7 @@
 //! transaction, so a crash between the flushes replays the page, and the
 //! mapping makes the replay an update and never a duplicate.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -41,7 +41,7 @@ use serde::Deserialize;
 
 use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem};
 use crate::cursor::{Cursor, CursorRepo, seconds};
-use crate::mapping::{ItemRepo, ItemRow, digest, memory_parts};
+use crate::mapping::{ItemRepo, ItemRow, digest, memory_parts_from};
 use crate::run::{RunCounts, RunFailure, RunReport, RunState, Runner, Runtime, Started};
 
 /// The most consecutive pages without an item a run accepts: an adapter that
@@ -83,6 +83,9 @@ struct Batch {
     external_ids: BTreeSet<String>,
     fingerprints: BTreeSet<String>,
     memories: BTreeSet<MemoryId>,
+    /// What the items staged so far were stored as, which a derivative of one
+    /// of them names before the batch has committed (031 D-7).
+    stored: BTreeMap<String, MemoryId>,
     decisions: Vec<PendingDecision>,
 }
 
@@ -96,6 +99,7 @@ impl Batch {
             external_ids: BTreeSet::new(),
             fingerprints: BTreeSet::new(),
             memories: BTreeSet::new(),
+            stored: BTreeMap::new(),
             decisions: Vec::new(),
         }
     }
@@ -419,7 +423,7 @@ impl Drive<'_> {
     async fn page_dry(&mut self, page: &Page) -> Result<(), Interrupt> {
         let failed = |_| Interrupt::Failed(RunFailure::StoreFailed);
         for item in &page.items {
-            let Some(prepared) = self.prepare(item).map_err(failed)? else {
+            let Some(prepared) = self.prepare(item, None).await.map_err(failed)? else {
                 self.counts.seen += 1;
                 self.counts.unmapped += 1;
                 continue;
@@ -606,7 +610,7 @@ impl Drive<'_> {
         item: &RawItem,
         index: usize,
     ) -> Result<(), Error> {
-        let Some(prepared) = self.prepare(item)? else {
+        let Some(prepared) = self.prepare(item, Some(&batch.stored)).await? else {
             batch.counts.seen += 1;
             batch.counts.unmapped += 1;
             return Ok(());
@@ -678,6 +682,7 @@ impl Drive<'_> {
         batch.external_ids.insert(item.external_id.clone());
         batch.fingerprints.insert(fp);
         batch.memories.insert(stored);
+        batch.stored.insert(item.external_id.clone(), stored);
         batch.memories.extend(reads.holder);
         batch.memories.extend(reads.existing.map(|row| row.memory));
         Ok(())
@@ -702,18 +707,35 @@ impl Drive<'_> {
     ///
     /// `None` when the adapter cannot map it: the item is skipped and
     /// counted, and the run goes on.
-    fn prepare(&self, item: &RawItem) -> Result<Option<Prepared>, Error> {
+    ///
+    /// `staged` is what the batch in hand stored, or `None` in a dry run,
+    /// where nothing is stored and a parent counts as found when an earlier
+    /// item of the run, or the store, holds it (031 D-7).
+    async fn prepare(
+        &self,
+        item: &RawItem,
+        staged: Option<&BTreeMap<String, MemoryId>>,
+    ) -> Result<Option<Prepared>, Error> {
         let adapter = self.started.source.adapter();
         let Ok(mapped) = adapter.map(item) else {
             return Ok(None);
         };
+        let parent = match &mapped.derived {
+            None => None,
+            Some(derivation) => match self.parent_of(&derivation.from_item, staged).await? {
+                Some(parent) => Some(parent),
+                // The parent was not stored, so neither is its derivative.
+                None => return Ok(None),
+            },
+        };
         let (origin, trust) = self.runner.policy.admission_for(adapter.kind());
-        let parts = memory_parts(
+        let parts = memory_parts_from(
             self.scope,
             &self.started.request.source,
             &self.started.run,
             item,
             &mapped,
+            parent,
             trust,
             now(),
         )?;
@@ -724,6 +746,30 @@ impl Drive<'_> {
             candidate,
             verdict,
         }))
+    }
+
+    /// The memory the item `from_item` was stored as: staged in this batch,
+    /// or committed earlier. In a dry run nothing is stored, so a placeholder
+    /// stands in for a parent an earlier item of the run, or the store, holds.
+    async fn parent_of(
+        &self,
+        from_item: &str,
+        staged: Option<&BTreeMap<String, MemoryId>>,
+    ) -> Result<Option<MemoryId>, Error> {
+        if let Some(memory) = staged.and_then(|staged| staged.get(from_item)) {
+            return Ok(Some(*memory));
+        }
+        if staged.is_none() && self.overlay.external_ids.contains(from_item) {
+            return Ok(Some(MemoryId::now_v7()));
+        }
+        Ok(ItemRepo::lookup(
+            &self.runtime.store,
+            self.scope,
+            &self.started.request.source,
+            from_item,
+        )
+        .await?
+        .map(|row| row.memory))
     }
 
     /// Stage what a refusal or a quarantine owes: the digest key, and for a

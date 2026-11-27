@@ -1,0 +1,98 @@
+[
+  {
+    "name": "a decision is kept",
+    "speaker": "user",
+    "message": "We decided to ship the importer behind a dry run first.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "We decided to ship the importer behind a dry run first." }
+    ]
+  },
+  {
+    "name": "an assistant decision is kept, an assistant preference is not",
+    "speaker": "assistant",
+    "message": "We will use the flat parser for this export. I prefer short summaries.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "We will use the flat parser for this export." }
+    ]
+  },
+  {
+    "name": "a correction is kept",
+    "speaker": "user",
+    "message": "Actually, the billing service runs on port 8443.",
+    "expect": [
+      { "rule": "correction", "kind": "correction", "text": "Actually, the billing service runs on port 8443." }
+    ]
+  },
+  {
+    "name": "a preference is kept, with a typographic apostrophe",
+    "speaker": "user",
+    "message": "I don’t like long preambles in answers.",
+    "expect": [
+      { "rule": "preference", "kind": "preference", "text": "I don’t like long preambles in answers." }
+    ]
+  },
+  {
+    "name": "a person and a project fact are kept apart",
+    "speaker": "user",
+    "message": "My manager is Dana Whitfield. Our project is a ledger for the harbour office.",
+    "expect": [
+      { "rule": "person", "kind": "person_note", "text": "My manager is Dana Whitfield." },
+      { "rule": "project", "kind": "fact", "text": "Our project is a ledger for the harbour office." }
+    ]
+  },
+  {
+    "name": "pleasantries and restatements are discarded",
+    "speaker": "assistant",
+    "message": "Thanks, we decided to keep going with this plan. As you said, we decided to use the flat parser. Hope this helps with the import.",
+    "expect": []
+  },
+  {
+    "name": "fenced code is discarded",
+    "speaker": "user",
+    "message": "Here is the config:\n```\nI prefer tabs over spaces in this file\n```\nWe decided to keep the config in the repository.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "We decided to keep the config in the repository." }
+    ]
+  },
+  {
+    "name": "an unclosed fence discards the rest",
+    "speaker": "user",
+    "message": "```\nwe decided to hide this sentence inside code",
+    "expect": []
+  },
+  {
+    "name": "a repeated sentence is kept once",
+    "speaker": "user",
+    "message": "I prefer short summaries.\nI prefer short summaries.\nI prefer  SHORT summaries!",
+    "expect": [
+      { "rule": "preference", "kind": "preference", "text": "I prefer short summaries." }
+    ]
+  },
+  {
+    "name": "a phrase inside a longer word does not match",
+    "speaker": "user",
+    "message": "The enemy manager is Dana pseudonym in the schema notes.",
+    "expect": []
+  },
+  {
+    "name": "list items are sentences",
+    "speaker": "user",
+    "message": "- We decided to drop the legacy route.\n- I never want emails after nine at night.\n- Unrelated remark about the weather today.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "We decided to drop the legacy route." },
+      { "rule": "preference", "kind": "preference", "text": "I never want emails after nine at night." }
+    ]
+  },
+  {
+    "name": "a short sentence is discarded",
+    "speaker": "user",
+    "message": "I prefer tea.",
+    "expect": []
+  },
+  {
+    "name": "a participant yields nothing under the user rules",
+    "speaker": "participant",
+    "message": "My manager is Dana Whitfield and she is away.",
+    "expect": []
+  }
+]

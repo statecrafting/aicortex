@@ -21,10 +21,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use aicortex_types::{ConversationId, ConversationRef, MemoryKind};
+use aicortex_types::{ConversationId, ConversationRef, ExtractorVersion, MemoryKind};
 use rahi_types::UnixSeconds;
 use serde_json::{Value, json};
 
+use super::extract::{EXTRACTOR, RuleSet, Speaker};
 use super::{Loaded, derived_conversation_id, page_of, time_of};
 use crate::adapter::{
     AdapterContext, AdapterError, AdapterResult, Author, BoxFuture, Candidate, Page, Probe,
@@ -39,6 +40,10 @@ pub const SOURCE: &str = "chat-export";
 /// The most messages of one conversation read; a longer thread is cut and its
 /// remainder is not imported (D-5).
 const MAX_MESSAGES: usize = 20_000;
+
+/// The longest message id a derivative's id can extend (`#x` and a count) and
+/// stay within the framework's bound on external ids.
+const MAX_PARENT_ID_BYTES: usize = 480;
 
 /// One message as a parser read it.
 #[derive(Debug)]
@@ -77,7 +82,10 @@ impl ChatExport {
     }
 
     fn items(&self, ctx: &AdapterContext) -> AdapterResult<Arc<Vec<RawItem>>> {
-        self.loaded.items(&self.staging, ctx, items_of)
+        let extract = super::extracts(ctx);
+        self.loaded.items(&self.staging, ctx, extract, |bytes| {
+            items_of(bytes, extract)
+        })
     }
 }
 
@@ -119,6 +127,9 @@ impl SourceAdapter for ChatExport {
 
     fn map(&self, item: &RawItem) -> AdapterResult<Candidate> {
         let payload = &item.payload;
+        if payload.get("derived_from").is_some() {
+            return derived(payload);
+        }
         let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
         // A message with no text, and a conversation refused for its id, are
         // delivered so the run counts them, and are never stored (B-9).
@@ -152,7 +163,7 @@ impl SourceAdapter for ChatExport {
 }
 
 /// Every message of every conversation as an item, in export order.
-fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
+fn items_of(bytes: &[u8], extract: bool) -> AdapterResult<Vec<RawItem>> {
     let root: Value = serde_json::from_slice(bytes)
         .map_err(|_| AdapterError::Fatal("the upload is not a JSON export".to_owned()))?;
     let list = match &root {
@@ -204,6 +215,13 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
                 .filter(|id| !id.is_empty())
                 .unwrap_or_else(|| format!("{id}/{turn}"));
             last = message.at.unwrap_or(last);
+            let derivatives = match &message.text {
+                Some(text) if extract && external.len() <= MAX_PARENT_ID_BYTES => {
+                    RuleSet::builtin().extract(Speaker::of(&message.role), text)
+                }
+                _ => Vec::new(),
+            };
+            let parent = external.clone();
             items.push(RawItem::new(
                 external,
                 UnixSeconds::new(last),
@@ -215,9 +233,56 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
                     "text": message.text,
                 }),
             ));
+            // What the message yields follows it, so a page never holds a
+            // derivative before the memory it names (B-3, D-7).
+            for (n, kept) in derivatives.into_iter().enumerate() {
+                items.push(RawItem::new(
+                    format!("{parent}#x{}", n + 1),
+                    UnixSeconds::new(last),
+                    json!({
+                        "derived_from": parent,
+                        "rule": kept.rule,
+                        "kind": kept.kind.label(),
+                        "author": message.role,
+                        "name": message.name,
+                        "text": kept.text,
+                    }),
+                ));
+            }
         }
     }
     Ok(items)
+}
+
+/// A candidate derived from one message: its kind from the rule, its author
+/// the message's, and no conversation reference (B-3).
+fn derived(payload: &Value) -> AdapterResult<Candidate> {
+    let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
+    let text = payload
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unmapped("a derivative with no text"))?;
+    let parent = payload
+        .get("derived_from")
+        .and_then(Value::as_str)
+        .ok_or_else(|| unmapped("a derivative with no parent"))?;
+    let kind = payload
+        .get("kind")
+        .and_then(Value::as_str)
+        .and_then(|label| MemoryKind::all().into_iter().find(|k| k.label() == label))
+        .ok_or_else(|| unmapped("a derivative with no kind"))?;
+    let extractor = ExtractorVersion::new(EXTRACTOR, RuleSet::builtin().version())
+        .map_err(|error| unmapped(&error.to_string()))?;
+    let name = payload.get("name").and_then(Value::as_str);
+    let author = match payload.get("author").and_then(Value::as_str) {
+        Some("user") => Author::User,
+        Some("assistant") => Author::Assistant,
+        Some(other) => Author::Participant(name.unwrap_or(other).to_owned()),
+        None => Author::Participant(name.unwrap_or("participant").to_owned()),
+    };
+    Ok(Candidate::new(kind, text)
+        .by(author)
+        .derived_from_item(parent, extractor))
 }
 
 fn refusal(index: usize, why: &str) -> RawItem {
