@@ -1,0 +1,205 @@
+//! Read-later archives (spec 031 B-6, D-8).
+//!
+//! An export file of saved items: a JSON array, or an object whose `items` is
+//! one. Each item (`id`, `url`, `title`, `excerpt`, `saved_at`, `highlights`)
+//! becomes a `Reference` memory, and each highlight (`id`, `text`, `note`,
+//! `created_at`) a child: its own memory that names the reference it was taken
+//! from in `derived_from`, so erasing the reference reaches its highlights
+//! (014). Nothing is fetched: the saved page is not downloaded and no
+//! credential for the service is held (B-1, B-8).
+
+use std::sync::Arc;
+
+use aicortex_types::{ExtractorVersion, MemoryKind};
+use rahi_types::UnixSeconds;
+use serde_json::{Value, json};
+
+use super::{Loaded, page_of, time_of};
+use crate::adapter::{
+    AdapterContext, AdapterError, AdapterResult, Author, BoxFuture, Candidate, MAX_LOCATOR_BYTES,
+    Page, Probe, RawItem, SourceAdapter, SourceId, SourceKind,
+};
+use crate::cursor::Cursor;
+use crate::upload::Staging;
+
+/// The name the adapter registers under.
+pub const SOURCE: &str = "read-later";
+
+/// The extractor a highlight is recorded as derived by.
+pub const HIGHLIGHT_EXTRACTOR: &str = "read-later-highlight";
+
+/// The most highlights of one saved item read.
+const MAX_HIGHLIGHTS: usize = 1_000;
+
+/// The longest saved item id a highlight's id can extend.
+const MAX_PARENT_ID_BYTES: usize = 440;
+
+/// The read-later adapter.
+#[derive(Debug)]
+pub struct ReadLater {
+    staging: Arc<Staging>,
+    loaded: Loaded,
+}
+
+impl ReadLater {
+    /// An adapter reading uploads from `staging`.
+    #[must_use]
+    pub fn new(staging: Arc<Staging>) -> Self {
+        Self {
+            staging,
+            loaded: Loaded::default(),
+        }
+    }
+
+    fn items(&self, ctx: &AdapterContext) -> AdapterResult<Arc<Vec<RawItem>>> {
+        self.loaded.items(&self.staging, ctx, true, items_of)
+    }
+}
+
+impl SourceAdapter for ReadLater {
+    fn id(&self) -> SourceId {
+        SourceId::new(SOURCE).unwrap_or_else(|_| unreachable!("a constant valid name"))
+    }
+
+    fn kind(&self) -> SourceKind {
+        SourceKind::Export
+    }
+
+    fn probe<'a>(&'a self, ctx: &'a AdapterContext) -> BoxFuture<'a, AdapterResult<Probe>> {
+        Box::pin(async move {
+            let items = self.items(ctx)?;
+            Ok(Probe {
+                label: "read-later export".to_owned(),
+                estimated_items: Some(items.len() as u64),
+            })
+        })
+    }
+
+    fn page<'a>(
+        &'a self,
+        ctx: &'a AdapterContext,
+        cursor: Option<&'a Cursor>,
+    ) -> BoxFuture<'a, AdapterResult<Page>> {
+        Box::pin(async move { page_of(&self.items(ctx)?, ctx, cursor) })
+    }
+
+    fn finish<'a>(&'a self, ctx: &'a AdapterContext, completed: bool) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if completed && let Ok((scope, id)) = super::upload_of(ctx) {
+                self.staging.delete(&scope, &id);
+            }
+            self.loaded.clear();
+        })
+    }
+
+    fn map(&self, item: &RawItem) -> AdapterResult<Candidate> {
+        let payload = &item.payload;
+        let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
+        let text = payload
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| unmapped("an item with no text"))?;
+        let candidate = match payload.get("highlight_of").and_then(Value::as_str) {
+            Some(parent) => {
+                let extractor = ExtractorVersion::new(HIGHLIGHT_EXTRACTOR, "1")
+                    .map_err(|error| unmapped(&error.to_string()))?;
+                Candidate::new(MemoryKind::Observation, text).derived_from_item(parent, extractor)
+            }
+            None => Candidate::new(MemoryKind::Reference, text),
+        };
+        let candidate = candidate.by(Author::User);
+        Ok(match payload.get("title").and_then(Value::as_str) {
+            Some(title) => candidate.with_title(title),
+            None => candidate,
+        })
+    }
+}
+
+fn string(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// Every saved item, each followed by its highlights, in export order.
+fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
+    let root: Value = serde_json::from_slice(bytes)
+        .map_err(|_| AdapterError::Fatal("the upload is not a JSON export".to_owned()))?;
+    let list = match &root {
+        Value::Array(list) => list,
+        Value::Object(map) => map.get("items").and_then(Value::as_array).ok_or_else(|| {
+            AdapterError::Fatal("the upload is not a read-later export".to_owned())
+        })?,
+        _ => {
+            return Err(AdapterError::Fatal(
+                "the upload is not a read-later export".to_owned(),
+            ));
+        }
+    };
+    let mut items = Vec::new();
+    for (index, raw) in list.iter().enumerate() {
+        let url = string(raw.get("url"));
+        let title = string(raw.get("title"));
+        let id = string(raw.get("id")).or_else(|| url.clone());
+        let (Some(id), true) = (id, url.is_some() || title.is_some()) else {
+            items.push(RawItem::new(
+                format!("refused:{index}"),
+                UnixSeconds::new(0),
+                json!({ "refused": "item" }),
+            ));
+            continue;
+        };
+        let at = raw
+            .get("saved_at")
+            .or_else(|| raw.get("created_at"))
+            .and_then(time_of)
+            .unwrap_or(0);
+        let mut text = title.clone().unwrap_or_else(|| id.clone());
+        if let Some(url) = &url {
+            text.push('\n');
+            text.push_str(url);
+        }
+        if let Some(excerpt) = string(raw.get("excerpt")).or_else(|| string(raw.get("summary"))) {
+            text.push_str("\n\n");
+            text.push_str(&excerpt);
+        }
+        let parent_ok = id.len() <= MAX_PARENT_ID_BYTES;
+        let mut parent = RawItem::new(
+            id.clone(),
+            UnixSeconds::new(at),
+            json!({ "title": title, "text": text }),
+        );
+        if let Some(url) = url.filter(|url| url.len() <= MAX_LOCATOR_BYTES) {
+            parent = parent.with_locator(url);
+        }
+        items.push(parent);
+        if !parent_ok {
+            continue;
+        }
+        let highlights = raw
+            .get("highlights")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        for (n, highlight) in highlights.iter().take(MAX_HIGHLIGHTS).enumerate() {
+            let Some(quote) = string(highlight.get("text")) else {
+                continue;
+            };
+            let mut body = quote;
+            if let Some(note) = string(highlight.get("note")) {
+                body.push_str("\n\nNote: ");
+                body.push_str(&note);
+            }
+            let key = string(highlight.get("id")).unwrap_or_else(|| (n + 1).to_string());
+            let key: String = key.chars().filter(|c| !c.is_control()).take(40).collect();
+            let at = highlight.get("created_at").and_then(time_of).unwrap_or(at);
+            items.push(RawItem::new(
+                format!("{id}#h{key}"),
+                UnixSeconds::new(at),
+                json!({ "highlight_of": id, "text": body }),
+            ));
+        }
+    }
+    Ok(items)
+}

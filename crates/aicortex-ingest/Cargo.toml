@@ -24,6 +24,7 @@ spec = "030-source-adapter-framework"
 [dependencies]
 aicortex-api = { workspace = true }
 aicortex-gate = { workspace = true }
+aicortex-graph = { workspace = true }
 aicortex-store = { workspace = true }
 aicortex-types = { workspace = true }
 rahi-kernel = { workspace = true }

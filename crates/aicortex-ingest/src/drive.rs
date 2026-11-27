@@ -39,7 +39,7 @@ use rahi_store::{Envelope, Lease, Statement, TxnBuilder, Value};
 use rahi_types::{Error, Revision};
 use serde::Deserialize;
 
-use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem};
+use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem, Reconciliation};
 use crate::cursor::{Cursor, CursorRepo, seconds};
 use crate::mapping::{ItemRepo, ItemRow, digest, memory_parts_from};
 use crate::run::{RunCounts, RunFailure, RunReport, RunState, Runner, Runtime, Started};
@@ -199,6 +199,12 @@ impl Class {
         };
         *slot = slot.saturating_add(1);
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct HeldRow {
+    external_id: String,
+    memory_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -843,7 +849,7 @@ impl Drive<'_> {
     }
 
     /// Record the run's ending and read back what the store says it was.
-    async fn finish(&self, state: RunState, failure: Option<RunFailure>) -> RunReport {
+    async fn finish(&self, mut state: RunState, mut failure: Option<RunFailure>) -> RunReport {
         let at = now();
         let mut report = self.started.report(state, self.counts);
         report.failure = failure;
@@ -854,9 +860,21 @@ impl Drive<'_> {
             return report;
         }
         // A real run that read its source to the end lets the adapter clean
-        // up what it staged (031 B-1).
+        // up what it staged (031 B-1), after the items the source no longer
+        // lists have expired (031 B-5, D-8). A reconciliation that fails
+        // leaves the run failed and its upload staged, so the next run
+        // reads the source again and finishes it.
         if let Some(source) = self.runner.registry().get(&self.started.request.source) {
             let ctx = self.runner.context(&self.started.request, source, 1);
+            if state == RunState::Completed
+                && let Some(reconciliation) = source.adapter().reconcile(&ctx)
+                && self.reconcile(&reconciliation).await.is_err()
+            {
+                state = RunState::Failed;
+                failure = Some(RunFailure::StoreFailed);
+                report.state = state;
+                report.failure = failure;
+            }
             source
                 .adapter()
                 .finish(&ctx, state == RunState::Completed)
@@ -895,6 +913,64 @@ impl Drive<'_> {
             Err(error) => Err(error),
         };
         stored.ok().flatten().unwrap_or(report)
+    }
+
+    /// Expire what an earlier run imported under the reconciliation's prefix
+    /// and the source no longer lists, and forget its item rows (031 D-8).
+    ///
+    /// Idempotent: a memory that is no longer `Active` is left as it is, and
+    /// the item row goes either way, so a run that stopped half way is
+    /// finished by the next.
+    async fn reconcile(&self, reconciliation: &Reconciliation) -> Result<(), Error> {
+        let store = &self.runtime.store;
+        let source = &self.started.request.source;
+        let held: Vec<HeldRow> = store
+            .query_consistent(
+                "SELECT external_id, memory_id FROM ingest_item
+                 WHERE scope_id = $1 AND source_id = $2
+                   AND substr(external_id, 1, $3) = $4
+                 ORDER BY external_id",
+                vec![
+                    Value::from(&self.scope_id),
+                    Value::from(source.as_str()),
+                    Value::Integer(
+                        i64::try_from(reconciliation.prefix.chars().count()).unwrap_or(i64::MAX),
+                    ),
+                    Value::from(reconciliation.prefix.as_str()),
+                ],
+            )
+            .await?;
+        let gone: Vec<HeldRow> = held
+            .into_iter()
+            .filter(|row| !reconciliation.keep.contains(&row.external_id))
+            .collect();
+        for chunk in gone.chunks(100) {
+            let ids = chunk
+                .iter()
+                .map(|row| {
+                    MemoryId::parse(&row.memory_id).map_err(|error| {
+                        Error::Integrity(format!("an ingest item names a bad memory id: {error}"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Lifecycle::new()
+                .expire_ids(store, self.scope, &ids, now())
+                .await?;
+            let mut txn = TxnBuilder::new();
+            for row in chunk {
+                txn.push(Statement::with_params(
+                    "DELETE FROM ingest_item
+                     WHERE scope_id = ?1 AND source_id = ?2 AND external_id = ?3",
+                    vec![
+                        Value::from(&self.scope_id),
+                        Value::from(source.as_str()),
+                        Value::from(row.external_id.as_str()),
+                    ],
+                ));
+            }
+            store.txn(txn.into_statements()).await?;
+        }
+        Ok(())
     }
 
     /// Say where the run is on the node's event bus (020 B-6).

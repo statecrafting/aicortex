@@ -15,8 +15,10 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use aicortex_graph::{Extractor, Predicate, validate};
 use aicortex_ingest::sources::chat_export::SOURCE;
 use aicortex_ingest::sources::extract::{RuleSet, Speaker};
+use aicortex_ingest::sources::{readlater, vault};
 use aicortex_ingest::upload::{Staging, UploadId};
 use aicortex_ingest::{IngestPolicy, Registry, RunCounts, RunReport, RunState, Runner};
 use aicortex_store::provenance_repo::{ProvenanceRepo, TurnRange};
@@ -326,7 +328,7 @@ async fn fr004_the_import_adapters_declare_no_host() {
     for source in rig.runner.registry().describe() {
         assert!(source.hosts.is_empty(), "{}", source.id);
     }
-    assert_eq!(rig.runner.registry().len(), 1);
+    assert_eq!(rig.runner.registry().len(), 3, "chat, vault and read-later");
     rig.node.shutdown().await;
 }
 
@@ -475,5 +477,247 @@ async fn b3_a_derivative_of_a_refused_message_is_not_stored() {
     assert_eq!(report.counts.refused, 1, "{report:?}");
     assert_eq!(report.counts.unmapped, 1, "the derivative has no parent");
     assert_eq!(rig.node.memory_rows(&alice).await, 0);
+    rig.node.shutdown().await;
+}
+
+impl Rig {
+    /// A real run of `source` over the staged `file`.
+    async fn import_as(&self, scope: &Scope, source: &str, file: &str, dry: bool) -> RunReport {
+        let upload = self.upload(scope, file);
+        let mut request = request(scope, source);
+        request.options = json!({ "upload": upload.as_str() });
+        request.dry_run = dry;
+        self.runner
+            .run(&self.node.runtime(), request)
+            .await
+            .expect("the run starts")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_a_vault_maps_files_to_typed_memories() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let dry = rig
+        .import_as(&alice, vault::SOURCE, "vault-v1.json", true)
+        .await;
+    assert_eq!(rig.node.memory_rows(&alice).await, 0);
+    let report = rig
+        .import_as(&alice, vault::SOURCE, "vault-v1.json", false)
+        .await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 4,
+            admitted: 3,
+            unmapped: 1,
+            ..RunCounts::default()
+        },
+        "three notes, one path outside the vault; the image is not a note"
+    );
+    assert_eq!(dry.counts, report.counts);
+
+    let memories = rig.node.memories(&alice).await;
+    let harbor = memories
+        .iter()
+        .find(|m| m.body.title.as_deref() == Some("Harbor Ledger"))
+        .expect("the front matter title is the memory's title");
+    assert_eq!(harbor.kind.label(), "fact", "front matter kind");
+    assert_eq!(
+        harbor.provenance.captured_at,
+        UnixSeconds::new(1_772_359_200)
+    );
+    assert!(harbor.body.text.starts_with("# Harbor Ledger\n\n"));
+    assert!(
+        !harbor.body.text.contains("tags:"),
+        "front matter is not content"
+    );
+    let dana = memories
+        .iter()
+        .find(|m| m.body.title.as_deref() == Some("Dana Whitfield"))
+        .expect("the file name is the title when there is none");
+    assert_eq!(dana.kind.label(), "observation");
+    assert_eq!(dana.provenance.captured_at, UnixSeconds::new(1_772_000_000));
+
+    // A re-import of the same bundle adds nothing.
+    let again = rig
+        .import_as(&alice, vault::SOURCE, "vault-v1.json", false)
+        .await;
+    assert_eq!(again.counts.admitted, 0, "{again:?}");
+    assert_eq!(rig.node.memory_rows(&alice).await, 3);
+    rig.node.shutdown().await;
+}
+
+#[test]
+fn b5_wiki_links_become_related_to_edges_between_concepts() {
+    let text = "# Harbor Ledger\n\nOwner: [[Dana Whitfield]]. Plan: [[Billing#Plan|the billing plan]].\n\
+                Again [[dana whitfield]], self [[Harbor Ledger]], embed ![[diagram.png]].\n```\n[[Not A Link]]\n```\n";
+    let validated = validate(vault::WikiLinkExtractor.extract(text, &[]));
+    assert!(validated.rejected.is_empty(), "{:?}", validated.rejected);
+    let edges: Vec<_> = validated
+        .edges
+        .iter()
+        .map(|edge| {
+            (
+                edge.subject.as_str(),
+                edge.predicate,
+                format!("{:?}", edge.object),
+            )
+        })
+        .collect();
+    assert_eq!(edges.len(), 2, "{edges:?}");
+    assert!(
+        edges
+            .iter()
+            .all(|(s, p, _)| *s == "Harbor Ledger" && *p == Predicate::RelatedTo)
+    );
+    assert!(edges[0].2.contains("Dana Whitfield"));
+    assert!(edges[1].2.contains("Billing"));
+    let none = validate(vault::WikiLinkExtractor.extract("No heading here [[Orphan]]", &[]));
+    assert!(none.edges.is_empty(), "no subject, no edge");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr003_a_vault_rerun_supersedes_the_edited_file_and_expires_the_deleted_one() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    rig.import_as(&alice, vault::SOURCE, "vault-v1.json", false)
+        .await;
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 3);
+
+    let edited = rig
+        .import_as(&alice, vault::SOURCE, "vault-edited.json", false)
+        .await;
+    assert_eq!(edited.state, RunState::Completed, "{edited:?}");
+    let superseded = rig.node.bodies(&alice, "superseded").await;
+    assert_eq!(superseded.len(), 1, "exactly the edited file");
+    assert!(superseded[0].contains("first of the month"));
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 3);
+    assert!(rig.node.bodies(&alice, "expired").await.is_empty());
+
+    // A dry run over the shorter vault expires nothing.
+    let dry = rig
+        .import_as(&alice, vault::SOURCE, "vault-deleted.json", true)
+        .await;
+    assert_eq!(dry.state, RunState::Completed);
+    assert!(rig.node.bodies(&alice, "expired").await.is_empty());
+
+    let deleted = rig
+        .import_as(&alice, vault::SOURCE, "vault-deleted.json", false)
+        .await;
+    assert_eq!(deleted.state, RunState::Completed, "{deleted:?}");
+    let expired = rig.node.bodies(&alice, "expired").await;
+    assert_eq!(expired.len(), 1, "exactly the deleted file");
+    assert!(expired[0].contains("Dana Whitfield runs"));
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 2);
+    assert_eq!(rig.node.bodies(&alice, "superseded").await.len(), 1);
+
+    // Run again: nothing more happens.
+    let again = rig
+        .import_as(&alice, vault::SOURCE, "vault-deleted.json", false)
+        .await;
+    assert_eq!(again.counts.admitted, 0, "{again:?}");
+    assert_eq!(rig.node.bodies(&alice, "expired").await.len(), 1);
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 2);
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_a_vault_reconciles_only_itself() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    rig.import_as(&alice, vault::SOURCE, "vault-v1.json", false)
+        .await;
+    let other = serde_json::to_vec(&json!({
+        "vault": "work",
+        "files": [{ "path": "Only.md", "content": "One note in another vault." }]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &other).expect("it stages");
+    let mut request = request(&alice, vault::SOURCE);
+    request.options = json!({ "upload": upload.as_str() });
+    let report = rig
+        .runner
+        .run(&rig.node.runtime(), request)
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert!(
+        rig.node.bodies(&alice, "expired").await.is_empty(),
+        "another vault's notes are not this vault's deletions"
+    );
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 4);
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_read_later_items_are_references_with_highlights_as_children() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let dry = rig
+        .import_as(&alice, readlater::SOURCE, "readlater.json", true)
+        .await;
+    assert_eq!(rig.node.memory_rows(&alice).await, 0);
+    let report = rig
+        .import_as(&alice, readlater::SOURCE, "readlater.json", false)
+        .await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 6,
+            admitted: 5,
+            unmapped: 1,
+            ..RunCounts::default()
+        },
+        "three references and two highlights; an item with no url or title is not stored"
+    );
+    assert_eq!(dry.counts, report.counts);
+
+    let memories = rig.node.memories(&alice).await;
+    let references: Vec<_> = memories
+        .iter()
+        .filter(|m| m.kind.label() == "reference")
+        .collect();
+    assert_eq!(references.len(), 3);
+    let essay = references
+        .iter()
+        .find(|m| m.body.text.contains("A short essay on ledgers."))
+        .expect("the excerpt is part of the reference");
+    assert!(
+        essay
+            .body
+            .text
+            .contains("https://example.test/harbor-ledgers")
+    );
+    assert_eq!(
+        essay.provenance.captured_at,
+        UnixSeconds::new(1_775_116_800)
+    );
+    let children: Vec<_> = memories
+        .iter()
+        .filter(|m| m.provenance.is_derived())
+        .collect();
+    assert_eq!(children.len(), 2);
+    for child in &children {
+        assert_eq!(child.provenance.derived_from, vec![essay.id]);
+        assert_eq!(child.kind.label(), "observation");
+        assert_eq!(
+            child.provenance.extractor.as_ref().unwrap().name,
+            readlater::HIGHLIGHT_EXTRACTOR
+        );
+    }
+    assert!(
+        children
+            .iter()
+            .any(|m| m.body.text.contains("Note: quote for the billing doc"))
+    );
+
+    let again = rig
+        .import_as(&alice, readlater::SOURCE, "readlater.json", false)
+        .await;
+    assert_eq!(again.counts.admitted, 0, "{again:?}");
+    assert_eq!(rig.node.memory_rows(&alice).await, 5);
     rig.node.shutdown().await;
 }

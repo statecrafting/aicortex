@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/vault.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/vault.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/readlater.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/readlater.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/mail.rs' does not exist",
         "path": "crates/aicortex-ingest/src/sources/mail.rs"
       }
@@ -75,6 +65,14 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/sources/readlater.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/vault.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/upload.rs",
         "source": "spec-edge"
       },
@@ -88,6 +86,10 @@
       },
       {
         "path": "crates/aicortex-ingest/tests/sources.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/lifecycle.rs",
         "source": "spec-edge"
       },
       {
@@ -166,7 +168,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/readlater.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -175,7 +181,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/vault.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -342,6 +352,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/lifecycle.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lifecycle.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/migrations.rs"
           }
         ],
@@ -409,5 +432,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "5727991b2416ed88d06716b47ff044b76516adcb7dbe9efe0d466816597acf12"
+  "shardHash": "ec200fc96375de0060202615b3ffaf8fc248b34fe9db4732530901a750de91ad"
 }

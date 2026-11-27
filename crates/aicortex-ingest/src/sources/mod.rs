@@ -21,6 +21,8 @@ use crate::upload::{Staging, UploadId};
 
 pub mod chat_export;
 pub mod extract;
+pub mod readlater;
+pub mod vault;
 
 /// The option every upload backed adapter takes: the id of a staged file.
 pub const UPLOAD_OPTION: &str = "upload";

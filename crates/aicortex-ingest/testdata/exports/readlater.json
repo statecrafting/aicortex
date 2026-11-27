@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "id": "rl-1",
+      "url": "https://example.test/harbor-ledgers",
+      "title": "How small harbours keep their books",
+      "excerpt": "A short essay on ledgers.",
+      "saved_at": "2026-04-02T08:00:00Z",
+      "highlights": [
+        {
+          "id": "h1",
+          "text": "A ledger is only as good as its last entry.",
+          "note": "quote for the billing doc",
+          "created_at": "2026-04-02T08:10:00Z"
+        },
+        {
+          "text": "Reconcile weekly, not yearly."
+        },
+        {
+          "id": "h3",
+          "text": "   "
+        }
+      ]
+    },
+    {
+      "url": "https://example.test/no-id",
+      "title": "A page with no id",
+      "saved_at": 1775000000
+    },
+    {
+      "id": "rl-3",
+      "title": "Saved without a url",
+      "highlights": []
+    },
+    {
+      "id": "rl-bad"
+    }
+  ]
+}

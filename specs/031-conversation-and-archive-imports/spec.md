@@ -34,6 +34,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "011-memory-model", unit: "crates/aicortex-types/src/provenance.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/lifecycle.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/provenance_repo.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -332,6 +333,33 @@ with no export, which are added as new parsers behind B-2's detection.
   carry the message's author (an assistant's remain `Assertion` by an `Agent`)
   and no conversation reference.
 
+- **D-8 (2026-11-26, build, vault and read-later).** Uploads are files (B-1), so
+  a vault is uploaded as one JSON bundle a client packs from its directory:
+  `{"vault": <name>, "files": [{"path", "content", "modified"?}]}`; only `.md`
+  files are notes, and a path that is absolute or climbs out with `..` is
+  delivered and counted `unmapped`. A note's external id is `<vault>:<path>`,
+  so a changed file supersedes through 030 B-4. Front matter (`key: value`,
+  `[a, b]` and `- item` lists, no YAML library) maps to the typed fields the
+  record has: `title` (else the file stem), `kind` or `type` (a memory kind
+  label, else `observation`), and the time of `modified`, `created` or `date`;
+  other keys are not stored. The text is the body under a `# <title>` heading
+  unless it already has one. Links: `vault::WikiLinkExtractor` is a 017
+  `Extractor` that proposes a `related_to` edge from the heading to each
+  `[[target]]` (alias and `#section` dropped, embeds and fenced code ignored);
+  the graph worker runs it, and the app's registration of it beside the
+  pattern extractor is not built. Deletion: the adapter trait gains
+  `reconcile`, a prefix and the external ids the source lists now; a real run
+  that `Completed` expires (014's `Lifecycle::expire_ids`, added additively,
+  status change only) every memory imported under the prefix and no longer
+  listed, and drops its item row. A failed reconciliation fails the run and
+  keeps the upload, so the next run finishes it. The run report has no
+  `expired` count, and a dry run does not list expirations. Read-later: an
+  export is an array or `{"items": [...]}`; an item (`id` or `url`, and a `url`
+  or `title`) is a `Reference` memory of title, url and excerpt, never fetched;
+  each highlight is an `Observation` naming its reference in `derived_from`
+  (D-7) with extractor `read-later-highlight`. Both are `Export` sources
+  attributed to the user.
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`, part 1 of the build. Built:
@@ -346,6 +374,22 @@ with no export, which are added as new parsers behind B-2's detection.
   FR-003, FR-005's envelope half (the store half holds), the other-source half
   of FR-008, the app's registration of these adapters, and AC-2, which needs a
   real export of at least 1000 conversations.
+
+- **2026-11-26, part 2.** Built on top of part 1: the deterministic extraction
+  of B-3 (D-7, `sources/extract.rs`, `rules/transcript.json`, the corpus in
+  `testdata/extraction/`), the note vault (B-5, FR-003, D-8) and the read-later
+  adapter (B-6, D-8), and the three adapters are registered by
+  `Registry::register_imports`. Holding in `cargo test -p aicortex-ingest
+  --locked --test sources`: the corpus test, derivatives naming their message
+  with one author and no conversation reference, a refused message leaving no
+  derivative, vault edit supersedes one and delete expires one, a vault
+  reconciling only itself, wiki links as `related_to` edges, and read-later
+  references with highlight children. Not built: the mail adapter (B-6; its
+  transport, credential and egress grant await an owner decision), FR-005's
+  envelope half, the other-source half of FR-008, the app's registration of
+  these adapters and of `WikiLinkExtractor` with the graph worker, an expired
+  count in the run report, and AC-2, which needs a real export of at least 1000
+  conversations. `implementation` stays `in-progress`.
 
 ## Verification
 

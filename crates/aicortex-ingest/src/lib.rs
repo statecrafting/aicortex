@@ -44,7 +44,7 @@ pub mod upload;
 pub use adapter::{
     AdapterContext, AdapterError, AdapterResult, Author, BoxFuture, Candidate, Derivation,
     MAX_EXTERNAL_ID_BYTES, MAX_LOCATOR_BYTES, MAX_OPTIONS_BYTES, MAX_PAGE_ITEMS, Page, Probe,
-    RawItem, SourceAdapter, SourceId, SourceKind,
+    RawItem, Reconciliation, SourceAdapter, SourceId, SourceKind,
 };
 pub use cursor::{Cursor, CursorRepo, MAX_CURSOR_BYTES};
 pub use mapping::{IngestPolicy, ItemRepo, ItemRow, PublicPolicy, RunId};

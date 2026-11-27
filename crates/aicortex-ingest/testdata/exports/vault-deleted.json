@@ -1,0 +1,21 @@
+{
+  "vault": "notes",
+  "files": [
+    {
+      "path": "projects/Harbor.md",
+      "content": "---\ntitle: Harbor Ledger\nkind: fact\ntags: [ledger, harbour]\nmodified: 2026-03-01T10:00:00Z\n---\nThe harbor office keeps its books in one ledger.\nOwner: [[Dana Whitfield]]. Plan: [[Billing#Plan|the billing plan]].\nEmbedded image: ![[diagram.png]]\n```\n[[Not A Link]]\n```\n"
+    },
+    {
+      "path": "Billing.md",
+      "content": "---\ntitle: Billing\ntags:\n  - finance\n  - monthly\ncreated: \"2026-02-01T09:30:00Z\"\n---\n## Plan\nInvoices go out on the fifteenth of the month.\n"
+    },
+    {
+      "path": "assets/logo.png",
+      "content": "not a note"
+    },
+    {
+      "path": "../escape.md",
+      "content": "outside the vault"
+    }
+  ]
+}
