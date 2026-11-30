@@ -15,6 +15,7 @@ depends_on:
   - "013-write-gate-and-redaction"
   - "014-memory-lifecycle-and-erasure"
   - "020-http-api-and-scopes"
+  - "023-review-and-promotion"
   - "030-source-adapter-framework"
   - "041-privacy-and-egress-boundary"
 summary: >
