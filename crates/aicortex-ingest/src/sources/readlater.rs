@@ -212,16 +212,17 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
                 body.push_str("\n\nNote: ");
                 body.push_str(&note);
             }
-            // A highlight with no usable id (none, or one that is only
-            // control characters) is keyed by its position, so it never
-            // shares the bare `#h` id with another.
+            // A highlight is keyed by its own id (`#h<id>`) or, with no
+            // usable id (none, or only control characters), by its position
+            // (`#p<n>`). The two forms never meet, so a positional key cannot
+            // collide with a highlight whose id is a number.
             let key = string(highlight.get("id"))
                 .map(|raw| key_of(&raw))
                 .filter(|key| !key.is_empty())
-                .unwrap_or_else(|| (n + 1).to_string());
+                .map_or_else(|| format!("p{}", n + 1), |key| format!("h{key}"));
             let at = highlight.get("created_at").and_then(time_of).unwrap_or(at);
             items.push(RawItem::new(
-                format!("{id}#h{key}"),
+                format!("{id}#{key}"),
                 UnixSeconds::new(at),
                 json!({ "highlight_of": id, "text": body }),
             ));

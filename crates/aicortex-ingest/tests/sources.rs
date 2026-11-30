@@ -692,7 +692,8 @@ async fn b6_a_highlight_key_of_wide_characters_keeps_its_id_in_bounds() {
             "highlights": [
                 { "id": "\u{20ac}".repeat(60), "text": "A wide-keyed quote." },
                 { "id": "\u{1}", "text": "A control-keyed quote." },
-                { "id": "\u{2}\u{3}", "text": "Another control-keyed quote." }
+                { "id": "\u{2}\u{3}", "text": "Another control-keyed quote." },
+                { "id": "2", "text": "A quote whose id is the second position." }
             ]
         }]
     }))
@@ -707,8 +708,8 @@ async fn b6_a_highlight_key_of_wide_characters_keeps_its_id_in_bounds() {
         .expect("the run starts");
     assert_eq!(report.state, RunState::Completed, "{report:?}");
     assert_eq!(
-        report.counts.admitted, 4,
-        "the reference and three highlights, none sharing an id: {report:?}"
+        report.counts.admitted, 5,
+        "the reference and four highlights, none sharing an id: {report:?}"
     );
     rig.node.shutdown().await;
 }
@@ -806,4 +807,23 @@ fn a_subject_with_path_characters_stays_inside_its_scope_directory() {
     assert_eq!(beside.len(), 1, "only the staging root");
     assert!(root.join(&entries[0]).join(id.as_str()).is_file());
     assert_eq!(staging.read(&hostile, &id).unwrap(), b"bytes");
+}
+
+#[test]
+fn b5_a_tilde_fence_hides_links_and_headings_as_a_backtick_fence_does() {
+    let note = "~~~\n# Not a title\n[[Hidden]]\n```\n[[StillHidden]]\n~~~\n[[Shown]]\n";
+    let links: Vec<_> = vault::wiki_links(note)
+        .into_iter()
+        .map(|(target, _, _)| target)
+        .collect();
+    assert_eq!(links, vec!["Shown".to_owned()]);
+    let extraction =
+        vault::WikiLinkExtractor.extract(&format!("{note}# Real title\n[[Shown]]\n"), &[]);
+    assert!(
+        extraction
+            .edges
+            .iter()
+            .all(|edge| edge.subject.as_str() == "Real title"),
+        "{extraction:?}"
+    );
 }
