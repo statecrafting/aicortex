@@ -142,8 +142,20 @@ pub fn digest(candidate: &Candidate) -> String {
     }
     // Who said it and where it sits are part of what was mapped (031), and an
     // item that names neither digests exactly as it did before they existed.
-    if candidate.author != Author::Run {
-        hasher.update(format!("author:{:?}", candidate.author).as_bytes());
+    // The author is spelled out label by label, never through `Debug`, so a
+    // renamed variant cannot change a stored digest.
+    let author = match &candidate.author {
+        Author::Run => None,
+        Author::User => Some(("user", "")),
+        Author::Assistant => Some(("assistant", "")),
+        Author::Participant(name) => Some(("participant", name.as_str())),
+    };
+    if let Some((label, name)) = author {
+        hasher.update(b"author:");
+        for part in [label, name] {
+            hasher.update(&(part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
     }
     if let Some(reference) = &candidate.conversation {
         hasher.update(format!("turn:{}:{}", reference.id, reference.turn).as_bytes());
