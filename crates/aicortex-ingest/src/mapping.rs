@@ -220,6 +220,14 @@ fn actor_of(run: &RunId, source: &SourceId, author: &Author) -> Result<Actor, Er
         .labelled("assistant"),
         Author::Participant(name) => {
             let label: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+            let label = label.trim();
+            // A name of nothing but control characters or blanks still names
+            // a participant, never an empty label.
+            let label = if label.is_empty() {
+                "participant"
+            } else {
+                label
+            };
             Actor::import(id("participant")?).labelled(label)
         }
     })
@@ -312,5 +320,22 @@ impl ItemRepo {
                 Value::Integer(seconds(at)),
             ],
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_participant_named_only_by_control_characters_keeps_a_label() {
+        let run = RunId::mint();
+        let source = SourceId::new("chat_export").expect("source id");
+        let blank =
+            actor_of(&run, &source, &Author::Participant("\u{7}\n\t ".into())).expect("actor");
+        assert_eq!(blank.label.as_deref(), Some("participant"));
+        let named =
+            actor_of(&run, &source, &Author::Participant("Ada\u{7}".into())).expect("actor");
+        assert_eq!(named.label.as_deref(), Some("Ada"));
     }
 }
