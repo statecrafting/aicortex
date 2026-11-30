@@ -142,8 +142,20 @@ pub fn digest(candidate: &Candidate) -> String {
     }
     // Who said it and where it sits are part of what was mapped (031), and an
     // item that names neither digests exactly as it did before they existed.
-    if candidate.author != Author::Run {
-        hasher.update(format!("author:{:?}", candidate.author).as_bytes());
+    // The author is spelled out label by label, never through `Debug`, so a
+    // renamed variant cannot change a stored digest.
+    let author = match &candidate.author {
+        Author::Run => None,
+        Author::User => Some(("user", "")),
+        Author::Assistant => Some(("assistant", "")),
+        Author::Participant(name) => Some(("participant", name.as_str())),
+    };
+    if let Some((label, name)) = author {
+        hasher.update(b"author:");
+        for part in [label, name] {
+            hasher.update(&(part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
     }
     if let Some(reference) = &candidate.conversation {
         hasher.update(format!("turn:{}:{}", reference.id, reference.turn).as_bytes());
@@ -245,6 +257,14 @@ fn actor_of(run: &RunId, source: &SourceId, author: &Author) -> Result<Actor, Er
         .labelled("assistant"),
         Author::Participant(name) => {
             let label: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+            let label = label.trim();
+            // A name of nothing but control characters or blanks still names
+            // a participant, never an empty label.
+            let label = if label.is_empty() {
+                "participant"
+            } else {
+                label
+            };
             Actor::import(id("participant")?).labelled(label)
         }
     })
@@ -337,5 +357,23 @@ impl ItemRepo {
                 Value::Integer(seconds(at)),
             ],
         ));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_participant_named_only_by_control_characters_keeps_a_label() {
+        let run = RunId::mint();
+        let source = SourceId::new("chat_export").expect("source id");
+        let blank =
+            actor_of(&run, &source, &Author::Participant("\u{7}\n\t ".into())).expect("actor");
+        assert_eq!(blank.label.as_deref(), Some("participant"));
+        let named =
+            actor_of(&run, &source, &Author::Participant("Ada\u{7}".into())).expect("actor");
+        assert_eq!(named.label.as_deref(), Some("Ada"));
     }
 }

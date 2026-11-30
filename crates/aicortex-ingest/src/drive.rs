@@ -863,7 +863,9 @@ impl Drive<'_> {
         // up what it staged (031 B-1), after the items the source no longer
         // lists have expired (031 B-5, D-8). A reconciliation that fails
         // leaves the run failed and its upload staged, so the next run
-        // reads the source again and finishes it.
+        // reads the source again and finishes it. Only a real run reaches
+        // this point: a dry run returned above, so it never reconciles, never
+        // calls `finish`, and always keeps its upload (031 D-3).
         if let Some(source) = self.runner.registry().get(&self.started.request.source) {
             let ctx = self.runner.context(&self.started.request, source, 1);
             if state == RunState::Completed

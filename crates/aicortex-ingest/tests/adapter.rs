@@ -283,6 +283,34 @@ fn the_digest_tells_a_changed_item_from_an_unchanged_one() {
 }
 
 #[test]
+fn the_digest_spells_the_author_out_and_keeps_an_unnamed_item_unchanged() {
+    use aicortex_ingest::Author;
+    let by = |author: Author| {
+        let mut candidate = Candidate::new(MemoryKind::Observation, "same words");
+        candidate.author = author;
+        digest(&candidate)
+    };
+    // An item that names no author digests as it did before authors existed.
+    assert_eq!(
+        by(Author::Run),
+        digest(&Candidate::new(MemoryKind::Observation, "same words"))
+    );
+    let all = [
+        by(Author::Run),
+        by(Author::User),
+        by(Author::Assistant),
+        by(Author::Participant("Bob".into())),
+        by(Author::Participant("Bo".into())),
+        by(Author::Participant(String::new())),
+    ];
+    for (i, a) in all.iter().enumerate() {
+        for b in all.iter().skip(i + 1) {
+            assert_ne!(a, b);
+        }
+    }
+}
+
+#[test]
 fn trust_follows_the_kind_of_the_source() {
     // B-7, as a table. The gate makes the final call (013 B-7); this is the
     // path each kind takes to it.
