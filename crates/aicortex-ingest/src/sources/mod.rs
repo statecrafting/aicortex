@@ -48,10 +48,15 @@ impl Loaded {
         {
             return Ok(Arc::clone(items));
         }
-        let bytes = staging.read(&scope, &id).map_err(|_| {
-            AdapterError::Fatal("the upload is not staged for this scope".to_owned())
-        })?;
-        let items = Arc::new(parse(&bytes)?);
+        // An export can be hundreds of MiB (D-5): reading and parsing it
+        // blocks, so it runs off the async workers when it can.
+        let load = || {
+            let bytes = staging.read(&scope, &id).map_err(|_| {
+                AdapterError::Fatal("the upload is not staged for this scope".to_owned())
+            })?;
+            parse(&bytes)
+        };
+        let items = Arc::new(blocking(load)?);
         *held = Some((scope, id, Arc::clone(&items)));
         Ok(items)
     }
@@ -61,6 +66,18 @@ impl Loaded {
         if let Ok(mut held) = self.0.lock() {
             *held = None;
         }
+    }
+}
+
+/// Run `work`, which blocks, without stalling the async worker that called
+/// it: on a multi-threaded runtime the worker hands its other tasks off for
+/// the duration. Elsewhere (no runtime, or a current-thread one, where that
+/// hand-off is not available) it simply runs.
+fn blocking<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current().map(|handle| handle.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
+        _ => work(),
     }
 }
 

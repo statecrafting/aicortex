@@ -101,6 +101,9 @@ impl Staging {
         self
     }
 
+    /// A scope's directory. Its name is the scope id, a hex digest of the
+    /// owner, kind and key (012), never the subject or key as given, so no
+    /// `sub` can put a separator or `..` into the path.
     fn dir(&self, scope: &Scope) -> PathBuf {
         self.root.join(ScopeId::of(scope).as_str())
     }

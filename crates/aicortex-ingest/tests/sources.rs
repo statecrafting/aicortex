@@ -316,3 +316,27 @@ async fn fr004_the_import_adapters_declare_no_host() {
     assert_eq!(rig.runner.registry().len(), 1);
     rig.node.shutdown().await;
 }
+
+#[test]
+fn a_subject_with_path_characters_stays_inside_its_scope_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("staging");
+    let staging = Staging::new(&root);
+    let hostile = scope("../../outside/x");
+    let id = staging.put(&hostile, b"bytes").expect("it stages");
+    // One directory under the root, named by the hex scope id, and nothing
+    // written beside the root.
+    let entries: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(
+        entries[0].bytes().all(|b| b.is_ascii_hexdigit()),
+        "{entries:?}"
+    );
+    let beside: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    assert_eq!(beside.len(), 1, "only the staging root");
+    assert!(root.join(&entries[0]).join(id.as_str()).is_file());
+    assert_eq!(staging.read(&hostile, &id).unwrap(), b"bytes");
+}
