@@ -90,11 +90,22 @@ impl SourceAdapter for Vault {
 
     fn reconcile(&self, ctx: &AdapterContext) -> Option<Reconciliation> {
         let items = self.items(ctx).ok()?;
-        let prefix = items
+        // The vault is named by the bundle, not by its first note: a bundle
+        // with no notes left still reconciles, and expires every note the
+        // vault had (D-8). A bundle that does not parse reconciles nothing.
+        let vault = match items
             .first()
             .and_then(|item| item.payload.get("vault"))
             .and_then(Value::as_str)
-            .map(|vault| format!("{vault}:"))?;
+        {
+            Some(vault) => vault.to_owned(),
+            None => {
+                let (scope, id) = super::upload_of(ctx).ok()?;
+                let bytes = self.staging.read(&scope, &id).ok()?;
+                vault_of(&serde_json::from_slice(&bytes).ok()?)?.to_owned()
+            }
+        };
+        let prefix = format!("{vault}:");
         Some(Reconciliation {
             prefix,
             keep: items.iter().map(|item| item.external_id.clone()).collect(),
@@ -142,13 +153,9 @@ struct File {
 fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
     let root: Value = serde_json::from_slice(bytes)
         .map_err(|_| AdapterError::Fatal("the upload is not a JSON vault bundle".to_owned()))?;
-    let vault = root
-        .get("vault")
-        .and_then(Value::as_str)
-        .filter(|name| valid_vault(name))
-        .ok_or_else(|| {
-            AdapterError::Fatal("a vault bundle names its vault in a-z, 0-9, - _ .".to_owned())
-        })?;
+    let vault = vault_of(&root).ok_or_else(|| {
+        AdapterError::Fatal("a vault bundle names its vault in a-z, 0-9, - _ .".to_owned())
+    })?;
     let list = root
         .get("files")
         .and_then(Value::as_array)
@@ -180,6 +187,13 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
     let mut items: Vec<RawItem> = files.into_values().map(|file| note(vault, &file)).collect();
     items.extend(refused);
     Ok(items)
+}
+
+/// The vault a bundle names, when the name is one a vault may have.
+fn vault_of(root: &Value) -> Option<&str> {
+    root.get("vault")
+        .and_then(Value::as_str)
+        .filter(|name| valid_vault(name))
 }
 
 fn valid_vault(name: &str) -> bool {

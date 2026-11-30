@@ -624,6 +624,33 @@ async fn fr003_a_vault_rerun_supersedes_the_edited_file_and_expires_the_deleted_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d8_a_vault_with_no_notes_left_expires_every_note() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    rig.import_as(&alice, vault::SOURCE, "vault-v1.json", false)
+        .await;
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 3);
+    // Every note deleted; only an attachment remains, which is not a note.
+    let emptied = serde_json::to_vec(&json!({
+        "vault": "notes",
+        "files": [{ "path": "assets/logo.png", "content": "not a note" }]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &emptied).expect("it stages");
+    let mut request = request(&alice, vault::SOURCE);
+    request.options = json!({ "upload": upload.as_str() });
+    let report = rig
+        .runner
+        .run(&rig.node.runtime(), request)
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(rig.node.bodies(&alice, "expired").await.len(), 3);
+    assert!(rig.node.bodies(&alice, "active").await.is_empty());
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b5_a_vault_reconciles_only_itself() {
     let rig = rig().await;
     let alice = scope("alice");
