@@ -388,6 +388,14 @@ manifest will eventually declare. The reference deployment (044).
   isolation (spec 044 section 3.3). No requirement or acceptance criterion
   changes.
 
+- **D-17 (2026-11-30, supply chain, RUSTSEC-2026-0620).** `deny.toml`
+  ignores RUSTSEC-2026-0620, curve25519-dalek's AVX-512 backend bug, reached
+  only through the chassis's `rahi-ops -> age 0.12 -> x25519-dalek`. The
+  backend needs an unstable cfg this workspace never sets, and the advisory
+  names x-only multiplication, all that x25519-dalek uses, unaffected. No
+  patched 4.x exists. The ignore leaves with the `age` ignores of 059 D-4 at
+  the next chassis bump (D-6, D-11). No requirement changes.
+
 ## Status (2026-09-17, complete: the chassis release landed)
 
 rahi published all nine crates at `0.1.0`, none yanked, tagged `v0.1.0`. The

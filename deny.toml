@@ -37,6 +37,12 @@ ignore = [
   # carries age 0.12.1.
   { id = "RUSTSEC-2026-0374", reason = "rahi 0.7.1: basic-toml is unmaintained; reached only through the chassis's age -> i18n-embed-fl, at build time" },
   { id = "RUSTSEC-2026-0387", reason = "rahi 0.7.1: crypto-bigint 0.5 timing; reached only through the chassis's age -> p256 tag recipients, unused: backups are keyed with x25519" },
+  # curve25519-dalek 4.1.3 under rahi-ops -> age 0.12 -> x25519-dalek. The
+  # bug is in the AVX-512 backend only, which needs an unstable cfg this
+  # workspace never sets, and the advisory says x-only multiplication, all
+  # that x25519-dalek uses, is unaffected. No patched 4.x exists. Comes out
+  # with the age ignores above at the next chassis bump (spec 059 D-4).
+  { id = "RUSTSEC-2026-0620", reason = "rahi 0.7.1: curve25519-dalek AVX-512 backend bug; unreachable: no avx512 cfg is set, and age uses x25519 x-only multiplication, which the advisory names unaffected" },
   # libsqlite3-sys 0.38.2 bundles SQLite 3.53.2, which can return
   # uninitialized page-cache memory when it opens a database beside a crafted
   # -wal file of a different page size. It arrives only through the chassis
