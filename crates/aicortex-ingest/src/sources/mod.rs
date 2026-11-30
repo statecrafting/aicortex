@@ -48,16 +48,21 @@ impl Loaded {
         parse: impl FnOnce(&[u8]) -> AdapterResult<Vec<RawItem>>,
     ) -> AdapterResult<Arc<Vec<RawItem>>> {
         let (scope, id) = upload_of(ctx)?;
-        let mut held = self.0.lock().map_err(|_| poisoned())?;
-        if let Some((held_scope, held_id, held_extract, items)) = held.as_ref()
-            && *held_scope == scope
-            && *held_id == id
-            && *held_extract == extract
         {
-            return Ok(Arc::clone(items));
+            let held = self.0.lock().map_err(|_| poisoned())?;
+            if let Some((held_scope, held_id, held_extract, items)) = held.as_ref()
+                && *held_scope == scope
+                && *held_id == id
+                && *held_extract == extract
+            {
+                return Ok(Arc::clone(items));
+            }
         }
         // An export can be hundreds of MiB (D-5): reading and parsing it
-        // blocks, so it runs off the async workers when it can.
+        // blocks, so it runs off the async workers when it can, and without
+        // the cache's lock held, so another run is never kept waiting on it.
+        // Two runs that miss together each parse; the later store wins, and
+        // both hold the same items.
         let load = || {
             let bytes = staging.read(&scope, &id).map_err(|_| {
                 AdapterError::Fatal("the upload is not staged for this scope".to_owned())
@@ -65,7 +70,7 @@ impl Loaded {
             parse(&bytes)
         };
         let items = Arc::new(blocking(load)?);
-        *held = Some((scope, id, extract, Arc::clone(&items)));
+        *self.0.lock().map_err(|_| poisoned())? = Some((scope, id, extract, Arc::clone(&items)));
         Ok(items)
     }
 
