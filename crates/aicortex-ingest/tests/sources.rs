@@ -679,6 +679,37 @@ async fn b5_a_vault_reconciles_only_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_highlight_key_of_wide_characters_keeps_its_id_in_bounds() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    // The longest parent id a highlight may extend, and a highlight id of
+    // three-byte characters, longer than the key's byte bound.
+    let saved = serde_json::to_vec(&json!({
+        "items": [{
+            "id": "r".repeat(440),
+            "url": "https://example.test/wide",
+            "title": "Wide keys",
+            "highlights": [{ "id": "\u{20ac}".repeat(60), "text": "A wide-keyed quote." }]
+        }]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &saved).expect("it stages");
+    let mut request = request(&alice, readlater::SOURCE);
+    request.options = json!({ "upload": upload.as_str() });
+    let report = rig
+        .runner
+        .run(&rig.node.runtime(), request)
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts.admitted, 2,
+        "the reference and its highlight: {report:?}"
+    );
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b6_read_later_items_are_references_with_highlights_as_children() {
     let rig = rig().await;
     let alice = scope("alice");

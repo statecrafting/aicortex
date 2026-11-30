@@ -34,6 +34,27 @@ const MAX_HIGHLIGHTS: usize = 1_000;
 /// The longest saved item id a highlight's id can extend.
 const MAX_PARENT_ID_BYTES: usize = 440;
 
+/// The longest highlight key, in bytes: a parent of
+/// [`MAX_PARENT_ID_BYTES`], `#h` and the key stay within
+/// [`MAX_EXTERNAL_ID_BYTES`](crate::adapter::MAX_EXTERNAL_ID_BYTES).
+const MAX_KEY_BYTES: usize = 40;
+
+const _: () =
+    assert!(MAX_PARENT_ID_BYTES + 2 + MAX_KEY_BYTES <= crate::adapter::MAX_EXTERNAL_ID_BYTES);
+
+/// A highlight's key without control characters, cut on a character
+/// boundary to at most [`MAX_KEY_BYTES`] bytes.
+fn key_of(raw: &str) -> String {
+    let mut key = String::new();
+    for c in raw.chars().filter(|c| !c.is_control()) {
+        if key.len() + c.len_utf8() > MAX_KEY_BYTES {
+            break;
+        }
+        key.push(c);
+    }
+    key
+}
+
 /// The read-later adapter.
 #[derive(Debug)]
 pub struct ReadLater {
@@ -192,7 +213,7 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
                 body.push_str(&note);
             }
             let key = string(highlight.get("id")).unwrap_or_else(|| (n + 1).to_string());
-            let key: String = key.chars().filter(|c| !c.is_control()).take(40).collect();
+            let key = key_of(&key);
             let at = highlight.get("created_at").and_then(time_of).unwrap_or(at);
             items.push(RawItem::new(
                 format!("{id}#h{key}"),
