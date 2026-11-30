@@ -33,6 +33,7 @@ establishes:
   - "crates/aicortex-api/src/credentials.rs"
   - "crates/aicortex-api/tests/credentials.rs"
   - "apps/aicortex/src/credential_key.rs"
+  - "apps/aicortex/tests/credential_preflight.rs"
 references:
   - { unit: { kind: file, path: "crates/aicortex-store/src/migrations.rs" }, role: context }
   - { unit: { kind: file, path: "crates/aicortex-store/src/lib.rs" }, role: context }
@@ -198,7 +199,8 @@ consume this spec and belong to the spec that builds mail import (section
   passes (FR-001, FR-002, FR-003's store half, FR-005, FR-008).
 - **AC-2.** `cargo test -p aicortex-api --locked --test credentials` passes
   (FR-003's API half, FR-006, FR-007).
-- **AC-3.** `aicortex preflight` reports whether `credential_kek` is present
+- **AC-3.** `cargo test -p aicortex --locked --test credential_preflight`
+  passes: `aicortex preflight` reports whether `credential_kek` is present
   and how many credentials are sealed under a key id other than the
   current one.
 
@@ -248,10 +250,16 @@ consume this spec and belong to the spec that builds mail import (section
 - **D-5 (2026-11-30; a draft claims no unit it does not create).** As
   section 2 says: the seven units of 010, 012, 014, and 020 are
   `references` edges until approval.
+- **D-6 (2026-11-30; why wave 3 at ordinal 065).** The contract's
+  ordinal ranges stop at 059, and later specs take the wave of the work
+  they serve, not of their ordinal (060 to 064 are wave 4). This spec
+  serves an intake adapter (031 B-6), so it is wave 3, the intake wave of
+  spec 002 section 5; its ordinal is only its place in build order.
 
 ## Verification
 
 ```verify:cli
 cargo test -p aicortex-store --locked --test credentials
 cargo test -p aicortex-api --locked --test credentials
+cargo test -p aicortex --locked --test credential_preflight
 ```
