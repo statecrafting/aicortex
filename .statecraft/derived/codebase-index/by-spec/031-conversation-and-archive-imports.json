@@ -85,6 +85,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/tests/adapter.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/tests/sources.rs",
         "source": "spec-edge"
       },
@@ -352,6 +356,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/tests/adapter.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/adapter.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/lifecycle.rs"
           }
         ],
@@ -432,5 +449,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ec200fc96375de0060202615b3ffaf8fc248b34fe9db4732530901a750de91ad"
+  "shardHash": "2b781f9b0bf2546640435517fb709b751338b9865a5a89cdc9beb1e5ab947155"
 }

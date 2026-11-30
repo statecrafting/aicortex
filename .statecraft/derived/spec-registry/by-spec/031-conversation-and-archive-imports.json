@@ -116,6 +116,14 @@
       },
       {
         "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/adapter.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "011-memory-model",
         "unit": {
           "kind": "file",
@@ -209,6 +217,6 @@
     "summary": "A memory system is worth little on day one and a great deal once it knows what you already said. This spec brings a user's existing history in: chat exports from the major assistants, a note vault on disk, a read-later archive, and mail, each as an adapter over the framework. A conversation is stored as one memory per message, linked by a shared conversation id and a turn number in provenance, so each turn keeps its own author and trust class and can be redacted or forgotten alone. The interesting work is not fetching, it is extracting from those turns the memories worth keeping, and doing it without sending the archive anywhere.\n",
     "title": "Bringing a history in: chat exports, note vaults, and read-later archives"
   },
-  "shardHash": "ec200fc96375de0060202615b3ffaf8fc248b34fe9db4732530901a750de91ad",
+  "shardHash": "2b781f9b0bf2546640435517fb709b751338b9865a5a89cdc9beb1e5ab947155",
   "specVersion": "1.11.0"
 }
