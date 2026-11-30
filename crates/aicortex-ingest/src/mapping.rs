@@ -158,7 +158,11 @@ pub fn digest(candidate: &Candidate) -> String {
         }
     }
     if let Some(reference) = &candidate.conversation {
-        hasher.update(format!("turn:{}:{}", reference.id, reference.turn).as_bytes());
+        let id = reference.id.to_string();
+        hasher.update(b"turn:");
+        hasher.update(&(id.len() as u64).to_be_bytes());
+        hasher.update(id.as_bytes());
+        hasher.update(&u64::from(reference.turn).to_be_bytes());
     }
     hasher.finalize().to_hex().to_string()
 }
