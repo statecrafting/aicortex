@@ -140,14 +140,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "001-agentic-engineering-harness": "688d36a63b32341c1c7288aea7f7907b4423f73638ddad10d32222a831aaab2c",
+      "001-agentic-engineering-harness": "3caefb0769a6f539b6c89c1da16611aad1cbe9f4705e01c699c14eb67a67ebb1",
       "1-purpose": "e8e79fa321ec9a5ff407990e586c2b60720314bd570c6e0461a1d327b25979e9",
       "2-territory": "5c9eee77cc5bdf8cf4cdff7e64e510aca134a5a3274b05196ab264940de1c226",
       "3-behavior": "9d59c72507df510835d1fe8e4791e99d456323af273816b66e0215a697bac832",
       "4-functional-requirements": "64023d74bab0edf9cfc48731c18009e757143943905e030f24dd5d53e4e94156",
       "5-acceptance-criteria": "2ce15f8bf0c4e272f5a86c5b6c58a49d1bbc69897db137aa26c9f964ff464edb",
       "6-out-of-scope": "758afe22a2084f65e8c5136b8df32a85a8aa9016de657b1907b71a5a6cb0d102",
-      "7-resolved-decisions": "1cdbadbee6cd4fcfe6ad16fd7cf0a71ed5f9944010b83eebd3eafd3c1ed2c1dc",
+      "7-resolved-decisions": "53d82f88fa6164361698cff93213a6793d1e6c3fb157309d38d38927cefe10fd",
       "derived-directory-move-record-2026-10-31": "1a37362504ac3403605a0b61cf8a27def4699312c82ac07e46d0c43af417f508",
       "engine-upgrade-record-2026-10-02": "3bd336d442dbe47ed7de32ee12c3efc8ea7df6443d022b258dd9280f0269ff37",
       "profile-upgrade-record-2026-10-02": "d26d084ec1ac53f0450dc009347a561cd698b3b52ed68517f57d2dbcf429c187",
@@ -182,6 +182,6 @@
     "summary": "The machinery that turns the corpus into work: AGENTS.md as the cross-agent session protocol and backlog discipline, CLAUDE.md as the Claude Code overlay, six behavioral rules of which three are path-scoped, four subagents, ten skills, settings hooks that report and refuse, one Makefile that is the single definition of the gate and splits its reading half from its writing half, and a CI workflow that runs the same targets. This spec is complete on arrival: the harness exists before the first line of product code.\n",
     "title": "Agentic engineering harness: session protocol, skills, agents, hooks, and the gate"
   },
-  "shardHash": "3870874c46c93b74f0d50957c45eff4c344a192a735fca4fa656301f96fc8e77",
+  "shardHash": "42daa69716988152560b3cbefbc5118f8bfab6f6c5d1386206a269eecead0016",
   "specVersion": "1.11.0"
 }

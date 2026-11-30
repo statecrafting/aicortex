@@ -388,13 +388,20 @@ manifest will eventually declare. The reference deployment (044).
   isolation (spec 044 section 3.3). No requirement or acceptance criterion
   changes.
 
-- **D-17 (2026-11-30, supply chain, RUSTSEC-2026-0620).** `deny.toml`
-  ignores RUSTSEC-2026-0620, curve25519-dalek's AVX-512 backend bug, reached
-  only through the chassis's `rahi-ops -> age 0.12 -> x25519-dalek`. The
-  backend needs an unstable cfg this workspace never sets, and the advisory
-  names x-only multiplication, all that x25519-dalek uses, unaffected. No
-  patched 4.x exists. The ignore leaves with the `age` ignores of 059 D-4 at
-  the next chassis bump (D-6, D-11). No requirement changes.
+- **D-17 (2026-11-30, supply chain, RUSTSEC-2026-0620).** The advisory
+  is an arithmetic bug in curve25519-dalek's AVX-512 backend, patched only
+  in 5.1.0. Two copies are in the tree. The 5.x copy, under `rahi-ledger ->
+  attest-ledger-core -> ed25519-dalek 3`, moves 5.0.0 to 5.1.0 in the
+  lockfile, so it is fixed rather than ignored. The 4.1.3 copy, reached only
+  through the chassis's `rahi-ops -> age 0.12 -> x25519-dalek`, has no fixed
+  4.x, and `deny.toml` ignores the advisory for it, dated 2026-11-30. On
+  4.0.0 to 4.1.3 the backend is selected automatically whenever the crate
+  is compiled on nightly and the CPU has `avx512ifma` and `avx512vl`; on
+  stable it is never compiled in. The ignore rests on the assumption that
+  every build uses the stable toolchain `rust-toolchain.toml` pins (B-1),
+  never nightly; a nightly build, or a toolchain change away from stable,
+  voids it. Removal trigger: the chassis moves to curve25519-dalek >= 5.1.0,
+  checked at every chassis bump (D-6, D-11). No requirement changes.
 
 ## Status (2026-09-17, complete: the chassis release landed)
 

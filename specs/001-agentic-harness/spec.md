@@ -606,7 +606,12 @@ consumes this repository as a registered target.
   (#135) fails before checking anything: its container does not install the
   toolchain `rust-toolchain.toml` pins (`override toolchain
   '1.96.0-x86_64-unknown-linux-musl' is not installed`). A later release
-  that installs the pinned toolchain may replace it. It changes no gate.
+  that installs the pinned toolchain may replace it. The same change
+  ignores RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 only, on the
+  assumption that every build uses the pinned stable toolchain, and locks
+  the 5.x copy at the patched 5.1.0; the ignore, its date and its removal
+  trigger (the chassis moves to curve25519-dalek >= 5.1.0) are recorded in
+  010 D-17. It changes no gate.
 
 ## Verification
 
