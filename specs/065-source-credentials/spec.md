@@ -167,9 +167,14 @@ consume this spec and belong to the spec that builds mail import (section
   (constitution XIII, 013 B-9).
 - **B-8 (rotation).** A `PUT` over an existing credential replaces it. When
   the operator replaces the key-encryption key, the previous key MAY be
-  supplied under `credential_kek_previous` for one boot; the cell reseals
-  every credential under the new key in bounded batches and reports the
-  count. Without the previous key, credentials under the old key id answer
+  supplied under `credential_kek_previous`; the cell reseals every
+  credential under the new key in bounded batches and reports the count.
+  Rotation is resumable: the previous key is accepted on every boot while
+  any credential is still sealed under its key id, so a cell stopped
+  mid-rotation finishes on its next boot, and a batch already resealed is
+  not touched again. The operator withdraws the previous key once
+  preflight (AC-3) reports no credential under an old key id. Without the
+  previous key, credentials under the old key id answer
   `credential_key_mismatch` until the user supplies them again.
 
 ## 4. Functional requirements
