@@ -101,7 +101,7 @@ impl SourceAdapter for Vault {
             Some(vault) => vault.to_owned(),
             None => {
                 let (scope, id) = super::upload_of(ctx).ok()?;
-                let bytes = self.staging.read(&scope, &id).ok()?;
+                let bytes = super::blocking(|| self.staging.read(&scope, &id)).ok()?;
                 vault_of(&serde_json::from_slice(&bytes).ok()?)?.to_owned()
             }
         };
