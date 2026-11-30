@@ -56,6 +56,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/registry.rs",
         "source": "spec-edge"
       },
@@ -161,6 +165,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/Cargo.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/Cargo.toml"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/src/registry.rs"
           }
         ],
@@ -241,5 +258,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "c0b1901e648c663bb6fd68185374361082825c7e7ddc6f42830c65f1d372806d"
+  "shardHash": "3384c5d6504f591ca6b5e5816f35f5620c4f4e9289dd26822a143e08866a8cea"
 }
