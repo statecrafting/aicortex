@@ -689,7 +689,11 @@ async fn b6_a_highlight_key_of_wide_characters_keeps_its_id_in_bounds() {
             "id": "r".repeat(440),
             "url": "https://example.test/wide",
             "title": "Wide keys",
-            "highlights": [{ "id": "\u{20ac}".repeat(60), "text": "A wide-keyed quote." }]
+            "highlights": [
+                { "id": "\u{20ac}".repeat(60), "text": "A wide-keyed quote." },
+                { "id": "\u{1}", "text": "A control-keyed quote." },
+                { "id": "\u{2}\u{3}", "text": "Another control-keyed quote." }
+            ]
         }]
     }))
     .unwrap();
@@ -703,8 +707,8 @@ async fn b6_a_highlight_key_of_wide_characters_keeps_its_id_in_bounds() {
         .expect("the run starts");
     assert_eq!(report.state, RunState::Completed, "{report:?}");
     assert_eq!(
-        report.counts.admitted, 2,
-        "the reference and its highlight: {report:?}"
+        report.counts.admitted, 4,
+        "the reference and three highlights, none sharing an id: {report:?}"
     );
     rig.node.shutdown().await;
 }

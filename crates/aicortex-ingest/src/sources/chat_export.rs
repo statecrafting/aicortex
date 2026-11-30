@@ -45,6 +45,9 @@ const MAX_MESSAGES: usize = 20_000;
 /// stay within the framework's bound on external ids.
 const MAX_PARENT_ID_BYTES: usize = 480;
 
+// `#x` and the widest count a `usize` can print (20 digits) still fit.
+const _: () = assert!(MAX_PARENT_ID_BYTES + 2 + 20 <= crate::adapter::MAX_EXTERNAL_ID_BYTES);
+
 /// One message as a parser read it.
 #[derive(Debug)]
 struct Message {

@@ -212,8 +212,13 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
                 body.push_str("\n\nNote: ");
                 body.push_str(&note);
             }
-            let key = string(highlight.get("id")).unwrap_or_else(|| (n + 1).to_string());
-            let key = key_of(&key);
+            // A highlight with no usable id (none, or one that is only
+            // control characters) is keyed by its position, so it never
+            // shares the bare `#h` id with another.
+            let key = string(highlight.get("id"))
+                .map(|raw| key_of(&raw))
+                .filter(|key| !key.is_empty())
+                .unwrap_or_else(|| (n + 1).to_string());
             let at = highlight.get("created_at").and_then(time_of).unwrap_or(at);
             items.push(RawItem::new(
                 format!("{id}#h{key}"),
