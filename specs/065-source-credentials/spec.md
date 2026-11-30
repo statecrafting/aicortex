@@ -12,9 +12,11 @@ wave: 3
 depends_on:
   - "010-chassis-adoption-and-workspace"
   - "012-store-schema-and-repositories"
+  - "013-write-gate-and-redaction"
   - "014-memory-lifecycle-and-erasure"
   - "020-http-api-and-scopes"
   - "030-source-adapter-framework"
+  - "041-privacy-and-egress-boundary"
 summary: >
   A source adapter that reads the user's own account elsewhere (the first is
   mail over IMAPS, spec 031 B-6, by the owner's decision of 2026-11-27)
