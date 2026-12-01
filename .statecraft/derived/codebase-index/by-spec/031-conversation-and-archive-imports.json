@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/vault.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/vault.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/readlater.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/readlater.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '031-conversation-and-archive-imports' file unit 'crates/aicortex-ingest/src/sources/mail.rs' does not exist",
         "path": "crates/aicortex-ingest/src/sources/mail.rs"
       }
@@ -32,6 +22,10 @@
       },
       {
         "path": "crates/aicortex-ingest/Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/rules/",
         "source": "spec-edge"
       },
       {
@@ -63,7 +57,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/sources/extract.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/sources/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/readlater.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/vault.rs",
         "source": "spec-edge"
       },
       {
@@ -75,11 +81,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/testdata/extraction/",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/tests/adapter.rs",
         "source": "spec-edge"
       },
       {
         "path": "crates/aicortex-ingest/tests/sources.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/lifecycle.rs",
         "source": "spec-edge"
       },
       {
@@ -99,6 +113,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/rules/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/rules/"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/src/sources/chat_export.rs"
           }
         ],
@@ -107,6 +134,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/src/sources/chat_export.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/extract.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/extract.rs"
         }
       },
       {
@@ -132,7 +172,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/readlater.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -141,7 +185,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/vault.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -173,6 +221,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/testdata/exports/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/testdata/extraction/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/testdata/extraction/"
         }
       },
       {
@@ -308,6 +369,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/lifecycle.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lifecycle.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/migrations.rs"
           }
         ],
@@ -375,5 +449,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "f49041c565a42dea2416c951cb5009a99dc9e8fc46153114d1e41f6f7e1075b0"
+  "shardHash": "6e78c65e1d3df77315c35fafa948b22d4a58d32c39d5ae1ae0167d955d640eb9"
 }

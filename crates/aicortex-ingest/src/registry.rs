@@ -162,7 +162,11 @@ impl Registry {
         service: &ServiceName,
     ) -> Result<(), Error> {
         let chat = crate::sources::chat_export::ChatExport::new(Arc::clone(staging));
-        self.register_under(Arc::new(chat), manifest, service)
+        self.register_under(Arc::new(chat), manifest, service)?;
+        let vault = crate::sources::vault::Vault::new(Arc::clone(staging));
+        self.register_under(Arc::new(vault), manifest, service)?;
+        let later = crate::sources::readlater::ReadLater::new(Arc::clone(staging));
+        self.register_under(Arc::new(later), manifest, service)
     }
 
     /// The source registered under `id`.

@@ -1,0 +1,72 @@
+{
+  "version": "1",
+  "min_words": 4,
+  "max_chars": 400,
+  "max_per_message": 12,
+  "pleasantries": [
+    "thanks", "thank you", "thx", "you're welcome", "you are welcome",
+    "no problem", "sounds good", "got it", "okay", "ok", "great", "perfect",
+    "happy to help", "hope this helps", "let me know", "hello", "hi", "hey",
+    "good morning", "good evening", "sure", "of course", "cheers"
+  ],
+  "restatements": [
+    "as you said", "as you mentioned", "to restate", "to summarize",
+    "to summarise", "in other words", "so you want", "so you are saying",
+    "if i understand", "you said", "you mentioned"
+  ],
+  "rules": [
+    {
+      "id": "decision",
+      "kind": "decision",
+      "authors": ["user", "assistant"],
+      "starts": [
+        "we decided", "we have decided", "i decided", "i have decided",
+        "let's go with", "lets go with", "we will use", "we are going with",
+        "we're going with", "the decision is", "decision:"
+      ],
+      "contains": ["we agreed to", "we have agreed to"]
+    },
+    {
+      "id": "correction",
+      "kind": "correction",
+      "authors": ["user"],
+      "starts": [
+        "actually", "correction:", "no, i meant", "i meant", "that is wrong",
+        "that's wrong", "that is not right", "that's not right"
+      ],
+      "contains": []
+    },
+    {
+      "id": "preference",
+      "kind": "preference",
+      "authors": ["user"],
+      "starts": [
+        "i prefer", "i always", "i never", "please always", "please never",
+        "i like to", "i do not like", "i don't like", "i would rather"
+      ],
+      "contains": ["i prefer", "my preference is"]
+    },
+    {
+      "id": "person",
+      "kind": "person_note",
+      "authors": ["user"],
+      "starts": [],
+      "contains": [
+        "my manager is", "my boss is", "my colleague", "my teammate",
+        "my wife", "my husband", "my partner is", "my sister", "my brother",
+        "works at", "works as", "is the lead of"
+      ]
+    },
+    {
+      "id": "project",
+      "kind": "fact",
+      "authors": ["user"],
+      "starts": [],
+      "contains": [
+        "our project", "my project", "we are building", "we're building",
+        "is owned by", "the deadline is", "launches on", "the repository is",
+        "our stack is", "we run on"
+      ]
+    }
+  ]
+}

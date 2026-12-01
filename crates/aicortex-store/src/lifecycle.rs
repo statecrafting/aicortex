@@ -590,7 +590,58 @@ impl Lifecycle {
             .take(batch as usize)
             .map(|row| row.id)
             .collect();
-        let kinds = kinds_of(&ids, store, &scope_id).await?;
+        let moved = self.expire_listed(store, &scope_id, &ids, now).await?;
+        Ok(Expired {
+            memories: moved,
+            more,
+        })
+    }
+
+    /// Move the named memories to [`Status::Expired`] when they are `Active`,
+    /// in one fenced batch, whatever their `valid_until` (spec 031 D-8).
+    ///
+    /// For a source that knows a memory's origin is gone, such as a note
+    /// vault whose file was deleted: the same status change, counters and
+    /// lease as [`Lifecycle::expire_due`], chosen by id rather than by time.
+    /// A memory that is not `Active`, or is not in `scope`, is left as it is,
+    /// so the call is idempotent and cannot reach across scopes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] when `ids` holds more than
+    /// [`MAX_EXPIRY_BATCH`]; [`Error::Conflict`] when the lease was
+    /// superseded; the store's error otherwise.
+    pub async fn expire_ids(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        ids: &[MemoryId],
+        now: AicortexTime,
+    ) -> Result<u64, Error> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        if ids.len() > MAX_EXPIRY_BATCH as usize {
+            return Err(Error::Validation(format!(
+                "{} memories to expire is above the batch bound {MAX_EXPIRY_BATCH}",
+                ids.len()
+            )));
+        }
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        self.expire_listed(store, &ScopeId::of(scope), &ids, now)
+            .await
+    }
+
+    /// The shared tail of the two expiry paths: counters, then the status
+    /// change, under the scope's lifecycle lease. Returns how many rows moved.
+    async fn expire_listed(
+        &self,
+        store: &StoreHandle,
+        scope_id: &ScopeId,
+        ids: &[String],
+        now: AicortexTime,
+    ) -> Result<u64, Error> {
+        let kinds = kinds_of(ids, store, scope_id).await?;
 
         // The 'expired' counter row may not exist yet, and a counter upsert is
         // an INSERT, which cannot be fenced. Materializing it at zero first is
@@ -598,22 +649,21 @@ impl Lifecycle {
         // counter row reading zero, which is what it would read anyway.
         let mut prepare = TxnBuilder::new();
         for kind in &kinds {
-            Counters::adjust(&mut prepare, &scope_id, *kind, &Status::Expired, 0);
-            Counters::adjust(&mut prepare, &scope_id, *kind, &Status::Active, 0);
+            Counters::adjust(&mut prepare, scope_id, *kind, &Status::Expired, 0);
+            Counters::adjust(&mut prepare, scope_id, *kind, &Status::Active, 0);
         }
         if !prepare.is_empty() {
             store.txn(prepare.into_statements()).await?;
         }
 
-        let lease = store.lease(&lifecycle_lease_key(&scope_id)).await?;
-        let statements = expiry_statements(&scope_id, &ids, &kinds, now);
+        let lease = store.lease(&lifecycle_lease_key(scope_id)).await?;
+        let statements = expiry_statements(scope_id, ids, &kinds, now);
         let result = store.fenced_txn(&lease, statements).await;
         lease.release().await;
         let results = result?;
         // The status change is the last statement of the batch, and its row
         // count is what actually moved rather than what was read as due.
-        let memories = results.last().map_or(0, |row| row.rows_affected);
-        Ok(Expired { memories, more })
+        Ok(results.last().map_or(0, |row| row.rows_affected))
     }
 
     /// Recompute the `fingerprint` column of a bounded batch of rows under

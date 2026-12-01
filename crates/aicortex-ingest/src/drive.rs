@@ -19,7 +19,7 @@
 //! transaction, so a crash between the flushes replays the page, and the
 //! mapping makes the replay an update and never a duplicate.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -39,9 +39,9 @@ use rahi_store::{Envelope, Lease, Statement, TxnBuilder, Value};
 use rahi_types::{Error, Revision};
 use serde::Deserialize;
 
-use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem};
+use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem, Reconciliation};
 use crate::cursor::{Cursor, CursorRepo, seconds};
-use crate::mapping::{ItemRepo, ItemRow, digest, memory_parts};
+use crate::mapping::{ItemRepo, ItemRow, digest, memory_parts_from};
 use crate::run::{RunCounts, RunFailure, RunReport, RunState, Runner, Runtime, Started};
 
 /// The most consecutive pages without an item a run accepts: an adapter that
@@ -83,6 +83,9 @@ struct Batch {
     external_ids: BTreeSet<String>,
     fingerprints: BTreeSet<String>,
     memories: BTreeSet<MemoryId>,
+    /// What the items staged so far were stored as, which a derivative of one
+    /// of them names before the batch has committed (031 D-7).
+    stored: BTreeMap<String, MemoryId>,
     decisions: Vec<PendingDecision>,
 }
 
@@ -96,6 +99,7 @@ impl Batch {
             external_ids: BTreeSet::new(),
             fingerprints: BTreeSet::new(),
             memories: BTreeSet::new(),
+            stored: BTreeMap::new(),
             decisions: Vec::new(),
         }
     }
@@ -198,6 +202,12 @@ impl Class {
 }
 
 #[derive(Debug, Deserialize)]
+struct HeldRow {
+    external_id: String,
+    memory_id: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct StateRow {
     state: String,
     cancel_requested: i64,
@@ -252,6 +262,13 @@ impl Runner {
         report
     }
 }
+
+/// How many gone items one reconciliation step expires. The store refuses
+/// a batch above its bound, so the chunk is checked against it when this
+/// compiles rather than when a large vault first shrinks.
+const RECONCILE_CHUNK: usize = 100;
+
+const _: () = assert!(RECONCILE_CHUNK <= aicortex_store::MAX_EXPIRY_BATCH as usize);
 
 impl Drive<'_> {
     const fn dry(&self) -> bool {
@@ -419,7 +436,7 @@ impl Drive<'_> {
     async fn page_dry(&mut self, page: &Page) -> Result<(), Interrupt> {
         let failed = |_| Interrupt::Failed(RunFailure::StoreFailed);
         for item in &page.items {
-            let Some(prepared) = self.prepare(item).map_err(failed)? else {
+            let Some(prepared) = self.prepare(item, None).await.map_err(failed)? else {
                 self.counts.seen += 1;
                 self.counts.unmapped += 1;
                 continue;
@@ -606,7 +623,7 @@ impl Drive<'_> {
         item: &RawItem,
         index: usize,
     ) -> Result<(), Error> {
-        let Some(prepared) = self.prepare(item)? else {
+        let Some(prepared) = self.prepare(item, Some(&batch.stored)).await? else {
             batch.counts.seen += 1;
             batch.counts.unmapped += 1;
             return Ok(());
@@ -678,6 +695,7 @@ impl Drive<'_> {
         batch.external_ids.insert(item.external_id.clone());
         batch.fingerprints.insert(fp);
         batch.memories.insert(stored);
+        batch.stored.insert(item.external_id.clone(), stored);
         batch.memories.extend(reads.holder);
         batch.memories.extend(reads.existing.map(|row| row.memory));
         Ok(())
@@ -702,18 +720,35 @@ impl Drive<'_> {
     ///
     /// `None` when the adapter cannot map it: the item is skipped and
     /// counted, and the run goes on.
-    fn prepare(&self, item: &RawItem) -> Result<Option<Prepared>, Error> {
+    ///
+    /// `staged` is what the batch in hand stored, or `None` in a dry run,
+    /// where nothing is stored and a parent counts as found when an earlier
+    /// item of the run, or the store, holds it (031 D-7).
+    async fn prepare(
+        &self,
+        item: &RawItem,
+        staged: Option<&BTreeMap<String, MemoryId>>,
+    ) -> Result<Option<Prepared>, Error> {
         let adapter = self.started.source.adapter();
         let Ok(mapped) = adapter.map(item) else {
             return Ok(None);
         };
+        let parent = match &mapped.derived {
+            None => None,
+            Some(derivation) => match self.parent_of(&derivation.from_item, staged).await? {
+                Some(parent) => Some(parent),
+                // The parent was not stored, so neither is its derivative.
+                None => return Ok(None),
+            },
+        };
         let (origin, trust) = self.runner.policy.admission_for(adapter.kind());
-        let parts = memory_parts(
+        let parts = memory_parts_from(
             self.scope,
             &self.started.request.source,
             &self.started.run,
             item,
             &mapped,
+            parent,
             trust,
             now(),
         )?;
@@ -724,6 +759,30 @@ impl Drive<'_> {
             candidate,
             verdict,
         }))
+    }
+
+    /// The memory the item `from_item` was stored as: staged in this batch,
+    /// or committed earlier. In a dry run nothing is stored, so a placeholder
+    /// stands in for a parent an earlier item of the run, or the store, holds.
+    async fn parent_of(
+        &self,
+        from_item: &str,
+        staged: Option<&BTreeMap<String, MemoryId>>,
+    ) -> Result<Option<MemoryId>, Error> {
+        if let Some(memory) = staged.and_then(|staged| staged.get(from_item)) {
+            return Ok(Some(*memory));
+        }
+        if staged.is_none() && self.overlay.external_ids.contains(from_item) {
+            return Ok(Some(MemoryId::now_v7()));
+        }
+        Ok(ItemRepo::lookup(
+            &self.runtime.store,
+            self.scope,
+            &self.started.request.source,
+            from_item,
+        )
+        .await?
+        .map(|row| row.memory))
     }
 
     /// Stage what a refusal or a quarantine owes: the digest key, and for a
@@ -797,7 +856,7 @@ impl Drive<'_> {
     }
 
     /// Record the run's ending and read back what the store says it was.
-    async fn finish(&self, state: RunState, failure: Option<RunFailure>) -> RunReport {
+    async fn finish(&self, mut state: RunState, mut failure: Option<RunFailure>) -> RunReport {
         let at = now();
         let mut report = self.started.report(state, self.counts);
         report.failure = failure;
@@ -808,11 +867,23 @@ impl Drive<'_> {
             return report;
         }
         // A real run that read its source to the end lets the adapter clean
-        // up what it staged (031 B-1). Only a real run reaches this point: a
-        // dry run returned above, so it never calls `finish` and always keeps
-        // its upload (031 D-3), whatever state it ended in.
+        // up what it staged (031 B-1), after the items the source no longer
+        // lists have expired (031 B-5, D-8). A reconciliation that fails
+        // leaves the run failed and its upload staged, so the next run
+        // reads the source again and finishes it. Only a real run reaches
+        // this point: a dry run returned above, so it never reconciles, never
+        // calls `finish`, and always keeps its upload (031 D-3).
         if let Some(source) = self.runner.registry().get(&self.started.request.source) {
             let ctx = self.runner.context(&self.started.request, source, 1);
+            if state == RunState::Completed
+                && let Some(reconciliation) = source.adapter().reconcile(&ctx)
+                && self.reconcile(&reconciliation).await.is_err()
+            {
+                state = RunState::Failed;
+                failure = Some(RunFailure::StoreFailed);
+                report.state = state;
+                report.failure = failure;
+            }
             source
                 .adapter()
                 .finish(&ctx, state == RunState::Completed)
@@ -851,6 +922,71 @@ impl Drive<'_> {
             Err(error) => Err(error),
         };
         stored.ok().flatten().unwrap_or(report)
+    }
+
+    /// Expire what an earlier run imported under the reconciliation's prefix
+    /// and the source no longer lists, and forget its item rows (031 D-8).
+    ///
+    /// Idempotent: a memory that is no longer `Active` is left as it is, and
+    /// the item row goes either way, so a run that stopped half way is
+    /// finished by the next.
+    async fn reconcile(&self, reconciliation: &Reconciliation) -> Result<(), Error> {
+        // An empty prefix would match every item the source ever imported
+        // into the scope; a reconciliation must name the part it speaks for.
+        if reconciliation.prefix.is_empty() {
+            return Err(Error::Validation(
+                "a reconciliation names a non-empty prefix".to_owned(),
+            ));
+        }
+        let store = &self.runtime.store;
+        let source = &self.started.request.source;
+        let held: Vec<HeldRow> = store
+            .query_consistent(
+                "SELECT external_id, memory_id FROM ingest_item
+                 WHERE scope_id = $1 AND source_id = $2
+                   AND substr(external_id, 1, $3) = $4
+                 ORDER BY external_id",
+                vec![
+                    Value::from(&self.scope_id),
+                    Value::from(source.as_str()),
+                    Value::Integer(
+                        i64::try_from(reconciliation.prefix.chars().count()).unwrap_or(i64::MAX),
+                    ),
+                    Value::from(reconciliation.prefix.as_str()),
+                ],
+            )
+            .await?;
+        let gone: Vec<HeldRow> = held
+            .into_iter()
+            .filter(|row| !reconciliation.keep.contains(&row.external_id))
+            .collect();
+        for chunk in gone.chunks(RECONCILE_CHUNK) {
+            let ids = chunk
+                .iter()
+                .map(|row| {
+                    MemoryId::parse(&row.memory_id).map_err(|error| {
+                        Error::Integrity(format!("an ingest item names a bad memory id: {error}"))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Lifecycle::new()
+                .expire_ids(store, self.scope, &ids, now())
+                .await?;
+            let mut txn = TxnBuilder::new();
+            for row in chunk {
+                txn.push(Statement::with_params(
+                    "DELETE FROM ingest_item
+                     WHERE scope_id = ?1 AND source_id = ?2 AND external_id = ?3",
+                    vec![
+                        Value::from(&self.scope_id),
+                        Value::from(source.as_str()),
+                        Value::from(row.external_id.as_str()),
+                    ],
+                ));
+            }
+            store.txn(txn.into_statements()).await?;
+        }
+        Ok(())
     }
 
     /// Say where the run is on the node's event bus (020 B-6).
