@@ -1,0 +1,273 @@
+---
+id: "065-source-credentials"
+title: "Source credentials: a subject's secret for an outside source, sealed at rest, write-only, and erased with its scope"
+status: draft
+kind: kernel
+domain: ingest
+created: "2026-11-30"
+authors: ["Bartek Kus"]
+implementation: pending
+risk: critical
+wave: 3
+depends_on:
+  - "010-chassis-adoption-and-workspace"
+  - "012-store-schema-and-repositories"
+  - "013-write-gate-and-redaction"
+  - "014-memory-lifecycle-and-erasure"
+  - "020-http-api-and-scopes"
+  - "023-review-and-promotion"
+  - "030-source-adapter-framework"
+  - "041-privacy-and-egress-boundary"
+summary: >
+  A source adapter that reads the user's own account elsewhere (the first is
+  mail over IMAPS, spec 031 B-6, by the owner's decision of 2026-11-27)
+  needs a credential the user supplies: an app password for that account.
+  No unit in this repository can hold one, and constitution VII forbids
+  minting credentials or keeping account rows. This spec adds the narrowest
+  store that serves the case: a per-scope credential, named by the source
+  it unlocks, sealed with an AEAD under a key-encryption key the chassis
+  reads through its governed secrets facade, never returned by any route,
+  never written to a log, the decision chain, or a memory, readable only by
+  the adapter run that the scope's owner started, and erased with the scope.
+  It is not an identity, not a login, and not a key this cell accepts.
+establishes:
+  - "crates/aicortex-store/src/credential_repo.rs"
+  - "crates/aicortex-store/tests/credentials.rs"
+  - "crates/aicortex-api/src/credentials.rs"
+  - "crates/aicortex-api/tests/credentials.rs"
+  - "apps/aicortex/src/credential_key.rs"
+  - "apps/aicortex/tests/credential_preflight.rs"
+references:
+  - { unit: { kind: file, path: "crates/aicortex-store/src/migrations.rs" }, role: context }
+  - { unit: { kind: file, path: "crates/aicortex-store/src/lib.rs" }, role: context }
+  - { unit: { kind: file, path: "crates/aicortex-store/src/erasure.rs" }, role: context }
+  - { unit: { kind: file, path: "crates/aicortex-api/src/router.rs" }, role: context }
+  - { unit: { kind: file, path: "crates/aicortex-api/src/lib.rs" }, role: context }
+  - { unit: { kind: file, path: "apps/aicortex/manifest.toml" }, role: context }
+  - { unit: { kind: file, path: "apps/aicortex/src/cell.rs" }, role: context }
+  - { unit: { kind: file, path: "standards/spec/constitution.md" }, role: constraint }
+  - { unit: { kind: file, path: "specs/031-conversation-and-archive-imports/spec.md" }, role: context }
+  - { unit: { kind: file, path: "specs/041-privacy-and-egress-boundary/spec.md" }, role: constraint }
+  - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: constraint }
+---
+
+# 065: Source credentials
+
+## 1. Purpose
+
+Spec 031 B-6 imports mail "through the user's own authenticated account
+with a query the user supplies". On 2026-11-27 the owner chose the
+transport: IMAP over TLS to a host the operator declares, with the user's
+app password held as a credential owned by the user's scope. Nothing in the
+repository can hold that password today. The kernel's `Governed<Secrets>`
+(`rahi://015`) reads deployment secrets by a declared name from the
+environment or a mounted file; it has no notion of a subject, and the
+chassis has no secret store of its own. The store's key material
+(`rahi://011`) belongs to the store. An adapter that needs a per-user
+credential has nowhere to keep it, and 031 B-1 says plainly that the
+archive imports store none.
+
+The predecessor's importers kept service tokens in configuration and in
+plain rows (`openbrain://static-shared-key`), which is the failure this
+repository's constitution VII exists to prevent. This spec keeps VII's
+three prohibitions intact and says exactly why the new row is none of
+them:
+
+- **Mints no credential.** The mail provider issues the app password. This
+  repository stores what the user hands it and issues nothing.
+- **Keeps no account row.** A source credential authenticates this cell to
+  someone else's service on the user's behalf. It never authenticates
+  anyone to this cell. The only identity remains the rauthy `sub`, and the
+  credential row is owned by a scope like any memory, with no username,
+  password hash, or login of its own.
+- **Accepts no static shared key.** The credential is per subject, supplied
+  by that subject, and never presented to this cell by a client.
+
+Whether that reading of VII holds is the owner's call (D-1). This spec is
+drafted on it, and if the owner reads VII otherwise, the path is an
+amendment spec, not a quiet exception.
+
+## 2. Territory
+
+- `crates/aicortex-store/src/credential_repo.rs` (new): the
+  `source_credentials` table's repository, the sealing and opening of a
+  credential under an injected key, and the `SourceSecret` type that holds
+  an opened credential in memory.
+- `crates/aicortex-store/src/migrations.rs` (012's): one additive migration
+  creating `source_credentials`.
+- `crates/aicortex-store/src/lib.rs` (012's): the module and its public
+  items.
+- `crates/aicortex-store/src/erasure.rs` (014's): `erase_scope` deletes the
+  scope's credentials in the same transaction as the rest of the scope
+  (B-6). Additive; 014's invariant-freeze on digest keys is untouched.
+- `crates/aicortex-api/src/credentials.rs` (new) and
+  `crates/aicortex-api/src/router.rs`, `lib.rs` (020's): the write-only
+  routes of B-4.
+- `apps/aicortex/src/credential_key.rs` (new): reads the key-encryption key
+  through `Governed<Secrets>` and hands the store a sealing key.
+- `apps/aicortex/manifest.toml` (010's): one declared secret name,
+  `credential_kek`, with a comment naming this spec (041 B-2's form for a
+  widening). `apps/aicortex/src/cell.rs` (010's) constructs the facade and
+  the key at boot.
+- Tests: `crates/aicortex-store/tests/credentials.rs`,
+  `crates/aicortex-api/tests/credentials.rs`.
+
+While `draft`, the units other specs own are `references` edges, so the
+ratification gate does not freeze them for other work (045 D-18 records
+what a draft `extends` edge did to #51). The approving change turns them
+into `extends` edges, all `additive`.
+
+Not here: the mail adapter, its IMAP transport, and its egress grant. They
+consume this spec and belong to the spec that builds mail import (section
+6).
+
+## 3. Behavior
+
+- **B-1 (what a credential is).** A source credential is a tuple of
+  (scope, source id, label, sealed secret, key id, created, rotated), where
+  the source id names a registered adapter (030's registry) and the label
+  distinguishes two accounts of one source. A scope holds at most one
+  credential per (source id, label). It MUST NOT carry a username field for
+  this cell, a password hash, or any value this cell compares a presented
+  value against.
+- **B-2 (sealed at rest).** The secret MUST be sealed with AES-256-GCM
+  (`ring`, already a workspace dependency) under a data key derived from the
+  key-encryption key by HKDF-SHA256 with the key id as info. Each seal uses
+  a fresh random 96-bit nonce. The additional authenticated data binds the
+  scope id, the source id, the label, and the key id, so a sealed value
+  copied to another row, scope, or source fails to open. The plaintext MUST
+  NOT reach the store in any column, the work journal, the outbox, an
+  event, or a backup.
+- **B-3 (the key is the chassis's to hold).** The key-encryption key is a
+  deployment secret read through `Governed<Secrets>` under the declared name
+  `credential_kek`, 32 random bytes, base64. The cell MUST NOT generate,
+  persist, log, or derive it from anything in the store. When the secret is
+  absent, the cell boots, every credential route answers `503
+  credentials_unavailable`, and `preflight` reports it. A key id is the
+  first 8 bytes of SHA-256 over the key; opening under a different key id
+  answers `credential_key_mismatch`, never garbage.
+- **B-4 (write-only surface).** The owner of a scope MAY `PUT
+  /scopes/{scope}/credentials/{source}/{label}` with the secret in the body,
+  `GET /scopes/{scope}/credentials` to list (source id, label, key id,
+  created, rotated) and nothing else, and `DELETE` one. No route, response,
+  error body, or event ever contains the secret or any derivative of it. The
+  routes are person-only (a delegated agent token is refused, as 023's
+  person-only routes are) and require the scope's write scope.
+- **B-5 (opened only for a run).** The secret is opened only by the ingest
+  runner, for a run the scope's owner started, against the adapter the
+  credential names, and is handed to that adapter as a `SourceSecret` whose
+  `Debug` and `Display` print a fixed redaction, which implements no
+  `Serialize`, and which zeroes its buffer on drop. It MUST NOT be opened
+  for a dry run that makes no network call, and it MUST NOT outlive the run.
+- **B-6 (erasure is real).** Deleting a credential, and erasing its scope
+  (014 B-9), removes the row in the same transaction. A credential is never
+  a memory and is never recalled, embedded, indexed, or exported (042).
+- **B-7 (nothing enters the chain).** Each write, rotation, deletion, and
+  open is recorded as a Decision that names the scope, source id, label,
+  and key id, and MUST NOT carry the secret, its length, or a digest of it
+  (constitution XIII, 013 B-9).
+- **B-8 (rotation).** A `PUT` over an existing credential replaces it. When
+  the operator replaces the key-encryption key, the previous key MAY be
+  supplied under `credential_kek_previous`; the cell reseals every
+  credential under the new key in bounded batches and reports the count.
+  Rotation is resumable: the previous key is accepted on every boot while
+  any credential is still sealed under its key id, so a cell stopped
+  mid-rotation finishes on its next boot, and a batch already resealed is
+  not touched again. The operator withdraws the previous key once
+  preflight (AC-3) reports no credential under an old key id. Without the
+  previous key, credentials under the old key id answer
+  `credential_key_mismatch` until the user supplies them again.
+
+## 4. Functional requirements
+
+- **FR-001.** `credential_repo` takes its sealing key as an injected type,
+  so the store tests run without the kernel and without a real secret.
+- **FR-002.** A round trip seals and opens a secret; a sealed value moved to
+  another scope, source id, or label fails to open with `credential_tampered`;
+  a value sealed under another key fails with `credential_key_mismatch`.
+- **FR-003.** A test reads every column of `source_credentials`, the work
+  journal, and the event stream after a `PUT` and finds no occurrence of
+  the plaintext, and the API's response bodies for all four routes contain
+  none.
+- **FR-004.** `format!("{:?}", secret)` and `format!("{}", secret)` print the
+  redaction, and `SourceSecret` is not `Serialize` (a compile-fail test or a
+  trait-bound assertion).
+- **FR-005.** `erase_scope` over a scope with credentials leaves none, and
+  the erasure is one transaction with the rest of 014 B-9's work.
+- **FR-006.** With `credential_kek` absent, the credential routes answer
+  `503 credentials_unavailable` and the rest of the cell serves.
+- **FR-007.** A delegated agent token is refused on all credential routes,
+  and another subject's scope answers as 020's scope check answers.
+- **FR-008.** Rotation with `credential_kek_previous` reseals every row and a
+  second boot without the previous key opens them all.
+
+## 5. Acceptance criteria
+
+- **AC-1.** `cargo test -p aicortex-store --locked --test credentials`
+  passes (FR-001, FR-002, FR-003's store half, FR-005, FR-008).
+- **AC-2.** `cargo test -p aicortex-api --locked --test credentials` passes
+  (FR-003's API half, FR-006, FR-007).
+- **AC-3.** `cargo test -p aicortex --locked --test credential_preflight`
+  passes: `aicortex preflight` reports whether `credential_kek` is present
+  and how many credentials are sealed under a key id other than the
+  current one.
+
+## 6. Out of scope
+
+- The mail adapter, its IMAP client, its transport over a `Permit`, and the
+  `http.egress` grant for its host. They belong to the spec that builds
+  mail import. Because a dependency must be lower-numbered, spec 031 cannot
+  depend on this spec: mail moves out of 031 into a later spec that depends
+  on both, or 031 waits for an amendment. Which one is the owner's call
+  (D-2).
+- An operator-declared host without a rebuild. The ceiling is compiled into
+  the binary (`include_str!` in `cell.rs`), so a host an operator chooses at
+  deploy time needs either a fixed provider list in the repository manifest
+  or a manifest overlay in rahi. That is a rahi question and its own spec
+  (D-3).
+- OAuth-based mail access (XOAUTH2). That is a token this cell would refresh
+  on the user's behalf, a larger trust surface, and a later spec.
+- A general secret store for any feature. This spec serves source adapters
+  only; widening it is a new spec.
+
+## 7. Resolved decisions
+
+- **D-1 (2026-11-30; open, for the approving owner: constitution VII).**
+  Section 1 reads VII's three prohibitions as not reaching a credential for
+  an outside service that the user supplies and that authenticates nobody
+  to this cell. If the owner agrees, approval records that reading here. If
+  not, VII needs an amendment spec before this one can be approved, and the
+  mail transport falls back to an uploaded mbox or `.eml` export, which
+  needs no credential.
+- **D-2 (2026-11-30; open, for the approving owner: where mail lives).**
+  Recommended: a new spec after this one, "mail import over IMAPS", that
+  depends on 031 and this spec and takes `sources/mail.rs` from 031's
+  `establishes`. The alternative is to amend 031 to depend on a renumbered
+  credential spec, which breaks build order. Moving the claim changes 031,
+  which is a human act.
+- **D-3 (2026-11-30; open: the host).** Recommended for the first build: a
+  short list of well-known IMAPS hosts declared in the repository manifest
+  with a 041 B-2 comment each, and the operator selecting one by
+  configuration. A free host needs a rahi manifest overlay and is deferred.
+- **D-4 (2026-11-30; why AES-256-GCM under HKDF, not a new crate).**
+  `ring` is already in the tree under `deny.toml`'s single-version rule, so
+  the seal adds no dependency. Rejected: an envelope scheme with a data key
+  per row, which adds a wrapped key column and protects against nothing the
+  per-row nonce and bound AAD do not, for a table expected to hold a handful
+  of rows per scope.
+- **D-5 (2026-11-30; a draft claims no unit it does not create).** As
+  section 2 says: the seven units of 010, 012, 014, and 020 are
+  `references` edges until approval.
+- **D-6 (2026-11-30; why wave 3 at ordinal 065).** The contract's
+  ordinal ranges stop at 059, and later specs take the wave of the work
+  they serve, not of their ordinal (060 to 064 are wave 4). This spec
+  serves an intake adapter (031 B-6), so it is wave 3, the intake wave of
+  spec 002 section 5; its ordinal is only its place in build order.
+
+## Verification
+
+```verify:cli
+cargo test -p aicortex-store --locked --test credentials
+cargo test -p aicortex-api --locked --test credentials
+cargo test -p aicortex --locked --test credential_preflight
+```

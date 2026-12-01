@@ -61,8 +61,9 @@ impl Loaded {
         // An export can be hundreds of MiB (D-5): reading and parsing it
         // blocks, so it runs off the async workers when it can, and without
         // the cache's lock held, so another run is never kept waiting on it.
-        // Two runs that miss together each parse; the later store wins, and
-        // both hold the same items.
+        // Two runs that miss together each parse and keep what they parsed;
+        // the cache holds whichever stored last, and a run whose upload it
+        // no longer holds parses again on its next page.
         let load = || {
             let bytes = staging.read(&scope, &id).map_err(|_| {
                 AdapterError::Fatal("the upload is not staged for this scope".to_owned())
