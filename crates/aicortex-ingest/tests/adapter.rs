@@ -219,6 +219,39 @@ async fn an_adapter_reaches_a_host_only_through_the_kernels_facade() {
 }
 
 #[test]
+fn each_named_participant_is_its_own_actor() {
+    use aicortex_ingest::Author;
+    let source = SourceId::new("chat-export").unwrap();
+    let run = RunId::mint();
+    let item = RawItem::new("m", UnixSeconds::new(1_650_000_000), serde_json::json!({}));
+    let actor = |author: Author| {
+        let mut candidate = Candidate::new(MemoryKind::Observation, "said");
+        candidate.author = author;
+        memory_parts(
+            &scope("alice"),
+            &source,
+            &run,
+            &item,
+            &candidate,
+            TrustClass::Assertion,
+            UnixSeconds::new(1_800_000_000),
+        )
+        .unwrap()
+        .actor
+    };
+    let bob = actor(Author::Participant("Bob".into()));
+    let carol = actor(Author::Participant("Carol".into()));
+    assert_ne!(bob.id, carol.id, "two participants, two actors");
+    assert_eq!(
+        bob.id,
+        actor(Author::Participant("Bob".into())).id,
+        "stable"
+    );
+    assert_eq!(bob.label.as_deref(), Some("Bob"));
+    assert!(bob.id.as_str().starts_with(&format!("{run}/participant/")));
+}
+
+#[test]
 fn the_runner_builds_provenance_and_the_actor_from_what_it_knows() {
     // B-5: the source system is the registration's, the external id and the
     // timestamp are the item's, and the actor is the run.
@@ -280,6 +313,34 @@ fn the_digest_tells_a_changed_item_from_an_unchanged_one() {
         digest(&Candidate::new(MemoryKind::Observation, "bc").with_title("a")),
         digest(&Candidate::new(MemoryKind::Observation, "c").with_title("ab")),
     );
+}
+
+#[test]
+fn the_digest_spells_the_author_out_and_keeps_an_unnamed_item_unchanged() {
+    use aicortex_ingest::Author;
+    let by = |author: Author| {
+        let mut candidate = Candidate::new(MemoryKind::Observation, "same words");
+        candidate.author = author;
+        digest(&candidate)
+    };
+    // An item that names no author digests as it did before authors existed.
+    assert_eq!(
+        by(Author::Run),
+        digest(&Candidate::new(MemoryKind::Observation, "same words"))
+    );
+    let all = [
+        by(Author::Run),
+        by(Author::User),
+        by(Author::Assistant),
+        by(Author::Participant("Bob".into())),
+        by(Author::Participant("Bo".into())),
+        by(Author::Participant(String::new())),
+    ];
+    for (i, a) in all.iter().enumerate() {
+        for b in all.iter().skip(i + 1) {
+            assert_ne!(a, b);
+        }
+    }
 }
 
 #[test]

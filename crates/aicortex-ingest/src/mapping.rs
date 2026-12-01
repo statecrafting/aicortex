@@ -10,14 +10,14 @@
 use aicortex_gate::Origin;
 use aicortex_store::ScopeId;
 use aicortex_types::{
-    Actor, ActorId, Importance, MemoryBody, MemoryId, MemoryParts, Provenance, Scope, SourceRef,
-    TrustClass,
+    Actor, ActorId, AgentOrigin, Importance, MemoryBody, MemoryId, MemoryParts, Provenance, Scope,
+    SourceRef, TrustClass,
 };
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{EnvReader, Error, UnixSeconds};
 use serde::Deserialize;
 
-use crate::adapter::{Candidate, RawItem, SourceId, SourceKind};
+use crate::adapter::{Author, Candidate, RawItem, SourceId, SourceKind};
 use crate::cursor::seconds;
 
 /// A run's identifier: `run-` and a v7 UUID.
@@ -140,6 +140,30 @@ pub fn digest(candidate: &Candidate) -> String {
         hasher.update(&(part.len() as u64).to_be_bytes());
         hasher.update(part.as_bytes());
     }
+    // Who said it and where it sits are part of what was mapped (031), and an
+    // item that names neither digests exactly as it did before they existed.
+    // The author is spelled out label by label, never through `Debug`, so a
+    // renamed variant cannot change a stored digest.
+    let author = match &candidate.author {
+        Author::Run => None,
+        Author::User => Some(("user", "")),
+        Author::Assistant => Some(("assistant", "")),
+        Author::Participant(name) => Some(("participant", name.as_str())),
+    };
+    if let Some((label, name)) = author {
+        hasher.update(b"author:");
+        for part in [label, name] {
+            hasher.update(&(part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
+    }
+    if let Some(reference) = &candidate.conversation {
+        let id = reference.id.to_string();
+        hasher.update(b"turn:");
+        hasher.update(&(id.len() as u64).to_be_bytes());
+        hasher.update(id.as_bytes());
+        hasher.update(&u64::from(reference.turn).to_be_bytes());
+    }
     hasher.finalize().to_hex().to_string()
 }
 
@@ -172,12 +196,62 @@ pub fn memory_parts(
         scope: scope.clone(),
         kind: candidate.kind,
         body,
-        actor: Actor::import(ActorId::new(run.as_str()).map_err(invalid)?)
-            .labelled(source.as_str()),
-        provenance: Provenance::captured(origin, item.timestamp, now),
+        actor: actor_of(run, source, &candidate.author)?,
+        provenance: {
+            let provenance = Provenance::captured(origin, item.timestamp, now);
+            match &candidate.conversation {
+                Some(reference) => provenance.in_conversation(reference.clone()),
+                None => provenance,
+            }
+        },
         trust,
         importance: Importance::at(now).map_err(invalid)?,
         created: now,
+    })
+}
+
+/// The actor of a record: the run's, or, for a turn an assistant said, an
+/// agent (031 B-4, B-10). Built here from the run and the source, so a source
+/// names who spoke and cannot forge who it is.
+fn actor_of(run: &RunId, source: &SourceId, author: &Author) -> Result<Actor, Error> {
+    let invalid = |error: aicortex_types::TypeError| Error::Validation(error.to_string());
+    let id = |suffix: &str| {
+        let id = if suffix.is_empty() {
+            run.to_string()
+        } else {
+            format!("{run}/{suffix}")
+        };
+        ActorId::new(id).map_err(invalid)
+    };
+    Ok(match author {
+        Author::Run => Actor::import(id("")?).labelled(source.as_str()),
+        Author::User => Actor::import(id("user")?).labelled("user"),
+        Author::Assistant => Actor::agent(
+            id("assistant")?,
+            AgentOrigin {
+                client: Some(source.to_string()),
+                model: None,
+            },
+        )
+        .labelled("assistant"),
+        Author::Participant(name) => {
+            let label: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+            let label = label.trim();
+            // A name of nothing but control characters or blanks still names
+            // a participant, never an empty label.
+            let label = if label.is_empty() {
+                "participant"
+            } else {
+                label
+            };
+            // Each participant is its own actor: the id carries a digest of
+            // the name as the source gave it, so two people in one export
+            // never share an actor, and the id stays a valid key whatever
+            // the name holds.
+            let who = blake3::hash(name.as_bytes()).to_hex();
+            let who = who.get(..16).unwrap_or_default();
+            Actor::import(id(&format!("participant/{who}"))?).labelled(label)
+        }
     })
 }
 
@@ -268,5 +342,23 @@ impl ItemRepo {
                 Value::Integer(seconds(at)),
             ],
         ));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_participant_named_only_by_control_characters_keeps_a_label() {
+        let run = RunId::mint();
+        let source = SourceId::new("chat_export").expect("source id");
+        let blank =
+            actor_of(&run, &source, &Author::Participant("\u{7}\n\t ".into())).expect("actor");
+        assert_eq!(blank.label.as_deref(), Some("participant"));
+        let named =
+            actor_of(&run, &source, &Author::Participant("Ada\u{7}".into())).expect("actor");
+        assert_eq!(named.label.as_deref(), Some("Ada"));
     }
 }
