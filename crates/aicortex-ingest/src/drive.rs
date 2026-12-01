@@ -263,6 +263,13 @@ impl Runner {
     }
 }
 
+/// How many gone items one reconciliation step expires. The store refuses
+/// a batch above its bound, so the chunk is checked against it when this
+/// compiles rather than when a large vault first shrinks.
+const RECONCILE_CHUNK: usize = 100;
+
+const _: () = assert!(RECONCILE_CHUNK <= aicortex_store::MAX_EXPIRY_BATCH as usize);
+
 impl Drive<'_> {
     const fn dry(&self) -> bool {
         self.started.request.dry_run
@@ -946,7 +953,7 @@ impl Drive<'_> {
             .into_iter()
             .filter(|row| !reconciliation.keep.contains(&row.external_id))
             .collect();
-        for chunk in gone.chunks(100) {
+        for chunk in gone.chunks(RECONCILE_CHUNK) {
             let ids = chunk
                 .iter()
                 .map(|row| {
