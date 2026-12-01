@@ -219,6 +219,21 @@ async fn an_adapter_reaches_a_host_only_through_the_kernels_facade() {
 }
 
 #[test]
+fn the_digest_keeps_a_derivation_s_fields_apart() {
+    use aicortex_types::ExtractorVersion;
+    let of = |from: &str, name: &str, version: &str| {
+        digest(
+            &Candidate::new(MemoryKind::Decision, "same words")
+                .derived_from_item(from, ExtractorVersion::new(name, version).unwrap()),
+        )
+    };
+    assert_eq!(of("m", "rules", "1"), of("m", "rules", "1"));
+    assert_ne!(of("a:b", "c", "1"), of("a", "b:c", "1"));
+    assert_ne!(of("a@b", "c", "1"), of("a", "b@c", "1"));
+    assert_ne!(of("m", "rules", "1"), of("m", "rules", "2"));
+}
+
+#[test]
 fn a_derivative_never_loses_its_parent_on_the_way_to_a_record() {
     use aicortex_ingest::mapping::memory_parts_from;
     use aicortex_types::{ExtractorVersion, MemoryId};

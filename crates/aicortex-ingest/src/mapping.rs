@@ -165,7 +165,16 @@ pub fn digest(candidate: &Candidate) -> String {
         hasher.update(&u64::from(reference.turn).to_be_bytes());
     }
     if let Some(derivation) = &candidate.derived {
-        hasher.update(format!("from:{}:{}", derivation.from_item, derivation.extractor).as_bytes());
+        hasher.update(b"from:");
+        let extractor = &derivation.extractor;
+        for part in [
+            derivation.from_item.as_str(),
+            extractor.name.as_str(),
+            extractor.version.as_str(),
+        ] {
+            hasher.update(&(part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
     }
     hasher.finalize().to_hex().to_string()
 }
