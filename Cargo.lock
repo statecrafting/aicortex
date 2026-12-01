@@ -333,6 +333,7 @@ dependencies = [
  "aicortex-api",
  "aicortex-embed",
  "aicortex-gate",
+ "aicortex-graph",
  "aicortex-store",
  "aicortex-types",
  "axum",
