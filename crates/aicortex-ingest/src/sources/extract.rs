@@ -213,8 +213,8 @@ impl RuleSet {
     }
 }
 
-/// Lowercase, one apostrophe, single spaces, no edge punctuation.
-/// Lower case, typographic apostrophes folded, whitespace collapsed.
+/// Lower case, typographic apostrophes folded to `'`, whitespace collapsed
+/// to single spaces. Punctuation is kept.
 fn fold(text: &str) -> String {
     let folded: String = text
         .chars()
