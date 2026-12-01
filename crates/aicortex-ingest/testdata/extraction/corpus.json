@@ -55,6 +55,14 @@
     ]
   },
   {
+    "name": "a fence closes only on its own marker",
+    "speaker": "user",
+    "message": "```\n~~~\nWe decided to hide this sentence inside code.\n```\nWe decided to keep the config in the repository.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "We decided to keep the config in the repository." }
+    ]
+  },
+  {
     "name": "an unclosed fence discards the rest",
     "speaker": "user",
     "message": "```\nwe decided to hide this sentence inside code",

@@ -251,17 +251,13 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
 /// end of the message).
 fn strip_code(message: &str) -> String {
     let mut out = String::new();
-    let mut fenced = false;
+    let mut fence = super::Fence::default();
     for line in message.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fenced = !fenced;
+        if fence.at(line) || fence.open() {
             continue;
         }
-        if !fenced {
-            out.push_str(line);
-            out.push('\n');
-        }
+        out.push_str(line);
+        out.push('\n');
     }
     out
 }

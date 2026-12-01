@@ -82,6 +82,42 @@ impl Loaded {
     }
 }
 
+/// Whether the lines of a note or a message are inside a fenced code block. A fence opens on
+/// a line starting with three or more backticks or tildes and closes on a
+/// line starting with at least as many of the same character, so a `~~~`
+/// inside a backtick block (or the reverse) does not close it.
+#[derive(Default)]
+pub(crate) struct Fence(Option<(u8, usize)>);
+
+impl Fence {
+    /// Feed `line`; whether it was a fence line (opening or closing).
+    pub(crate) fn at(&mut self, line: &str) -> bool {
+        let line = line.trim_start();
+        let Some(mark) = line.bytes().next().filter(|b| matches!(b, b'`' | b'~')) else {
+            return false;
+        };
+        let run = line.bytes().take_while(|b| *b == mark).count();
+        if run < 3 {
+            return false;
+        }
+        match self.0 {
+            None => {
+                self.0 = Some((mark, run));
+                true
+            }
+            Some((open, len)) if open == mark && run >= len => {
+                self.0 = None;
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
+    pub(crate) const fn open(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 /// A source-supplied id made safe to extend: `%` and `#` are percent
 /// escaped, so the id never holds a `#`, and a suffix an adapter appends
 /// after one (`#x<n>`, `#h<key>`, `#p<n>`) names a derivative or a child
