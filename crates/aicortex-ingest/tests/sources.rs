@@ -383,6 +383,14 @@ fn b3_a_rule_set_is_validated_as_data() {
             good.replace(r#""starts":["x"]"#, r#""starts":[]"#),
             "no phrase",
         ),
+        (
+            good.replace(r#""starts":["x"]"#, r#""starts":["  ...  "]"#),
+            "a phrase with no words",
+        ),
+        (
+            good.replace(r#""pleasantries":[]"#, r#""pleasantries":["!!"]"#),
+            "a pleasantry with no words",
+        ),
         (good.replace("\"version\":\"1\",", ""), "a missing field"),
         (
             good.replace("\"max_chars\":10,", "\"max_chars\":10,\"extra\":1,"),

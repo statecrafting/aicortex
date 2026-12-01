@@ -143,12 +143,14 @@ impl RuleSet {
             if rule.starts.is_empty() && rule.contains.is_empty() {
                 return Err(format!("the rule {} has no phrase", rule.id));
             }
+            let starts = phrases(&rule.starts, &rule.id)?;
+            let contains = phrases(&rule.contains, &rule.id)?;
             rules.push(Rule {
                 id: rule.id,
                 kind,
                 authors,
-                starts: rule.starts.iter().map(|p| normal(p)).collect(),
-                contains: rule.contains.iter().map(|p| normal(p)).collect(),
+                starts,
+                contains,
             });
         }
         Ok(Self {
@@ -156,8 +158,8 @@ impl RuleSet {
             min_words: data.min_words,
             max_chars: data.max_chars,
             max_per_message: data.max_per_message,
-            pleasantries: data.pleasantries.iter().map(|p| normal(p)).collect(),
-            restatements: data.restatements.iter().map(|p| normal(p)).collect(),
+            pleasantries: phrases(&data.pleasantries, "pleasantries")?,
+            restatements: phrases(&data.restatements, "restatements")?,
             rules,
         })
     }
@@ -245,6 +247,21 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
         let after = text.get(at + phrase.len()..).and_then(|t| t.chars().next());
         before.is_none_or(|c| !is_word(c)) && after.is_none_or(|c| !is_word(c))
     })
+}
+
+/// Phrases in their normal form. A phrase that normalizes to nothing would
+/// match every sentence, so a rule set holding one is refused.
+fn phrases(list: &[String], owner: &str) -> Result<Vec<String>, String> {
+    list.iter()
+        .map(|phrase| {
+            let normal = normal(phrase);
+            if normal.is_empty() {
+                Err(format!("{owner} holds a phrase with no words: {phrase:?}"))
+            } else {
+                Ok(normal)
+            }
+        })
+        .collect()
 }
 
 /// The message without its fenced code blocks (an unclosed fence runs to the

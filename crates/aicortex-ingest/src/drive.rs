@@ -938,6 +938,8 @@ impl Drive<'_> {
                 "a reconciliation names a non-empty prefix".to_owned(),
             ));
         }
+        let prefix_len = i64::try_from(reconciliation.prefix.chars().count())
+            .map_err(|_| Error::Validation("a reconciliation prefix is too long".to_owned()))?;
         let store = &self.runtime.store;
         let source = &self.started.request.source;
         let held: Vec<HeldRow> = store
@@ -949,9 +951,7 @@ impl Drive<'_> {
                 vec![
                     Value::from(&self.scope_id),
                     Value::from(source.as_str()),
-                    Value::Integer(
-                        i64::try_from(reconciliation.prefix.chars().count()).unwrap_or(i64::MAX),
-                    ),
+                    Value::Integer(prefix_len),
                     Value::from(reconciliation.prefix.as_str()),
                 ],
             )
