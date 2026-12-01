@@ -600,6 +600,19 @@ consumes this repository as a registered target.
   the policy-isolation split), and names the highest-risk surfaces. It adds
   no rule and changes no gate.
 
+- **D-23 (2026-11-30, the cargo-deny action pin).** Both workflow sites pin
+  `EmbarkStudios/cargo-deny-action` back to 2.1.1
+  (`3c6349835b2b7b196a839186cb8b78e02f7b5f25`). The dependabot bump to 2.1.3
+  (#135) fails before checking anything: its container does not install the
+  toolchain `rust-toolchain.toml` pins (`override toolchain
+  '1.96.0-x86_64-unknown-linux-musl' is not installed`). A later release
+  that installs the pinned toolchain may replace it. The pin lands in its
+  own pull request, after the supply-chain policy change it accompanied
+  (#166: the RUSTSEC-2026-0620 ignore for curve25519-dalek 4.1.3 and the
+  5.1.0 lock, recorded in 010 D-17), because the policy-isolation guard
+  (044 section 3.3) keeps `deny.toml` and `Cargo.lock` apart from workflow
+  changes. It changes no gate.
+
 ## Verification
 
 ```verify:cli
