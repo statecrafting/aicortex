@@ -216,12 +216,15 @@ impl RuleSet {
 /// Lower case, typographic apostrophes folded to `'`, whitespace collapsed
 /// to single spaces. Punctuation is kept.
 fn fold(text: &str) -> String {
+    // Every code point of a lower case form is kept: some characters lower
+    // to more than one (U+0130 to `i` and a combining dot).
     let folded: String = text
         .chars()
         .map(|c| match c {
             '\u{2019}' | '\u{2018}' => '\'',
-            other => other.to_lowercase().next().unwrap_or(other),
+            other => other,
         })
+        .flat_map(char::to_lowercase)
         .collect();
     folded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -321,5 +324,17 @@ fn push(out: &mut Vec<String>, sentence: &str) {
     let sentence = sentence.trim();
     if !sentence.is_empty() {
         out.push(sentence.to_owned());
+    }
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::fold;
+
+    #[test]
+    fn folding_keeps_every_code_point_of_a_lower_case_form() {
+        assert_eq!(fold("\u{130}STANBUL"), "i\u{307}stanbul");
+        assert_eq!(fold("We\u{2019}re  GOING"), "we're going");
+        assert_eq!(fold("Decision:"), "decision:");
     }
 }
