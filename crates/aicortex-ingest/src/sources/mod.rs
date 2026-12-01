@@ -206,13 +206,22 @@ pub(crate) fn page_of(
 /// dropped) or an RFC 3339 string. `None` for anything else.
 pub(crate) fn time_of(value: &Value) -> Option<u64> {
     match value {
-        Value::Number(number) => number
-            .as_u64()
-            .or_else(|| number.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)),
+        Value::Number(number) => number.as_u64().filter(|at| *at <= MAX_SECONDS).or_else(|| {
+            // Checked before the cast, so a huge or non-finite float is
+            // refused rather than saturated to a time no export means.
+            number
+                .as_f64()
+                .filter(|f| f.is_finite() && *f >= 0.0 && *f <= MAX_SECONDS as f64)
+                .map(|f| f as u64)
+        }),
         Value::String(text) => parse_rfc3339(text),
         _ => None,
     }
 }
+
+/// The latest time a source may state: 9999-12-31T23:59:59Z, the last an
+/// RFC 3339 date can write, so a number and a string share one range.
+const MAX_SECONDS: u64 = 253_402_300_799;
 
 /// `YYYY-MM-DDTHH:MM:SS[.f](Z|+hh:mm|-hh:mm)` as Unix seconds, or `None`.
 pub(crate) fn parse_rfc3339(text: &str) -> Option<u64> {
@@ -332,7 +341,19 @@ pub fn derived_conversation_id(parser: &str, created: UnixSeconds, first_text: &
 
 #[cfg(test)]
 mod tests {
-    use super::parse_rfc3339;
+    use super::{MAX_SECONDS, parse_rfc3339, time_of};
+    use serde_json::json;
+
+    #[test]
+    fn a_numeric_time_outside_the_writable_range_is_refused() {
+        assert_eq!(time_of(&json!(1_700_000_000)), Some(1_700_000_000));
+        assert_eq!(time_of(&json!(1_700_000_000.5)), Some(1_700_000_000));
+        assert_eq!(time_of(&json!(MAX_SECONDS)), Some(MAX_SECONDS));
+        assert_eq!(time_of(&json!(MAX_SECONDS + 1)), None);
+        assert_eq!(time_of(&json!(1e30)), None);
+        assert_eq!(time_of(&json!(-1.0)), None);
+        assert_eq!(parse_rfc3339("9999-12-31T23:59:59Z"), Some(MAX_SECONDS));
+    }
 
     #[test]
     fn an_impossible_calendar_date_is_refused_rather_than_shifted() {
