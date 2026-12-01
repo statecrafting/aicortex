@@ -827,3 +827,62 @@ fn b5_a_tilde_fence_hides_links_and_headings_as_a_backtick_fence_does() {
         "{extraction:?}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_source_id_shaped_like_a_derivative_never_collides_with_one() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let export = serde_json::to_vec(&json!({
+        "conversations": [{
+            "uuid": "c1",
+            "created_at": "2024-03-01T09:00:00Z",
+            "messages": [
+                { "id": "m1", "sender": "human", "text": "We decided to ship the importer behind a dry run first." },
+                { "id": "m1#x1", "sender": "human", "text": "A different message entirely." }
+            ]
+        }]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &export).expect("it stages");
+    let report = rig.run_extracting(&alice, &upload, false, true).await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts.updated, 0,
+        "nothing replaced another: {report:?}"
+    );
+    assert_eq!(
+        report.counts.admitted, 3,
+        "two messages and a derivative: {report:?}"
+    );
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_saved_item_id_shaped_like_a_highlight_never_collides_with_one() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let saved = serde_json::to_vec(&json!({
+        "items": [
+            {
+                "id": "r",
+                "url": "https://example.test/r",
+                "title": "R",
+                "highlights": [{ "id": "1", "text": "A quote." }]
+            },
+            { "id": "r#h1", "url": "https://example.test/other", "title": "Other" }
+        ]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &saved).expect("it stages");
+    let mut request = request(&alice, readlater::SOURCE);
+    request.options = json!({ "upload": upload.as_str() });
+    let report = rig
+        .runner
+        .run(&rig.node.runtime(), request)
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(report.counts.admitted, 3, "{report:?}");
+    assert_eq!(report.counts.updated, 0, "{report:?}");
+    rig.node.shutdown().await;
+}

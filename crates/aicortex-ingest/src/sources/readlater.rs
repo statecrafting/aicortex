@@ -162,8 +162,8 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
     for (index, raw) in list.iter().enumerate() {
         let url = string(raw.get("url"));
         let title = string(raw.get("title"));
-        let id = string(raw.get("id")).or_else(|| url.clone());
-        let (Some(id), true) = (id, url.is_some() || title.is_some()) else {
+        let shown = string(raw.get("id")).or_else(|| url.clone());
+        let (Some(shown), true) = (shown, url.is_some() || title.is_some()) else {
             items.push(RawItem::new(
                 format!("refused:{index}"),
                 UnixSeconds::new(0),
@@ -171,12 +171,13 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
             ));
             continue;
         };
+        let id = super::item_id(&shown);
         let at = raw
             .get("saved_at")
             .or_else(|| raw.get("created_at"))
             .and_then(time_of)
             .unwrap_or(0);
-        let mut text = title.clone().unwrap_or_else(|| id.clone());
+        let mut text = title.clone().unwrap_or_else(|| shown.clone());
         if let Some(url) = &url {
             text.push('\n');
             text.push_str(url);

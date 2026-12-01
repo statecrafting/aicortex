@@ -212,11 +212,13 @@ fn items_of(bytes: &[u8], extract: bool) -> AdapterResult<Vec<RawItem>> {
         let mut last = conversation.created.or(first_at).unwrap_or(0);
         for (position, message) in conversation.messages.iter().enumerate() {
             let turn = position + 1;
-            let external = message
-                .id
-                .clone()
-                .filter(|id| !id.is_empty())
-                .unwrap_or_else(|| format!("{id}/{turn}"));
+            let external = super::item_id(
+                &message
+                    .id
+                    .clone()
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or_else(|| format!("{id}/{turn}")),
+            );
             last = message.at.unwrap_or(last);
             let derivatives = match &message.text {
                 Some(text) if extract && external.len() <= MAX_PARENT_ID_BYTES => {
