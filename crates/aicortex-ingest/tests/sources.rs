@@ -895,3 +895,31 @@ async fn b6_a_saved_item_id_shaped_like_a_highlight_never_collides_with_one() {
     assert_eq!(report.counts.updated, 0, "{report:?}");
     rig.node.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d8_a_note_path_with_a_hash_imports_and_survives_its_own_rerun() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let bundle = serde_json::to_vec(&json!({
+        "vault": "notes",
+        "files": [
+            { "path": "C#/Notes 100%.md", "content": "# C sharp\\nA note about the language." },
+            { "path": "Plain.md", "content": "# Plain\\nA plain note." }
+        ]
+    }))
+    .unwrap();
+    for _ in 0..2 {
+        let upload = rig.staging.put(&alice, &bundle).expect("it stages");
+        let mut request = request(&alice, vault::SOURCE);
+        request.options = json!({ "upload": upload.as_str() });
+        let report = rig
+            .runner
+            .run(&rig.node.runtime(), request)
+            .await
+            .expect("the run starts");
+        assert_eq!(report.state, RunState::Completed, "{report:?}");
+    }
+    assert_eq!(rig.node.bodies(&alice, "active").await.len(), 2);
+    assert!(rig.node.bodies(&alice, "expired").await.is_empty());
+    rig.node.shutdown().await;
+}

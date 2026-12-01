@@ -28,6 +28,10 @@ pub const SOURCE: &str = "read-later";
 /// The extractor a highlight is recorded as derived by.
 pub const HIGHLIGHT_EXTRACTOR: &str = "read-later-highlight";
 
+/// The most saved items of one export read; a longer export is cut and its
+/// remainder is not imported, as the vault and chat export cut theirs.
+const MAX_ITEMS: usize = 50_000;
+
 /// The most highlights of one saved item read.
 const MAX_HIGHLIGHTS: usize = 1_000;
 
@@ -166,7 +170,7 @@ fn items_of(bytes: &[u8]) -> AdapterResult<Vec<RawItem>> {
         }
     };
     let mut items = Vec::new();
-    for (index, raw) in list.iter().enumerate() {
+    for (index, raw) in list.iter().take(MAX_ITEMS).enumerate() {
         let url = string(raw.get("url"));
         let title = string(raw.get("title"));
         let shown = string(raw.get("id")).or_else(|| url.clone());

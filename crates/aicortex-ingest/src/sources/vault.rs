@@ -260,7 +260,9 @@ fn note(vault: &str, file: &File) -> RawItem {
         .and_then(Front::first)
         .map(str::to_owned);
     RawItem::new(
-        format!("{vault}:{}", file.path),
+        // The path escapes `%` and `#` as every source id does
+        // (`item_id`), so no note's id holds a bare `#`.
+        format!("{vault}:{}", super::item_id(&file.path)),
         UnixSeconds::new(at),
         json!({
             "vault": vault,
