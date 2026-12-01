@@ -332,14 +332,6 @@ with no export, which are added as new parsers behind B-2's detection.
   carry the message's author (an assistant's remain `Assertion` by an `Agent`)
   and no conversation reference.
 
-- **D-10 (2026-12-01, build, escaped source ids).** A source-supplied id
-  escapes `%` as `%25` and `#` as `%23` before it becomes an external id
-  (`sources::item_id`), so the suffix an adapter appends after a `#` names a
-  derivative or a child that no item of the source can also name. Part 1
-  (#163) stored chat message ids unescaped; the change reaches only an id
-  holding `%` or `#`, and no release carried part 1, so no store holds the
-  unescaped form and 030 B-4's idempotency is not broken for anyone.
-
 - **D-9 (2026-11-30, dependency edge, landed ahead of the build under policy
   isolation).** `aicortex-ingest` takes `ring` as a normal dependency (it was
   a dev-dependency), for the SHA-256 conversation ids of B-9, and takes
@@ -349,6 +341,13 @@ with no export, which are added as new parsers behind B-2's detection.
   layering puts intake above understanding). This change carries only the
   manifest and the lockfile, ahead of the code that uses them (spec 044
   section 3.3). No requirement changes.
+- **D-10 (2026-12-01, build, escaped source ids).** A source-supplied id
+  escapes `%` as `%25` and `#` as `%23` before it becomes an external id
+  (`sources::item_id`), so the suffix an adapter appends after a `#` names a
+  derivative or a child that no item of the source can also name. Part 1
+  (#163) stored chat message ids unescaped; the change reaches only an id
+  holding `%` or `#`, and no release carried part 1, so no store holds the
+  unescaped form and 030 B-4's idempotency is not broken for anyone.
 
 ## Status
 
