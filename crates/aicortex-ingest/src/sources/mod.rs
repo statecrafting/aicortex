@@ -82,9 +82,6 @@ impl Loaded {
     }
 }
 
-/// Run `work`, which blocks, without stalling the async worker that called
-/// it: on a multi-threaded runtime the worker hands its other tasks off for
-/// the duration. Elsewhere (no runtime, or a current-thread one, where that
 /// A source-supplied id made safe to extend: `%` and `#` are percent
 /// escaped, so the id never holds a `#`, and a suffix an adapter appends
 /// after one (`#x<n>`, `#h<key>`, `#p<n>`) names a derivative or a child
@@ -101,6 +98,9 @@ pub(crate) fn item_id(raw: &str) -> String {
     id
 }
 
+/// Run `work`, which blocks, without stalling the async worker that called
+/// it: on a multi-threaded runtime the worker hands its other tasks off for
+/// the duration. Elsewhere (no runtime, or a current-thread one, where that
 /// hand-off is not available) it simply runs.
 pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
     use tokio::runtime::{Handle, RuntimeFlavor};
