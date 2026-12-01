@@ -108,7 +108,13 @@ impl SourceAdapter for Vault {
         let prefix = format!("{vault}:");
         Some(Reconciliation {
             prefix,
-            keep: items.iter().map(|item| item.external_id.clone()).collect(),
+            // Only notes: a refusal marker was never stored, so it has no
+            // place among the ids the source still lists.
+            keep: items
+                .iter()
+                .filter(|item| item.payload.get("refused").is_none())
+                .map(|item| item.external_id.clone())
+                .collect(),
         })
     }
 

@@ -979,13 +979,17 @@ impl Drive<'_> {
                 .await?;
             let mut txn = TxnBuilder::new();
             for row in chunk {
+                // Only the mapping this pass read: a run that mapped the
+                // item to a new memory since keeps its row.
                 txn.push(Statement::with_params(
                     "DELETE FROM ingest_item
-                     WHERE scope_id = ?1 AND source_id = ?2 AND external_id = ?3",
+                     WHERE scope_id = ?1 AND source_id = ?2 AND external_id = ?3
+                       AND memory_id = ?4",
                     vec![
                         Value::from(&self.scope_id),
                         Value::from(source.as_str()),
                         Value::from(row.external_id.as_str()),
+                        Value::from(row.memory_id.as_str()),
                     ],
                 ));
             }
