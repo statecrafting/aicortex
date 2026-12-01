@@ -63,6 +63,14 @@
     ]
   },
   {
+    "name": "a label phrase matches the label, not the word",
+    "speaker": "user",
+    "message": "Decision makers met in the harbour office yesterday.\nDecision: we ship the importer next week.",
+    "expect": [
+      { "rule": "decision", "kind": "decision", "text": "Decision: we ship the importer next week." }
+    ]
+  },
+  {
     "name": "an unclosed fence discards the rest",
     "speaker": "user",
     "message": "```\nwe decided to hide this sentence inside code",

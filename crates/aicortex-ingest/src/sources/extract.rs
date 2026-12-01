@@ -214,7 +214,8 @@ impl RuleSet {
 }
 
 /// Lowercase, one apostrophe, single spaces, no edge punctuation.
-fn normal(text: &str) -> String {
+/// Lower case, typographic apostrophes folded, whitespace collapsed.
+fn fold(text: &str) -> String {
     let folded: String = text
         .chars()
         .map(|c| match c {
@@ -222,10 +223,13 @@ fn normal(text: &str) -> String {
             other => other.to_lowercase().next().unwrap_or(other),
         })
         .collect();
-    folded
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A sentence in its normal form: folded, without leading or trailing
+/// punctuation.
+fn normal(text: &str) -> String {
+    fold(text)
         .trim_matches(|c: char| !c.is_alphanumeric())
         .to_owned()
 }
@@ -249,13 +253,15 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
     })
 }
 
-/// Phrases in their normal form. A phrase that normalizes to nothing would
+/// Phrases folded as sentences are, keeping their own punctuation, so
+/// `decision:` matches only a sentence that starts with that label, never
+/// one that starts with the word. A phrase with no letter or digit would
 /// match every sentence, so a rule set holding one is refused.
 fn phrases(list: &[String], owner: &str) -> Result<Vec<String>, String> {
     list.iter()
         .map(|phrase| {
-            let normal = normal(phrase);
-            if normal.is_empty() {
+            let normal = fold(phrase);
+            if !normal.chars().any(char::is_alphanumeric) {
                 Err(format!("{owner} holds a phrase with no words: {phrase:?}"))
             } else {
                 Ok(normal)
