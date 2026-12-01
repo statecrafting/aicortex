@@ -187,14 +187,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "031-imports": "0c014dc5c6ebb3eb8328529e4f3c257aaa3d0e08192ca46254b2fe35508dce8c",
+      "031-imports": "e954947e647b40a19443c34b8ddb2f105b5c944a8cf7834bc73c629766036e60",
       "1-purpose": "e91161e052a1a58fcf3cd30631d8a5571f48665ee7f4b3a3e0bb25185931c7be",
       "2-territory": "0ff401582b9ba98be62682493b187ff2f36228a65d00eb771070a8ed39a5f4da",
       "3-behavior": "623d79f9b88c2032441ece69a487c6987859b7f8c40c6b2e62fe76a69b25bfb3",
       "4-functional-requirements": "a0bf6064138822780d99dac7a32482d2327d500ce6f8f1e94ae03c22a3dbae44",
       "5-acceptance-criteria": "f58c807f92702f226aacd3e4c8eac42c5f8754df180292315d9cd78fe3c316fd",
       "6-out-of-scope": "1c0c1eb27f6db6ff7f3dc86714f9bdc8612725a7ea93c54a2e5d0a5e6ca72699",
-      "7-resolved-decisions": "e1ed6c944cc429c3e5ce20abfefcabe884b0a958e29b57fb798eac3633d9914c",
+      "7-resolved-decisions": "74466b1ba5c1bd004e12231aa7a703ac22b367a44e29137bc95aa2ea3c7e6236",
       "conversations-as-messages-amended-2026-10-30-d-2": "7ceaf5795a5fc123b8722eb914369e377634857b38169aedfabe677e859b06fb",
       "status": "1708cfee321fc2d3c51acca49565ebe623c0bc7fc1e5cf558a3c59918db10ced",
       "verification": "350469a6a7ebd41a03803dde9d7e0b3da2d7f1ee7ad0bb7cd27befafbf422193"
@@ -217,6 +217,6 @@
     "summary": "A memory system is worth little on day one and a great deal once it knows what you already said. This spec brings a user's existing history in: chat exports from the major assistants, a note vault on disk, a read-later archive, and mail, each as an adapter over the framework. A conversation is stored as one memory per message, linked by a shared conversation id and a turn number in provenance, so each turn keeps its own author and trust class and can be redacted or forgotten alone. The interesting work is not fetching, it is extracting from those turns the memories worth keeping, and doing it without sending the archive anywhere.\n",
     "title": "Bringing a history in: chat exports, note vaults, and read-later archives"
   },
-  "shardHash": "4a99ae650fe2a68c3398a782e8ba7bbfdb84d1b088c58c339ee7d24391cedaa4",
+  "shardHash": "6e78c65e1d3df77315c35fafa948b22d4a58d32c39d5ae1ae0167d955d640eb9",
   "specVersion": "1.11.0"
 }
