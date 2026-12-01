@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use aicortex_ingest::sources::chat_export::SOURCE;
+use aicortex_ingest::sources::extract::{RuleSet, Speaker};
 use aicortex_ingest::upload::{Staging, UploadId};
 use aicortex_ingest::{IngestPolicy, Registry, RunCounts, RunReport, RunState, Runner};
 use aicortex_store::provenance_repo::{ProvenanceRepo, TurnRange};
@@ -58,9 +59,21 @@ impl Rig {
         self.staging.put(scope, &fixture(file)).expect("it stages")
     }
 
+    /// A run of the messages alone: the part 1 tests pin message counts, and
+    /// the extraction of B-3 has its own tests below.
     async fn run(&self, scope: &Scope, upload: &UploadId, dry: bool) -> RunReport {
+        self.run_extracting(scope, upload, dry, false).await
+    }
+
+    async fn run_extracting(
+        &self,
+        scope: &Scope,
+        upload: &UploadId,
+        dry: bool,
+        extract: bool,
+    ) -> RunReport {
         let mut request = request(scope, SOURCE);
-        request.options = json!({ "upload": upload.as_str() });
+        request.options = json!({ "upload": upload.as_str(), "extract": extract });
         request.dry_run = dry;
         self.runner
             .run(&self.node.runtime(), request)
@@ -317,6 +330,162 @@ async fn fr004_the_import_adapters_declare_no_host() {
     rig.node.shutdown().await;
 }
 
+#[derive(serde::Deserialize)]
+struct Case {
+    name: String,
+    speaker: String,
+    message: String,
+    expect: Vec<Expected>,
+}
+
+#[derive(serde::Deserialize)]
+struct Expected {
+    rule: String,
+    kind: String,
+    text: String,
+}
+
+#[test]
+fn b3_the_rule_set_yields_what_the_committed_corpus_records() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/extraction/corpus.json");
+    let cases: Vec<Case> =
+        serde_json::from_slice(&std::fs::read(path).expect("the corpus")).expect("it parses");
+    assert!(cases.len() >= 10, "the corpus covers every rule");
+    for case in cases {
+        let got: Vec<_> = RuleSet::builtin()
+            .extract(Speaker::of(&case.speaker), &case.message)
+            .into_iter()
+            .map(|e| (e.rule, e.kind.label().to_owned(), e.text))
+            .collect();
+        let want: Vec<_> = case
+            .expect
+            .into_iter()
+            .map(|e| (e.rule, e.kind, e.text))
+            .collect();
+        assert_eq!(got, want, "{}", case.name);
+        let again = RuleSet::builtin().extract(Speaker::of(&case.speaker), &case.message);
+        assert_eq!(again.len(), want.len(), "{}: deterministic", case.name);
+    }
+}
+
+#[test]
+fn b3_a_rule_set_is_validated_as_data() {
+    let good = r#"{"version":"1","min_words":1,"max_chars":10,"max_per_message":1,
+        "pleasantries":[],"restatements":[],
+        "rules":[{"id":"a","kind":"fact","authors":["user"],"starts":["x"]}]}"#;
+    assert!(RuleSet::parse(good).is_ok());
+    for (bad, why) in [
+        (good.replace("fact", "rumour"), "an unknown kind"),
+        (good.replace("user", "robot"), "an unknown author"),
+        (
+            good.replace(r#""starts":["x"]"#, r#""starts":[]"#),
+            "no phrase",
+        ),
+        (
+            good.replace(r#""starts":["x"]"#, r#""starts":["  ...  "]"#),
+            "a phrase with no words",
+        ),
+        (
+            good.replace(r#""pleasantries":[]"#, r#""pleasantries":["!!"]"#),
+            "a pleasantry with no words",
+        ),
+        (good.replace("\"version\":\"1\",", ""), "a missing field"),
+        (
+            good.replace("\"max_chars\":10,", "\"max_chars\":10,\"extra\":1,"),
+            "an unknown field",
+        ),
+    ] {
+        assert!(RuleSet::parse(&bad).is_err(), "{why}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_derived_candidates_name_their_message_and_keep_its_author() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let upload = rig.upload(&alice, "tree.json");
+    let dry = rig.run_extracting(&alice, &upload, true, true).await;
+    assert_eq!(rig.node.memory_rows(&alice).await, 0);
+    let report = rig.run_extracting(&alice, &upload, false, true).await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 7,
+            admitted: 6,
+            unmapped: 1,
+            ..RunCounts::default()
+        },
+        "four messages and two derivatives"
+    );
+    assert_eq!(dry.counts, report.counts, "a dry run agrees");
+
+    let memories = rig.node.memories(&alice).await;
+    let derived: Vec<_> = memories
+        .iter()
+        .filter(|m| m.provenance.is_derived())
+        .collect();
+    assert_eq!(derived.len(), 2);
+    for memory in &derived {
+        assert!(
+            memory.provenance.conversation.is_none(),
+            "B-3: no reference"
+        );
+        assert_eq!(memory.provenance.derived_from.len(), 1, "one message");
+        assert_eq!(
+            memory.provenance.extractor.as_ref().unwrap().name,
+            "transcript-rules"
+        );
+        let parent = memories
+            .iter()
+            .find(|m| m.id == memory.provenance.derived_from[0])
+            .expect("the message it came from is stored");
+        assert!(parent.provenance.conversation.is_some());
+        assert_eq!(parent.actor.kind, memory.actor.kind, "one author");
+        assert_eq!(parent.trust, memory.trust, "never promoted");
+        assert!(
+            parent
+                .body
+                .text
+                .contains(memory.body.text.trim_end_matches('.'))
+        );
+    }
+    let mut kinds: Vec<_> = derived.iter().map(|m| m.kind.label()).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["decision", "preference"]);
+
+    // The same export again: no new memory, derivatives included.
+    let before = rig.node.memory_rows(&alice).await;
+    let upload = rig.upload(&alice, "tree.json");
+    let again = rig.run_extracting(&alice, &upload, false, true).await;
+    assert_eq!(again.counts.admitted, 0, "{again:?}");
+    assert_eq!(rig.node.memory_rows(&alice).await, before);
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_derivative_of_a_refused_message_is_not_stored() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let body = format!(
+        "We decided to keep the ledger local. {}",
+        "x".repeat(70_000)
+    );
+    let export = json!([{
+        "id": "big-c1",
+        "messages": [{ "id": "big-1", "role": "user", "text": body }]
+    }]);
+    let upload = rig
+        .staging
+        .put(&alice, &serde_json::to_vec(&export).unwrap())
+        .expect("it stages");
+    let report = rig.run_extracting(&alice, &upload, false, true).await;
+    assert_eq!(report.counts.refused, 1, "{report:?}");
+    assert_eq!(report.counts.unmapped, 1, "the derivative has no parent");
+    assert_eq!(rig.node.memory_rows(&alice).await, 0);
+    rig.node.shutdown().await;
+}
+
 #[test]
 fn a_subject_with_path_characters_stays_inside_its_scope_directory() {
     let dir = tempfile::tempdir().unwrap();
@@ -339,4 +508,33 @@ fn a_subject_with_path_characters_stays_inside_its_scope_directory() {
     assert_eq!(beside.len(), 1, "only the staging root");
     assert!(root.join(&entries[0]).join(id.as_str()).is_file());
     assert_eq!(staging.read(&hostile, &id).unwrap(), b"bytes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_source_id_shaped_like_a_derivative_never_collides_with_one() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let export = serde_json::to_vec(&json!({
+        "conversations": [{
+            "uuid": "c1",
+            "created_at": "2024-03-01T09:00:00Z",
+            "messages": [
+                { "id": "m1", "sender": "human", "text": "We decided to ship the importer behind a dry run first." },
+                { "id": "m1#x1", "sender": "human", "text": "A different message entirely." }
+            ]
+        }]
+    }))
+    .unwrap();
+    let upload = rig.staging.put(&alice, &export).expect("it stages");
+    let report = rig.run_extracting(&alice, &upload, false, true).await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts.updated, 0,
+        "nothing replaced another: {report:?}"
+    );
+    assert_eq!(
+        report.counts.admitted, 3,
+        "two messages and a derivative: {report:?}"
+    );
+    rig.node.shutdown().await;
 }

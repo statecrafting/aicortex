@@ -16,6 +16,9 @@ depends_on:
 establishes:
   - "crates/aicortex-ingest/src/sources/mod.rs"
   - "crates/aicortex-ingest/src/sources/chat_export.rs"
+  - "crates/aicortex-ingest/src/sources/extract.rs"
+  - "crates/aicortex-ingest/rules/"
+  - "crates/aicortex-ingest/testdata/extraction/"
   - "crates/aicortex-ingest/src/sources/vault.rs"
   - "crates/aicortex-ingest/src/sources/readlater.rs"
   - "crates/aicortex-ingest/src/sources/mail.rs"
@@ -304,6 +307,31 @@ with no export, which are added as new parsers behind B-2's detection.
   `unmapped`; a message the gate refuses is counted as `refused`, with its
   Decision and reason code in the ledger as for any capture. The report has no
   per-turn listing of either.
+- **D-7 (2026-11-26, build, derivatives and the runner).** A derived candidate
+  names its message's memory, which the adapter cannot know: the memory id is
+  minted by the runner. The additive edge in 030's runner is `Candidate::derived`
+  (`Derivation`: the external id of the parent item in the same source, and the
+  `ExtractorVersion`), with `Candidate::derived_from_item`. The runner resolves
+  the parent to the memory it was stored as (staged earlier in the same page's
+  transaction, or committed earlier, through `ingest_item`) and writes it into
+  `derived_from` with the extractor (`mapping::memory_parts_from`;
+  `memory_parts` is unchanged). A derivative whose parent was not stored (the
+  gate refused it, or it was unmapped) is itself counted `unmapped`; in a dry
+  run a parent counts as found when an earlier item of the run or the store
+  holds it, so the two agree. The chat adapter emits a derivative as its own
+  item, id `<message id>#x<n>`, directly after its message, so a page never
+  holds a derivative before its parent, and a re-import is idempotent per
+  derivative under 030 B-4. The digest covers the derivation only when set. The
+  run option `extract` (default true) turns extraction off; part 1's message
+  count tests run with it off. The rule set is `rules/transcript.json`
+  (version `1`): per rule a kind, the speakers it applies to, phrases a
+  sentence starts with or contains at word boundaries; a sentence is dropped
+  first if it starts with a pleasantry or a restatement phrase, is under four
+  words or over 400 characters, or sits in a fenced code block; the first rule
+  that matches keeps it, once per message, at most 12 per message. Derivatives
+  carry the message's author (an assistant's remain `Assertion` by an `Agent`)
+  and no conversation reference.
+
 - **D-9 (2026-11-30, dependency edge, landed ahead of the build under policy
   isolation).** `aicortex-ingest` takes `ring` as a normal dependency (it was
   a dev-dependency), for the SHA-256 conversation ids of B-9, and takes
@@ -328,6 +356,19 @@ with no export, which are added as new parsers behind B-2's detection.
   FR-003, FR-005's envelope half (the store half holds), the other-source half
   of FR-008, the app's registration of these adapters, and AC-2, which needs a
   real export of at least 1000 conversations.
+
+- **2026-12-01, part 2a.** Built on top of part 1: the deterministic
+  extraction of B-3 (D-7, `sources/extract.rs`, `rules/transcript.json`, the
+  corpus in `testdata/extraction/`). Holding in `cargo test -p aicortex-ingest
+  --locked --test sources`: the corpus test, derivatives naming their message
+  with one author and no conversation reference, a refused message leaving no
+  derivative, and a source id shaped like a derivative's never taking its id.
+  Not built: the note vault and the read-later adapter (B-5, B-6, FR-003),
+  which follow as part 2b, the mail adapter (B-6; its transport, credential
+  and egress grant await spec 065), FR-005's envelope half, the other-source
+  half of FR-008, the app's registration of these adapters, and AC-2, which
+  needs a real export of at least 1000 conversations. `implementation` stays
+  `in-progress`.
 
 ## Verification
 

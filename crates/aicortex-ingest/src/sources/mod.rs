@@ -20,16 +20,20 @@ use crate::cursor::Cursor;
 use crate::upload::{Staging, UploadId};
 
 pub mod chat_export;
+pub mod extract;
 
 /// The option every upload backed adapter takes: the id of a staged file.
 pub const UPLOAD_OPTION: &str = "upload";
+
+/// The option that turns the extraction of B-3 off for a run.
+pub const EXTRACT_OPTION: &str = "extract";
 
 /// Parsed items, kept between the pages of one run so a large export is read
 /// and parsed once rather than once per page.
 #[derive(Debug, Default)]
 pub(crate) struct Loaded(Mutex<Option<Held>>);
 
-type Held = (Scope, UploadId, Arc<Vec<RawItem>>);
+type Held = (Scope, UploadId, bool, Arc<Vec<RawItem>>);
 
 impl Loaded {
     /// The items of the upload the run names, parsed with `parse` on first
@@ -38,14 +42,16 @@ impl Loaded {
         &self,
         staging: &Staging,
         ctx: &AdapterContext,
+        extract: bool,
         parse: impl FnOnce(&[u8]) -> AdapterResult<Vec<RawItem>>,
     ) -> AdapterResult<Arc<Vec<RawItem>>> {
         let (scope, id) = upload_of(ctx)?;
         {
             let held = self.0.lock().map_err(|_| poisoned())?;
-            if let Some((held_scope, held_id, items)) = held.as_ref()
+            if let Some((held_scope, held_id, held_extract, items)) = held.as_ref()
                 && *held_scope == scope
                 && *held_id == id
+                && *held_extract == extract
             {
                 return Ok(Arc::clone(items));
             }
@@ -63,7 +69,7 @@ impl Loaded {
             parse(&bytes)
         };
         let items = Arc::new(blocking(load)?);
-        *self.0.lock().map_err(|_| poisoned())? = Some((scope, id, Arc::clone(&items)));
+        *self.0.lock().map_err(|_| poisoned())? = Some((scope, id, extract, Arc::clone(&items)));
         Ok(items)
     }
 
@@ -75,11 +81,63 @@ impl Loaded {
     }
 }
 
+/// Whether the lines of a note or a message are inside a fenced code block. A fence opens on
+/// a line starting with three or more backticks or tildes and closes on a
+/// line starting with at least as many of the same character, so a `~~~`
+/// inside a backtick block (or the reverse) does not close it.
+#[derive(Default)]
+pub(crate) struct Fence(Option<(u8, usize)>);
+
+impl Fence {
+    /// Feed `line`; whether it was a fence line (opening or closing).
+    pub(crate) fn at(&mut self, line: &str) -> bool {
+        let line = line.trim_start();
+        let Some(mark) = line.bytes().next().filter(|b| matches!(b, b'`' | b'~')) else {
+            return false;
+        };
+        let run = line.bytes().take_while(|b| *b == mark).count();
+        if run < 3 {
+            return false;
+        }
+        match self.0 {
+            None => {
+                self.0 = Some((mark, run));
+                true
+            }
+            Some((open, len)) if open == mark && run >= len => {
+                self.0 = None;
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
+    pub(crate) const fn open(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+/// A source-supplied id made safe to extend: `%` and `#` are percent
+/// escaped, so the id never holds a `#`, and a suffix an adapter appends
+/// after one (`#x<n>`, `#h<key>`, `#p<n>`) names a derivative or a child
+/// that no item of the source can also name.
+pub(crate) fn item_id(raw: &str) -> String {
+    let mut id = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        match c {
+            '%' => id.push_str("%25"),
+            '#' => id.push_str("%23"),
+            c => id.push(c),
+        }
+    }
+    id
+}
+
 /// Run `work`, which blocks, without stalling the async worker that called
 /// it: on a multi-threaded runtime the worker hands its other tasks off for
 /// the duration. Elsewhere (no runtime, or a current-thread one, where that
 /// hand-off is not available) it simply runs.
-fn blocking<T>(work: impl FnOnce() -> T) -> T {
+pub(crate) fn blocking<T>(work: impl FnOnce() -> T) -> T {
     use tokio::runtime::{Handle, RuntimeFlavor};
     match Handle::try_current().map(|handle| handle.runtime_flavor()) {
         Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(work),
@@ -107,6 +165,15 @@ pub(crate) fn upload_of(ctx: &AdapterContext) -> AdapterResult<(Scope, UploadId)
                 .map_err(|_| AdapterError::Fatal("the run names a malformed upload id".to_owned()))
         })?;
     Ok((scope, id))
+}
+
+/// Whether the run asks for the deterministic extraction of B-3: the option
+/// `extract`, on unless it is `false`.
+pub(crate) fn extracts(ctx: &AdapterContext) -> bool {
+    ctx.options()
+        .get(EXTRACT_OPTION)
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
 }
 
 /// The page of `items` that starts where `cursor` says (an item offset).
