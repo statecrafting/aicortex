@@ -133,12 +133,6 @@ impl SourceAdapter for ChatExport {
         if payload.get("derived_from").is_some() {
             return derived(payload);
         }
-        // Any error `map` returns means "this item is not a memory": the
-        // runner skips it, counts it `unmapped`, and goes on (030's
-        // `SourceAdapter::map` contract; `Drive::prepare` turns every `Err`
-        // into a skip). `Fatal` is the variant that says retrying will not
-        // help, which is true of an item; it never ends the run from here.
-        let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
         // A message with no text, and a conversation refused for its id, are
         // delivered so the run counts them, and are never stored (B-9).
         let text = payload
@@ -264,10 +258,19 @@ fn items_of(bytes: &[u8], extract: bool) -> AdapterResult<Vec<RawItem>> {
     Ok(items)
 }
 
+/// The error `map` returns for an item that is not a memory. The runner skips
+/// it, counts it `unmapped`, and goes on: 030's `SourceAdapter::map` contract
+/// gives every `map` error that meaning, and `Drive::prepare` turns each into
+/// a skip. The trait has no separate variant for it; `Fatal` is the one that
+/// says retrying will not help, which is true of an item, and from `map` it
+/// never ends the run.
+fn unmapped(why: &str) -> AdapterError {
+    AdapterError::Fatal(why.to_owned())
+}
+
 /// A candidate derived from one message: its kind from the rule, its author
 /// the message's, and no conversation reference (B-3).
 fn derived(payload: &Value) -> AdapterResult<Candidate> {
-    let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
     let text = payload
         .get("text")
         .and_then(Value::as_str)
