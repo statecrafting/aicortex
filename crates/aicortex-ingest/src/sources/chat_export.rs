@@ -119,6 +119,11 @@ impl SourceAdapter for ChatExport {
 
     fn map(&self, item: &RawItem) -> AdapterResult<Candidate> {
         let payload = &item.payload;
+        // Any error `map` returns means "this item is not a memory": the
+        // runner skips it, counts it `unmapped`, and goes on (030's
+        // `SourceAdapter::map` contract; `Drive::prepare` turns every `Err`
+        // into a skip). `Fatal` is the variant that says retrying will not
+        // help, which is true of an item; it never ends the run from here.
         let unmapped = |why: &str| AdapterError::Fatal(why.to_owned());
         // A message with no text, and a conversation refused for its id, are
         // delivered so the run counts them, and are never stored (B-9).
