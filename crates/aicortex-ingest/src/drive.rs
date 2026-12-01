@@ -772,6 +772,11 @@ impl Drive<'_> {
         if let Some(memory) = staged.and_then(|staged| staged.get(from_item)) {
             return Ok(Some(*memory));
         }
+        // A dry run (`staged` is `None`) stores nothing, so a parent met
+        // earlier in this run is found in the overlay: `page_dry` inserts
+        // every item it judges stored into `overlay.external_ids` before it
+        // reads the next item, so a derivative that follows its message in
+        // the same page (031 D-7) finds it, and dry and real counts agree.
         if staged.is_none() && self.overlay.external_ids.contains(from_item) {
             return Ok(Some(MemoryId::now_v7()));
         }
