@@ -23,12 +23,12 @@ establishes:
   - "crates/aicortex-ingest/tests/sources.rs"
   - "crates/aicortex-ingest/testdata/exports/"
 extends:
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/adapter.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/mapping.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/run.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
-  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/adapter.rs", nature: additive }
   - { spec: "011-memory-model", unit: "crates/aicortex-types/src/provenance.rs", nature: additive }
@@ -304,6 +304,15 @@ with no export, which are added as new parsers behind B-2's detection.
   `unmapped`; a message the gate refuses is counted as `refused`, with its
   Decision and reason code in the ledger as for any capture. The report has no
   per-turn listing of either.
+- **D-9 (2026-11-30, dependency edge, landed ahead of the build under policy
+  isolation).** `aicortex-ingest` takes `ring` as a normal dependency (it was
+  a dev-dependency), for the SHA-256 conversation ids of B-9, and takes
+  `aicortex-graph`, for the note vault's wiki links as graph edges (B-5,
+  017). Both are workspace crates or already in the tree, so no third-party
+  package is added, and the `aicortex-graph` edge points downward (spec 002's
+  layering puts intake above understanding). This change carries only the
+  manifest and the lockfile, ahead of the code that uses them (spec 044
+  section 3.3). No requirement changes.
 
 ## Status
 
