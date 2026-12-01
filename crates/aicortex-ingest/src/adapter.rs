@@ -247,6 +247,18 @@ pub struct Candidate {
     pub derived: Option<Derivation>,
 }
 
+/// The items a source holds now, under one prefix of external ids (031 D-8).
+///
+/// Everything this source imported earlier under `prefix` whose external id is
+/// not in `keep` is gone from the source, and its memory expires.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reconciliation {
+    /// The external ids this reconciliation speaks for start with this.
+    pub prefix: String,
+    /// The external ids the source lists now, in the same vocabulary.
+    pub keep: std::collections::BTreeSet<String>,
+}
+
 /// What a derived candidate says about where it came from (031 D-7).
 ///
 /// The runner resolves `from_item` to the memory that item was stored as, and
@@ -465,6 +477,14 @@ pub trait SourceAdapter: Send + Sync {
         ctx: &'a AdapterContext,
         cursor: Option<&'a Cursor>,
     ) -> BoxFuture<'a, AdapterResult<Page>>;
+
+    /// What a source holds now, for a source whose items can disappear: a run
+    /// that read it to the end expires what an earlier run imported under
+    /// `prefix` and the source no longer lists (031 B-5, D-8). The default is
+    /// `None`: a source whose items never expire.
+    fn reconcile(&self, _ctx: &AdapterContext) -> Option<Reconciliation> {
+        None
+    }
 
     /// Called once when a real run ends, with whether it read its source to
     /// the end. An upload is deleted here (031 B-1). The default does
