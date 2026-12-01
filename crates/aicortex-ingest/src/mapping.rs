@@ -244,7 +244,13 @@ fn actor_of(run: &RunId, source: &SourceId, author: &Author) -> Result<Actor, Er
             } else {
                 label
             };
-            Actor::import(id("participant")?).labelled(label)
+            // Each participant is its own actor: the id carries a digest of
+            // the name as the source gave it, so two people in one export
+            // never share an actor, and the id stays a valid key whatever
+            // the name holds.
+            let who = blake3::hash(name.as_bytes()).to_hex();
+            let who = who.get(..16).unwrap_or_default();
+            Actor::import(id(&format!("participant/{who}"))?).labelled(label)
         }
     })
 }
