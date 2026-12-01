@@ -219,6 +219,61 @@ async fn an_adapter_reaches_a_host_only_through_the_kernels_facade() {
 }
 
 #[test]
+fn a_derivative_never_loses_its_parent_on_the_way_to_a_record() {
+    use aicortex_ingest::mapping::memory_parts_from;
+    use aicortex_types::{ExtractorVersion, MemoryId};
+    let source = SourceId::new("chat-export").unwrap();
+    let run = RunId::mint();
+    let item = RawItem::new(
+        "m#x1",
+        UnixSeconds::new(1_650_000_000),
+        serde_json::json!({}),
+    );
+    let now = UnixSeconds::new(1_800_000_000);
+    let extractor = ExtractorVersion::new("transcript", "1").unwrap();
+    let derived = Candidate::new(MemoryKind::Decision, "We decided to ship it.")
+        .derived_from_item("m", extractor);
+    let plain = Candidate::new(MemoryKind::Observation, "said");
+    let alice = scope("alice");
+    let parts = |candidate: &Candidate, parent| {
+        memory_parts_from(
+            &alice,
+            &source,
+            &run,
+            &item,
+            candidate,
+            parent,
+            TrustClass::Assertion,
+            now,
+        )
+    };
+    assert!(
+        memory_parts(
+            &alice,
+            &source,
+            &run,
+            &item,
+            &derived,
+            TrustClass::Assertion,
+            now
+        )
+        .is_err(),
+        "the plain path refuses a derivative"
+    );
+    assert!(
+        parts(&derived, None).is_err(),
+        "a derivative needs its parent"
+    );
+    assert!(
+        parts(&plain, Some(MemoryId::now_v7())).is_err(),
+        "no parent without a derivation"
+    );
+    let parent = MemoryId::now_v7();
+    let record = parts(&derived, Some(parent)).unwrap();
+    assert_eq!(record.provenance.derived_from, vec![parent]);
+}
+
+#[test]
 fn each_named_participant_is_its_own_actor() {
     use aicortex_ingest::Author;
     let source = SourceId::new("chat-export").unwrap();
