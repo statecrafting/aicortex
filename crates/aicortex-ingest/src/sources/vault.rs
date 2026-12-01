@@ -39,6 +39,9 @@ const MAX_FILES: usize = 50_000;
 /// The longest vault-relative path, in bytes.
 const MAX_PATH_BYTES: usize = 400;
 
+// A note's path is its locator, so every path a vault accepts fits one.
+const _: () = assert!(MAX_PATH_BYTES <= crate::adapter::MAX_LOCATOR_BYTES);
+
 /// The note vault adapter.
 #[derive(Debug)]
 pub struct Vault {
@@ -282,6 +285,8 @@ fn note(vault: &str, file: &File) -> RawItem {
             "text": text,
         }),
     )
+    // Within the locator bound: the path passed `valid_path`, and the
+    // assertion beside `MAX_PATH_BYTES` holds that bound under it.
     .with_locator(file.path.clone())
 }
 
