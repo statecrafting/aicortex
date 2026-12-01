@@ -17,7 +17,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use aicortex_types::{ConversationRef, MemoryKind, Scope, SourceSystem};
+use aicortex_types::{ConversationRef, ExtractorVersion, MemoryKind, Scope, SourceSystem};
 use rahi_kernel::{Egress, Governed, Permit, ResourceName};
 use rahi_types::{Error, Sub, UnixSeconds};
 use serde::{Deserialize, Serialize};
@@ -242,6 +242,23 @@ pub struct Candidate {
     pub author: Author,
     /// The conversation turn the item is, when it is one (031 B-9).
     pub conversation: Option<ConversationRef>,
+    /// The item of this run's source this candidate was derived from, when it
+    /// is a derivative (031 B-3, D-7).
+    pub derived: Option<Derivation>,
+}
+
+/// What a derived candidate says about where it came from (031 D-7).
+///
+/// The runner resolves `from_item` to the memory that item was stored as, and
+/// writes that memory's id into `derived_from` with the extractor. A
+/// derivative whose parent was not stored (refused or unmapped) is itself
+/// unmapped, so no derivative outlives or outranks its source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Derivation {
+    /// The external id of the parent item, in the same source.
+    pub from_item: String,
+    /// The extractor and its rule set version.
+    pub extractor: ExtractorVersion,
 }
 
 impl Candidate {
@@ -254,7 +271,23 @@ impl Candidate {
             text: text.into(),
             author: Author::Run,
             conversation: None,
+            derived: None,
         }
+    }
+
+    /// The same candidate, derived from the stored memory of `from_item`
+    /// (031 D-7).
+    #[must_use]
+    pub fn derived_from_item(
+        mut self,
+        from_item: impl Into<String>,
+        extractor: ExtractorVersion,
+    ) -> Self {
+        self.derived = Some(Derivation {
+            from_item: from_item.into(),
+            extractor,
+        });
+        self
     }
 
     /// The same candidate, said by `author`.
