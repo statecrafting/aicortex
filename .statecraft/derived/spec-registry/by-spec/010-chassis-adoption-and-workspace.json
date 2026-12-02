@@ -61,14 +61,14 @@
     "kind": "kernel",
     "risk": "critical",
     "sectionDigests": {
-      "010-the-cell": "0c54800f5418d20cf3c51dad3d3ec3639e21ef3440643c6a09fc449f55ab7c66",
+      "010-the-cell": "a84ac1909932a38c1a4af360e716406c1132b80ed366907a83a539f951cb7713",
       "1-purpose": "dfc3e51d5387ffde1506e3fcc6c35e99dfcf3a59540e390a1de4c44430d2b4ea",
       "2-territory": "dfefe36b5a48c048ad91f848e333cf8eb3045f3a05bb525e3da084d2d372111b",
       "3-behavior": "eb24afa04571676df05d45823d0d8a4c6e49f6f496d8cadbaf8a9b36ef1085b0",
       "4-functional-requirements": "beb707d66846f14fdcb3b2e52c9c80413a963b2423d2b8e53a008b24c2fc4756",
       "5-acceptance-criteria": "40cb9ce0f88088b6034237ace7c8dd06ff72d3ab1349313f3b330fdc177ce461",
       "6-out-of-scope": "3c8496aef8b69184969800ee792f4d425913b11a946378f680918843b4ff6f03",
-      "7-resolved-decisions": "498fdab71481c22aa1792e0421fb732c81e3b5ffab91e9a6401f9b126bc66775",
+      "7-resolved-decisions": "eb065b881e8a9c8c07326d640b0ecb6adc28048045dcd868d84e88b9bfb35b29",
       "status-2026-09-17-complete-the-chassis-release-landed": "53a7b66cf22f9644eeffe4f5980bdd04e6eedf834a1da59773b129001bb8b3f2",
       "verification": "a16f76da0500f5060306b5f8b4d7b84606f4ca49b358b3abd1f9b339a5e8c305"
     },
@@ -89,6 +89,6 @@
     "summary": "The workspace and the seam to the chassis. rahi crates are pinned to one exact version in the workspace manifest and are never vendored or patched. The application is a `Cell`: it returns a manifest, a migration list, a router, and an operator router, and `main` hands it to rahi's runner, which owns argument parsing, boot, the verbs, and the exit codes. The manifest is the capability ceiling, and it starts closed: no egress host is declared until a spec needs one.\n",
     "title": "The cell: a Cargo workspace, pinned rahi crates, a declared manifest, and one line of main"
   },
-  "shardHash": "8af53b8bfd11e715f382d9252a1a7c4e4299cd5ad87b632b8712c668845c2bc1",
+  "shardHash": "2dc894e80e38e5b8e9693a48130801a0dafb9b11fb5732fe7ad91e23b57f3403",
   "specVersion": "1.11.0"
 }

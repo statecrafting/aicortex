@@ -405,11 +405,12 @@ manifest will eventually declare. The reference deployment (044).
 
 - **D-18 (2026-12-01, toolchain).** The owner directed that the family's
   repositories build with the newest stable Rust. `rust-toolchain.toml`
-  moves from 1.96.0 to 1.100.1 (B-1). The rewrites its clippy required
-  landed first and pass under both toolchains (015 D-36, 016 D-14, PR 172),
-  so no commit of `main` is red under the toolchain it names. With 1.100.1
-  clippy with warnings denied and `cargo fmt --all --check` are clean and
-  the workspace tests pass. `rust-version`, the floor a consumer needs,
+  moves from 1.96.0 to 1.100.1 (B-1). Clippy 1.100.1 refuses code that
+  clippy 1.96.0 accepts; that code was rewritten first, in PR 172 (015
+  D-36, 016 D-14), and the rewrites pass under both toolchains, so no
+  commit of `main` is red under the toolchain it names. Under 1.100.1,
+  `cargo clippy` with warnings denied and `cargo fmt --all --check` are
+  clean, and the workspace tests pass. `rust-version`, the floor a consumer needs,
   stays 1.96. The pin is still a stable release, so D-17's assumption
   holds. On this day the chassis repository still pins 1.96.0; the crates
   this workspace consumes are published sources and are built by this
