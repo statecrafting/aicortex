@@ -2,5 +2,5 @@
 # workspace and the crates it consumes are built by one compiler. A bump is
 # a change to this line and a decision entry in 010.
 [toolchain]
-channel = "1.96.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

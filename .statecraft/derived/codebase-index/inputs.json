@@ -160,7 +160,7 @@
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
     "rust-toolchain.toml": {
-      "contentHash": "cfa8b02ef36a6184d951240f0ef86c628dd637f94a74def5b05d8201540ceefc"
+      "contentHash": "2e1cf1a70b6ab167bfeb943e0e5084717bf39125c6cf5d119c5b13b3f85853ed"
     },
     "scripts/check-authored-content.sh": {
       "contentHash": "753da766cc823927fd3c8fc1b1cbc7a50ed62c8ae1fc497179f33f3e7a0cb5ff"
