@@ -93,7 +93,7 @@ pub fn decode_into(bytes: &[u8], dims: u16, out: &mut Vec<f32>) -> Result<(), Ve
     out.clear();
     out.reserve(usize::from(dims));
     // The length check above leaves no remainder. `as_chunks` is stable
-    // since Rust 1.88; the workspace toolchain is 1.96.
+    // since Rust 1.88.
     let (words, _) = bytes.as_chunks::<4>();
     for word in words {
         let value = f32::from_le_bytes(*word);
@@ -152,10 +152,10 @@ pub fn normalize(values: &mut [f32]) -> Result<(), VectorError> {
 #[must_use]
 pub fn dot(left: &[f32], right: &[f32]) -> f32 {
     let mut lanes = [0.0_f32; LANES];
-    let left_chunks = left.chunks_exact(LANES);
-    let right_chunks = right.chunks_exact(LANES);
-    let tail = dot_scalar(left_chunks.remainder(), right_chunks.remainder());
-    for (a, b) in left_chunks.zip(right_chunks) {
+    let (left_chunks, left_tail) = left.as_chunks::<LANES>();
+    let (right_chunks, right_tail) = right.as_chunks::<LANES>();
+    let tail = dot_scalar(left_tail, right_tail);
+    for (a, b) in left_chunks.iter().zip(right_chunks) {
         for ((lane, x), y) in lanes.iter_mut().zip(a).zip(b) {
             *lane += x * y;
         }

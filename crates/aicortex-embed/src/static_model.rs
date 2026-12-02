@@ -229,25 +229,24 @@ impl<'a> Table<'a> {
             .ok_or_else(|| Error::Integrity(format!("token id {id} is outside the table")))?;
         let values = match self.dtype {
             Dtype::F32 => bytes
-                .chunks_exact(4)
-                .map(|cell| {
-                    <[u8; 4]>::try_from(cell)
-                        .map(f32::from_le_bytes)
-                        .map_err(|_| Error::Integrity("table cell is not four bytes".to_owned()))
-                })
-                .collect::<Result<Vec<_>, _>>()?,
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(f32::from_le_bytes)
+                .collect::<Vec<_>>(),
             dtype => bytes
-                .chunks_exact(2)
-                .map(|cell| {
-                    let raw = <[u8; 2]>::try_from(cell)
-                        .map_err(|_| Error::Integrity("table cell is not two bytes".to_owned()))?;
-                    Ok(if dtype == Dtype::F16 {
-                        half::f16::from_le_bytes(raw).to_f32()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|raw| {
+                    if dtype == Dtype::F16 {
+                        half::f16::from_le_bytes(*raw).to_f32()
                     } else {
-                        half::bf16::from_le_bytes(raw).to_f32()
-                    })
+                        half::bf16::from_le_bytes(*raw).to_f32()
+                    }
                 })
-                .collect::<Result<Vec<_>, Error>>()?,
+                .collect::<Vec<_>>(),
         };
         Ok(Array1::from_vec(values))
     }
