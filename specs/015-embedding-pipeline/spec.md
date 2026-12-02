@@ -505,6 +505,20 @@ configuration with a pinned digest rather than a spec-level commitment.
   044 section 3.3), the same split as 055's #128 and #119. No requirement or
   acceptance criterion changes.
 
+- **D-36 (2026-12-01, toolchain maintenance).** The owner directed that the
+  family's repositories build with the newest stable Rust, 1.100.1. Its
+  clippy refuses three things in `aicortex-embed` that 1.96.0 accepts, and
+  they are rewritten before the pin moves (spec 010), so `main` is never red
+  under the toolchain it names. `provider.rs` and `static_model.rs` read
+  fixed-width cells with `as_chunks` instead of `chunks_exact`
+  (`clippy::chunks_exact_to_as_chunks`); the cells arrive as arrays, so the
+  conversion that could not fail, and its `Integrity` message, are gone.
+  `worker.rs` boxes the claim in the private `ProcessError::Item`
+  (`clippy::result_large_err`). The same bytes decode to the same values and
+  the worker takes the same path on every outcome: no test is added, changed
+  or removed, and the existing suites are the evidence. The rewrites pass
+  clippy under 1.96.0 as well. No requirement changes.
+
 ## Status (2026-10-10, complete)
 
 Implemented and locally verified on rahi 0.6.0: the provider contracts,

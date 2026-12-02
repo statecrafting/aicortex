@@ -272,6 +272,17 @@ the need.
   `aicortex-index` so the embedding worker writes text terms beside its
   vectors (015 D-35). No requirement or acceptance criterion changes.
 
+- **D-14 (2026-12-01, toolchain maintenance).** The owner directed that the
+  family's repositories build with the newest stable Rust, 1.100.1. Its
+  clippy refuses `chunks_exact` with a constant size
+  (`clippy::chunks_exact_to_as_chunks`), so `dot` in `vector.rs` takes its
+  eight-value chunks and its tail from `as_chunks`. The lanes accumulate and
+  sum in the same order and the tail is still added through `dot_scalar`, so
+  the same inputs give the same bits (B-4); the existing tests of `dot`
+  against `dot_scalar` are the evidence, and none is added, changed or
+  removed. The rewrite passes clippy under 1.96.0 as well, so it lands
+  before the pin moves (spec 010). No requirement changes.
+
 ## Verification
 
 ```verify:cli

@@ -104,15 +104,9 @@ impl Vector {
                 bytes.len()
             )));
         }
-        let values = bytes
-            .chunks_exact(size_of::<f32>())
-            .map(|chunk| {
-                let encoded: [u8; size_of::<f32>()] = chunk
-                    .try_into()
-                    .map_err(|_| Error::Integrity("vector scalar is not four bytes".to_owned()))?;
-                Ok(f32::from_le_bytes(encoded))
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        // The length check above leaves no remainder.
+        let (scalars, _) = bytes.as_chunks::<{ size_of::<f32>() }>();
+        let values = scalars.iter().copied().map(f32::from_le_bytes).collect();
         Self::new(values).map_err(|error| Error::Integrity(error.message().to_owned()))
     }
 }

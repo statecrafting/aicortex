@@ -297,7 +297,8 @@ enum ProcessOutcome {
 
 #[derive(Debug)]
 enum ProcessError {
-    Item { error: Error, claim: Claim },
+    // The claim is boxed so the error stays small beside the outcome.
+    Item { error: Error, claim: Box<Claim> },
     Infrastructure(Error),
 }
 
@@ -305,7 +306,7 @@ impl ProcessError {
     fn item(error: Error, claim: &Claim) -> Self {
         Self::Item {
             error,
-            claim: claim.clone(),
+            claim: Box::new(claim.clone()),
         }
     }
 }
