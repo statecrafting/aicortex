@@ -403,6 +403,20 @@ manifest will eventually declare. The reference deployment (044).
   voids it. Removal trigger: the chassis moves to curve25519-dalek >= 5.1.0,
   checked at every chassis bump (D-6, D-11). No requirement changes.
 
+- **D-18 (2026-12-01, toolchain).** The owner directed that the family's
+  repositories build with the newest stable Rust. `rust-toolchain.toml`
+  moves from 1.96.0 to 1.100.1 (B-1). The rewrites its clippy required
+  landed first and pass under both toolchains (015 D-36, 016 D-14, PR 172),
+  so no commit of `main` is red under the toolchain it names. With 1.100.1
+  clippy with warnings denied and `cargo fmt --all --check` are clean and
+  the workspace tests pass. `rust-version`, the floor a consumer needs,
+  stays 1.96. The pin is still a stable release, so D-17's assumption
+  holds. On this day the chassis repository still pins 1.96.0; the crates
+  this workspace consumes are published sources and are built by this
+  workspace's compiler either way. `deny.toml`'s comment still spells the
+  old number: `deny.toml` is a policy file and changes in a pull request of
+  its own. No requirement changes.
+
 ## Status (2026-09-17, complete: the chassis release landed)
 
 rahi published all nine crates at `0.1.0`, none yanked, tagged `v0.1.0`. The
