@@ -283,3 +283,47 @@ async fn ac2_counts_per_scope_and_a_dead_letter_warns() {
     );
     fixture.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn decision_outbox_preflight_warns_for_old_pending_and_dead_rows() {
+    use aicortex::decision_outbox_service;
+    use aicortex_store::{DecisionOutbox, ScopeId};
+    use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    assert_eq!(
+        decision_outbox_service::verdict(&store).await.outcome,
+        AppOutcome::Pass
+    );
+    let scope = Scope::personal(Sub::new("alice"));
+    let decision = Decision::new(
+        DecisionId::new("health"),
+        DecisionKind::new("memory.promote"),
+        Sub::new("alice"),
+        Outcome::Allow,
+        "health test",
+    )
+    .with_payload(serde_json::json!({"scope": scope.to_string(), "reason_code": "promotion"}));
+    store
+        .txn(vec![
+            DecisionOutbox::stage(&scope, &decision, UnixSeconds::new(1)).unwrap(),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(
+        decision_outbox_service::verdict(&store).await.outcome,
+        AppOutcome::Warn
+    );
+    store
+        .execute(
+            "UPDATE decision_outbox SET state = 'dead' WHERE scope_id = ?1",
+            vec![Value::from(&ScopeId::of(&scope))],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        decision_outbox_service::verdict(&store).await.outcome,
+        AppOutcome::Warn
+    );
+    fixture.shutdown().await;
+}

@@ -1,0 +1,193 @@
+//! Durable, validated Decisions committed with their acts (spec 024 B-7).
+
+use aicortex_types::Scope;
+use rahi_ledger::{Decision, Ledger};
+use rahi_store::{Statement, StoreHandle, Value};
+use rahi_types::{Error, UnixSeconds};
+use serde::Deserialize;
+
+use crate::scope_repo::seconds_to_sql;
+use crate::{ReadStore, ScopeId, validate_decision};
+
+/// The result of one bounded drain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrainReport {
+    /// Successfully delivered Decisions, including already appended replays.
+    pub appended: u64,
+    /// Failed attempts scheduled for retry.
+    pub retried: u64,
+    /// Decisions that exhausted the retry budget or could not be decoded.
+    pub dead: u64,
+}
+
+/// Deployment health, containing counts and age only.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct OutboxStatus {
+    /// Decisions awaiting delivery.
+    pub pending: i64,
+    /// Decisions requiring operator attention.
+    pub dead: i64,
+    /// Age of the oldest pending Decision, or zero for an empty queue.
+    pub oldest_pending_age_secs: i64,
+}
+
+#[derive(Deserialize)]
+struct Pending {
+    scope_id: String,
+    decision_id: String,
+    decision: String,
+    attempts: u32,
+}
+
+/// The durable Decision delivery queue.
+pub struct DecisionOutbox;
+
+impl DecisionOutbox {
+    /// Validate and stage a Decision in the transaction carrying its act.
+    ///
+    /// # Errors
+    /// Invalid or mismatched scope, invalid payload, or serialization failure.
+    pub fn stage(scope: &Scope, decision: &Decision, now: UnixSeconds) -> Result<Statement, Error> {
+        validate_decision(decision)?;
+        if decision
+            .payload
+            .as_value()
+            .get("scope")
+            .and_then(serde_json::Value::as_str)
+            != Some(scope.to_string().as_str())
+        {
+            return Err(Error::Validation(
+                "Decision scope does not match outbox scope".to_owned(),
+            ));
+        }
+        let encoded = serde_json::to_string(decision)
+            .map_err(|_| Error::Validation("Decision serialization failed".to_owned()))?;
+        Ok(Statement::with_params(
+            "INSERT INTO decision_outbox
+             (scope_id, decision_id, decision, created, next_attempt, state)
+             VALUES (?1, ?2, ?3, ?4, ?4, 'pending')
+             ON CONFLICT (scope_id, decision_id) DO NOTHING",
+            vec![
+                Value::from(&ScopeId::of(scope)),
+                Value::from(decision.id.as_str()),
+                Value::from(encoded),
+                Value::Integer(seconds_to_sql(now)),
+            ],
+        ))
+    }
+
+    /// Deliver at most 100 due Decisions and prune at most 500 old deliveries.
+    ///
+    /// The deployment worker selects scope ids with each row; every mutation
+    /// uses that scope and Decision id. Updates compare attempts so overlapping
+    /// workers cannot double-count one failure or overwrite a successful append.
+    /// A crash after append is safe because the chassis owns append idempotency.
+    ///
+    /// # Errors
+    /// Store failures. Ledger failures are retried; undecodable rows are marked dead.
+    pub async fn drain(
+        store: &StoreHandle,
+        ledger: &Ledger,
+        now: UnixSeconds,
+        limit: u32,
+    ) -> Result<DrainReport, Error> {
+        let at = seconds_to_sql(now);
+        let rows: Vec<Pending> = store
+            .query_consistent(
+                "SELECT scope_id, decision_id, decision, attempts FROM decision_outbox
+             WHERE state = 'pending' AND next_attempt <= ?1
+             ORDER BY created, scope_id, decision_id LIMIT ?2",
+                vec![
+                    Value::Integer(at),
+                    Value::Integer(i64::from(limit.min(100))),
+                ],
+            )
+            .await?;
+        let mut report = DrainReport::default();
+        for row in rows {
+            let Ok(decision) = serde_json::from_str::<Decision>(&row.decision) else {
+                store.txn(vec![Statement::with_params(
+                    "UPDATE decision_outbox SET state = 'dead', last_error = 'undecodable'
+                     WHERE scope_id = ?1 AND decision_id = ?2 AND state = 'pending' AND attempts = ?3",
+                    vec![
+                        Value::from(row.scope_id),
+                        Value::from(row.decision_id),
+                        Value::Integer(i64::from(row.attempts)),
+                    ],
+                )]).await?;
+                report.dead += 1;
+                continue;
+            };
+            let result = ledger.append_once(decision).await;
+            let params = vec![
+                Value::from(row.scope_id),
+                Value::from(row.decision_id),
+                Value::Integer(at),
+            ];
+            match result {
+                Ok(_) => {
+                    store.txn(vec![Statement::with_params(
+                        "UPDATE decision_outbox SET state = 'appended', appended = ?3, last_error = NULL
+                         WHERE scope_id = ?1 AND decision_id = ?2 AND state IN ('pending', 'dead')",
+                        params,
+                    )]).await?;
+                    report.appended += 1;
+                }
+                Err(error) => {
+                    let attempts = row.attempts.saturating_add(1);
+                    let delay = 1_i64
+                        .checked_shl(row.attempts.min(9))
+                        .unwrap_or(300)
+                        .min(300);
+                    let mut params = params;
+                    // A successful overlapping append may acknowledge even a dead row;
+                    // a failed append may only advance the attempt it observed.
+                    params.pop();
+                    params.push(Value::Integer(at.saturating_add(delay)));
+                    params.push(Value::Integer(i64::from(row.attempts)));
+                    params.push(Value::from(if attempts >= 20 { "dead" } else { "pending" }));
+                    params.push(Value::from(error.kind()));
+                    store.txn(vec![Statement::with_params(
+                        "UPDATE decision_outbox SET attempts = attempts + 1, next_attempt = ?3,
+                             last_error = ?6, state = ?5
+                         WHERE scope_id = ?1 AND decision_id = ?2 AND state = 'pending' AND attempts = ?4",
+                        params,
+                    )]).await?;
+                    if attempts >= 20 {
+                        report.dead += 1;
+                    } else {
+                        report.retried += 1;
+                    }
+                }
+            }
+        }
+        store
+            .txn(vec![Statement::with_params(
+                "DELETE FROM decision_outbox WHERE (scope_id, decision_id) IN
+             (SELECT scope_id, decision_id FROM decision_outbox
+              WHERE state = 'appended' AND appended < ?1
+              ORDER BY appended, scope_id, decision_id LIMIT 500)",
+                vec![Value::Integer(at.saturating_sub(7 * 24 * 60 * 60))],
+            )])
+            .await?;
+        Ok(report)
+    }
+
+    /// Read health in one aggregate statement through the leader.
+    ///
+    /// This deliberately crosses scopes: it returns only counts and age,
+    /// never identifiers or Decision payloads, for deployment preflight/metrics.
+    /// The database clock supplies age because this interface takes no clock.
+    ///
+    /// # Errors
+    /// Store failures or an absent aggregate result.
+    pub async fn status(store: &impl ReadStore) -> Result<OutboxStatus, Error> {
+        store.query_consistent(
+            "SELECT COUNT(CASE WHEN state = 'pending' THEN 1 END) AS pending,
+                    COUNT(CASE WHEN state = 'dead' THEN 1 END) AS dead,
+                    COALESCE(MAX(0, unixepoch() - MIN(CASE WHEN state = 'pending' THEN created END)), 0)
+                        AS oldest_pending_age_secs
+             FROM decision_outbox WHERE state IN ('pending', 'dead')", vec![],
+        ).await?.pop().ok_or_else(|| Error::Integrity("outbox aggregate missing".to_owned()))
+    }
+}

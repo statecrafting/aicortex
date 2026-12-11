@@ -16,6 +16,8 @@ establishes:
   - "crates/aicortex-store/src/decision_ref.rs"
   - "crates/aicortex-store/tests/audit.rs"
   - "crates/aicortex-curate/tests/history.rs"
+  - "crates/aicortex-store/src/decision_outbox.rs"
+  - "apps/aicortex/src/decision_outbox_service.rs"
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -25,6 +27,17 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/promotion.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_process.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "apps/aicortex/tests/graph.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/mod.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/mod.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/review.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/common/mod.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/run.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/decision_ref.rs", note: "one chain per deployment; this product appends, never chains" }
 summary: >
@@ -181,6 +194,38 @@ to the sibling product.
   This build keeps each path's existing order (the gate and erasure append
   after the act commits; review and promotion append before it and refuse on
   failure) and adds no retry for Decisions. B-7 therefore remains open.
+
+- **D-8 (2026-12-11, build, B-7 through a Decision outbox, owner
+  direction).** The owner directed B-7 be built as an outbox. Supersedes
+  D-7 for every path but erasure.
+  - **Staging.** Each emission site (the gate's quarantine in capture, review
+    admit, decline, acknowledge and contradiction, promotion, demotion and
+    lapse, and an import's Decisions) stages its validated Decision into
+    `decision_outbox` in the transaction that carries its act and its
+    `decision_ref` row. The act and its Decision commit or roll back
+    together, so the refusing `act_not_committed` Decision after a failed
+    commit is no longer emitted; the code stays in the closed set, because
+    chains written before this change hold it. A ledger outage no longer
+    refuses an act. `append_decision` is removed.
+  - **Table.** Migration `DECISION_OUTBOX_VERSION`, additive: `(scope_id,
+    decision_id)` keyed, the serialized Decision, `pending`, `appended` or
+    `dead`, attempts, next attempt and an error class label, never content.
+  - **Delivery.** The `decision-outbox` managed service drains at most 100
+    due rows per pass with `Ledger::append_once`, which lands a Decision in
+    the chain exactly once by its id, so a crash between the append and the
+    state update is safe. A failure backs off exponentially from 1 second to
+    5 minutes; the twentieth failure, or a row that does not decode, marks
+    it `dead`. Appended rows older than 7 days are pruned, 500 per pass. A
+    scope erasure deletes the scope's `appended` and `dead` rows and keeps
+    `pending` ones, which may carry the erasure's own Decision.
+  - **Surfacing.** Preflight check `app.decision_outbox` warns on a dead row
+    or a pending row older than 15 minutes; metrics
+    `aicortex_decision_outbox_pending` and
+    `aicortex_decision_append_failures_total`. The status read is the one
+    cross-scope aggregate and returns counts and an age only.
+  - **Left.** Erasure still delivers its receipt Decision on the request
+    path (014 B-7's durable receipt, D-3); moving that delivery to a worker
+    is 014's change. B-7 holds for every other path.
 
 ## Verification
 

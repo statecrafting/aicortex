@@ -513,6 +513,14 @@ impl Cell {
 
     /// The records the chain holds, oldest first.
     pub async fn records(&self) -> Vec<SignedRecord> {
+        aicortex_store::DecisionOutbox::drain(
+            &self.store.handle(),
+            &self.ledger,
+            rahi_types::UnixSeconds::new(4_000_000_000),
+            100,
+        )
+        .await
+        .expect("the outbox drains");
         self.ledger.records().await.expect("the chain reads")
     }
 

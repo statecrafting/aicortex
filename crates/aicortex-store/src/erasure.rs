@@ -881,6 +881,11 @@ impl Eraser {
         let keys_at = txn.len();
         DecisionKeyRepo::stage_destroy_for_scope(&mut txn, scope);
         let keys = keys_at..txn.len();
+        // Pending Decisions must survive scope erasure until delivered.
+        txn.push(Statement::with_params(
+            "DELETE FROM decision_outbox WHERE scope_id = ?1 AND state IN ('appended', 'dead')",
+            vec![Value::from(&scope_id)],
+        ));
         let tombstones = stage_tombstones(&mut txn, scope, &scope_id, &shells, now)?;
         let queue = stage_embedding_queue_erasure(&mut txn, &scope_id, &shells, now)?;
         txn.push(Statement::with_params(

@@ -1204,10 +1204,8 @@ async fn progress_is_published_as_ids_and_states_and_never_content() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_decision_that_cannot_be_appended_stops_the_run_after_the_page_that_committed() {
-    // Items are stored in one transaction and their Decisions appended after
-    // it (013 B-9). A chain that cannot take them stops the run with a code,
-    // at the cursor the commit left, so the page is not replayed.
+async fn a_ledger_outage_does_not_stop_import_and_decisions_deliver_after_recovery() {
+    // Decisions commit with each batch and are delivered after recovery.
     let node = node().await;
     let broken = node.broken_ledger().await;
     let alice = scope("alice");
@@ -1227,14 +1225,12 @@ async fn a_decision_that_cannot_be_appended_stops_the_run_after_the_page_that_co
         .run(&node.runtime_with(broken), request(&alice, "notes"))
         .await
         .unwrap();
-    assert_eq!(report.state, RunState::Failed, "{report:?}");
-    assert_eq!(report.failure, Some(RunFailure::LedgerUnavailable));
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(report.failure, None);
     assert_eq!(report.counts.refused, 1);
-    assert_eq!(node.memory_rows(&alice).await, 99, "the page committed");
-    assert_eq!(
-        node.cursor(&alice, "notes").await.as_deref(),
-        Some("100"),
-        "and the cursor moved with it"
-    );
+    assert_eq!(node.memory_rows(&alice).await, 149, "both pages committed");
+    assert_eq!(node.cursor(&alice, "notes").await, None);
+    assert_eq!(node.decisions("memory.gate.refuse").await, 1);
+    node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }

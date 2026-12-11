@@ -68,7 +68,10 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = INGEST_VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = DECISION_OUTBOX_VERSION;
+
+/// Durable Decision delivery, additive for binaries that never read it.
+pub const DECISION_OUTBOX_VERSION: u32 = 17;
 
 /// The conversation reference of spec 031 B-9 on the provenance row, added by
 /// spec 025 section 2 because evidence delivery is built first: two nullable
@@ -523,7 +526,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 16]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 17]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -656,5 +659,25 @@ static LIST: std::sync::LazyLock<[Migration; 16]> = std::sync::LazyLock::new(|| 
         // Additive: new tables only, and an older binary never reads them
         // (spec 030 D-4).
         crate::ingest_tables::ingest_migration(),
+        Migration::new(
+            DECISION_OUTBOX_VERSION,
+            "aicortex decision outbox",
+            "
+            CREATE TABLE decision_outbox (
+                scope_id TEXT NOT NULL,
+                decision_id TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                created INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt INTEGER NOT NULL,
+                last_error TEXT,
+                state TEXT NOT NULL CHECK (state IN ('pending', 'appended', 'dead')),
+                appended INTEGER,
+                PRIMARY KEY (scope_id, decision_id)
+            );
+            CREATE INDEX decision_outbox_due ON decision_outbox (state, next_attempt);
+        ",
+        )
+        .additive(),
     ]
 });

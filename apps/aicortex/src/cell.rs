@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod decision_outbox_service;
 mod embedding;
 pub mod embedding_fetch;
 pub mod embedding_preflight;
@@ -115,6 +116,7 @@ impl Cell for Aicortex {
         vec![
             embedding_preflight::check(),
             graph_preflight::check(),
+            decision_outbox_service::check(),
             ingest_preflight::check(),
         ]
     }
@@ -128,6 +130,7 @@ impl Cell for Aicortex {
         ingest_surface::policy(&rahi_cli::process_env())?;
         let mut services = embedding_service::compose(&state, &shutdown, &rahi_cli::process_env())?;
         services.extend(graph_service::compose(&state, &shutdown)?);
+        services.extend(decision_outbox_service::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

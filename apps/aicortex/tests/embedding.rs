@@ -456,7 +456,10 @@ where
 fn the_cell_declares_exactly_the_embedding_graph_and_ingest_checks() {
     let checks = Aicortex::preflight_checks();
     let names: Vec<&str> = checks.iter().map(rahi_cli::AppCheck::name).collect();
-    assert_eq!(names, vec!["embedding", "graph", "ingest"]);
+    assert_eq!(
+        names,
+        vec!["embedding", "graph", "decision_outbox", "ingest"]
+    );
 }
 
 /// FR-005 through the check: a remote provider whose host the ceiling does
