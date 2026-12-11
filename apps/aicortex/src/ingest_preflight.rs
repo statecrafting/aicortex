@@ -32,11 +32,18 @@ const READ_BUDGET: Duration = Duration::from_secs(3);
 #[must_use]
 pub fn check() -> AppCheck {
     AppCheck::new(CHECK_NAME, |context: PreflightContext| async move {
+        let config = match rahi_types::Config::from_env(context.env()) {
+            Ok(config) => config,
+            Err(error) => return AppVerdict::fail(error.to_string()),
+        };
+        let staging = std::sync::Arc::new(aicortex_ingest::upload::Staging::new(
+            config.data_dir.join("uploads"),
+        ));
         let store = ViewStore::new(context.store().clone());
         verdict(
             context.env(),
             context.manifest(),
-            &ingest_surface::registry(),
+            &ingest_surface::registry(&staging, context.manifest()),
             &store,
             READ_BUDGET,
         )

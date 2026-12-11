@@ -38,6 +38,15 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/lifecycle.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/provenance_repo.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "apps/aicortex/src/graph_service.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "apps/aicortex/src/ingest_surface.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "apps/aicortex/src/ingest_preflight.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "apps/aicortex/tests/ingest.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_process.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/run.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-store/src/ingest_tables.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
@@ -376,6 +385,21 @@ with no export, which are added as new parsers behind B-2's detection.
   holding `%` or `#`, and no release carried part 1, so no store holds the
   unescaped form and 030 B-4's idempotency is not broken for anyone.
 
+- **D-11 (2026-12-11, build, the cell runs the imports).** Choices the spec
+  left open when the import sources are wired into a served cell.
+  - **Staging.** Uploads stage under the chassis's data directory,
+    `<data_dir>/uploads`, one `Staging` shared by the upload routes and the
+    registered sources, so an upload is readable by the run that names it.
+    The preflight check builds the same registry from the same directory.
+  - **Wiki links.** The graph worker runs one extractor,
+    `pattern-and-wiki-links`, which is 017's pattern extractor followed by
+    `WikiLinkExtractor`, their proposals concatenated. Its version is 2, so
+    the worker re-reads memories the pattern extractor already read at
+    version 1 and their wiki-link edges are proposed too (017 B-7).
+  - **Expired count.** `RunCounts.expired` counts the memories a run's
+    reconciliation expired. It is outside the six intake counts that sum to
+    `seen`, and it is persisted in `ingest_run.expired`, an additive column
+    with default 0 (migration 17), so a run report read later keeps it.
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`, part 1 of the build. Built:
@@ -419,6 +443,17 @@ with no export, which are added as new parsers behind B-2's detection.
   registration of these adapters and of `WikiLinkExtractor` with the graph
   worker, an expired count in the run report, and AC-2, which needs a real
   export of at least 1000 conversations. `implementation` stays
+  `in-progress`.
+- **2026-12-11, part 2c.** The cell registers the chat export, vault and
+  read-later sources and mounts the upload routes (D-11), the graph worker
+  turns vault wiki links into `related_to` edges in a served cell, and a run
+  report carries `expired`. FR-005's envelope half (an imported injection
+  fixture comes back from `POST /search` only inside its envelope) and
+  FR-008's other-source half hold, both in `cargo test -p aicortex-ingest
+  --locked --test sources`; the cell's registry is asserted in `cargo test -p
+  aicortex --locked --test ingest`. Still
+  not built: the mail adapter (B-6, awaiting spec 065), and AC-2, which needs
+  a real export of at least 1000 conversations. `implementation` stays
   `in-progress`.
 
 ## Verification

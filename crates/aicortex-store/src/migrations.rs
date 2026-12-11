@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = INGEST_VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VERSION;
 
 /// The conversation reference of spec 031 B-9 on the provenance row, added by
 /// spec 025 section 2 because evidence delivery is built first: two nullable
@@ -523,7 +523,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 16]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 17]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -656,5 +656,6 @@ static LIST: std::sync::LazyLock<[Migration; 16]> = std::sync::LazyLock::new(|| 
         // Additive: new tables only, and an older binary never reads them
         // (spec 030 D-4).
         crate::ingest_tables::ingest_migration(),
+        crate::ingest_tables::expired_migration(),
     ]
 });

@@ -189,8 +189,8 @@ fn ac2_030_preflight_lists_the_registered_sources_and_their_runs() -> Outcome {
 }
 
 /// Spec 030 AC-2: `app.ingest` lists the registered sources, their hosts, and
-/// the last run state per scope. No concrete adapter exists yet, so a fresh
-/// deployment registers none and has no run.
+/// the last run state per scope. A fresh deployment registers the three local
+/// import sources and has no run.
 fn preflight_prints_the_ingest_report(data_dir: &Path, ports: Ports) -> Outcome {
     prepared(data_dir, ports)?;
 
@@ -200,10 +200,10 @@ fn preflight_prints_the_ingest_report(data_dir: &Path, ports: Ports) -> Outcome 
         report
             .lines()
             .any(|line| line.starts_with("PASS app.ingest")
-                && line.contains("0 source(s) registered, 0 scope(s) with runs, 0 failed")),
+                && line.contains("3 source(s) registered, 0 scope(s) with runs, 0 failed")),
         "report:\n{report}"
     );
-    for needle in ["registered sources: 0", "scopes read: 0"] {
+    for needle in ["registered sources: 3", "scopes read: 0"] {
         assert!(report.contains(needle), "{needle} missing:\n{report}");
     }
     Ok(())

@@ -17,6 +17,30 @@
     ],
     "implementingPaths": [
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/graph_service.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/ingest_preflight.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/ingest_surface.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/embedding_process.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/ingest.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/router.rs",
         "source": "spec-edge"
       },
@@ -89,7 +113,15 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/tests/run.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/tests/sources.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/ingest_tables.rs",
         "source": "spec-edge"
       },
       {
@@ -102,6 +134,10 @@
       },
       {
         "path": "crates/aicortex-store/src/provenance_repo.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/schema.rs",
         "source": "spec-edge"
       },
       {
@@ -252,6 +288,84 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/graph_service.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/graph_service.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/ingest_preflight.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/ingest_preflight.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/ingest_surface.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/ingest_surface.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/embedding_process.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_process.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/ingest.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/ingest.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/router.rs"
           }
         ],
@@ -369,6 +483,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/tests/run.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/run.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/ingest_tables.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/ingest_tables.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/lifecycle.rs"
           }
         ],
@@ -403,6 +543,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/provenance_repo.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/schema.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
         }
       },
       {
@@ -449,5 +602,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "38d48fcceb5ad79e6681df4697eb07deffba9ad6b695891413eccbdf7b1556bf"
+  "shardHash": "8e5d456c12fa9ba4668ec6cd8039f60b2e5d2005c98c783948106ae60285de14"
 }

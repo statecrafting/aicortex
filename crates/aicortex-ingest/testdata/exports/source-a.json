@@ -1,0 +1,16 @@
+{
+  "conversations": [
+    {
+      "uuid": "shared-conversation",
+      "created_at": "2024-03-01T09:00:00Z",
+      "messages": [
+        {
+          "id": "shared-message",
+          "sender": "human",
+          "text": "Alice owns the billing project.",
+          "created_at": "2024-03-01T09:00:05Z"
+        }
+      ]
+    }
+  ]
+}

@@ -376,6 +376,7 @@ async fn a_dry_run_writes_nothing_and_reports_what_the_real_run_then_does() {
             quarantined: 0,
             refused: 1,
             unmapped: 1,
+            expired: 0,
         }
     );
 

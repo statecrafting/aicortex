@@ -156,6 +156,78 @@
       },
       {
         "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "017-entities-and-typed-edges",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/graph_service.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/ingest_surface.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/ingest_preflight.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/ingest.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_process.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/run.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/ingest_tables.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "020-http-api-and-scopes",
         "unit": {
           "kind": "file",
@@ -187,16 +259,16 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "031-imports": "e711e2baa384b34d4c1f81801ed19f99f113cd937c4b9b1ca48aba90f1d48319",
+      "031-imports": "2e5962e6e6e50a01b4280f61adf3a93d4db71c323ca8518ff2217be7fb96b567",
       "1-purpose": "e91161e052a1a58fcf3cd30631d8a5571f48665ee7f4b3a3e0bb25185931c7be",
       "2-territory": "0ff401582b9ba98be62682493b187ff2f36228a65d00eb771070a8ed39a5f4da",
       "3-behavior": "623d79f9b88c2032441ece69a487c6987859b7f8c40c6b2e62fe76a69b25bfb3",
       "4-functional-requirements": "a0bf6064138822780d99dac7a32482d2327d500ce6f8f1e94ae03c22a3dbae44",
       "5-acceptance-criteria": "f58c807f92702f226aacd3e4c8eac42c5f8754df180292315d9cd78fe3c316fd",
       "6-out-of-scope": "1c0c1eb27f6db6ff7f3dc86714f9bdc8612725a7ea93c54a2e5d0a5e6ca72699",
-      "7-resolved-decisions": "a41d8424d59ee73e1a903cbd21f6336c5bf2abaa3112050f195714c93bf6f1fc",
+      "7-resolved-decisions": "59ac9f76aeec30eafb46fae77ce089e206ca95a0c91bc0d85e77935ebc5c09d6",
       "conversations-as-messages-amended-2026-10-30-d-2": "7ceaf5795a5fc123b8722eb914369e377634857b38169aedfabe677e859b06fb",
-      "status": "9050c49874e9333ca026f72c961e4cd53b79e589b08684b63497685a30ac40f5",
+      "status": "f83ef5d6f7274e08042b050202b10ef67e976a5fc463e4cc2888d4077fdb0c1e",
       "verification": "350469a6a7ebd41a03803dde9d7e0b3da2d7f1ee7ad0bb7cd27befafbf422193"
     },
     "sectionHeadings": [
@@ -217,6 +289,6 @@
     "summary": "A memory system is worth little on day one and a great deal once it knows what you already said. This spec brings a user's existing history in: chat exports from the major assistants, a note vault on disk, a read-later archive, and mail, each as an adapter over the framework. A conversation is stored as one memory per message, linked by a shared conversation id and a turn number in provenance, so each turn keeps its own author and trust class and can be redacted or forgotten alone. The interesting work is not fetching, it is extracting from those turns the memories worth keeping, and doing it without sending the archive anywhere.\n",
     "title": "Bringing a history in: chat exports, note vaults, and read-later archives"
   },
-  "shardHash": "38d48fcceb5ad79e6681df4697eb07deffba9ad6b695891413eccbdf7b1556bf",
+  "shardHash": "8e5d456c12fa9ba4668ec6cd8039f60b2e5d2005c98c783948106ae60285de14",
   "specVersion": "1.11.0"
 }

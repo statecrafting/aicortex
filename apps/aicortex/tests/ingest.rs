@@ -220,3 +220,19 @@ async fn a_policy_that_names_neither_choice_fails_the_check() {
         assert_eq!(verdict.outcome, outcome, "{value}: {verdict:?}");
     }
 }
+
+#[test]
+fn configured_registry_contains_the_three_import_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let staging = Arc::new(aicortex_ingest::upload::Staging::new(
+        dir.path().join("uploads"),
+    ));
+    let registry = aicortex::ingest_surface::registry(&staging, &manifest(&[]));
+    let mut names: Vec<_> = registry
+        .describe()
+        .into_iter()
+        .map(|source| source.id.to_string())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["chat-export", "note-vault", "read-later"]);
+}
