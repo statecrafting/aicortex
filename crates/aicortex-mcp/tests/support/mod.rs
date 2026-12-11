@@ -28,22 +28,11 @@ pub const ALL: &[&str] = &["memory.read", "memory.write", "memory.delete"];
 
 /// A cell serving the API and the MCP server, composed as `serve` does.
 pub async fn boot() -> Cell {
-    boot_with(false).await
-}
-
-/// The same, with the edge letting an anonymous request reach a declared
-/// bearer route, which the bootstrap of B-4 needs (see [`common::Extra`]).
-pub async fn boot_open() -> Cell {
-    boot_with(true).await
-}
-
-async fn boot_with(open_bootstrap: bool) -> Cell {
     common::boot_mounting_routed(
         None,
         Box::new(move |api| common::Extra {
             router: aicortex_mcp::router(api.clone()),
             bearer: aicortex_mcp::bearer_routes(aicortex_api::bearer_routes()),
-            open_bootstrap,
         }),
         vec![review_count()],
     )

@@ -1,0 +1,159 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-11",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "059-rahi-0-7-1-adoption"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/authz.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "021-mcp-server",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-mcp/tests/protocol.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "021-mcp-server",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-mcp/tests/support/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "021-mcp-server",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-mcp/tests/live.rs"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "066-rahi-0-8-0-adoption",
+    "implementation": "in-progress",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "All rahi crates in the resolved tree resolve to one exact version, 0.8.0."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every chassis-only waiver in deny.toml is re-checked against the 0.8.0 tree: removed when it no longer matches, and kept with its reason updated to name 0.8.0 when it still does."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "The test harnesses compose the edge's CSRF exemption with rahi's own predicate, never a hand-written one."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/059-rahi-0-7-1-adoption/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/021-mcp-server/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "066-rahi-0-8-0-adoption": "231a0f281dcfca4242413ee081e8756eee154d0ea7899ee6c7308799b58d3e8d",
+      "1-purpose": "d708fb2419cfde6916dee56d89d97067b27d3645b769d8866de46774c452eb84",
+      "2-territory": "5edd418973dab51e2d3e52e8fe202f4afb7ea086f782923b54e2fd0a07f4cb9f",
+      "3-behavior": "372d671005613088fb847bc69cb7497c1040ca1abf4ae37377a240038e9c8d6b",
+      "4-functional-requirements": "27063dd1b2097828d3cb4c0f0eff5b942aa126691b8a080695b47b0d316c5d47",
+      "5-acceptance-criteria": "75a49ada36e4b53607fce83e830ce55437d873c88c3eb7fb7bbcc6431b2676f5",
+      "6-out-of-scope": "23b6d39a5f96a360100fe98926473dac5e2108325fb413defcbc9f42ae781a39",
+      "7-resolved-decisions": "f24b924f7aa1bccdbdb688e120a6f0bb7bf34e353b58bade512ebf7a88c49da6",
+      "8-open-questions": "c588d211e783102070def7a7fce73bc053073a13b4b597b2b61f3b128ace2b32",
+      "verification": "dc2503622582d66fb83ee9e09d3b0a1c1f870056057b3d01829c244afc564999"
+    },
+    "sectionHeadings": [
+      "066: rahi 0.8.0 adoption",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/066-rahi-0-8-0-adoption/spec.md",
+    "status": "approved",
+    "summary": "The nine rahi crates are pinned at `=0.7.1` (spec 059). rahi 0.8.0 exempts a cookie-free unsafe request on a declared bearer route from the CSRF check (rahi spec 051), so an MCP client's anonymous first `POST` is answered 401 with the RFC 9728 challenge instead of 403, which is where spec 021's AC-2 bootstrap stopped. It also lets Rauthy's own pages keep their policy (rahi spec 054). This spec moves all nine pins in one change, replaces the test harnesses' hand-written CSRF exemption with rahi's predicate, flips the test that pinned the old 403, and re-runs the supply-chain revisit spec 010 requires at a chassis bump. It replaces dependabot's #177, which moved eight of the nine crates.\n",
+    "title": "Move every chassis pin to rahi 0.8.0 together, so an MCP client's anonymous first request is challenged"
+  },
+  "shardHash": "4f4e17823a8685278c952a681ef7131bf782b009a60e988654d45109be1e622e",
+  "specVersion": "1.11.0"
+}

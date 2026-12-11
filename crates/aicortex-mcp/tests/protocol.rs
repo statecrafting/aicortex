@@ -95,11 +95,11 @@ async fn fr001_each_revision_replays_its_recorded_session() {
 }
 
 /// FR-002, first half: no credential is a 401 whose challenge names the
-/// resource metadata (B-4), on a safe request and, with the edge letting a
-/// declared bearer route through, on the POST an MCP client opens with.
+/// resource metadata (B-4), on a safe request and on the POST an MCP client
+/// opens with through the rahi 0.8.0 edge.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_no_credential_is_the_discovery_challenge() {
-    let cell = support::boot_open().await;
+    let cell = support::boot().await;
     let initialize = request(1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
     let posted = post(&cell, "/mcp", None, &[], &initialize).await;
     let got = cell.http.get(cell.url("/mcp")).send().await.unwrap();
@@ -126,17 +126,34 @@ async fn fr002_no_credential_is_the_discovery_challenge() {
     cell.shutdown().await;
 }
 
-/// The chassis at rahi 0.7.1 answers an anonymous POST 403 at its CSRF check
-/// before any 401 (020 D-10), so the bootstrap's first request cannot be
-/// challenged until the chassis exempts a declared bearer route that carries no
-/// credential. This pins what `serve` does today so the day it changes is seen.
+/// Rahi 0.8.0 lets a cookie-free anonymous POST reach the discovery challenge
+/// (021 B-4, FR-002), while a session cookie still requires CSRF protection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_chassis_refuses_an_anonymous_post_before_the_challenge() {
+async fn an_anonymous_post_through_serve_is_the_discovery_challenge() {
     let cell = support::boot().await;
     let initialize = request(1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
     let posted = post(&cell, "/mcp", None, &[], &initialize).await;
-    assert_eq!(posted.status, StatusCode::FORBIDDEN, "{}", posted.text);
-    assert!(!posted.headers.contains_key(header::WWW_AUTHENTICATE));
+    assert_eq!(posted.status, StatusCode::UNAUTHORIZED, "{}", posted.text);
+    let challenge = posted.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(challenge.starts_with("Bearer "), "{challenge}");
+    assert!(
+        challenge.contains(&format!(
+            "resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
+            cell.origin
+        )),
+        "{challenge}"
+    );
+
+    // Cookie presence, even with an invalid value, must prevent exemption.
+    // This fixture has no session resolver and does not claim a logged-in user.
+    let cookie = format!(
+        "{}=invalid-session",
+        rahi_idp::Cookie::session(rahi_types::CookieScheme::Plain).name()
+    );
+    let cookied = post(&cell, "/mcp", None, &[("cookie", &cookie)], &initialize).await;
+    assert_eq!(cookied.status, StatusCode::FORBIDDEN, "{}", cookied.text);
+    assert_eq!(cookied.message()["error"], "csrf");
+    assert!(!cookied.headers.contains_key(header::WWW_AUTHENTICATE));
     cell.shutdown().await;
 }
 
