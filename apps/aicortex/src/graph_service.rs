@@ -60,7 +60,7 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     let worker = ExtractionWorker::new(
-        PatternExtractor,
+        ImportExtractor,
         ExtractionConfig::standard(),
         format!("aicortex-extract-{}", std::process::id()),
     )?;
@@ -111,4 +111,53 @@ async fn pass<E: Extractor>(worker: &ExtractionWorker<E>, store: &StoreHandle) -
     let staged = schedule_deployment(store, worker.extractor(), PER_SCOPE, now).await?;
     let drained = worker.drain(store, now).await?;
     Ok(staged > 0 || drained.claimed > 0)
+}
+
+/// The cell's extractor: 017's pattern extractor, then 031's wiki links
+/// (031 D-11).
+///
+/// Its version is 2, one above [`PatternExtractor::VERSION`]: the worker
+/// skips a memory already extracted at the running version, so reusing 1
+/// would leave every memory the pattern extractor already read without its
+/// wiki-link edges (017 B-7).
+struct ImportExtractor;
+
+impl Extractor for ImportExtractor {
+    fn name(&self) -> &str {
+        "pattern-and-wiki-links"
+    }
+    fn version(&self) -> u32 {
+        2
+    }
+    fn extract(
+        &self,
+        text: &str,
+        known: &[aicortex_graph::KnownEntity],
+    ) -> aicortex_graph::Extraction {
+        let mut result = PatternExtractor.extract(text, known);
+        let links = aicortex_ingest::sources::vault::WikiLinkExtractor.extract(text, known);
+        result.mentions.extend(links.mentions);
+        result.edges.extend(links.edges);
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_extractor_includes_pattern_and_wiki_link_proposals() {
+        let text = "# Work\nAlice works at Acme. See [[Planning]].";
+        let result = ImportExtractor.extract(text, &[]);
+        let patterns = PatternExtractor.extract(text, &[]);
+        assert!(!patterns.edges.is_empty());
+        assert_eq!(result.edges.len(), patterns.edges.len() + 1);
+        assert!(
+            result
+                .edges
+                .iter()
+                .any(|edge| edge.predicate == "related_to" && edge.subject == "Work")
+        );
+    }
 }

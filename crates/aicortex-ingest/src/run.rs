@@ -151,7 +151,7 @@ impl RunFailure {
 
 /// What a run did, item by item (B-10).
 ///
-/// Every item the adapter delivered lands in exactly one of the last six, so
+/// Every item the adapter delivered lands in exactly one of the six intake counts, so
 /// `seen` is their sum. The same counts describe a dry run, which is what
 /// lets a person see the shape of an import before committing to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -171,6 +171,8 @@ pub struct RunCounts {
     pub refused: u64,
     /// Items the adapter could not map.
     pub unmapped: u64,
+    /// Memories expired by source reconciliation, separate from intake.
+    pub expired: u64,
 }
 
 impl RunCounts {
@@ -182,6 +184,7 @@ impl RunCounts {
         self.quarantined = self.quarantined.saturating_add(other.quarantined);
         self.refused = self.refused.saturating_add(other.refused);
         self.unmapped = self.unmapped.saturating_add(other.unmapped);
+        self.expired = self.expired.saturating_add(other.expired);
     }
 }
 
@@ -739,7 +742,7 @@ struct ActiveRow {
 
 /// The columns [`RunRow`] reads.
 pub(crate) const RUN_COLUMNS: &str = "run_id, source_id, state, cancel_requested, started, \
-    finished, seen, admitted, updated, merged, quarantined, refused, unmapped, error_code";
+    finished, seen, admitted, updated, merged, quarantined, refused, unmapped, expired, error_code";
 
 /// One `ingest_run` row.
 #[derive(Debug, Deserialize)]
@@ -757,6 +760,7 @@ pub(crate) struct RunRow {
     pub(crate) quarantined: i64,
     pub(crate) refused: i64,
     pub(crate) unmapped: i64,
+    pub(crate) expired: i64,
     pub(crate) error_code: Option<String>,
 }
 
@@ -796,6 +800,7 @@ impl RunRow {
                 quarantined: unsigned(self.quarantined)?,
                 refused: unsigned(self.refused)?,
                 unmapped: unsigned(self.unmapped)?,
+                expired: unsigned(self.expired)?,
             },
             started: unsigned(self.started)?,
             finished: self.finished.map(unsigned).transpose()?,
