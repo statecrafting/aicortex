@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-11"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -146,6 +146,15 @@ deployment changes.
 
 - **D-2 (2026-12-11, owner approval).** The owner approved this spec, to
   land with its implementation in one change that supersedes #177.
+
+- **D-3 (2026-12-11, build record).** All nine pins moved to `=0.8.0`;
+  `Cargo.lock` resolves each rahi crate once, at 0.8.0. The B-5 re-check
+  ran on the tree with #179's serde move: `cargo deny check` passes with no
+  unmatched ignore or skip, so every chassis-only waiver still matches,
+  none is removed, and each reason now names 0.8.0. No waiver was added.
+  AC-1: `cargo test --workspace --locked` passed (582 tests, 0 failed),
+  with clippy `-D warnings` and `fmt --check`. No workspace source outside
+  tests changed.
 
 ## 8. Open questions
 
