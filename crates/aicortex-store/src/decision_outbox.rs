@@ -106,7 +106,7 @@ impl DecisionOutbox {
         let mut report = DrainReport::default();
         for row in rows {
             let Ok(decision) = serde_json::from_str::<Decision>(&row.decision) else {
-                store.txn(vec![Statement::with_params(
+                let results = store.txn(vec![Statement::with_params(
                     "UPDATE decision_outbox SET state = 'dead', last_error = 'undecodable'
                      WHERE scope_id = ?1 AND decision_id = ?2 AND state = 'pending' AND attempts = ?3",
                     vec![
@@ -115,7 +115,9 @@ impl DecisionOutbox {
                         Value::Integer(i64::from(row.attempts)),
                     ],
                 )]).await?;
-                report.dead += 1;
+                if changed(&results) {
+                    report.dead += 1;
+                }
                 continue;
             };
             let result = ledger.append_once(decision).await;
@@ -126,12 +128,16 @@ impl DecisionOutbox {
             ];
             match result {
                 Ok(_) => {
-                    store.txn(vec![Statement::with_params(
+                    let results = store.txn(vec![Statement::with_params(
                         "UPDATE decision_outbox SET state = 'appended', appended = ?3, last_error = NULL
                          WHERE scope_id = ?1 AND decision_id = ?2 AND state IN ('pending', 'dead')",
                         params,
                     )]).await?;
-                    report.appended += 1;
+                    // A row a concurrent drain already acknowledged changes
+                    // nothing here and is counted once, by that drain.
+                    if changed(&results) {
+                        report.appended += 1;
+                    }
                 }
                 Err(error) => {
                     let attempts = row.attempts.saturating_add(1);
@@ -147,13 +153,15 @@ impl DecisionOutbox {
                     params.push(Value::Integer(i64::from(row.attempts)));
                     params.push(Value::from(if attempts >= 20 { "dead" } else { "pending" }));
                     params.push(Value::from(error.kind()));
-                    store.txn(vec![Statement::with_params(
+                    let results = store.txn(vec![Statement::with_params(
                         "UPDATE decision_outbox SET attempts = attempts + 1, next_attempt = ?3,
                              last_error = ?6, state = ?5
                          WHERE scope_id = ?1 AND decision_id = ?2 AND state = 'pending' AND attempts = ?4",
                         params,
                     )]).await?;
-                    if attempts >= 20 {
+                    if !changed(&results) {
+                        // Another drain moved the row first; it counts it.
+                    } else if attempts >= 20 {
                         report.dead += 1;
                     } else {
                         report.retried += 1;
@@ -190,4 +198,11 @@ impl DecisionOutbox {
              FROM decision_outbox WHERE state IN ('pending', 'dead')", vec![],
         ).await?.pop().ok_or_else(|| Error::Integrity("outbox aggregate missing".to_owned()))
     }
+}
+
+/// Whether the one guarded UPDATE of a drain step matched its row.
+fn changed(results: &[rahi_store::ExecuteResult]) -> bool {
+    results
+        .first()
+        .is_some_and(|result| result.rows_affected == 1)
 }
