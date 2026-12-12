@@ -74,6 +74,20 @@ where
 struct Pass {
     expired: usize,
     scope_limit: bool,
+    failed: usize,
+}
+
+impl Pass {
+    /// Seconds until the next pass: 1 when this pass made progress, or
+    /// filled its scope limit without a failure, else 60, so a scope that
+    /// fails on every pass is retried at the idle pace, not every second.
+    const fn delay(&self) -> u64 {
+        if self.expired > 0 || (self.scope_limit && self.failed == 0) {
+            1
+        } else {
+            60
+        }
+    }
 }
 
 async fn run_pass(state: &AppState, now: UnixSeconds) -> Result<Pass> {
@@ -88,6 +102,7 @@ async fn run_pass(state: &AppState, now: UnixSeconds) -> Result<Pass> {
     let mut pass = Pass {
         expired: 0,
         scope_limit: scopes.len() == MAX_SCOPES as usize,
+        failed: 0,
     };
     let promoter = Promoter::new(state.store(), state.ledger());
     for id in scopes {
@@ -95,6 +110,7 @@ async fn run_pass(state: &AppState, now: UnixSeconds) -> Result<Pass> {
             Ok(Some(row)) => row.scope,
             Ok(None) | Err(_) => {
                 metrics.errors.inc();
+                pass.failed += 1;
                 continue;
             }
         };
@@ -103,7 +119,10 @@ async fn run_pass(state: &AppState, now: UnixSeconds) -> Result<Pass> {
                 pass.expired += lapsed.len();
                 metrics.expired.inc_by(lapsed.len() as u64);
             }
-            Err(_) => metrics.errors.inc(),
+            Err(_) => {
+                metrics.errors.inc();
+                pass.failed += 1;
+            }
         }
     }
     Ok(pass)
@@ -135,10 +154,7 @@ where
             () = stop() => return Ok(()),
             result = run_pass(&state, unix_now()) => result,
         };
-        let delay = match result {
-            Ok(pass) if pass.expired > 0 || pass.scope_limit => 1,
-            _ => 60,
-        };
+        let delay = result.map_or(60, |pass| pass.delay());
         tokio::select! {
             biased;
             () = stop() => return Ok(()),
@@ -150,6 +166,19 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_batch_of_failing_scopes_waits_at_the_idle_pace() {
+        let pass = |expired, scope_limit, failed| Pass {
+            expired,
+            scope_limit,
+            failed,
+        };
+        assert_eq!(pass(0, true, 100).delay(), 60);
+        assert_eq!(pass(0, true, 0).delay(), 1);
+        assert_eq!(pass(3, true, 5).delay(), 1);
+        assert_eq!(pass(0, false, 0).delay(), 60);
+    }
 
     #[test]
     fn both_metrics_are_registered_and_repeated_composition_reuses_them() -> Result<()> {

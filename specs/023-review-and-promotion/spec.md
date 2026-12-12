@@ -263,8 +263,9 @@ concern; the routes and the queue count are the surface for now.
   ids with a due promotion (`Promoter::due_scopes`, a consistent read in
   scope id order), resolves each through 012's `ScopeRepo::by_id`, and calls
   `expire_due` with the real clock, so each scope still lapses at most 100
-  promotions per pass. A pass that lapsed anything or filled its scope limit
-  runs again after 1 second, otherwise after 60. A scope that cannot be
+  promotions per pass. A pass that lapsed anything, or filled its scope
+  limit with no failed scope, runs again after 1 second, otherwise after 60,
+  so a scope that fails on every pass is retried at the idle pace. A scope that cannot be
   resolved or fails is counted in `aicortex_promotion_expiry_errors_total`
   and skipped, so one scope never stops the others; lapses count in
   `aicortex_promotion_expired_total`. No preflight check is added: a lapse
