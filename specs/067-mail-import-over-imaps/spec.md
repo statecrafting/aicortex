@@ -94,11 +94,16 @@ dry run and trust defaults are 030's; the gate is 013's.
   to 031 B-9's conversation provenance, one conversation per thread root.
   Attachments are not imported; the memory lists their names and sizes.
   Headers other than these are not stored.
-- **B-5 (trust).** A message whose `From` address is one the user declared
-  as their own is the user's: it admits as 030 B-7's `Export`. Every other
-  message is `Public` and lands quarantined by default (030 FR-005), and the
-  gate (013) makes the final call. Recalled mail is framed as untrusted on
-  every path (019), as every memory is.
+- **B-5 (trust).** A header is not evidence of authorship: `From` is
+  written by whoever sent the message and is trivially forged. Trust
+  therefore follows where the message lives, never what it claims. A run
+  over the mailbox the user designates as their sent mail (the server's
+  `\Sent` special-use mailbox, RFC 6154, or one the user names) admits
+  its messages as 030 B-7's `Export`, because only the account holder's
+  own client places mail there. Every message read from any other mailbox
+  is `Public` and lands quarantined by default (030 FR-005), whatever its
+  `From` says. The gate (013) makes the final call. Recalled mail is
+  framed as untrusted on every path (019), as every memory is.
 - **B-6 (dry run).** A dry run (030 B-10) reports the count of matching
   messages and their total size without fetching a body and without
   opening the credential when the server needs no login for that count;
@@ -121,8 +126,9 @@ dry run and trust defaults are 030's; the gate is 013's.
   or a search other than the configured one.
 - **FR-004.** A host not declared in the manifest is refused before the
   transport is asked to connect.
-- **FR-005.** A message from another sender lands quarantined, and one from
-  a declared own address admits as `Export`.
+- **FR-005.** A message in a non-sent mailbox lands quarantined even when its
+  `From` is the account's own address, and a message in the designated sent
+  mailbox admits as `Export`.
 - **FR-006.** An injection fixture message comes back from `POST /search`
   only inside its envelope (031 FR-005's rule for this source).
 - **FR-007.** The cursor resumes from the highest UID, and a changed
@@ -163,10 +169,13 @@ for a rahi manifest overlay, 065 D-3), and scheduling recurring runs (030).
   section 3.3) with its `deny.toml` review. Rejected: a hand-written IMAP
   client, which is a protocol implementation this repository has no reason
   to own.
-- **D-3 (2026-12-12; open: the user's own addresses).** Recommended: the
-  run's configuration lists the addresses B-5 treats as the user's own,
-  defaulting to the account name. Rejected: inferring them from the
-  mailbox, which a forged `From` would defeat.
+- **D-3 (2026-12-12; open: which mailbox is the user's own).** Recommended:
+  the server's `\Sent` special-use mailbox (RFC 6154) by default, or one
+  the user names in the run's configuration; B-5 trusts placement, not
+  headers. Rejected: a configured list of own `From` addresses, which a
+  forged header defeats (the AI review of this draft found it), and
+  checking DKIM, SPF or DMARC results, which the receiving server records
+  in headers this adapter cannot authenticate either.
 
 ## Verification
 
