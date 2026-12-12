@@ -9,6 +9,14 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/src/promotion_expiry_service.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/promotion_expiry.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/capture.rs",
         "source": "spec-edge"
       },
@@ -106,6 +114,32 @@
       }
     ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/promotion_expiry_service.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/promotion_expiry_service.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/promotion_expiry.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/promotion_expiry.rs"
+        }
+      },
       {
         "locations": [
           {
@@ -436,5 +470,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "16e238280d379b2855f1c65b864965cf8b64b797dd589bb15461a947a53c7a2a"
+  "shardHash": "693169d378d59c4d4397e960a8f40eb8dfa52ce6fc2c7a872d7fd591a714c92c"
 }

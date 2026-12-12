@@ -17,6 +17,7 @@ pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
+pub mod promotion_expiry_service;
 pub mod search_surface;
 
 use std::sync::OnceLock;
@@ -129,7 +130,8 @@ impl Cell for Aicortex {
     }
 
     /// The embedding worker and its metrics collector as managed services
-    /// (spec 015 B-2, D-25), then the extraction worker (spec 017 B-7). A
+    /// (spec 015 B-2, D-25), then the extraction worker (spec 017 B-7), the
+    /// Decision outbox (spec 024 B-7) and promotion expiry (spec 023 B-7). A
     /// malformed or un-admitted provider configuration fails the composition,
     /// so `serve` refuses to start rather than failing at first use, and so
     /// does an intake policy that names neither choice (spec 030 D-7).
@@ -138,6 +140,7 @@ impl Cell for Aicortex {
         let mut services = embedding_service::compose(&state, &shutdown, &rahi_cli::process_env())?;
         services.extend(graph_service::compose(&state, &shutdown)?);
         services.extend(decision_outbox_service::compose(&state, &shutdown)?);
+        services.extend(promotion_expiry_service::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

@@ -49,6 +49,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-curate/tests/routes.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/src/promotion_expiry_service.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/promotion_expiry.rs"
       }
     ],
     "extends": [
@@ -182,15 +190,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "023-review-and-promotion": "75ba5ab6ce348b249b9b8babd0169841e22cf0e3943f395ff7abd1c817a71edc",
+      "023-review-and-promotion": "8760e3a8cfdd7a0d57f47da4ba1c568fdb2248b62445b0ffa722741aaf0578b4",
       "1-purpose": "1807f7f18c84dcf1997bfe196f63fa932616cad046bc004c1597eec9e4275c50",
       "2-territory": "fd26d40c077dc7cb155585ca0cf9bf8c1ecd9d1b7f994e3fcada78ef92188d1b",
       "3-behavior": "b91c10d93dfaf0b1d6507297c8d3578f5f9b78c5756014836dcba94417336955",
       "4-functional-requirements": "4a654176440730d68f2774b47ce71631d2a9a86b17733609622ab01e9e341ac6",
       "5-acceptance-criteria": "0d77eb9f00306ecf15ed9c3426c5c76079f5f665cd2d459d8f5ef3354e0e70b8",
       "6-out-of-scope": "2c9f74c5843dd747fb2f74dbd1d962aa8d1ed68e90325c1f971e561a97e01f39",
-      "7-resolved-decisions": "837d880c4ef2654804b6b366badc0a417ebe648ffb864cf56916bca6bf414c2b",
-      "status": "969fcf2c1388cb715d3638a5f82525034e07eac06e1633b8ffe8e7e3c20d1689",
+      "7-resolved-decisions": "95f0acc0ee32e1a3ab494cc676820dd0e980977c0a69614800e5df30bc169f76",
+      "status": "c12377c3efbb3fd030b30a38484e578f8be2679b518fb5ecc79ead4110c6cbd7",
       "verification": "b5c8a4f6b025f6e0216fcac6fc5d1ccd89d680b062b05188aab49248df118256"
     },
     "sectionHeadings": [
@@ -210,6 +218,6 @@
     "summary": "Three situations need a person: content whose origin could not be established and was quarantined, two edges that contradict each other, and a memory that someone wants a client to act on. This spec is the one queue where all three wait, the decisions that empty it, and the ledger records those decisions produce. Promotion is the important one: it is the only path to instruction grade, it requires the promote scope and an interactive principal, and it writes a rahi Decision whose id becomes part of the memory's trust.\n",
     "title": "Review: the queue where quarantine, contradiction, and promotion wait for a human"
   },
-  "shardHash": "16e238280d379b2855f1c65b864965cf8b64b797dd589bb15461a947a53c7a2a",
+  "shardHash": "693169d378d59c4d4397e960a8f40eb8dfa52ce6fc2c7a872d7fd591a714c92c",
   "specVersion": "1.11.0"
 }
