@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-11"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -200,6 +200,14 @@ image attestations), and any use of 0.10.0's passkey credential read.
   still through reqwest under hiqlite, and chrono through hiqlite's cron
   and rusqlite. Each remaining reason names 0.10.2. `cargo deny check`
   passes with no unmatched ignore or skip.
+
+- **D-7 (2026-12-11, build record, step 3).** The harnesses compose
+  `rahi_idp::bearer::csrf_exempt` (B-2), `open_bootstrap` and `boot_open`
+  are gone, and the anonymous `POST` tests assert the 401 challenge with a
+  cookie-bearing request still refused 403 (B-3). On the 0.10.2 tree:
+  `cargo test --workspace --locked` 573 passed, 0 failed, 2 ignored;
+  clippy `-D warnings`, `fmt --check` and `cargo deny check` passed. AC-1
+  and AC-2 hold, and the spec is complete.
 
 ## 8. Open questions
 
