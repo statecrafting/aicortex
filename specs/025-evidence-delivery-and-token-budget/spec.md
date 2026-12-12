@@ -526,6 +526,15 @@ tokenizer as the default counter (D-6).
 
 ## Status
 
+- **2026-12-12.** `implementation: in-progress`. `testdata/delivery/` now
+  holds a committed fixture: `conversation.json`, the eight-turn conversation
+  and the other scope's turn that `tests/delivery.rs` previously built
+  inline, read with `include_str!` and pinned by
+  `conversation_fixture_preserves_scope_turns_and_status`; every assertion
+  is unchanged (`cargo test -p aicortex-recall --locked --test delivery`,
+  14 passed). That settles the 2026-11-26 entry's fixture item. Left: AC-4,
+  which needs 040's corpus.
+
 - **2026-11-26.** `implementation: in-progress`. B-1 to B-14 and FR-001 to
   FR-011 hold. AC-1: `cargo test -p aicortex-recall --locked --test delivery`.
   AC-2: `cargo test -p aicortex-api --locked --test api`. AC-3: `cargo test
