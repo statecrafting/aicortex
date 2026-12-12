@@ -95,6 +95,35 @@ impl<'a> Promoter<'a> {
         Self { store }
     }
 
+    /// List at most `limit` distinct scope ids with promotions due at `now`.
+    ///
+    /// Uses a consistent read and stable scope ordering for the managed
+    /// expiry worker. The caller resolves each id through the scope repository.
+    ///
+    /// # Errors
+    /// Store errors, or a timestamp outside SQLite's integer range.
+    pub async fn due_scopes(
+        store: &StoreHandle,
+        now: UnixSeconds,
+        limit: u32,
+    ) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct DueScope {
+            scope_id: String,
+        }
+        let rows: Vec<DueScope> = store
+            .query_consistent(
+                "SELECT DISTINCT scope_id FROM promotion WHERE review_due <= ?1
+                 ORDER BY scope_id LIMIT ?2",
+                vec![
+                    Value::Integer(sql_seconds(now)?),
+                    Value::Integer(i64::from(limit)),
+                ],
+            )
+            .await?;
+        Ok(rows.into_iter().map(|row| row.scope_id).collect())
+    }
+
     /// Promote `memory` on the authority of `by` (B-5, FR-002).
     ///
     /// Stages exactly one Decision with the memory's trust as
