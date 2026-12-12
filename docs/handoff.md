@@ -1,82 +1,98 @@
 # Session handoff
 
-Written 2026-12-12 at the end of an orchestration session. Each session
+Written 2026-12-12 at the end of an orchestration session that ran on
+through the evening under an overnight supervisor session. Each session
 replaces this file. It records state and next steps; the specs remain the
 authority, and `/prime` and `spec-spine registry plan` re-derive anything
 stated here.
 
-## State of main
+## Owner decisions waiting (one act each)
 
-- **Chassis:** rahi `=0.10.2`, all nine crates (spec 066, complete). From
-  rahi 0.9.0, a data directory written by an earlier release is refused with
-  exit 2 and has no in-place crossing (066 B-6), so any existing deployment
-  starts on a fresh volume.
-- **Schema:** version 18, unchanged this session (migration 17 is the ingest run's
-  `expired` count, migration 18 the Decision outbox).
-- **Open pull requests:** none (opened by this session); no dependabot PR.
-- **Drafts:** none. 065 was ratified in #189 and is approved and pending.
-- **Cell services:** `embedding`, the graph extraction worker,
-  `decision-outbox` and, new, `promotion-expiry` (023 D-12).
+Every PR below is green except `statecraft-ai-review`, and waits only on the
+`statecraft-review-exception` environment. None is queued. Approve the
+exception on the PR's waiting run, then `gh pr merge <n>`.
 
-## Landed in this session
+| PR | What it does | Finding left | Evidence that answers it |
+|---|---|---|---|
+| #194 | 031: mail leaves 031 for spec 067 (D-12); 031 can then complete on AC-2 alone | medium, ratification: D-12 "defines its own ratification" by merge | 065 D-7, owner-ratified on main since #189: the mail spec "takes `sources/mail.rs` from 031's `establishes`". Your approval is the ratification. |
+| #197 | 040: takes 018 AC-2 and 025 AC-4 as AC-3/AC-4, adds depends_on 025 (D-5) | medium, ratification (owner direction not inspectable); low, the criteria sit in two specs until #199 and #201 land | Merge #197, #199 and #201 together. The direction came through the overnight supervisor; your approval ratifies it. |
+| #199 | 018: drops AC-2 (moved to 040, D-11); 018 can then flip `complete` (AC-1 holds) | medium, ratification | as #197 |
+| #201 | 025: drops AC-4 (moved to 040, D-11); 025 can then flip `complete` (AC-1 to AC-3 hold, fixture committed in #198) | medium, ratification | as #197 |
+| #200 | 067: draft spec "mail import over IMAPS", takes `sources/mail.rs` from 031 by a partial `supersedes` | medium: `wave: 3` vs the ordinal table; earlier security finding answered by rewriting D-1 (see below) | 065 (ordinal 65) is wave 3 by content too; lint is clean. Before merging, settle D-1 to D-3 and flip `status: draft` to `approved` on the branch. A draft on main would freeze every file it extends. |
+
+Why the amendments stay `approved` instead of returning to `draft` (040 D-3's
+old precedent): `scripts/statecraft/gate.sh` `ratified()` refuses any changed
+path whose owning spec is draft, and `spec-spine index owner` counts
+`extends` as ownership. A draft 031, 018 or 040 on main would freeze
+`erasure.rs`, `search.rs`, recall's `lib.rs` and the ingest crate for every
+other pull request.
+
+067's open decisions: D-1, a protocol-neutral rahi egress capability (host,
+port and protocol, admitted before the socket opens) instead of stretching
+`http.egress` over IMAPS. That is a rahi change and goes to rahi's own
+agent. D-2: `async-imap` and `mail-parser`, in their own dependency PR. D-3:
+trust follows the `\Sent` mailbox, never the `From` header.
+
+## Landed this session
 
 | PR | Spec | What |
 |---|---|---|
-| #189 | 065 | ratified source credentials; the previous handoff |
-| #190 | 030 | `implementation: complete`: AC-2 holds with the three import sources 031 registers |
-| #191 | 023 | `promotion-expiry` managed service drives `Promoter::expire_due` across scopes (D-12) |
-| #192 | 024 | erasure's receipt Decision is handed to the outbox in one transaction with the receipt's `delivered` flag; no request path appends to the ledger (D-9) |
+| #189 | 065 | ratified source credentials |
+| #190 | 030 | `complete` |
+| #191 | 023 | `promotion-expiry` managed service (D-12) |
+| #192 | 024 | erasure's receipt handed to the outbox (D-9) |
+| #193 | docs | the earlier handoff |
+| #195 | 024 | `complete` |
+| #198 | 025 | the claimed `testdata/delivery/` fixture |
+| #202 | 014 | the ignored CLI fixture runs `aicortex migrate --plan` so rahi 0.10.2 writes its era mark; `ledger verify` passes again |
+| #203 | 026 | de-flaked the FR-007 byte comparison with a fixed clock |
+
+## State of main
+
+- **Chassis:** rahi `=0.10.2`, all nine crates. **Schema:** version 18.
+- **Complete this session:** 024 and 030.
+- **Ready by plan:** 018, 021, 031, all in progress, none finishable
+  without the items below.
+
+## What each in-progress spec still needs
+
+- **018:** #199 merged, then flip `complete`.
+- **025:** #201 merged, then flip `complete`.
+- **031:** #194 merged, then AC-2: a real chat export (ChatGPT or Claude
+  export zip) of at least 1000 conversations, readable locally.
+- **021 AC-2, and with it 022 AC-2, 026 and 056:** a token whose `aud`
+  holds the cell's public origin for a dynamically registered client
+  (020 D-14). The pinned rauthy sets `aud` only from an admin-set
+  `default_aud`; it needs RFC 8707 `resource` support or a default audience
+  for dynamic clients, upstream first. Then one human browser sign-in with a
+  real MCP client. The supervisor passed this to the rahi session.
+- **023:** `GateOverride` has no producer (no spec defines the operator
+  override path), a real rauthy person token, and 022.
+- **Build order after that:** 032 to 035 wait on 031; 040 on 018, 025 and
+  035; 041 on 040; 065 on 041; 067 on 031 and 065.
 
 ## Lessons the gates taught
 
-- **The governance check judges every commit at its own tree.** Run
-  `make refresh` before each commit.
-- **Policy isolation (spec 044 section 3.3).** `Cargo.toml`, `Cargo.lock`
-  and `deny.toml` land alone. Nothing this session needed them.
-- **`statecraft-ai-review` can be wrong.** On #191 it claimed
-  `Promoter::new` takes one argument (it takes two, `promotion.rs:94`)
-  beside a real finding (a full batch of failing scopes retried every
-  second). Fixing the real one and pushing re-ran the review, which then
-  returned no findings, so no exception was needed.
-- **Watch by head sha.** A superseded commit's run stays `waiting` on the
-  review-exception environment after a push; a watcher that does not filter
-  on the PR's current head reports a phantom park. Do not edit a watcher
-  script while instances of it run: bash reads scripts incrementally.
-- **Codex and ownership.** A brief that forbids `specs/` must also say the
-  orchestrator adds the `establishes` claims, or Codex stops on the
-  ownership ratchet before writing anything.
-
-## Next work
-
-`spec-spine registry plan` lists 018, 021 and 031 as ready (031 became
-ready when 030 completed). None of them can finish without outside input:
-
-- **018 AC-2** needs spec 040's corpus and runner; 040 is blocked by 035
-  (pending), so it is not buildable by build order.
-- **021 AC-2, 022 AC-2, 026, 056:** a real MCP client completing dynamic
-  registration needs a token with this resource's audience (020 D-14), in
-  rauthy or rahi.
-- **031 AC-2:** a real chat export of 1,000 or more conversations.
-  **031 B-6 (mail):** spec 065, then the mail import spec of 065 D-2, which
-  takes `sources/mail.rs` from 031.
-- **023** remaining before `complete`: the gate and graph do not open review
-  items themselves (D-4, reconciliation covers them), `GateOverride` has no
-  producer, a real rauthy person token is not exercised by the routes, and
-  022 is `in-progress`.
-- **024:** B-7 now holds on every path. Check what else its status needs
-  before flipping; it depends on 023.
-- **065:** approved and pending; its dependency 041 is pending.
-
-A known pre-existing gap: the ignored CLI fixture test in
-`aicortex-store`, run explicitly, exits before erasure because rahi 0.10.2
-refuses its fixture volume (066 B-6). The fixture needs regenerating.
+- **Draft specs freeze code.** See above; never land an amendment that
+  returns an owning spec to `draft`.
+- **Stacked PRs are refused** (`gate.sh` `judge_base`). Use a partial
+  `supersedes` to hand over a unit instead of stacking on the PR that
+  releases it.
+- **Watch by head sha, ignore cancelled runs.** A superseded run's `fail`
+  or `waiting` is not the PR's state.
+- **A run waiting on the review exception cannot be rerun.** Fix a flake on
+  main, then merge main into the parked branch (signed).
+- **The PR hook blocks `gh pr create` on a stale index,** before anything in
+  the same command runs. Refresh and commit first.
+- **The AI review can be wrong** (#191's arity claim) and right in ways that
+  matter (#200's forged `From` and egress bypass). Fix the real ones before
+  asking for an exception.
 
 ## How this session worked
 
 Claude orchestrated and Codex implemented through `codex-task`, one
-worktree per spec under `~/.statecraft/worktrees/aicortex/`. Briefs tell
-Codex to use plain `cargo`, list every file it may touch, and forbid
-`specs/`, `.statecraft/` and the dependency files through
-`CODEX_TASK_FORBID`; Claude adds the claims and the dated decisions, runs
-`make spine`, commits signed, and watches each PR in the background until
-it merges.
+worktree per spec under `~/.statecraft/worktrees/aicortex/`. Briefs list
+every file Codex may touch, forbid `specs/`, `.statecraft/` and the
+dependency files, and say the orchestrator adds the claims. Spec text,
+claims, decisions and the gate were Claude's. Each PR was watched in the
+background until it merged or parked.
