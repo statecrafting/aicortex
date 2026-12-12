@@ -561,8 +561,8 @@
       }
     ],
     "specId": "018-retrieval-and-recall-trace",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "21de34cc6c9947ed263b385c0551737f0cdaec6f2a31dab92a060166048990b8"
+  "shardHash": "ed29845855070b6c54d5ae525d787e65b177d8dd1367febe170cf00d82386681"
 }

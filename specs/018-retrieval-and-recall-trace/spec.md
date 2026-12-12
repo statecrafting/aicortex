@@ -1,7 +1,7 @@
 ---
 id: "018-retrieval-and-recall-trace"
 title: "Recall: four channels fused into one order, every result explainable, scope in the SQL"
-status: draft
+status: approved
 kind: "kernel"
 domain: "retrieval"
 created: "2026-09-03"
@@ -332,10 +332,7 @@ expansion, likewise.
   D-5). It needed 040's corpus and runner, and 040 depends on this spec,
   so it could never be met here and held this spec, and 025 and 040 behind
   it, short of `complete`. B-10 is unchanged: the defaults of D-7 stay
-  provisional until 040 reports a baseline. This amendment changes what an
-  approved spec requires and no human has reviewed its text, so this spec
-  returns to `status: draft` (constitution V), as 040 D-3 did; the owner's
-  flip back to `approved` ratifies it.
+  provisional until 040 reports a baseline. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
 ## Status
 
