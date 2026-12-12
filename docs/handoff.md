@@ -60,12 +60,17 @@ trust follows the `\Sent` mailbox, never the `From` header.
 - **025:** #201 merged, then flip `complete`.
 - **031:** #194 merged, then AC-2: a real chat export (ChatGPT or Claude
   export zip) of at least 1000 conversations, readable locally.
-- **021 AC-2, and with it 022 AC-2, 026 and 056:** a token whose `aud`
-  holds the cell's public origin for a dynamically registered client
-  (020 D-14). The pinned rauthy sets `aud` only from an admin-set
-  `default_aud`; it needs RFC 8707 `resource` support or a default audience
-  for dynamic clients, upstream first. Then one human browser sign-in with a
-  real MCP client. The supervisor passed this to the rahi session.
+- **021 AC-2, and with it 022 AC-2, 026 and 056:** not a rauthy audience
+  gap, as the rahi session found tonight. rauthy 0.38.2 already puts an RFC
+  8707 `resource` into `aud` for a dynamically registered client when the
+  resource is on `dynamic_clients.allowed_resources`; the packaged cell
+  sets no `DYN_CLIENT_*` key, which approved rahi spec 052 covers (the
+  accepted audience is the cell's origin, 052 B-2, D-4). The one upstream
+  gap is the signing algorithm: rauthy signs those clients' tokens EdDSA
+  and rahi accepts RS256 only (052 D-3; the upstream issue text is ready
+  for the owner to post, and fallback (a) is pre-authorized). So 021 AC-2
+  waits on rahi 052 built and released, the owner's 052 D-3 ruling, then
+  one human browser sign-in with a real MCP client.
 - **023:** `GateOverride` has no producer (no spec defines the operator
   override path), a real rauthy person token, and 022.
 - **Build order after that:** 032 to 035 wait on 031; 040 on 018, 025 and
