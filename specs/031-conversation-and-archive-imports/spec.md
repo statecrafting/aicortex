@@ -21,7 +21,6 @@ establishes:
   - "crates/aicortex-ingest/testdata/extraction/"
   - "crates/aicortex-ingest/src/sources/vault.rs"
   - "crates/aicortex-ingest/src/sources/readlater.rs"
-  - "crates/aicortex-ingest/src/sources/mail.rs"
   - "crates/aicortex-ingest/src/upload.rs"
   - "crates/aicortex-ingest/tests/sources.rs"
   - "crates/aicortex-ingest/testdata/exports/"
@@ -55,7 +54,7 @@ summary: >
   A memory system is worth little on day one and a great deal once it knows
   what you already said. This spec brings a user's existing history in: chat
   exports from the major assistants, a note vault on disk, a read-later
-  archive, and mail, each as an adapter over the framework. A conversation
+  archive (mail is spec 067), each as an adapter over the framework. A conversation
   is stored as one memory per message, linked by a shared conversation id
   and a turn number in provenance, so each turn keeps its own author and
   trust class and can be redacted or forgotten alone. The interesting work
@@ -126,11 +125,9 @@ are built.
   wiki-style links. Files map to memories, front matter maps to typed
   fields, links become graph edges (017), and a re-run reconciles: changed
   files supersede, deleted files expire.
-- **B-6 (read-later and mail).** Read-later items import as `Reference`
-  memories with highlights as children. Mail imports through the user's own
-  authenticated account with a query the user supplies, never a full
-  mailbox sweep by default, and it is a `Public` source in the sense of 030
-  B-7 for anything not sent by the user.
+- **B-6 (read-later).** Read-later items import as `Reference` memories
+  with highlights as children. Mail, which this behavior also named, is
+  spec 067's (D-12).
 - **B-7 (progress and dry run).** Imports are the primary consumer of dry
   runs (030 B-10) and of the event stream: a ten-year archive reports
   counts per category before the user commits.
@@ -255,7 +252,8 @@ are built.
 ## 6. Out of scope
 
 Live capture from chat systems (032). Format-specific parsers for products
-with no export, which are added as new parsers behind B-2's detection.
+with no export, which are added as new parsers behind B-2's detection. Mail
+import, which is spec 067 (D-12).
 
 ## 7. Resolved decisions
 
@@ -400,6 +398,19 @@ with no export, which are added as new parsers behind B-2's detection.
     reconciliation expired. It is outside the six intake counts that sum to
     `seen`, and it is persisted in `ingest_run.expired`, an additive column
     with default 0 (migration 17), so a run report read later keeps it.
+- **D-12 (2026-12-12, scope, owner direction; takes effect when the owner
+  ratifies this change).** Mail leaves this spec for 067, "mail import over
+  IMAPS", as 065 D-2 recommended and 065 D-7 settled. Mail needs a
+  credential (065), and 065 depends through 041, 040, 035, 034, 033 and 032
+  on this spec being complete, so a mail adapter here could never land.
+  `crates/aicortex-ingest/src/sources/mail.rs` leaves `establishes`, which
+  067 claims; B-6 keeps read-later and names 067 for mail; out of scope
+  names 067. No other requirement changes: B-6's rules for mail (the
+  user's own account, a query the user supplies, no sweep, `Public` for
+  anything the user did not send) are carried into 067 B-1, B-2 and B-5.
+  With this, AC-2 (a real export of at least 1000 conversations) is the
+  one item between this spec and `complete`.
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`, part 1 of the build. Built:
