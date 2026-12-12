@@ -287,6 +287,9 @@ async fn b5_an_erased_memory_keeps_its_history_and_the_chain_still_verifies() {
 
     // FR-003: no substring of the erased body is in what the chain holds, and
     // the Decision is one of ours, so it validates.
+    DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0 + 50), 100)
+        .await
+        .unwrap();
     let mut seen = 0;
     for record in node.ledger.records().await.unwrap() {
         let decision = record.decision().unwrap();
@@ -816,4 +819,86 @@ fn outbox_refuses_content_and_scope_mismatch_before_staging() {
         )
         .is_err()
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasure_hands_off_once_without_awaiting_the_ledger() {
+    let node = common::node().await;
+    let scope = common::scope("alice");
+    let id = capture(
+        &node,
+        &common::memory(&scope, "private erasure fixture", T0),
+    )
+    .await;
+    let authority = Authority::of(scope.owner.clone());
+    let now = UnixSeconds::new(T0 + 1);
+    let offline = node
+        .ledger
+        .clone()
+        .with_append_seam(rahi_ledger::AppendSeam::new(|_| async {
+            panic!("an erasure request must never append to the ledger");
+        }));
+    let before = node.ledger.count().await.unwrap();
+    let request = Erasure::new(&scope, id, &authority, now);
+    let erased = Eraser::new()
+        .erase(&node.handle(), &offline, &request)
+        .await
+        .unwrap();
+    #[derive(serde::Deserialize)]
+    struct Receipt {
+        decision_id: String,
+        delivered: i64,
+    }
+    let receipt = node.handle().query_consistent::<Receipt>(
+        "SELECT decision_id, delivered FROM erasure_receipt WHERE scope_id = ?1 AND target = ?2",
+        vec![Value::from(&aicortex_store::ScopeId::of(&scope)), Value::from(id.to_string())]
+    ).await.unwrap().pop().unwrap();
+    assert_eq!(receipt.decision_id, erased.decision.as_str());
+    assert_eq!(receipt.delivered, 1);
+    for retry in [false, true] {
+        if retry {
+            assert_eq!(
+                Eraser::new()
+                    .erase(&node.handle(), &offline, &request)
+                    .await
+                    .unwrap(),
+                erased
+            );
+        }
+        assert_eq!(
+            common::count(
+                &node,
+                "SELECT COUNT(*) AS count FROM decision_outbox WHERE scope_id = ?1",
+                vec![Value::from(&aicortex_store::ScopeId::of(&scope))]
+            )
+            .await,
+            1
+        );
+        assert_eq!(
+            outbox_row(&node, erased.decision.as_str()).await.state,
+            "pending"
+        );
+        assert_eq!(node.ledger.count().await.unwrap(), before);
+    }
+    for expected in [1, 0] {
+        assert_eq!(
+            DecisionOutbox::drain(&node.handle(), &node.ledger, now, 100)
+                .await
+                .unwrap()
+                .appended,
+            expected
+        );
+    }
+    assert_eq!(
+        node.ledger
+            .records()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|record| record.decision().unwrap().id == erased.decision)
+            .count(),
+        1
+    );
+    node.ledger.verify().await.unwrap();
+    node.shutdown().await;
 }

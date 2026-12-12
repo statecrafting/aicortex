@@ -39,6 +39,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/common/mod.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/run.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/decision_ref.rs", note: "one chain per deployment; this product appends, never chains" }
 summary: >
@@ -229,6 +230,31 @@ to the sibling product.
   - **Left.** Erasure still delivers its receipt Decision on the request
     path (014 B-7's durable receipt, D-3); moving that delivery to a worker
     is 014's change. B-7 holds for every other path.
+
+- **D-9 (2026-12-12, build, erasure's receipt through the outbox, owner
+  direction).** D-8 left erasure's receipt Decision on the request path. The
+  owner directed that the move land under this spec, with 014 staying
+  `complete`. 014's destructive commit and its durable `erasure_receipt` row
+  are unchanged (014 D-12), and the final Decision is still built from the
+  journal's totals after that commit. What changes is the delivery: in one
+  transaction the eraser stages that Decision into `decision_outbox` and
+  marks the receipt `delivered`, which now means handed to the outbox, and
+  the `decision-outbox` service appends it with `Ledger::append_once`. A
+  crash between the destructive commit and the hand-off leaves the receipt
+  ready and undelivered, and a retry of the same erasure hands it off, as a
+  retry delivered it before. A retry after the hand-off returns the same
+  `Erased` without touching the ledger. The receipt is staged as recorded,
+  through `DecisionOutbox::stage_receipt`, without `validate_decision`,
+  because a receipt written before the closed reason codes must still reach
+  the chain (D-3). The request-path resident scan (`decision_resident`) is
+  removed with the append it guarded, and with it the diagnostic
+  `pinned_archive_failure_is_not_proven_absence`, whose subject it was;
+  exactly-once delivery across sealing is now `append_once`'s guarantee,
+  asserted by the rewritten archived-retry and concurrent-seal tests. A scope
+  erasure still deletes the scope's `appended` and `dead` rows and keeps
+  `pending` ones, so its own completion receipt survives. The public
+  signatures of `erase` and `erase_scope` keep their `ledger` parameter.
+  B-7 now holds on every path.
 
 ## Verification
 

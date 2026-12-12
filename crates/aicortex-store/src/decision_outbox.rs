@@ -76,6 +76,29 @@ impl DecisionOutbox {
         ))
     }
 
+    /// Stage a committed erasure receipt as recorded, including legacy reason codes.
+    /// The eraser supplies the durable receipt's scope and final journal totals.
+    pub(crate) fn stage_receipt(
+        scope: &ScopeId,
+        decision: &Decision,
+        now: UnixSeconds,
+    ) -> Result<Statement, Error> {
+        let encoded = serde_json::to_string(decision)
+            .map_err(|_| Error::Validation("Decision serialization failed".to_owned()))?;
+        Ok(Statement::with_params(
+            "INSERT INTO decision_outbox
+             (scope_id, decision_id, decision, created, next_attempt, state)
+             VALUES (?1, ?2, ?3, ?4, ?4, 'pending')
+             ON CONFLICT (scope_id, decision_id) DO NOTHING",
+            vec![
+                Value::from(scope),
+                Value::from(decision.id.as_str()),
+                Value::from(encoded),
+                Value::Integer(seconds_to_sql(now)),
+            ],
+        ))
+    }
+
     /// Deliver at most 100 due Decisions and prune at most 500 old deliveries.
     ///
     /// The deployment worker selects scope ids with each row; every mutation
