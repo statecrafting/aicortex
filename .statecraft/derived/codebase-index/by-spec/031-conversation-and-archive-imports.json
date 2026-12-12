@@ -580,8 +580,8 @@
       }
     ],
     "specId": "031-conversation-and-archive-imports",
-    "specStatus": "approved"
+    "specStatus": "draft"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "63449a11d59598f19a0f78420cacc6103ee2164885effd9589207b7dec82bd78"
+  "shardHash": "66fcfa2b839c89bf20620963add265d79d2b8baef6c3518c927deda5d393f583"
 }

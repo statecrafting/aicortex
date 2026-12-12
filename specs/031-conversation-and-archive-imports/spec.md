@@ -1,7 +1,7 @@
 ---
 id: "031-conversation-and-archive-imports"
 title: "Bringing a history in: chat exports, note vaults, and read-later archives"
-status: approved
+status: draft
 kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
@@ -398,8 +398,8 @@ import, which is spec 067 (D-12).
     reconciliation expired. It is outside the six intake counts that sum to
     `seen`, and it is persisted in `ingest_run.expired`, an additive column
     with default 0 (migration 17), so a run report read later keeps it.
-- **D-12 (2026-12-12, scope, owner direction; takes effect when the owner
-  ratifies this change).** Mail leaves this spec for 067, "mail import over
+- **D-12 (2026-12-12, amendment at the owner's direction, pending the
+  owner's ratification).** Mail leaves this spec for 067, "mail import over
   IMAPS", as 065 D-2 recommended and 065 D-7 settled. Mail needs a
   credential (065), and 065 depends through 041, 040, 035, 034, 033 and 032
   on this spec being complete, so a mail adapter here could never land.
@@ -410,6 +410,10 @@ import, which is spec 067 (D-12).
   anything the user did not send) are carried into 067 B-1, B-2 and B-5.
   With this, AC-2 (a real export of at least 1000 conversations) is the
   one item between this spec and `complete`.
+  The amendment changes what an approved spec requires and no human has
+  reviewed its text, so this spec returns to `status: draft`
+  (constitution V), as 040 D-3 did; the owner's flip back to `approved`
+  ratifies it.
 
 ## Status
 
