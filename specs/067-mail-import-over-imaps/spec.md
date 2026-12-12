@@ -84,8 +84,9 @@ dry run and trust defaults are 030's; the gate is 013's.
 - **B-3 (declared hosts only).** The host is one of the IMAPS hosts the
   repository manifest declares, each with a comment naming this spec and
   041 B-2, selected by configuration (065 D-3). A host outside the list is
-  refused before any socket opens, through the kernel's governed egress
-  (041), whose admission is checked before the connection.
+  refused before any socket opens: the kernel admits the host, port and
+  protocol under the egress capability D-1 settles, and the connection is
+  made only with that admission in hand.
 - **B-4 (what a message becomes).** Each message maps to one memory: the
   plain-text body (the `text/plain` part, or the `text/html` part reduced
   to text with no script, style or link targets), the subject as the
@@ -157,11 +158,16 @@ for a rahi manifest overlay, 065 D-3), and scheduling recurring runs (030).
   for a non-HTTP protocol).** rahi's governed egress admits a host under
   the `http.egress` capability and hands back a `Permit`; the caller owns
   the transport (`rahi-kernel` `Governed<Egress>::permit`). IMAPS is not
-  HTTP. Recommended: admit the IMAPS host through the same `permit` call
-  under the existing capability, with the manifest comment saying the
-  grant carries IMAPS on port 993, and ask rahi for a protocol-neutral
-  egress capability kind as a later chassis change. Rejected: opening a
-  socket without a permit, which 041 forbids.
+  HTTP, and a permit granted for HTTP that this adapter then spends on a raw
+  TLS socket would make the manifest say less than the cell does
+  (constitution XV, 041 B-2). Recommended: a rahi change first, a
+  protocol-neutral egress capability (host, port and protocol declared in
+  the manifest, admitted by the kernel before the socket opens), drafted
+  in rahi and released before this spec is built; B-3 then names that
+  capability. The chassis is consumed, never forked, so the fix is rahi's.
+  Rejected: stretching an `http.egress` grant over IMAPS, which the AI
+  review of this draft flagged as a bypass of the governed facade, and
+  opening a socket without any permit, which 041 forbids.
 - **D-2 (2026-12-12; open, for the approving owner: the IMAP and MIME
   crates).** Recommended: `async-imap` over the `tokio-rustls` and `rustls`
   already in the lock file, and `mail-parser` for MIME, each added under
