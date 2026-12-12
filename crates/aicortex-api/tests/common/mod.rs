@@ -24,7 +24,6 @@ use std::time::Duration;
 
 use aicortex_embed::{ModelId, ModelRegistry, ModelRevision};
 use axum::Router;
-use axum::http::HeaderMap;
 use axum::routing::get;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -215,19 +214,13 @@ pub async fn boot_with_search(search: aicortex_api::Search) -> Cell {
     .await
 }
 
-/// A surface mounted beside the API: its router, the bearer routes it
-/// declares, and whether the edge's CSRF check lets a request with no
-/// credential reach it (spec 021 extends this file for its protocol tests).
+/// A surface mounted beside the API and its declared bearer routes
+/// (spec 021 extends this file for its protocol tests).
 pub struct Extra {
     /// The router merged into the edge.
     pub router: Router,
     /// The declaration the bearer layer is built from.
     pub bearer: rahi_idp::BearerRoutes,
-    /// `false` is the composition `serve` performs at rahi 0.7.1, whose
-    /// exemption needs an `Authorization` header (020 D-10). `true` stands
-    /// for a chassis that exempts every declared bearer route, which the
-    /// anonymous `initialize` of 021 B-4 needs.
-    pub open_bootstrap: bool,
 }
 
 /// What builds an [`Extra`] from the API a cell serves.
@@ -379,6 +372,7 @@ async fn boot_inner(
             (config, resource, jwks, issuer)
         }
     };
+    let cookie_scheme = config.cookie_scheme;
     let server = ResourceServer::new(&config, resource, jwks, handle.clone(), kernel.clone());
 
     let hub = StreamHub::new(StreamOptions {
@@ -394,19 +388,20 @@ async fn boot_inner(
         .with_search(search)
         .with_routes(routes);
     let api = aicortex_api::router_with(surface.clone());
-    let (api, bearer, open_bootstrap) = match mount {
+    let (api, bearer) = match mount {
         Some(mount) => {
             let extra = mount(&surface);
-            (api.merge(extra.router), extra.bearer, extra.open_bootstrap)
+            (api.merge(extra.router), extra.bearer)
         }
-        None => (api, aicortex_api::bearer_routes(), false),
+        None => (api, aicortex_api::bearer_routes()),
     };
-    // The composition `serve` performs, minus sessions: the edge with the
-    // bearer CSRF exemption of 038 B-1, then the bearer layer outside it.
+    // The composition `serve` performs without a session resolver: its public
+    // chassis predicate (051 B-1), then the bearer layer outside the edge.
+    // This is `with_identity_layers` with no sessions; this fixture depends
+    // on rahi-idp directly rather than the CLI.
     let edge = Edge::builder(state)
-        .csrf_exemption(Arc::new(move |path: &str, headers: &HeaderMap| {
-            rahi_idp::is_bearer_route(path)
-                && (open_bootstrap || headers.contains_key(axum::http::header::AUTHORIZATION))
+        .csrf_exemption(Arc::new(move |path, headers| {
+            rahi_idp::bearer::csrf_exempt(path, headers, cookie_scheme)
         }))
         .mount("/", api)
         .try_build()

@@ -85,15 +85,21 @@ async fn fr001_no_credential_is_a_401_naming_the_resource_metadata() {
         assert!(challenge.starts_with("Bearer "), "{challenge}");
         assert!(challenge.contains(&metadata), "{challenge}");
     }
-    // An unsafe method with no credential at all meets the chassis's CSRF
-    // check first (D-10): refused, never admitted, and nothing stored.
+    // Rahi 0.8.0 challenges a cookie-free anonymous POST too, without
+    // admitting the request or storing anything.
     let response = cell
         .request(Method::POST, "/api/v1/capture", None)
         .body(capture_body("anonymous").to_string())
         .send()
         .await
         .expect("answered");
-    assert!(response.status().is_client_error(), "{}", response.status());
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        response.headers()[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("resource_metadata=\"")
+    );
     assert_eq!(cell.rows("memory").await, 0);
     cell.shutdown().await;
 }

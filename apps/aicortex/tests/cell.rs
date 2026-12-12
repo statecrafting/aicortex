@@ -220,10 +220,10 @@ fn b2_the_workspace_pins_nine_rahi_crates_to_one_exact_version() -> Outcome {
 /// Spec 046 FR-001, at the version spec 059 FR-001 sets: the version every
 /// rahi package resolves to. The exact pin of B-2 is a requirement; this is
 /// what `cargo metadata --locked` says the requirement produced.
-const RAHI_VERSION: &str = "0.7.1";
+const RAHI_VERSION: &str = "0.8.0";
 
 /// Spec 059 FR-003: the one action-gate-core the resolved tree may carry,
-/// the copy the workspace pins (spec 058 B-2) and rahi 0.7.1's kernel takes.
+/// the copy the workspace pins (spec 058 B-2) and rahi 0.8.0's kernel takes.
 const ACTION_GATE_CORE_VERSION: &str = "0.3.0";
 
 /// Every package `cargo metadata --locked` resolves, as (name, version).
