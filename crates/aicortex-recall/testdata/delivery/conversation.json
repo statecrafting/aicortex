@@ -1,0 +1,83 @@
+[
+  {
+    "owner": "alice",
+    "n": 101,
+    "conversation": "c1",
+    "turn": 1,
+    "text": "greetings from the user",
+    "assistant": false,
+    "status": "active"
+  },
+  {
+    "owner": "alice",
+    "n": 102,
+    "conversation": "c1",
+    "turn": 2,
+    "text": "assistant reply about cargo ships",
+    "assistant": true,
+    "status": "active"
+  },
+  {
+    "owner": "alice",
+    "n": 103,
+    "conversation": "c1",
+    "turn": 3,
+    "text": "QUARANTINEDTURN text",
+    "assistant": false,
+    "status": "quarantined"
+  },
+  {
+    "owner": "alice",
+    "n": 104,
+    "conversation": "c1",
+    "turn": 4,
+    "text": "the apple pie answer lives here. It goes on with more detail about the pie. It names the oven, the crust, and the cinnamon. It ends with the serving.",
+    "assistant": true,
+    "status": "active"
+  },
+  {
+    "owner": "alice",
+    "n": 105,
+    "conversation": "c1",
+    "turn": 5,
+    "text": "thanks, apple and the harbour",
+    "assistant": false,
+    "status": "active"
+  },
+  {
+    "owner": "alice",
+    "n": 106,
+    "conversation": "c1",
+    "turn": 6,
+    "text": "ERASEDTURN text",
+    "assistant": true,
+    "status": "erased"
+  },
+  {
+    "owner": "alice",
+    "n": 107,
+    "conversation": "c1",
+    "turn": 7,
+    "text": "apple again from the user",
+    "assistant": false,
+    "status": "active"
+  },
+  {
+    "owner": "alice",
+    "n": 108,
+    "conversation": "c1",
+    "turn": 8,
+    "text": "closing remark",
+    "assistant": true,
+    "status": "active"
+  },
+  {
+    "owner": "bob",
+    "n": 201,
+    "conversation": "c1",
+    "turn": 5,
+    "text": "BOBSECRET apple note",
+    "assistant": false,
+    "status": "active"
+  }
+]
