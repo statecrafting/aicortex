@@ -462,7 +462,13 @@ async fn fr009_a_query_past_the_text_bound_is_resolved_over_its_prefix_only() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr007_a_plain_search_is_unchanged_and_a_disabled_deployment_says_so() {
     let _serial = serial().await;
-    let cell = common::boot().await;
+    // One fixed moment for both searches, as FR-006's test does: recency
+    // decays with the clock, so two searches a second apart could score the
+    // same memory differently and fail the byte comparison for no reason.
+    let cell = common::boot_with_search(
+        Search::default().with_clock(Arc::new(FixedClock(SystemClock.now()))),
+    )
+    .await;
     let alice = Who::person("sub-alice", ALL);
     let id = captured(&cell, &alice, "Dana Whitfield joined Acme Corp").await;
     seed(
