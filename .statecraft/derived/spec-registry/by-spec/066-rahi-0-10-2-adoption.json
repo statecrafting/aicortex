@@ -126,14 +126,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "066-rahi-0-10-2-adoption": "b2af4b9d51aecefa4b4dcf7ad5c328a18e9d70e39d40c40e77ca2ced41848346",
+      "066-rahi-0-10-2-adoption": "ff55b72ab55f83721e7b48d4f8891d862d982f9c7fe58f366cb3ac5db03dcb4e",
       "1-purpose": "5a0b48d220f7aa88b2da3b266a447ecdc02f7204b7c3e6f1d5a1f7f81f803876",
       "2-territory": "f298a94bcfa41c34cf958feb12274b3e80410f5f534ca6dc9b790f26e9e8502a",
       "3-behavior": "ecca69a1848642bdce149b0ff6d74d4586ad55444e71e8b7697583b6d778a954",
       "4-functional-requirements": "7332b3e6de13f136fee7d3f4488cd505bccf16cea48cfe0f081af706b6f06cc4",
       "5-acceptance-criteria": "6812d49b779dbb68279610b65e2ec62cd507d82843b8737a95c67e1869cbc28a",
       "6-out-of-scope": "ee2bf71ecf0058df60171f9e36c94da22142707933da96a85c321f71a1dbd7ad",
-      "7-resolved-decisions": "0a48204c5bf731948999186adabc85f6c21ce00120b6fa0582c4e79d3a7a4bc5",
+      "7-resolved-decisions": "b3e54967b6f52a896dc0f8d8e792fc390168ce78c4bb67a798b86fc1d5f22995",
       "8-open-questions": "8782baddadb7b39a11a7e36d8c0502a9f3fdcdbbdf0b053433d8c566fdc6faf3",
       "verification": "baf1b66fbeddbd9d149570fae4e003b5fe4d8c7933e8cf0d26657351efddb346"
     },
@@ -154,6 +154,6 @@
     "summary": "The nine rahi crates are pinned at `=0.7.1` (spec 059). rahi 0.10.2 is the first release with provenance on its crates and both provenance and an SBOM on its images. Since 0.7.1 it exempts a cookie-free unsafe request on a declared bearer route from the CSRF check (rahi spec 051, 0.8.0), so an MCP client's anonymous first `POST` is answered 401 with the RFC 9728 challenge instead of 403, which is where spec 021's AC-2 bootstrap stopped. It runs upstream hiqlite and Rauthy (rahi spec 053, 0.9.0) and refuses a volume an earlier release wrote. This spec moves all nine pins in one change, makes spec 046 FR-001's test read the pinned version, replaces the test harnesses' hand-written CSRF exemption with rahi's predicate, flips the test that pinned the old 403, and re-runs the supply-chain revisit spec 010 requires at a chassis bump.\n",
     "title": "Move every chassis pin to rahi 0.10.2 together, so an MCP client's anonymous first request is challenged"
   },
-  "shardHash": "9d5d1511de55bd0e9bca942b764ede245cb4636852c6fcee32203359f1ac91e9",
+  "shardHash": "1a11f304f3541b52711457e106446b9131244f72e9774d38f7d1c656736ed7ca",
   "specVersion": "1.11.0"
 }

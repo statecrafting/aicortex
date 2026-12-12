@@ -191,6 +191,16 @@ image attestations), and any use of 0.10.0's passkey credential read.
   both reached before only through the patched hiqlite), which B-5
   removes. D-1 to D-3 stand as the record of the 0.8.0 attempt.
 
+- **D-6 (2026-12-11, build record, step 2).** All nine pins moved to
+  `=0.10.2`; `Cargo.lock` resolves each rahi crate once, at 0.10.2, on
+  upstream hiqlite 0.17.0. B-5's re-check: the RUSTSEC-2025-0141 and
+  RUSTSEC-2026-0459 ignores no longer match and are removed; quick-xml
+  0.39 is now reached only through rahi-ledger's s3-simple, age 0.12.1
+  and curve25519-dalek 4.1.3 still through rahi-ops, tower-http 0.6.11
+  still through reqwest under hiqlite, and chrono through hiqlite's cron
+  and rusqlite. Each remaining reason names 0.10.2. `cargo deny check`
+  passes with no unmatched ignore or skip.
+
 ## 8. Open questions
 
 None.
