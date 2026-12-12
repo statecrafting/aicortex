@@ -21,6 +21,9 @@ pub const CHECK_NAME: &str = "decision_outbox";
 struct Metrics {
     pending: IntGauge,
     failures: IntCounter,
+    /// Drain passes that failed on the store, so an outage of the outbox
+    /// itself is visible without a preflight run.
+    errors: IntCounter,
 }
 
 fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
@@ -38,12 +41,22 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
             "Failed Decision append attempts",
         )
         .map_err(|_| Error::Config("invalid outbox counter".to_owned()))?;
-        METRICS.get_or_init(|| Metrics { pending, failures })
+        let errors = IntCounter::new(
+            "aicortex_decision_outbox_errors_total",
+            "Decision outbox drain passes that failed on the store",
+        )
+        .map_err(|_| Error::Config("invalid outbox error counter".to_owned()))?;
+        METRICS.get_or_init(|| Metrics {
+            pending,
+            failures,
+            errors,
+        })
     };
     if let Some(registry) = registry {
         // Repeated composition reuses these same collectors, as search does.
         let _ = registry.register(Box::new(metrics.pending.clone()));
         let _ = registry.register(Box::new(metrics.failures.clone()));
+        let _ = registry.register(Box::new(metrics.errors.clone()));
     }
     Ok(metrics.clone())
 }
@@ -94,6 +107,9 @@ where
                 Ok::<bool, Error>(status.pending > 0)
             } => result,
         };
+        if busy.is_err() {
+            metrics.errors.inc();
+        }
         let delay = if matches!(busy, Ok(true)) { 1 } else { 5 };
         tokio::select! {
             biased;

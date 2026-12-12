@@ -222,8 +222,10 @@ to the sibling product.
   - **Surfacing.** Preflight check `app.decision_outbox` warns on a dead row
     or a pending row older than 15 minutes; metrics
     `aicortex_decision_outbox_pending` and
-    `aicortex_decision_append_failures_total`. The status read is the one
-    cross-scope aggregate and returns counts and an age only.
+    `aicortex_decision_append_failures_total`, and a drain pass that fails
+    on the store counts in `aicortex_decision_outbox_errors_total`. The
+    status read is the one cross-scope aggregate and returns counts and an
+    age only.
   - **Left.** Erasure still delivers its receipt Decision on the request
     path (014 B-7's durable receipt, D-3); moving that delivery to a worker
     is 014's change. B-7 holds for every other path.
