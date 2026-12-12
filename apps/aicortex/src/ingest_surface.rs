@@ -1,23 +1,27 @@
 //! What the cell hands the source adapter framework (spec 030 B-9, D-10).
 //!
 //! The runner, the registry of sources, and the deployment's intake policy.
-//! No concrete adapter exists in spec 030, so the registry is empty and a
-//! run request for any name is a 404. A concrete adapter (031, 032, 033) adds
-//! its registration here under an `extends` edge, widens the manifest's
-//! `http.egress` grants for the hosts it reaches, and constructs the `ingest`
-//! service's facade, which registration holds each declared host to (FR-004).
+//! Import sources share the upload staging owned by the cell.
 
 #![forbid(unsafe_code)]
 
 use std::sync::Arc;
 
-use aicortex_ingest::{IngestPolicy, Registry, Runner};
+use aicortex_ingest::upload::Staging;
+use aicortex_ingest::{INGEST_SERVICE, IngestPolicy, Registry, Runner};
+use rahi_kernel::{Manifest, ServiceName};
 use rahi_types::{EnvReader, Error};
 
 /// The sources this build can run.
 #[must_use]
-pub fn registry() -> Registry {
-    Registry::new()
+pub fn registry(staging: &Arc<Staging>, manifest: &Manifest) -> Registry {
+    let service = ServiceName::parse(INGEST_SERVICE)
+        .unwrap_or_else(|_| unreachable!("the ingest service name is valid"));
+    let mut registry = Registry::new();
+    registry
+        .register_imports(staging, manifest, &service)
+        .unwrap_or_else(|_| unreachable!("local import sources have unique names and no hosts"));
+    registry
 }
 
 /// The deployment's intake policy, from its environment.
@@ -37,6 +41,14 @@ pub fn policy<E: EnvReader + ?Sized>(env: &E) -> Result<IngestPolicy, Error> {
 /// side; `serve` has already refused to start on one ([`policy`]), and
 /// `aicortex preflight` reports it.
 #[must_use]
-pub fn runner<E: EnvReader + ?Sized>(env: &E) -> Runner {
-    Runner::new(Arc::new(registry()), None, policy(env).unwrap_or_default())
+pub fn runner<E: EnvReader + ?Sized>(
+    env: &E,
+    staging: &Arc<Staging>,
+    manifest: &Manifest,
+) -> Runner {
+    Runner::new(
+        Arc::new(registry(staging, manifest)),
+        None,
+        policy(env).unwrap_or_default(),
+    )
 }

@@ -445,3 +445,46 @@ fn d9_the_check_refuses_the_statements_it_replaced() {
         assert!(!misbinds_positionally(fine), "the check refused {fine}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn import_expiry_migration_preserves_old_runs_with_zero_count() {
+    use rahi_store::{Statement, Value};
+    #[derive(Deserialize)]
+    struct Count {
+        expired: i64,
+    }
+    let fixture = common::open().await;
+    let store = fixture.handle();
+    let migrations = aicortex_store::migrations();
+    store
+        .migrate(&migrations[..migrations.len() - 2])
+        .await
+        .unwrap();
+    store
+        .txn(vec![Statement::with_params(
+            "INSERT INTO ingest_run (run_id, scope_id, source_id, started_by, state,
+         item_budget, rate_per_second, started, touched, finished)
+         VALUES (?1, ?2, ?3, ?4, 'completed', 100, 10, 1, 1, 1)",
+            vec![
+                Value::from("old-run"),
+                Value::from("test-scope"),
+                Value::from("vault"),
+                Value::from("alice"),
+            ],
+        )])
+        .await
+        .unwrap();
+    let applied = store.migrate(migrations).await.unwrap();
+    assert_eq!(applied.previous, 16);
+    assert_eq!(applied.current, aicortex_store::EXPECTED_SCHEMA_VERSION);
+    assert_eq!(applied.applied, vec![17, 18]);
+    let counts: Vec<Count> = store
+        .query_consistent(
+            "SELECT expired FROM ingest_run WHERE scope_id = $1 AND run_id = $2",
+            vec![Value::from("test-scope"), Value::from("old-run")],
+        )
+        .await
+        .unwrap();
+    assert_eq!(counts[0].expired, 0);
+    fixture.shutdown().await;
+}

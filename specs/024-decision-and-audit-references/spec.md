@@ -38,6 +38,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/common/mod.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/run.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/decision_ref.rs", note: "one chain per deployment; this product appends, never chains" }
 summary: >

@@ -871,7 +871,10 @@ impl Drive<'_> {
             let ctx = self.runner.context(&self.started.request, source, 1);
             if state == RunState::Completed
                 && let Some(reconciliation) = source.adapter().reconcile(&ctx)
-                && self.reconcile(&reconciliation).await.is_err()
+                && self
+                    .reconcile(&reconciliation, &mut report.counts.expired)
+                    .await
+                    .is_err()
             {
                 state = RunState::Failed;
                 failure = Some(RunFailure::StoreFailed);
@@ -888,7 +891,7 @@ impl Drive<'_> {
             .store
             .txn(vec![Statement::with_params(
                 "UPDATE ingest_run
-                 SET state = ?1, error_code = ?2, finished = ?3, touched = ?3
+                 SET state = ?1, error_code = ?2, finished = ?3, touched = ?3, expired = ?6
                  WHERE run_id = ?4 AND scope_id = ?5 AND state = 'running'",
                 vec![
                     Value::from(state.label()),
@@ -896,6 +899,7 @@ impl Drive<'_> {
                     Value::Integer(seconds(at)),
                     Value::from(self.started.run.as_str()),
                     Value::from(&self.scope_id),
+                    count_value(report.counts.expired),
                 ],
             )])
             .await;
@@ -924,7 +928,11 @@ impl Drive<'_> {
     /// Idempotent: a memory that is no longer `Active` is left as it is, and
     /// the item row goes either way, so a run that stopped half way is
     /// finished by the next.
-    async fn reconcile(&self, reconciliation: &Reconciliation) -> Result<(), Error> {
+    async fn reconcile(
+        &self,
+        reconciliation: &Reconciliation,
+        expired: &mut u64,
+    ) -> Result<(), Error> {
         // An empty prefix would match every item the source ever imported
         // into the scope; a reconciliation must name the part it speaks for.
         if reconciliation.prefix.is_empty() {
@@ -963,9 +971,10 @@ impl Drive<'_> {
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            Lifecycle::new()
+            let count = Lifecycle::new()
                 .expire_ids(store, self.scope, &ids, now())
                 .await?;
+            *expired = expired.saturating_add(count);
             let mut txn = TxnBuilder::new();
             for row in chunk {
                 // Only the mapping this pass read: a run that mapped the

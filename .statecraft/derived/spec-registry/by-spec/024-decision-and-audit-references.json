@@ -197,6 +197,14 @@
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/run.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -233,6 +241,6 @@
     "summary": "There is exactly one hash chain in a deployment and it belongs to the chassis. This product appends Decisions to it and stores references to them; it never builds a second chain, and it never puts memory content into the one that exists. The audit view is a join: a memory's history is its lifecycle rows plus the decisions that reference it, rendered in one timeline. This also fixes the vocabulary, because the sibling product in this family has its own object called a ledger and two things called ledger in one deployment would be a permanent source of confusion.\n",
     "title": "One chain, referenced: decisions live in rahi's ledger and memories point at them"
   },
-  "shardHash": "e6f79195bec9b63186447600ad4b8cd6f7ee070d976b9d5d4492ebd7aa402edc",
+  "shardHash": "d84271e8478a9d3e694f48e378168551aef3068fdcf760907acb8d5f0c1b6f38",
   "specVersion": "1.11.0"
 }

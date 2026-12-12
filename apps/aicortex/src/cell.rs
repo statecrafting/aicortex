@@ -79,13 +79,20 @@ impl Cell for Aicortex {
     /// through its extension seam (020 D-20, 023 D-2, 030 D-2), and spec
     /// 021's MCP server at `/mcp`, over one event bus.
     fn routes(state: AppState) -> Router {
+        let staging = std::sync::Arc::new(aicortex_ingest::upload::Staging::new(
+            state.config().data_dir.join("uploads"),
+        ));
+        let runner = ingest_surface::runner(
+            &rahi_cli::process_env(),
+            &staging,
+            state.kernel().manifest(),
+        );
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
             .with_routes(aicortex_curate::routes::routes())
-            .with_routes(aicortex_ingest::routes::routes(ingest_surface::runner(
-                &rahi_cli::process_env(),
-            )));
+            .with_routes(aicortex_ingest::routes::routes(runner))
+            .with_routes(aicortex_ingest::upload::routes(staging));
         aicortex_api::router_with(api.clone()).merge(aicortex_mcp::router(api))
     }
 

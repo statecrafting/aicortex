@@ -71,7 +71,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 pub const EXPECTED_SCHEMA_VERSION: u32 = DECISION_OUTBOX_VERSION;
 
 /// Durable Decision delivery, additive for binaries that never read it.
-pub const DECISION_OUTBOX_VERSION: u32 = 17;
+pub const DECISION_OUTBOX_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VERSION + 1;
 
 /// The conversation reference of spec 031 B-9 on the provenance row, added by
 /// spec 025 section 2 because evidence delivery is built first: two nullable
@@ -659,6 +659,7 @@ static LIST: std::sync::LazyLock<[Migration; 17]> = std::sync::LazyLock::new(|| 
         // Additive: new tables only, and an older binary never reads them
         // (spec 030 D-4).
         crate::ingest_tables::ingest_migration(),
+        crate::ingest_tables::expired_migration(),
         Migration::new(
             DECISION_OUTBOX_VERSION,
             "aicortex decision outbox",

@@ -111,3 +111,17 @@ pub fn stage_memory_erasure(txn: &mut TxnBuilder, scope_id: &str, memories: &[St
         params,
     ));
 }
+
+/// Reconciliation counts added by spec 031.
+pub const INGEST_EXPIRED_VERSION: u32 = INGEST_VERSION + 1;
+
+/// Add the durable expiry count; existing runs read as zero.
+#[must_use]
+pub fn expired_migration() -> Migration {
+    Migration::new(
+        INGEST_EXPIRED_VERSION,
+        "aicortex import expiry counts",
+        "ALTER TABLE ingest_run ADD COLUMN expired INTEGER NOT NULL DEFAULT 0",
+    )
+    .additive()
+}
