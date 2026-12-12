@@ -47,6 +47,7 @@ to derive its plan; anything added here is picked up on the next init.
    tree, so there is no ordering):
    - `CLAUDE.md`: what Claude Code needs beyond this file
    - `README.md`: project description and status
+   - `docs/handoff.md`: the previous session's state and next steps, if present
    - `standards/spec/contract.md`: the normative corpus contract
    - `standards/spec/constitution.md`: the fifteen principles, five frozen
    - `spec-spine --version`: the binary's version. Read this before believing any exit code below; a binary predating a flag a step passed makes that step's exit code meaningless
