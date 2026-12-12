@@ -84,9 +84,14 @@ dry run and trust defaults are 030's; the gate is 013's.
 - **B-3 (declared hosts only).** The host is one of the IMAPS hosts the
   repository manifest declares, each with a comment naming this spec and
   041 B-2, selected by configuration (065 D-3). A host outside the list is
-  refused before any socket opens: the kernel admits the host, port and
-  protocol under the egress capability D-1 settles, and the connection is
-  made only with that admission in hand.
+  refused before any socket opens. The connection is rahi's governed
+  `net.connect` egress (rahi spec 059, D-1): the manifest grants the host
+  pattern with `constraints.protocol = "imaps"` and `constraints.port =
+  993` (manifest schema 1.1.0), and `Governed<Egress>::connect` admits the
+  request before DNS, resolves once, pins the address (refusing loopback
+  and link-local; `allow_private` stays off), and returns a TLS stream
+  verified against the declared host. The adapter opens no socket of its
+  own.
 - **B-4 (what a message becomes).** Each message maps to one memory: the
   plain-text body (the `text/plain` part, or the `text/html` part reduced
   to text with no script, style or link targets), the subject as the
@@ -155,18 +160,18 @@ for a rahi manifest overlay, 065 D-3), and scheduling recurring runs (030).
 ## 7. Resolved decisions
 
 - **D-1 (2026-12-12; open, for the approving owner: the egress capability
-  for a non-HTTP protocol).** rahi's governed egress admits a host under
-  the `http.egress` capability and hands back a `Permit`; the caller owns
-  the transport (`rahi-kernel` `Governed<Egress>::permit`). IMAPS is not
-  HTTP, and a permit granted for HTTP that this adapter then spends on a raw
+  for a non-HTTP protocol).** rahi's `http.egress` admits a host and hands
+  back a `Permit` whose transport the caller owns; spending that on a raw
   TLS socket would make the manifest say less than the cell does
-  (constitution XV, 041 B-2). Recommended: a rahi change first, a
-  protocol-neutral egress capability (host, port and protocol declared in
-  the manifest, admitted by the kernel before the socket opens), drafted
-  in rahi and released before this spec is built; B-3 then names that
-  capability. The chassis is consumed, never forked, so the fix is rahi's.
-  Rejected: stretching an `http.egress` grant over IMAPS, which the AI
-  review of this draft flagged as a bypass of the governed facade, and
+  (constitution XV, 041 B-2). Recommended: rahi spec 059
+  (governed-tls-connect, statecrafting/rahi#231), whose `net.connect` kind
+  declares host, port and protocol and returns the verified TLS stream
+  itself, as B-3 describes. 059 is a rahi draft awaiting the owner's
+  approval, not built or released; this spec is not buildable until a rahi
+  release carries it and the workspace pins that release (a 066-style
+  adoption). The chassis is consumed, never forked, so the capability is
+  rahi's. Rejected: stretching an `http.egress` grant over IMAPS, which the
+  AI review of this draft flagged as a bypass of the governed facade, and
   opening a socket without any permit, which 041 forbids.
 - **D-2 (2026-12-12; open, for the approving owner: the IMAP and MIME
   crates).** Recommended: `async-imap` over the `tokio-rustls` and `rustls`

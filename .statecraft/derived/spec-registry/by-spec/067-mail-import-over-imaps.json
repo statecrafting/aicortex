@@ -88,14 +88,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "067-mail-import-over-imaps": "43a83ad85dc3c8115b8aec415d28df46a41bc2d50c9d706361bad2b67365c566",
+      "067-mail-import-over-imaps": "b1c2426eee1ec5c55d7c25051ae1e3f3306d6677cb7f29b7dc2138445f01c360",
       "1-purpose": "74610f84436439bd9fdd7ff7351dbe61edeafbe46df4aa0129aa7a960712fb23",
       "2-territory": "c955661c06b188c33e242aea9486e5e8e86875b7f39dff85212151e96ac01394",
-      "3-behavior": "2303d236d9dec1db25b12fb5933bf051023311e4342753b91df16249449bd405",
+      "3-behavior": "424510472ecc13e9d2245cdb7852c4def575a5add3a32acdbf1caf72720e772d",
       "4-functional-requirements": "b1dfbebdd5e5977861c64782c37fc8de35e5281d6870416d209f273143edcac2",
       "5-acceptance-criteria": "b78778a8c031eeb5e87388d65452800b9dcae142c595443500a996a09c316845",
       "6-out-of-scope": "b412d8c7dc4174d014432387c268e3d0eafcdc82f2173192f82396a6ff36a042",
-      "7-resolved-decisions": "0dc3dedba8c8d349725d2a0f56f4db970c6efec233885ae27e27300bd1ddfe6c",
+      "7-resolved-decisions": "88926d43f717bde3eb8b69d65f67de449ea9d59a3c9ea36300bb5b1e90eb73fc",
       "verification": "00b3d9524a2de7b45df992b75cb94e12c9b67cb090f9a52d8c4d3b50e2215119"
     },
     "sectionHeadings": [
@@ -125,6 +125,6 @@
     ],
     "title": "Mail import over IMAPS: the user's own account, a query the user supplies, quarantined by default"
   },
-  "shardHash": "0ed45df8ccf82efd2bafccc2c80dc90b925cd01f385b42080ea77569526228a3",
+  "shardHash": "1dbcf8372c0ef9280db25a72385bdca7889dd43a0b6cfe823ed769e2dc7cb4f2",
   "specVersion": "1.11.0"
 }
