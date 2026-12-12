@@ -1,0 +1,166 @@
+{
+  "diagnostics": {
+    "errors": [],
+    "warnings": [
+      {
+        "code": "W-001",
+        "message": "spec '067-mail-import-over-imaps' file unit 'crates/aicortex-ingest/src/sources/mail.rs' does not exist",
+        "path": "crates/aicortex-ingest/src/sources/mail.rs"
+      },
+      {
+        "code": "W-001",
+        "message": "spec '067-mail-import-over-imaps' file unit 'crates/aicortex-ingest/tests/mail.rs' does not exist",
+        "path": "crates/aicortex-ingest/tests/mail.rs"
+      },
+      {
+        "code": "W-001",
+        "message": "spec '067-mail-import-over-imaps' file unit 'crates/aicortex-ingest/testdata/mail/' does not exist",
+        "path": "crates/aicortex-ingest/testdata/mail/"
+      }
+    ]
+  },
+  "mapping": {
+    "dependsOn": [
+      "031-conversation-and-archive-imports",
+      "065-source-credentials"
+    ],
+    "implementingPaths": [
+      {
+        "path": "apps/aicortex/manifest.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/mod.rs",
+        "source": "spec-edge"
+      }
+    ],
+    "resolvedUnits": [
+      {
+        "locations": [],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/mail.rs"
+        }
+      },
+      {
+        "locations": [],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/testdata/mail/"
+        }
+      },
+      {
+        "locations": [],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/mail.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/manifest.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/manifest.toml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/mod.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/030-source-adapter-framework/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/030-source-adapter-framework/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/031-conversation-and-archive-imports/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/031-conversation-and-archive-imports/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/041-privacy-and-egress-boundary/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/041-privacy-and-egress-boundary/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/065-source-credentials/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/065-source-credentials/spec.md"
+        }
+      }
+    ],
+    "specId": "067-mail-import-over-imaps",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "de6377e4f5d11a525bafb31a9eda5841105d674080bd4df59cc9d0c231954b00"
+}
