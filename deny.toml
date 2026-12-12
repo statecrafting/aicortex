@@ -15,17 +15,15 @@ ignore = [
   # Each of these reaches aicortex only through the pinned chassis, whose
   # tree this workspace may not patch (constitution VI); the fix lands in
   # rahi or upstream of it, and each entry goes when that release does
-  # (spec 010 D-6). Each was re-checked against the rahi 0.7.1 tree and
-  # still matches (spec 059 B-4).
+  # (spec 010 D-6). Each was re-checked against the rahi 0.10.2 tree and
+  # still matches (spec 066 B-5); the bincode and bundled-SQLite entries
+  # went with the patched hiqlite at that bump.
   #
-  # bincode 2 under rahi-store -> hiqlite-patched 0.15, directly and through
-  # cryptr 0.10.
-  { id = "RUSTSEC-2025-0141", reason = "rahi 0.7.1: bincode is unmaintained; reached only through the chassis's hiqlite and its cryptr" },
-  # quick-xml 0.39 under s3-simple 0.8, reached from hiqlite -> cryptr and
-  # from rahi-ledger. Both are denial of service while parsing XML, and the
+  # quick-xml 0.39 under s3-simple 0.8, reached only from rahi-ledger's
+  # sealed-segment store since hiqlite 0.17 takes the fixed release. Both are denial of service while parsing XML, and the
   # only XML in this tree is the listing of the operator's own backup bucket.
-  { id = "RUSTSEC-2026-0194", reason = "rahi 0.7.1: quick-xml duplicate-attribute check; parses only the operator's own S3 listing, through the chassis" },
-  { id = "RUSTSEC-2026-0195", reason = "rahi 0.7.1: quick-xml NsReader allocation; parses only the operator's own S3 listing, through the chassis" },
+  { id = "RUSTSEC-2026-0194", reason = "rahi 0.10.2: quick-xml duplicate-attribute check; parses only the operator's own S3 listing, through the chassis" },
+  { id = "RUSTSEC-2026-0195", reason = "rahi 0.10.2: quick-xml NsReader allocation; parses only the operator's own S3 listing, through the chassis" },
   # basic-toml and crypto-bigint 0.5 under rahi-ops -> age 0.12, the
   # chassis's backup encryption. The patched crypto-bigint is the 0.7 line,
   # which the elliptic-curve 0.13 that age pins cannot take. rahi-ops keys
@@ -33,10 +31,10 @@ ignore = [
   # P-256 operation runs on a backup key: age reaches p256 only through its
   # tag recipients, which nothing here constructs. Both ignores come out
   # when the chassis takes an age release that drops them (spec 059 D-4),
-  # checked at every chassis bump (spec 010 D-6, D-11). rahi 0.7.1 still
+  # checked at every chassis bump (spec 010 D-6, D-11). rahi 0.10.2 still
   # carries age 0.12.1.
-  { id = "RUSTSEC-2026-0374", reason = "rahi 0.7.1: basic-toml is unmaintained; reached only through the chassis's age -> i18n-embed-fl, at build time" },
-  { id = "RUSTSEC-2026-0387", reason = "rahi 0.7.1: crypto-bigint 0.5 timing; reached only through the chassis's age -> p256 tag recipients, unused: backups are keyed with x25519" },
+  { id = "RUSTSEC-2026-0374", reason = "rahi 0.10.2: basic-toml is unmaintained; reached only through the chassis's age -> i18n-embed-fl, at build time" },
+  { id = "RUSTSEC-2026-0387", reason = "rahi 0.10.2: crypto-bigint 0.5 timing; reached only through the chassis's age -> p256 tag recipients, unused: backups are keyed with x25519" },
   # curve25519-dalek 4.1.3 under rahi-ops -> age 0.12 -> x25519-dalek,
   # ignored 2026-11-30. On 4.0.0 to 4.1.3 the AVX-512 backend is selected
   # automatically when the crate is compiled on a nightly toolchain and the
@@ -49,25 +47,16 @@ ignore = [
   # chassis moves to curve25519-dalek >= 5.1.0 (spec 010 D-17). The 5.x copy
   # under rahi-ledger -> ed25519-dalek 3 is locked at the patched 5.1.0 and
   # needs no ignore.
-  { id = "RUSTSEC-2026-0620", reason = "2026-11-30, rahi 0.7.1: curve25519-dalek 4.1.3 AVX-512 backend, auto-selected only on nightly; holds while every build uses the pinned stable toolchain; remove when the chassis moves to curve25519-dalek >= 5.1.0" },
-  # libsqlite3-sys 0.38.2 bundles SQLite 3.53.2, which can return
-  # uninitialized page-cache memory when it opens a database beside a crafted
-  # -wal file of a different page size. It arrives only through the chassis
-  # (rahi-store and rahi-ops -> hiqlite-patched -> rusqlite 0.40); no
-  # aicortex crate names rusqlite. The only database opened is the cell's own,
-  # in its private data directory, so the -wal file needs a party who can
-  # already write that directory. The fix is rusqlite 0.41 (libsqlite3-sys
-  # 0.39) in the chassis; this entry goes at the rahi bump that carries it.
-  { id = "RUSTSEC-2026-0459", reason = "rahi 0.7.1: bundled SQLite before 3.54 reads uninitialized memory on a crafted -wal; reached only through the chassis's hiqlite, which opens only the cell's own data directory" },
+  { id = "RUSTSEC-2026-0620", reason = "2026-11-30, rahi 0.10.2: curve25519-dalek 4.1.3 AVX-512 backend, auto-selected only on nightly; holds while every build uses the pinned stable toolchain; remove when the chassis moves to curve25519-dalek >= 5.1.0" },
   # chrono and chrono-tz were declared unmaintained in November 2026 with no
   # successor release. Unlike the entries above, aicortex-claims names both
   # directly (claim valid-time parsing, spec 052), and the chassis reaches
-  # chrono through hiqlite's cron and openraft, so dropping it here alone
+  # chrono through hiqlite's cron and rusqlite, so dropping it here alone
   # would not clear the advisory. These are maintenance notices, not
   # vulnerabilities. Both entries go when aicortex-claims moves to a
   # maintained time crate and the chassis does the same at a rahi bump
   # (spec 010 D-6).
-  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; used by aicortex-claims and by the chassis's hiqlite (cron, openraft)" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no safe upgrade; used by aicortex-claims and by the chassis's hiqlite (cron, rusqlite)" },
   { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no safe upgrade; used by aicortex-claims for claim valid-time zones" },
 ]
 
@@ -121,11 +110,11 @@ deny = [
 ]
 # A duplicate the chassis forces into a refused stack is skipped by exact
 # version, never by crate, so the waiver lapses when rahi converges it
-# (spec 058 B-5, D-3). rahi 0.7.1's edge still takes tower-http 0.7 for its
+# (spec 058 B-5, D-3). rahi 0.10.2's edge still takes tower-http 0.7 for its
 # static slot, a minor ahead of the 0.6 copy reqwest carries under hiqlite's
 # cryptr (re-checked in spec 059 B-4).
 skip = [
-  { crate = "tower-http@0.6.11", reason = "rahi 0.7.1: reqwest 0.13 under hiqlite carries 0.6, rahi-edge takes 0.7 (spec 058 D-3, spec 059 B-4)" },
+  { crate = "tower-http@0.6.11", reason = "rahi 0.10.2: reqwest 0.13 under hiqlite carries 0.6, rahi-edge takes 0.7 (spec 058 D-3, spec 066 B-5)" },
 ]
 # Not refused, and so still reported as warnings: at the published rahi
 # 0.1.0 the chassis carries two copies of aws-lc-sys (0.39.1 under s3-simple,
