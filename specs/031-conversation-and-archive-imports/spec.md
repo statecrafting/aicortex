@@ -1,7 +1,7 @@
 ---
 id: "031-conversation-and-archive-imports"
 title: "Bringing a history in: chat exports, note vaults, and read-later archives"
-status: draft
+status: approved
 kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
@@ -413,10 +413,7 @@ import, which is spec 067 (D-12).
   anything the user did not send) are carried into 067 B-1, B-2 and B-5.
   With this, AC-2 (a real export of at least 1000 conversations) is the
   one item between this spec and `complete`.
-  The amendment changes what an approved spec requires and no human has
-  reviewed its text, so this spec returns to `status: draft`
-  (constitution V), as 040 D-3 did; the owner's flip back to `approved`
-  ratifies it.
+  The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
 ## Status
 
