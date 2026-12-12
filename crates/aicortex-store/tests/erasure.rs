@@ -1690,31 +1690,48 @@ async fn ac2_literal_cli_verifies_a_real_erased_fixture() {
     use base64::Engine as _;
     use std::os::unix::fs::PermissionsExt;
     let binary = std::env::var("AICORTEX_VERIFY_BINARY").expect("the current cell binary");
-    let fixture = common::Fixture::migrated_for_cell().await;
+    let fixture = common::Fixture::migrated_for_cell(|data_dir, cfg| {
+        let keys = data_dir.parent().unwrap().join("keys");
+        std::fs::create_dir(&keys).unwrap();
+        std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let files = [
+            (
+                "ledger.key",
+                base64::engine::general_purpose::STANDARD
+                    .encode([7u8; 32])
+                    .into_bytes(),
+            ),
+            ("hiqlite.json", serde_json::to_vec(&cfg.secrets).unwrap()),
+            ("session.key", vec![8u8; 32]),
+            ("backup.key", b"unused-by-ledger-verification".to_vec()),
+            (
+                "rauthy_admin_token",
+                b"unused-by-ledger-verification".to_vec(),
+            ),
+        ];
+        for (name, bytes) in files {
+            let path = keys.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        // Let the chassis establish its era mark and fences on a fresh volume.
+        // Planning opens and cleanly stops the node without creating genesis.
+        let initialized = std::process::Command::new(&binary)
+            .args(["migrate", "--plan"])
+            .env("RAHI_PUBLIC_URL", "http://localhost:8080")
+            .env("RAHI_DATA_DIR", data_dir.parent().unwrap())
+            .env("RAHI_HIQLITE_RAFT_ADDR", cfg.raft_addr.to_string())
+            .env("RAHI_HIQLITE_API_ADDR", cfg.api_addr.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            initialized.status.success(),
+            "{}",
+            String::from_utf8_lossy(&initialized.stderr)
+        );
+    })
+    .await;
     let cfg = fixture.store.config().clone();
-    let keys = fixture.dir.path().join("keys");
-    std::fs::create_dir(&keys).unwrap();
-    std::fs::set_permissions(&keys, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let files = [
-        (
-            "ledger.key",
-            base64::engine::general_purpose::STANDARD
-                .encode([7u8; 32])
-                .into_bytes(),
-        ),
-        ("hiqlite.json", serde_json::to_vec(&cfg.secrets).unwrap()),
-        ("session.key", vec![8u8; 32]),
-        ("backup.key", b"unused-by-ledger-verification".to_vec()),
-        (
-            "rauthy_admin_token",
-            b"unused-by-ledger-verification".to_vec(),
-        ),
-    ];
-    for (name, bytes) in files {
-        let path = keys.join(name);
-        std::fs::write(&path, bytes).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
     let verify = || {
         std::process::Command::new(&binary)
             .args(["ledger", "verify"])
