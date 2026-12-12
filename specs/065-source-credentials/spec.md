@@ -1,7 +1,7 @@
 ---
 id: "065-source-credentials"
 title: "Source credentials: a subject's secret for an outside source, sealed at rest, write-only, and erased with its scope"
-status: draft
+status: approved
 kind: kernel
 domain: ingest
 created: "2026-11-30"
@@ -37,14 +37,15 @@ establishes:
   - "crates/aicortex-api/tests/credentials.rs"
   - "apps/aicortex/src/credential_key.rs"
   - "apps/aicortex/tests/credential_preflight.rs"
+extends:
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 references:
-  - { unit: { kind: file, path: "crates/aicortex-store/src/migrations.rs" }, role: context }
-  - { unit: { kind: file, path: "crates/aicortex-store/src/lib.rs" }, role: context }
-  - { unit: { kind: file, path: "crates/aicortex-store/src/erasure.rs" }, role: context }
-  - { unit: { kind: file, path: "crates/aicortex-api/src/router.rs" }, role: context }
-  - { unit: { kind: file, path: "crates/aicortex-api/src/lib.rs" }, role: context }
-  - { unit: { kind: file, path: "apps/aicortex/manifest.toml" }, role: context }
-  - { unit: { kind: file, path: "apps/aicortex/src/cell.rs" }, role: context }
   - { unit: { kind: file, path: "standards/spec/constitution.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/031-conversation-and-archive-imports/spec.md" }, role: context }
   - { unit: { kind: file, path: "specs/041-privacy-and-egress-boundary/spec.md" }, role: constraint }
@@ -263,6 +264,18 @@ consume this spec and belong to the spec that builds mail import (section
   they serve, not of their ordinal (060 to 064 are wave 4). This spec
   serves an intake adapter (031 B-6), so it is wave 3, the intake wave of
   spec 002 section 5; its ordinal is only its place in build order.
+- **D-7 (2026-12-12, owner approval).** The owner ratified this spec and
+  settled its open decisions on the recommended side. D-1: constitution
+  VII's prohibitions do not reach a credential for an outside service
+  that the user supplies and that authenticates nobody to this cell; no
+  amendment spec is needed. D-2: mail import over IMAPS is a new spec
+  after this one, depending on 031 and 065, which takes
+  `sources/mail.rs` from 031's `establishes` when it is written. D-3: the
+  first build declares a short list of well-known IMAPS hosts in the
+  repository manifest, each with a 041 B-2 comment, and the operator
+  selects one by configuration; a free host waits for a rahi manifest
+  overlay. Per D-5, the seven units of 010, 012, 014 and 020 are now
+  `extends` edges, all additive.
 
 ## Verification
 
