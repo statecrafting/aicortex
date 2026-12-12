@@ -333,6 +333,15 @@ async fn host_prepares_and_stages_erasure_without_owning_the_commit() {
 
 /// The records the chain holds, newest last.
 async fn records(node: &common::Node) -> Vec<SignedRecord> {
+    aicortex_store::DecisionOutbox::drain(
+        &node.handle(),
+        &node.ledger,
+        UnixSeconds::new(1_700_400_000),
+        100,
+    )
+    .await
+    .unwrap();
+
     node.ledger.records().await.expect("the chain reads")
 }
 
@@ -642,6 +651,15 @@ async fn b7_a_retry_returns_the_receipt_without_erasing_twice() {
         .await
         .expect("the receipt is replayed");
     assert_eq!(first, repeated);
+    aicortex_store::DecisionOutbox::drain(
+        &node.handle(),
+        &node.ledger,
+        UnixSeconds::new(1_700_400_000),
+        100,
+    )
+    .await
+    .unwrap();
+
     assert_eq!(
         node.ledger.count().await.unwrap(),
         2,
@@ -1342,6 +1360,14 @@ async fn h3_restart_with_a_held_lease_finishes_once_from_a_fresh_request() {
             .status,
         Status::Erased
     );
+    aicortex_store::DecisionOutbox::drain(
+        &node.handle(),
+        &node.ledger,
+        UnixSeconds::new(1_700_400_000),
+        100,
+    )
+    .await
+    .unwrap();
     assert_eq!(node.ledger.count().await.expect("the chain count"), 2);
 
     let repeated = Eraser::new()
@@ -1356,6 +1382,14 @@ async fn h3_restart_with_a_held_lease_finishes_once_from_a_fresh_request() {
         .await
         .expect("the completed operation is replayed");
     assert_eq!(repeated, result, "the operation is finished exactly once");
+    aicortex_store::DecisionOutbox::drain(
+        &node.handle(),
+        &node.ledger,
+        UnixSeconds::new(1_700_400_000),
+        100,
+    )
+    .await
+    .unwrap();
     assert_eq!(node.ledger.count().await.expect("the chain count"), 2);
     node.shutdown().await;
 }
@@ -1582,6 +1616,14 @@ async fn ac2_the_chain_still_verifies_after_an_erasure() {
         .await
         .expect("the erasure runs");
 
+    aicortex_store::DecisionOutbox::drain(
+        &node.handle(),
+        &node.ledger,
+        UnixSeconds::new(1_700_400_000),
+        100,
+    )
+    .await
+    .unwrap();
     // `Ledger::verify` is `verify_chain(Depth::Resident)`, which is exactly
     // what the chassis's `aicortex ledger verify` verb runs (`rahi_cli`).
     node.ledger
@@ -1748,6 +1790,14 @@ async fn ac2_literal_cli_verifies_a_real_erased_fixture() {
             .status,
         Status::Erased
     );
+    aicortex_store::DecisionOutbox::drain(
+        &store.handle(),
+        &ledger,
+        UnixSeconds::new(1_700_100_000),
+        100,
+    )
+    .await
+    .unwrap();
     assert_eq!(ledger.count().await.unwrap(), 2);
     drop(ledger);
     store.shutdown().await.unwrap();

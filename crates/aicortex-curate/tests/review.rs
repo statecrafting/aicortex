@@ -263,6 +263,9 @@ async fn d9_a_rejection_erases_and_closes_together_or_does_neither() {
 
     assert_eq!(read(&node, &scope, memory).await.status, Status::Erased);
     assert_eq!(resolved.state, ReviewState::Resolved);
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     let erase_decisions: Vec<String> = node
         .ledger
         .records()

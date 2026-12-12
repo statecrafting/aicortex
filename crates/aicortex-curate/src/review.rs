@@ -10,7 +10,7 @@
 //!
 //! Every resolution stages its Decision into the durable outbox with its act
 //! and the item close in one transaction. A rejection is the one act whose Decision is 014's: its
-//! erasure and the item's close commit together and 014 appends the Decision
+//! erasure and the item's close commit together and 014 hands the Decision to the outbox
 //! from the receipt that transaction wrote (D-9). The Decision names ids and
 //! reason codes. It never carries a body (constitution XIV).
 
@@ -942,9 +942,9 @@ impl<'a> Reviewer<'a> {
         let staged = Eraser::stage_erase(&mut txn, prepared)?;
         txn.push(closing.statement(staged.decision.as_str())?);
         self.store.txn(txn.into_statements()).await?;
-        // The erasure Decision is appended after its transaction commits, by
-        // 014's rule, from the durable receipt that transaction wrote; this
-        // call delivers it, and a failure here is retried by repeating it.
+        // The erasure Decision is handed to the outbox after its transaction
+        // commits, from the durable receipt that transaction wrote. A failed
+        // hand-off is retried by repeating this call.
         eraser
             .erase(
                 self.store,
