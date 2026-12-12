@@ -18,8 +18,8 @@ use aicortex_gate::{
     ledger_entry,
 };
 use aicortex_store::{
-    Captured, DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionRefRepo, Lifecycle, RefKind,
-    append_decision,
+    Captured, DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo,
+    Lifecycle, RefKind,
 };
 use aicortex_types::{
     Actor, ActorId, AgentOrigin, Importance, MemoryBody, MemoryId, MemoryParts, Provenance, Scope,
@@ -31,7 +31,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Envelope, TxnBuilder};
-use rahi_types::{Error, Revision, UnixSeconds};
+use rahi_types::{Revision, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{CandidateIn, CaptureOutcome, CaptureRequest, CaptureResponse, ScopeRef};
@@ -431,8 +431,12 @@ pub(crate) async fn commit(
             candidate.parts.created,
         );
     }
+    txn.push(DecisionOutbox::stage(
+        scope,
+        &gate_decision(&entry, &id),
+        candidate.parts.created,
+    )?);
     store.txn(txn.into_statements()).await?;
-    append(api, &entry, &id).await?;
     Ok((captured, Some(id)))
 }
 
@@ -442,24 +446,19 @@ fn decision_id(entry: &LedgerEntry, candidate: MemoryId) -> String {
     format!("{}-{candidate}", entry.kind)
 }
 
-/// Append one gate Decision under `id`, through spec 024's validated append.
-async fn append(api: &Api, entry: &LedgerEntry, id: &str) -> Result<(), Error> {
+/// Build the Decision staged with the gate result.
+fn gate_decision(entry: &LedgerEntry, id: &str) -> Decision {
     let outcome = if entry.denied {
         Outcome::Deny
     } else {
         Outcome::Allow
     };
-    append_decision(
-        api.app.ledger(),
-        Decision::new(
-            DecisionId::new(id),
-            DecisionKind::new(entry.kind),
-            entry.actor.clone(),
-            outcome,
-            entry.reason.clone(),
-        )
-        .with_payload(entry.payload.clone()),
+    Decision::new(
+        DecisionId::new(id),
+        DecisionKind::new(entry.kind),
+        entry.actor.clone(),
+        outcome,
+        entry.reason.clone(),
     )
-    .await?;
-    Ok(())
+    .with_payload(entry.payload.clone())
 }

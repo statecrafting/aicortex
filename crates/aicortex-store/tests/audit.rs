@@ -19,8 +19,8 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use aicortex_store::{
-    Authority, DecisionRefRepo, Eraser, Erasure, EventKind, History, KIND_ERASE, Lifecycle,
-    MAX_JUSTIFICATION_BYTES, MAX_REASON_BYTES, ReasonCode, RefKind, append_decision, history,
+    Authority, DecisionOutbox, DecisionRefRepo, Eraser, Erasure, EventKind, History, KIND_ERASE,
+    Lifecycle, MAX_JUSTIFICATION_BYTES, MAX_REASON_BYTES, ReasonCode, RefKind, history,
     validate_decision,
 };
 use aicortex_types::{Memory, MemoryId, MemoryKind, Scope};
@@ -103,7 +103,7 @@ fn decision(kind: &str, id: &str, payload: serde_json::Value) -> Decision {
 }
 
 fn valid_payload() -> serde_json::Value {
-    json!({ "scope": "personal:sub-alice", "reason_code": "promotion", "memory_id": "m" })
+    json!({ "scope": common::scope("alice").to_string(), "reason_code": "promotion", "memory_id": "m" })
 }
 
 // ---------------------------------------------------------------- B-4
@@ -494,15 +494,35 @@ async fn b1_the_validated_append_refuses_before_the_chain_sees_it() {
     let node = common::node().await;
     let before = node.ledger.count().await.unwrap();
     let bad = decision("memory.x", "never-appended", json!({ "scope": "s" }));
-    assert!(append_decision(&node.ledger, bad).await.is_err());
+    let scope = common::scope("alice");
+    assert!(DecisionOutbox::stage(&scope, &bad, UnixSeconds::new(T0)).is_err());
     assert_eq!(node.ledger.count().await.unwrap(), before);
-
-    append_decision(
-        &node.ledger,
-        decision("memory.x", "appended", valid_payload()),
-    )
-    .await
-    .unwrap();
+    node.handle()
+        .txn(vec![
+            DecisionOutbox::stage(
+                &scope,
+                &decision("memory.x", "appended", valid_payload()),
+                UnixSeconds::new(T0),
+            )
+            .unwrap(),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(node.ledger.count().await.unwrap(), before);
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0), 100)
+            .await
+            .unwrap()
+            .appended,
+        1
+    );
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0), 100)
+            .await
+            .unwrap()
+            .appended,
+        0
+    );
     assert_eq!(node.ledger.count().await.unwrap(), before + 1);
     node.ledger.verify().await.unwrap();
 
@@ -591,4 +611,209 @@ fn fr001_no_chain_of_our_own_exists_in_the_workspace() {
         }
     }
     assert!(hits.is_empty(), "{hits:#?}");
+}
+
+async fn stage_outbox(node: &common::Node, id: &str, at: u64) {
+    node.handle()
+        .txn(vec![
+            DecisionOutbox::stage(
+                &common::scope("alice"),
+                &decision("memory.promote", id, valid_payload()),
+                UnixSeconds::new(at),
+            )
+            .unwrap(),
+        ])
+        .await
+        .unwrap();
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct OutboxRow {
+    attempts: u32,
+    next_attempt: i64,
+    state: String,
+    last_error: Option<String>,
+}
+
+async fn outbox_row(node: &common::Node, id: &str) -> OutboxRow {
+    node.handle().query_consistent::<OutboxRow>(
+        "SELECT attempts, next_attempt, state, last_error FROM decision_outbox WHERE scope_id = ?1 AND decision_id = ?2",
+        vec![Value::from(&aicortex_store::ScopeId::of(&common::scope("alice"))), Value::from(id)]
+    ).await.unwrap().pop().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outbox_marks_undecodable_rows_dead_and_delivers_the_next_decision() {
+    let node = common::node().await;
+    node.handle()
+        .txn(vec![rahi_store::Statement::with_params(
+            "INSERT INTO decision_outbox
+         (scope_id, decision_id, decision, created, next_attempt, state)
+         VALUES (?1, 'invalid-json', '{', ?2, ?2, 'pending')",
+            vec![
+                Value::from(&aicortex_store::ScopeId::of(&common::scope("alice"))),
+                Value::Integer(i64::try_from(T0).unwrap()),
+            ],
+        )])
+        .await
+        .unwrap();
+    stage_outbox(&node, "valid-after-invalid", T0 + 1).await;
+    let before = node.ledger.count().await.unwrap();
+
+    let report = DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0 + 1), 100)
+        .await
+        .unwrap();
+
+    assert_eq!(report.dead, 1);
+    assert_eq!(report.appended, 1);
+    assert_eq!(report.retried, 0);
+    let bad = outbox_row(&node, "invalid-json").await;
+    assert_eq!(bad.state, "dead");
+    assert_eq!(bad.last_error.as_deref(), Some("undecodable"));
+    assert_eq!(
+        outbox_row(&node, "valid-after-invalid").await.state,
+        "appended"
+    );
+    assert_eq!(node.ledger.count().await.unwrap(), before + 1);
+    node.ledger.verify().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outbox_retries_with_backoff_then_delivers_once_after_recovery() {
+    let node = common::node().await;
+    let broken = node
+        .ledger
+        .clone()
+        .with_append_seam(rahi_ledger::AppendSeam::new(|_| async {
+            Some(Error::Upstream(
+                "content must never be persisted as last_error".to_owned(),
+            ))
+        }));
+    stage_outbox(&node, "recover", T0).await;
+    stage_outbox(&node, "recover", T0).await;
+    let before = node.ledger.count().await.unwrap();
+    let report = DecisionOutbox::drain(&node.handle(), &broken, UnixSeconds::new(T0), 100)
+        .await
+        .unwrap();
+    assert_eq!(report.retried, 1);
+    let row = outbox_row(&node, "recover").await;
+    assert_eq!(row.attempts, 1);
+    assert_eq!(row.next_attempt, i64::try_from(T0 + 1).unwrap());
+    assert_eq!(row.state, "pending");
+    assert_eq!(row.last_error.as_deref(), Some("upstream"));
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &broken, UnixSeconds::new(T0), 100)
+            .await
+            .unwrap(),
+        Default::default()
+    );
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0 + 1), 100)
+            .await
+            .unwrap()
+            .appended,
+        1
+    );
+    assert_eq!(node.ledger.count().await.unwrap(), before + 1);
+    // Simulate a crash after the ledger append but before the delivery acknowledgement.
+    node.handle().txn(vec![rahi_store::Statement::with_params(
+        "UPDATE decision_outbox SET state = 'pending', appended = NULL WHERE scope_id = ?1 AND decision_id = 'recover'",
+        vec![Value::from(&aicortex_store::ScopeId::of(&common::scope("alice")))]
+    )]).await.unwrap();
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0 + 1), 100)
+            .await
+            .unwrap()
+            .appended,
+        1
+    );
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0 + 1), 100)
+            .await
+            .unwrap()
+            .appended,
+        0
+    );
+    assert_eq!(node.ledger.count().await.unwrap(), before + 1);
+    node.ledger.verify().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn outbox_twenty_failures_die_and_pruning_keeps_pending_dead_and_recent_rows() {
+    let node = common::node().await;
+    let broken = node
+        .ledger
+        .clone()
+        .with_append_seam(rahi_ledger::AppendSeam::new(|_| async {
+            Some(Error::Upstream("ledger offline".to_owned()))
+        }));
+    stage_outbox(&node, "dead", T0).await;
+    let mut at = T0;
+    for attempt in 1..=20 {
+        let report = DecisionOutbox::drain(&node.handle(), &broken, UnixSeconds::new(at), 100)
+            .await
+            .unwrap();
+        assert_eq!(report.retried, u64::from(attempt < 20));
+        assert_eq!(report.dead, u64::from(attempt == 20));
+        let row = outbox_row(&node, "dead").await;
+        assert_eq!(row.attempts, attempt);
+        let delay = (1_u64 << (attempt - 1).min(9)).min(300);
+        assert_eq!(row.next_attempt, i64::try_from(at + delay).unwrap());
+        at += delay;
+    }
+    assert_eq!(outbox_row(&node, "dead").await.state, "dead");
+    let status = DecisionOutbox::status(&node.handle()).await.unwrap();
+    assert_eq!((status.pending, status.dead), (0, 1));
+    stage_outbox(&node, "old", T0).await;
+    DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(T0), 100)
+        .await
+        .unwrap();
+    let later = T0 + 8 * 24 * 60 * 60;
+    stage_outbox(&node, "recent", later).await;
+    DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(later), 100)
+        .await
+        .unwrap();
+    stage_outbox(&node, "pending", T0).await;
+    // A zero delivery limit still performs bounded pruning.
+    DecisionOutbox::drain(&node.handle(), &node.ledger, UnixSeconds::new(later), 0)
+        .await
+        .unwrap();
+    let count = common::count(
+        &node,
+        "SELECT COUNT(*) AS count FROM decision_outbox WHERE scope_id = ?1",
+        vec![Value::from(&aicortex_store::ScopeId::of(&common::scope(
+            "alice",
+        )))],
+    )
+    .await;
+    assert_eq!(count, 3);
+    assert_eq!(outbox_row(&node, "pending").await.state, "pending");
+    assert_eq!(outbox_row(&node, "recent").await.state, "appended");
+    assert_eq!(outbox_row(&node, "dead").await.state, "dead");
+    node.shutdown().await;
+}
+
+#[test]
+fn outbox_refuses_content_and_scope_mismatch_before_staging() {
+    let scope = common::scope("alice");
+    let mut payload = valid_payload();
+    payload["body"] = json!("never persisted");
+    assert!(
+        DecisionOutbox::stage(
+            &scope,
+            &decision("memory.x", "bad", payload),
+            UnixSeconds::new(T0)
+        )
+        .is_err()
+    );
+    assert!(
+        DecisionOutbox::stage(
+            &common::scope("bob"),
+            &decision("memory.x", "bad-scope", valid_payload()),
+            UnixSeconds::new(T0)
+        )
+        .is_err()
+    );
 }

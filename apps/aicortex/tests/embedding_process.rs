@@ -265,3 +265,19 @@ fn preflight_and_serve_refuse_an_undeclared_remote(data_dir: &Path, ports: Ports
     );
     Ok(())
 }
+
+#[test]
+fn preflight_prints_decision_outbox_health() -> Outcome {
+    on_fresh_ports(|data_dir, ports| {
+        prepared(data_dir, ports)?;
+        let output = run("preflight", data_dir, ports, &[])?;
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            report
+                .lines()
+                .any(|line| line.starts_with("PASS app.decision_outbox")),
+            "{report}"
+        );
+        Ok(())
+    })
+}

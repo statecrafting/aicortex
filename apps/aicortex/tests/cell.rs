@@ -468,6 +468,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     let mut expected = rahi_ops::preflight::CHECKS.to_vec();
     expected.push("app.embedding");
     expected.push("app.graph");
+    expected.push("app.decision_outbox");
     expected.push("app.ingest");
     assert_eq!(names, expected, "report:\n{report}");
 
@@ -484,6 +485,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "rauthy",
         "app.embedding",
         "app.graph",
+        "app.decision_outbox",
         "app.ingest",
     ] {
         assert!(

@@ -4,15 +4,14 @@
 //! way to it is [`aicortex_types::TrustClass::instruction`], which demands a
 //! [`aicortex_types::Promotion`]: a human's [`Sub`] and the id of a Decision
 //! in rahi's ledger (011 B-5). This module is where both are produced. The
-//! Decision is appended first, its id becomes part of the memory's trust, and
-//! the memory is written in one transaction with the promotion's row and the
-//! closing of any request waiting on it.
+//! Decision commits to the durable outbox with the memory, the promotion row,
+//! and the closing of any request waiting on it. Its id names the trust.
 //!
 //! The functions take a [`Sub`], never a credential, and nothing in the crate
 //! reaches them from an automated client: the interactive-principal check is
 //! the route's (B-8), and a [`Sub`] is not something an agent has (011 B-7).
 
-use aicortex_store::{DecisionRefRepo, ReasonCode, RefKind, ScopeId, append_decision};
+use aicortex_store::{DecisionOutbox, DecisionRefRepo, ReasonCode, RefKind, ScopeId};
 use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -87,35 +86,31 @@ struct DueRow {
 #[derive(Clone, Copy)]
 pub struct Promoter<'a> {
     store: &'a StoreHandle,
-    ledger: &'a Ledger,
 }
 
 impl<'a> Promoter<'a> {
     /// The promoter, over the store it writes and the ledger it records in.
     #[must_use]
-    pub const fn new(store: &'a StoreHandle, ledger: &'a Ledger) -> Self {
-        Self { store, ledger }
+    pub const fn new(store: &'a StoreHandle, _ledger: &'a Ledger) -> Self {
+        Self { store }
     }
 
     /// Promote `memory` on the authority of `by` (B-5, FR-002).
     ///
-    /// Appends exactly one Decision, then writes the memory's trust as
+    /// Stages exactly one Decision with the memory's trust as
     /// `Instruction` naming it, records the promotion's review date, and
     /// resolves every promotion request open for the memory. `interval_secs`
     /// is the review interval; the default applies when it is absent.
     ///
-    /// If the write loses a race after the Decision is appended, a refusing
-    /// Decision is appended under a new id and the error is returned, so the
-    /// chain does not show a promotion that did not happen (FR-003's rule
-    /// applied to a lost race).
+    /// A lost race rolls back the act, reference, and Decision together.
+    /// Ledger outages do not refuse a promotion.
     ///
     /// # Errors
     ///
     /// [`Error::Validation`] for an interval outside the bounds;
     /// [`Error::NotFound`] when the memory is not in the scope;
     /// [`Error::Conflict`] when it is not active, is already instruction
-    /// grade, or changed while the Decision was being appended; the store's
-    /// or the ledger's error.
+    /// grade, or changed before commit; store or Decision validation errors.
     pub async fn promote(
         &self,
         scope: &Scope,
@@ -185,28 +180,25 @@ impl<'a> Promoter<'a> {
         let decision_id = format!("{KIND_PROMOTE}-{memory}-{}", Uuid::now_v7().simple());
         let reference = DecisionRef::new(decision_id.clone())
             .map_err(|error| Error::Validation(error.to_string()))?;
-        append_decision(
-            self.ledger,
-            Decision::new(
-                DecisionId::new(decision_id.clone()),
-                DecisionKind::new(KIND_PROMOTE),
-                by.clone(),
-                Outcome::Allow,
-                "a memory was promoted to instruction grade by a person",
-            )
-            .with_payload(serde_json::json!({
-                "scope": scope.to_string(),
-                "memory_id": memory.to_string(),
-                "reason_code": ReasonCode::Promotion.label(),
-                "promoted_by": by.as_str(),
-                "review_due": review_due.get(),
-            })),
+        let decision = Decision::new(
+            DecisionId::new(decision_id.clone()),
+            DecisionKind::new(KIND_PROMOTE),
+            by.clone(),
+            Outcome::Allow,
+            "a memory was promoted to instruction grade by a person",
         )
-        .await?;
+        .with_payload(serde_json::json!({
+            "scope": scope.to_string(),
+            "memory_id": memory.to_string(),
+            "reason_code": ReasonCode::Promotion.label(),
+            "promoted_by": by.as_str(),
+            "review_due": review_due.get(),
+        }));
 
         found.trust = TrustClass::instruction(Promotion::new(by.clone(), reference));
         found.updated = now;
         let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, now)?);
         if let Some(item) = item {
             // The approved item must be this memory's open promotion request
             // in this scope when this commits. Otherwise this inserts a row with a NULL
@@ -263,10 +255,7 @@ impl<'a> Promoter<'a> {
                 Value::from(ReviewKind::PromotionRequest.label()),
             ],
         ));
-        if let Err(error) = self.store.txn(txn.into_statements()).await {
-            refuse(self.ledger, KIND_PROMOTE, scope, memory, by).await;
-            return Err(error);
-        }
+        self.store.txn(txn.into_statements()).await?;
         Ok(Promoted {
             memory,
             decision: decision_id,
@@ -315,7 +304,7 @@ impl<'a> Promoter<'a> {
     ///
     /// [`Error::NotFound`] when the memory is not in the scope;
     /// [`Error::Conflict`] when it is not instruction grade or changed while
-    /// the Decision was being appended; the store's or the ledger's error.
+    /// the act was being staged; store or Decision validation errors.
     pub async fn demote(
         &self,
         scope: &Scope,
@@ -331,34 +320,28 @@ impl<'a> Promoter<'a> {
         }
         let scope_id = ScopeId::of(scope);
         let decision_id = format!("{KIND_DEMOTE}-{memory}-{}", Uuid::now_v7().simple());
-        append_decision(
-            self.ledger,
-            Decision::new(
-                DecisionId::new(decision_id.clone()),
-                DecisionKind::new(KIND_DEMOTE),
-                by.clone(),
-                Outcome::Allow,
-                "a memory was returned to assertion grade by a person",
-            )
-            .with_payload(serde_json::json!({
-                "scope": scope.to_string(),
-                "memory_id": memory.to_string(),
-                "reason_code": ReasonCode::Demotion.label(),
-                "demoted_by": by.as_str(),
-            })),
+        let decision = Decision::new(
+            DecisionId::new(decision_id.clone()),
+            DecisionKind::new(KIND_DEMOTE),
+            by.clone(),
+            Outcome::Allow,
+            "a memory was returned to assertion grade by a person",
         )
-        .await?;
+        .with_payload(serde_json::json!({
+            "scope": scope.to_string(),
+            "memory_id": memory.to_string(),
+            "reason_code": ReasonCode::Demotion.label(),
+            "demoted_by": by.as_str(),
+        }));
         let status = found.status.label();
         found.trust = TrustClass::Assertion;
         found.updated = now;
         let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, now)?);
         txn.push(memory_update(&scope_id, &found, status, &expected)?);
         txn.push(delete_promotion(&scope_id, memory));
         DecisionRefRepo::stage(&mut txn, scope, memory, &decision_id, RefKind::Demote, now);
-        if let Err(error) = self.store.txn(txn.into_statements()).await {
-            refuse(self.ledger, KIND_DEMOTE, scope, memory, by).await;
-            return Err(error);
-        }
+        self.store.txn(txn.into_statements()).await?;
         Ok(Demoted {
             memory,
             decision: decision_id,
@@ -372,14 +355,13 @@ impl<'a> Promoter<'a> {
     /// passes the real one. A pass takes at most [`MAX_EXPIRY_BATCH`]; the
     /// next pass takes the rest. A promotion whose memory is gone or no
     /// longer instruction grade only loses its row. The Decision's id is
-    /// derived from the promotion's, so a pass interrupted after appending
-    /// repeats the same record and not a second one. The Decision names the
+    /// derived from the promotion's, so a retry delivers the same record. The Decision names the
     /// subject who promoted, because a lapse is a consequence of that act and
     /// the ledger records an actor for every Decision (D-5 of this spec).
     ///
     /// # Errors
     ///
-    /// The store's or the ledger's error. A memory that changed under the
+    /// Store or Decision validation errors. A memory that changed under the
     /// sweep is skipped and is picked up by the next pass.
     pub async fn expire_due(&self, scope: &Scope, now: UnixSeconds) -> Result<Vec<Lapsed>, Error> {
         let scope_id = ScopeId::of(scope);
@@ -425,25 +407,22 @@ impl<'a> Promoter<'a> {
             current.updated = now;
 
             let decision_id = format!("{KIND_LAPSE}-{}", row.decision_id);
-            append_decision(
-                self.ledger,
-                Decision::new(
-                    DecisionId::new(decision_id.clone()),
-                    DecisionKind::new(KIND_LAPSE),
-                    Sub::new(row.promoted_by.as_str()),
-                    Outcome::Allow,
-                    "a promotion lapsed at its review date and the memory returned to \
+            let decision = Decision::new(
+                DecisionId::new(decision_id.clone()),
+                DecisionKind::new(KIND_LAPSE),
+                Sub::new(row.promoted_by.as_str()),
+                Outcome::Allow,
+                "a promotion lapsed at its review date and the memory returned to \
                      assertion grade",
-                )
-                .with_payload(serde_json::json!({
-                    "scope": scope.to_string(),
-                    "memory_id": memory.to_string(),
-                    "reason_code": ReasonCode::PromotionLapsed.label(),
-                    "promotion_decision": row.decision_id,
-                })),
             )
-            .await?;
+            .with_payload(serde_json::json!({
+                "scope": scope.to_string(),
+                "memory_id": memory.to_string(),
+                "reason_code": ReasonCode::PromotionLapsed.label(),
+                "promotion_decision": row.decision_id,
+            }));
             let mut txn = TxnBuilder::new();
+            txn.push(DecisionOutbox::stage(scope, &decision, now)?);
             txn.push(memory_update(&scope_id, current, status, expected)?);
             txn.push(delete_promotion_if(&scope_id, memory, &row.decision_id));
             DecisionRefRepo::stage(&mut txn, scope, memory, &decision_id, RefKind::Lapse, now);
@@ -466,12 +445,7 @@ impl<'a> Promoter<'a> {
                     decision: decision_id,
                 }),
                 Err(error) => {
-                    // The lapse Decision is on the chain but its act did not
-                    // commit, so a refusal follows it (D-5). A conflict means a
-                    // concurrent demotion or promotion already moved the
-                    // memory, and the sweep goes on; any other error stops it.
-                    let by = Sub::new(row.promoted_by.as_str());
-                    refuse(self.ledger, KIND_LAPSE, scope, memory, &by).await;
+                    // A concurrent change aborts the whole transaction, including its Decision.
                     if !matches!(error, Error::Conflict(_)) {
                         return Err(error);
                     }
@@ -510,25 +484,4 @@ fn delete_promotion_if(scope_id: &ScopeId, memory: MemoryId, decision: &str) -> 
             Value::from(decision),
         ],
     )
-}
-
-/// Record that a Decision's act did not commit. Best effort: the error the
-/// caller returns is the one that matters.
-async fn refuse(ledger: &Ledger, kind: &str, scope: &Scope, memory: MemoryId, by: &Sub) {
-    let refusal = Decision::new(
-        DecisionId::new(format!(
-            "{kind}_failed-{memory}-{}",
-            Uuid::now_v7().simple()
-        )),
-        DecisionKind::new(format!("{kind}_failed")),
-        by.clone(),
-        Outcome::Deny,
-        "the preceding decision was recorded but its act did not commit",
-    )
-    .with_payload(serde_json::json!({
-        "scope": scope.to_string(),
-        "memory_id": memory.to_string(),
-        "reason_code": ReasonCode::ActNotCommitted.label(),
-    }));
-    let _ = append_decision(ledger, refusal).await;
 }

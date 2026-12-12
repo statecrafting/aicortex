@@ -8,9 +8,8 @@
 //! reading them is the one way to find an item that cannot be missed, whether
 //! the gate, the embedding worker, or the graph produced it.
 //!
-//! Every resolution appends one Decision to rahi's ledger and then does what
-//! the Decision says, in one transaction, with the item closed in the same
-//! transaction. A rejection is the one act whose Decision is 014's: its
+//! Every resolution stages its Decision into the durable outbox with its act
+//! and the item close in one transaction. A rejection is the one act whose Decision is 014's: its
 //! erasure and the item's close commit together and 014 appends the Decision
 //! from the receipt that transaction wrote (D-9). The Decision names ids and
 //! reason codes. It never carries a body (constitution XIV).
@@ -19,9 +18,9 @@ use std::fmt;
 use std::str::FromStr;
 
 use aicortex_store::{
-    Authority, Counters, DecisionRefRepo, EMBEDDING_NAMESPACE, EmbeddingTarget, Eraser, Erasure,
-    MemoryRepo, ReasonCode, RefKind, ScopeId, append_decision, embedding_processor,
-    stage_active_embedding,
+    Authority, Counters, DecisionOutbox, DecisionRefRepo, EMBEDDING_NAMESPACE, EmbeddingTarget,
+    Eraser, Erasure, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
+    stage_active_embedding, validate_decision,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, Scope, Status, TrustClass};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
@@ -726,10 +725,8 @@ impl<'a> Reviewer<'a> {
     /// The caller has already established that `by` is an interactive
     /// principal with the review authority (B-8); this function takes the
     /// subject and never a token, so it cannot be handed an automated
-    /// client's credential by mistake. The Decision is appended first and the
-    /// act follows in one transaction that also closes the item. A failed act
-    /// appends a refusing Decision under a new id and returns the error, so
-    /// the chain never shows a success that did not happen.
+    /// client's credential by mistake. The Decision and act commit together
+    /// with the item close. A failed act rolls back its Decision too.
     ///
     /// # Errors
     ///
@@ -794,45 +791,39 @@ impl<'a> Reviewer<'a> {
             }
             Resolution::Decline => {
                 let decision = decide(
-                    self.ledger,
                     "review.decline",
                     &item,
                     scope,
                     by,
                     "a promotion request was declined",
                     resolution,
-                )
-                .await?;
+                )?;
                 close_only(
                     self.store,
-                    self.ledger,
                     scope,
                     &item,
                     &closing,
                     &decision,
-                    (RefKind::ReviewDecline, "review.decline_failed"),
+                    RefKind::ReviewDecline,
                 )
                 .await?;
             }
             Resolution::Acknowledge => {
                 let decision = decide(
-                    self.ledger,
                     "review.acknowledge",
                     &item,
                     scope,
                     by,
                     "a gate override was acknowledged",
                     resolution,
-                )
-                .await?;
+                )?;
                 close_only(
                     self.store,
-                    self.ledger,
                     scope,
                     &item,
                     &closing,
                     &decision,
-                    (RefKind::ReviewAcknowledge, "review.acknowledge_failed"),
+                    RefKind::ReviewAcknowledge,
                 )
                 .await?;
             }
@@ -867,16 +858,15 @@ impl<'a> Reviewer<'a> {
         let target = EmbeddingTarget::observe(self.store).await?;
 
         let decision = decide(
-            self.ledger,
             "review.admit",
             item,
             scope,
             closing.by,
             "a quarantined memory was admitted at assertion grade",
             &Resolution::Admit,
-        )
-        .await?;
+        )?;
         let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
         txn.push(memory_update(
             closing.scope_id,
             &memory,
@@ -912,21 +902,13 @@ impl<'a> Reviewer<'a> {
             &mut txn,
             scope,
             id,
-            &decision,
+            decision.id.as_str(),
             RefKind::ReviewAdmit,
             closing.now,
         );
-        txn.push(closing.statement(&decision)?);
-        commit_or_refuse(
-            self.store,
-            self.ledger,
-            scope,
-            item,
-            closing,
-            txn,
-            "review.admit_failed",
-        )
-        .await
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
     }
 
     /// Quarantine, reject: erasure, through 014 B-7 (B-3).
@@ -994,7 +976,6 @@ impl<'a> Reviewer<'a> {
         };
         let at = sql_seconds(closing.now)?;
         let decision = decide(
-            self.ledger,
             "review.contradiction",
             item,
             scope,
@@ -1004,9 +985,9 @@ impl<'a> Reviewer<'a> {
                 survivor: survivor.to_owned(),
                 reason: closing.reason.unwrap_or_default().to_owned(),
             },
-        )
-        .await?;
+        )?;
         let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
         txn.push(require_active_edge(closing.scope_id, survivor));
         txn.push(require_active_edge(closing.scope_id, loser));
         // The loser stops holding when the reviewer decided, never before it
@@ -1014,8 +995,7 @@ impl<'a> Reviewer<'a> {
         // deleted (017 FR-005). An edge no longer active when this commits
         // writes NULL into the NOT NULL status, aborting the whole
         // transaction, so the recorded Decision never closes an item whose
-        // act did not happen (FR-003); `commit_or_refuse` then records the
-        // refusal.
+        // act did not happen (FR-003). The outbox insert rolls back too.
         txn.push(Statement::with_params(
             "UPDATE edge SET
                  status = CASE WHEN status = 'active' THEN 'superseded' ELSE NULL END,
@@ -1028,17 +1008,9 @@ impl<'a> Reviewer<'a> {
             ],
         ));
         txn.push(close_contradiction(closing.scope_id, &item.subject));
-        txn.push(closing.statement(&decision)?);
-        commit_or_refuse(
-            self.store,
-            self.ledger,
-            scope,
-            item,
-            closing,
-            txn,
-            "review.contradiction_failed",
-        )
-        .await
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
     }
 
     /// Contradiction, both were true in their own period (B-4).
@@ -1071,7 +1043,6 @@ impl<'a> Reviewer<'a> {
             )));
         }
         let decision = decide(
-            self.ledger,
             "review.contradiction",
             item,
             scope,
@@ -1081,9 +1052,9 @@ impl<'a> Reviewer<'a> {
                 boundary,
                 reason: closing.reason.unwrap_or_default().to_owned(),
             },
-        )
-        .await?;
+        )?;
         let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
         // As in `keep_edge`: an edge no longer active, or gone, aborts the
         // transaction.
         txn.push(require_active_edge(closing.scope_id, &first.edge_id));
@@ -1109,17 +1080,9 @@ impl<'a> Reviewer<'a> {
             ],
         ));
         txn.push(close_contradiction(closing.scope_id, &item.subject));
-        txn.push(closing.statement(&decision)?);
-        commit_or_refuse(
-            self.store,
-            self.ledger,
-            scope,
-            item,
-            closing,
-            txn,
-            "review.contradiction_failed",
-        )
-        .await
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
     }
 }
 
@@ -1478,20 +1441,18 @@ fn order_by_start(
     }
 }
 
-/// Append the Decision for a resolution and return its id (B-3, B-4).
+/// Build and validate the Decision for a resolution (B-3, B-4).
 ///
-/// The id is derived from the item, so a retry after a failed act appends the
-/// same Decision again, which the ledger accepts as the same record and a
-/// different resolution of the same item refuses as a conflict.
-pub(crate) async fn decide(
-    ledger: &Ledger,
+/// The id is derived from the item. A failed act rolls back its Decision,
+/// and the item guard refuses a second resolution after commit.
+pub(crate) fn decide(
     kind: &str,
     item: &ReviewItem,
     scope: &Scope,
     by: &Sub,
     summary: &str,
     resolution: &Resolution,
-) -> Result<String, Error> {
+) -> Result<Decision, Error> {
     let id = format!("{kind}-{}", item.id);
     let decision = Decision::new(
         DecisionId::new(id.clone()),
@@ -1509,66 +1470,36 @@ pub(crate) async fn decide(
         "reason_code": resolution.reason_code().label(),
         "reason": resolution.reason(),
     }));
-    append_decision(ledger, decision).await?;
-    Ok(id)
-}
-
-/// Commit the act, or record that it failed and return why (B-3).
-async fn commit_or_refuse(
-    store: &StoreHandle,
-    ledger: &Ledger,
-    scope: &Scope,
-    item: &ReviewItem,
-    closing: &Closing<'_>,
-    txn: TxnBuilder,
-    failed_kind: &str,
-) -> Result<(), Error> {
-    match store.txn(txn.into_statements()).await {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            // Best effort: the original error is the one the caller needs.
-            let refusal = Decision::new(
-                DecisionId::new(format!(
-                    "{failed_kind}-{}-{}",
-                    item.id,
-                    Uuid::now_v7().simple()
-                )),
-                DecisionKind::new(failed_kind),
-                closing.by.clone(),
-                Outcome::Deny,
-                "a review decision was recorded but its act did not commit",
-            )
-            .with_payload(serde_json::json!({
-                "scope": scope.to_string(),
-                "item": item.id,
-                "resolution": closing.resolution,
-                "reason_code": ReasonCode::ActNotCommitted.label(),
-            }));
-            let _ = append_decision(ledger, refusal).await;
-            Err(error)
-        }
-    }
+    validate_decision(&decision)?;
+    Ok(decision)
 }
 
 /// Close an item whose resolution has no act beyond its Decision.
 ///
 /// The close and the reference to the memory the item names commit together
-/// (spec 024 B-3), and a failed commit appends the refusing Decision that
-/// follows an act that did not happen. An item whose subject is not a memory
-/// id has no memory to reference, so only the close is staged.
+/// with its outbox Decision (spec 024 B-3, B-7). An item whose subject is not
+/// a memory id has no memory to reference.
 async fn close_only(
     store: &StoreHandle,
-    ledger: &Ledger,
     scope: &Scope,
     item: &ReviewItem,
     closing: &Closing<'_>,
-    decision: &str,
-    (kind, failed_kind): (RefKind, &str),
+    decision: &Decision,
+    kind: RefKind,
 ) -> Result<(), Error> {
     let mut txn = TxnBuilder::new();
+    txn.push(DecisionOutbox::stage(scope, decision, closing.now)?);
     if let Ok(memory) = MemoryId::parse(&item.subject) {
-        DecisionRefRepo::stage(&mut txn, scope, memory, decision, kind, closing.now);
+        DecisionRefRepo::stage(
+            &mut txn,
+            scope,
+            memory,
+            decision.id.as_str(),
+            kind,
+            closing.now,
+        );
     }
-    txn.push(closing.statement(decision)?);
-    commit_or_refuse(store, ledger, scope, item, closing, txn, failed_kind).await
+    txn.push(closing.statement(decision.id.as_str())?);
+    store.txn(txn.into_statements()).await?;
+    Ok(())
 }

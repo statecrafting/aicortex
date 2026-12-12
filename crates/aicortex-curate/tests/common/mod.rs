@@ -45,6 +45,14 @@ impl Node {
 
     /// How many Decisions of `kind` the chain holds.
     pub async fn decisions(&self, kind: &str) -> usize {
+        aicortex_store::DecisionOutbox::drain(
+            &self.handle(),
+            &self.ledger,
+            UnixSeconds::new(4_000_000_000),
+            100,
+        )
+        .await
+        .unwrap();
         let mut count = 0;
         for record in self.ledger.records().await.expect("the chain reads") {
             if record.decision().expect("a record decodes").kind.as_str() == kind {
