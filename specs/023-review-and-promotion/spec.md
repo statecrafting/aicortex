@@ -22,6 +22,8 @@ establishes:
   - "crates/aicortex-curate/src/routes.rs"
   - "crates/aicortex-curate/tests/review.rs"
   - "crates/aicortex-curate/tests/routes.rs"
+  - "apps/aicortex/src/promotion_expiry_service.rs"
+  - "apps/aicortex/tests/promotion_expiry.rs"
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
@@ -253,7 +255,31 @@ concern; the routes and the queue count are the surface for now.
   No MCP tool resolves, promotes, or demotes anything (B-8), and the tests of
   021 still assert the seven-tool surface.
 
+- **D-12 (2026-12-12, build, the expiry sweep).** D-8 leaves driving
+  `Promoter::expire_due` on a schedule to the cell's service list. It is the
+  `promotion-expiry` managed service in
+  `apps/aicortex/src/promotion_expiry_service.rs`, composed beside
+  `decision-outbox` and built the same way. A pass reads at most 100 scope
+  ids with a due promotion (`Promoter::due_scopes`, a consistent read in
+  scope id order), resolves each through 012's `ScopeRepo::by_id`, and calls
+  `expire_due` with the real clock, so each scope still lapses at most 100
+  promotions per pass. A pass that lapsed anything or filled its scope limit
+  runs again after 1 second, otherwise after 60. A scope that cannot be
+  resolved or fails is counted in `aicortex_promotion_expiry_errors_total`
+  and skipped, so one scope never stops the others; lapses count in
+  `aicortex_promotion_expired_total`. No preflight check is added: a lapse
+  opens a review item, which the queue already surfaces. 034's curation
+  workers may take the service over; until then the cell owns it.
+  Rejected: a sweep per scope on each request, which ties expiry to traffic.
+
 ## Status
+
+- **2026-12-12.** `implementation: in-progress`. The expiry sweep of D-8 is
+  wired into the cell (D-12) and asserted across two scopes in
+  `cargo test -p aicortex --locked --test promotion_expiry`. The other items
+  of the 2026-11-26 entry remain: the gate and graph do not open items
+  themselves, `GateOverride` has no producer, a real rauthy person token is
+  not exercised, and 022 is `in-progress`.
 
 - **2026-11-26.** `implementation: in-progress`. B-1 to B-9, FR-001 to FR-005
   and AC-1 hold in `cargo test -p aicortex-curate --locked --test review`
