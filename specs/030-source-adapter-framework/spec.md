@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 3
 depends_on:
@@ -303,6 +303,17 @@ is deployment configuration invoking the same routes.
   manifest, because nothing here reaches the network.
 
 ## Status
+
+- **2026-12-12.** `implementation: complete`. AC-1 holds:
+  `cargo test -p aicortex-ingest --locked` passes. AC-2 holds with a non-empty
+  registry: 031 registers the three import sources in the cell
+  (`chat-export`, `note-vault`, `read-later`; asserted by
+  `configured_registry_contains_the_three_import_sources` in
+  `cargo test -p aicortex --locked --test ingest`), and the process-level
+  `ac2_030_preflight_lists_the_registered_sources_and_their_runs` in
+  `--test embedding_process` runs the real binary's `aicortex preflight`.
+  The 2026-11-26 entry's remaining item, an empty registry until 031, is
+  closed.
 
 - **2026-11-26.** `implementation: in-progress`. B-1 to B-10 and FR-001 to FR-006
   hold in `cargo test -p aicortex-ingest --locked` (the runner and the registry
