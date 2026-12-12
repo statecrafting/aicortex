@@ -371,9 +371,6 @@ inside that memory's `Window` or `Record` (B-1), read under B-9.
   delivery cases.
 - **AC-3.** `cargo test -p aicortex-mcp --locked --test tools` passes with
   the delivery parameters and still counts seven tools.
-- **AC-4.** The evaluation corpus (040) reports the `Chunk`, `Window`,
-  `Record`, and `Auto` units side by side, with tokens delivered per query,
-  before any change to B-3's default is proposed.
 
 ## 6. Out of scope
 
@@ -524,7 +521,23 @@ tokenizer as the default counter (D-6).
   shipped delivery configuration (D-9); `Search::with_delivery` is the seam for
   another.
 
+- **D-11 (2026-12-12, amendment at the owner's direction, pending the
+  owner's ratification).** AC-4 (the evaluation corpus reporting the four
+  evidence units side by side with tokens per query) moves to spec 040 as
+  its AC-4 (040 D-5). It needed 040's corpus, and 040 depends on 018,
+  which this spec's recall surface sits on, so it could not be met here.
+  B-3's default still changes only with that report. The spec stays
+  `approved`: a draft spec freezes every file it establishes or extends
+  for all other pull requests (the gate's ratification check). The owner
+  ratifies this amendment by approving the review exception on its pull
+  request and merging it.
+
 ## Status
+
+- **2026-12-12.** `implementation: in-progress`. AC-4 moved to 040 (D-11).
+  AC-1 to AC-3 hold, and the delivery fixture is committed. Once the owner
+  ratifies this amendment, nothing in this spec's acceptance remains unmet
+  and it can be flipped to `complete`.
 
 - **2026-12-12.** `implementation: in-progress`. `testdata/delivery/` now
   holds a committed fixture: `conversation.json`, the eight-turn conversation
