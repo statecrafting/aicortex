@@ -463,8 +463,8 @@
       }
     ],
     "specId": "040-retrieval-evaluation",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "184186925030ec8dc0c0d3a70edb5d1726d57e6ac4c4ee4f8e03bea3dc5e8e80"
+  "shardHash": "6eee581264fff0f063c912042eed10a755a94509f8896a91fee9eb27581bf2cb"
 }

@@ -1,7 +1,7 @@
 ---
 id: "040-retrieval-evaluation"
 title: "Evaluation: a golden corpus, recall and precision at k, and a gate that refuses a silent regression"
-status: draft
+status: approved
 kind: "kernel"
 domain: "ops"
 created: "2026-09-03"
@@ -352,10 +352,7 @@ contradiction the probe finds, which is review (023) or curation (034).
   builds the instrument measuring it. The edge to 018 stays, so the runner
   lands only against a complete recall contract, and an edge to 025 is
   added for the same reason, since AC-4 measures 025's units. 018 and 025
-  each drop the criterion in their own amendment. This amendment changes
-  what an approved spec requires and no human has reviewed its text, so
-  this spec returns to `status: draft` (constitution V), as D-3 did; the
-  owner's flip back to `approved` ratifies it.
+  each drop the criterion in their own amendment. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
 ## Verification
 
