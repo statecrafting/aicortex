@@ -524,8 +524,8 @@ tokenizer as the default counter (D-6).
 - **D-11 (2026-12-12, amendment at the owner's direction, pending the
   owner's ratification).** AC-4 (the evaluation corpus reporting the four
   evidence units side by side with tokens per query) moves to spec 040 as
-  its AC-4 (040 D-5). It needed 040's corpus, and 040 depends on 018,
-  which this spec's recall surface sits on, so it could not be met here.
+  its AC-4 (040 D-5). It needed 040's corpus, and 040 depends on 018 and,
+  with 040 D-5, on this spec, so it could never be met here.
   B-3's default still changes only with that report. The spec stays
   `approved`: a draft spec freezes every file it establishes or extends
   for all other pull requests (the gate's ratification check). The owner
