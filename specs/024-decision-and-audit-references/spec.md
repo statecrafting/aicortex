@@ -6,7 +6,7 @@ kind: "feature"
 domain: "memory"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 2
 depends_on:
@@ -255,6 +255,17 @@ to the sibling product.
   `pending` ones, so its own completion receipt survives. The public
   signatures of `erase` and `erase_scope` keep their `ledger` parameter.
   B-7 now holds on every path.
+
+## Status
+
+- **2026-12-12.** `implementation: complete`. B-7 holds on every path:
+  erasure's receipt joined the outbox in D-9 (#192), the last path that
+  appended on a request. AC-1: `cargo test -p aicortex-store --locked --test
+  audit` passes (15 tests). AC-2: `cargo test -p aicortex-curate --locked
+  --test history` passes, and
+  `ac2_the_history_route_returns_the_full_timeline_of_a_memory` drives
+  `GET /memories/{id}/history` through capture, correction, merge,
+  promotion and erasure on a served cell.
 
 ## Verification
 
