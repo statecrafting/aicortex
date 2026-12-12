@@ -398,9 +398,12 @@ import, which is spec 067 (D-12).
     reconciliation expired. It is outside the six intake counts that sum to
     `seen`, and it is persisted in `ingest_run.expired`, an additive column
     with default 0 (migration 17), so a run report read later keeps it.
-- **D-12 (2026-12-12, amendment at the owner's direction, pending the
-  owner's ratification).** Mail leaves this spec for 067, "mail import over
-  IMAPS", as 065 D-2 recommended and 065 D-7 settled. Mail needs a
+- **D-12 (2026-12-12, amendment carrying out 065 D-7; this text is pending
+  the owner's ratification).** Mail leaves this spec for 067, "mail import
+  over IMAPS". The authority is 065 D-7, the owner's ratified decision on
+  main since #189: "mail import over IMAPS is a new spec after this one,
+  depending on 031 and 065, which takes `sources/mail.rs` from 031's
+  `establishes` when it is written", recommended by 065 D-2. Mail needs a
   credential (065), and 065 depends through 041, 040, 035, 034, 033 and 032
   on this spec being complete, so a mail adapter here could never land.
   `crates/aicortex-ingest/src/sources/mail.rs` leaves `establishes`, which
