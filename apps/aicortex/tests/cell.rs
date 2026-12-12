@@ -244,7 +244,7 @@ fn pinned_rahi_version() -> Result<String, String> {
 }
 
 /// Spec 059 FR-003: the one action-gate-core the resolved tree may carry,
-/// the copy the workspace pins (spec 058 B-2) and rahi 0.7.1's kernel takes.
+/// the copy the workspace pins (spec 058 B-2) and rahi 0.10.2's kernel takes.
 const ACTION_GATE_CORE_VERSION: &str = "0.3.0";
 
 /// Every package `cargo metadata --locked` resolves, as (name, version).

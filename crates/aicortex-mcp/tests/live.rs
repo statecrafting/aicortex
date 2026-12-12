@@ -12,8 +12,9 @@
 //! official TypeScript SDK, when `AICORTEX_MCP_SDK` names a directory it is
 //! installed in (`npm install @modelcontextprotocol/sdk`), once with the token
 //! and once anonymously, which is how a client begins the bootstrap of B-4.
-//! The anonymous run is recorded, not hidden: at rahi 0.7.1 it ends at the
-//! chassis's CSRF check (020 D-10), so AC-2's bootstrap is not met.
+//! Since 0.8.0, rahi challenges the anonymous POST. The SDK driver has no OAuth
+//! provider, so its anonymous run stops at authentication; it does not prove
+//! the registration and authorization flow of AC-2 (020 D-14).
 //!
 //! Needs `AICORTEX_TEST_RAUTHY_URL` and its companions; skipped without them
 //! unless `AICORTEX_REQUIRE_RAUTHY=1`.
@@ -69,7 +70,6 @@ async fn ac2_a_real_rauthy_token_captures_and_reads_back_through_mcp() {
         Box::new(|api| support::common::Extra {
             router: aicortex_mcp::router(api.clone()),
             bearer: aicortex_mcp::bearer_routes(aicortex_api::bearer_routes()),
-            open_bootstrap: false,
         }),
     )
     .await;
@@ -128,8 +128,7 @@ async fn ac2_a_real_rauthy_token_captures_and_reads_back_through_mcp() {
             .contains("invalid_token")
     );
 
-    // The anonymous GET is the challenge; the anonymous POST is the chassis's
-    // CSRF refusal (020 D-10), which is the bootstrap's blocker.
+    // Both anonymous methods receive the discovery challenge since rahi 0.8.0.
     let anonymous_get = cell.http.get(cell.url("/mcp")).send().await.unwrap();
     assert_eq!(anonymous_get.status(), StatusCode::UNAUTHORIZED);
     let anonymous_post = support::post(
@@ -140,7 +139,13 @@ async fn ac2_a_real_rauthy_token_captures_and_reads_back_through_mcp() {
         &request(1, "initialize", json!({})),
     )
     .await;
-    eprintln!("anonymous POST /mcp answered {}", anonymous_post.status);
+    assert_eq!(anonymous_post.status, StatusCode::UNAUTHORIZED);
+    assert!(
+        anonymous_post.headers[header::WWW_AUTHENTICATE]
+            .to_str()
+            .unwrap()
+            .contains("resource_metadata=\"")
+    );
 
     if let Ok(sdk) = std::env::var("AICORTEX_MCP_SDK") {
         let url = cell.url("/mcp");
@@ -154,7 +159,7 @@ async fn ac2_a_real_rauthy_token_captures_and_reads_back_through_mcp() {
 
         let (code, out, err) = run_client(url, None, sdk).await;
         eprintln!("sdk client anonymous: exit {code}: {out}{err}");
-        assert_ne!(code, 0, "the bootstrap is not met at rahi 0.7.1 (020 D-10)");
+        assert_eq!(code, 3, "the SDK driver has no OAuth provider: {out} {err}");
     } else {
         eprintln!("AICORTEX_MCP_SDK is unset: the real-client run is skipped");
     }
