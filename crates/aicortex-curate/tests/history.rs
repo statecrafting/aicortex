@@ -277,6 +277,14 @@ async fn ac2_the_history_route_returns_the_full_timeline_of_a_memory() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
+    aicortex_store::DecisionOutbox::drain(
+        &cell.store.handle(),
+        &cell.ledger,
+        UnixSeconds::new(4_000_000_000),
+        100,
+    )
+    .await
+    .unwrap();
     cell.ledger.verify().await.expect("the chain verifies");
     cell.shutdown().await;
 }
@@ -464,6 +472,14 @@ async fn fr002_fr005_every_emitting_path_validates_and_the_chain_verifies() {
     }
 
     // FR-005: the chain the suite grew still verifies.
+    aicortex_store::DecisionOutbox::drain(
+        &cell.store.handle(),
+        &cell.ledger,
+        UnixSeconds::new(4_000_000_000),
+        100,
+    )
+    .await
+    .unwrap();
     cell.ledger.verify().await.expect("the chain verifies");
     cell.shutdown().await;
 }

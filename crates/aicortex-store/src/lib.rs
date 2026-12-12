@@ -78,7 +78,9 @@ pub mod claim_repo;
 pub mod counters;
 pub mod cursor;
 pub mod decision_key;
+pub mod decision_outbox;
 pub mod decision_ref;
+pub use decision_outbox::{DecisionOutbox, DrainReport, OutboxStatus};
 pub mod embedding_memory;
 pub mod erasure;
 pub mod fingerprint;
@@ -106,7 +108,7 @@ pub use cursor::{Cursor, CursorKey};
 pub use decision_key::{DIGEST_ALGORITHM, DecisionKey, DecisionKeyId, DecisionKeyRepo};
 pub use decision_ref::{
     DECISION_REF_VERSION, DecisionRefRepo, MAX_JUSTIFICATION_BYTES, MAX_REASON_BYTES, ReasonCode,
-    RefKind, append_decision, decision_ref_migration, validate_decision,
+    RefKind, decision_ref_migration, validate_decision,
 };
 pub use embedding_memory::{
     ActiveEmbedding, EMBEDDING_NAMESPACE, EMBEDDING_PROCESSOR, EmbeddingMemory,

@@ -1,9 +1,9 @@
 //! One chain, referenced (spec 024 B-1, B-2, B-3).
 //!
 //! There is exactly one hash chain in a deployment and it is the chassis's.
-//! This module appends to it through [`rahi_ledger::Ledger::append`] and
-//! stores references to what it appended; it links no record, holds no
-//! parent hash and verifies nothing (B-1). The word *ledger* in this
+//! The durable outbox delivers Decisions to it and this module stores
+//! references to them; it links no record, holds no parent hash and
+//! verifies nothing (B-1). The word *ledger* in this
 //! repository always means that chain.
 //!
 //! Three things live here.
@@ -11,8 +11,7 @@
 //! - [`ReasonCode`], the closed vocabulary every Decision this product writes
 //!   names (B-2), and [`validate_decision`], which refuses a Decision whose
 //!   shape could carry memory content into a chain that can never forget it.
-//!   [`append_decision`] validates and then appends, so an emission site has
-//!   one call to make and no way to skip the check.
+//!   The outbox validates each Decision before staging it with its act.
 //! - [`DecisionRefRepo`], the `decision_ref` index table (B-3). The chain
 //!   stays the authority; the table is an index into it, so a memory's audit
 //!   history is a bounded indexed read rather than a scan of the chain.
@@ -25,7 +24,7 @@
 //! must never be able to hold the body.
 
 use aicortex_types::{MemoryId, Scope};
-use rahi_ledger::{Decision, Hash, Ledger};
+use rahi_ledger::Decision;
 use rahi_store::{Migration, Statement, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 
@@ -369,22 +368,6 @@ pub fn validate_decision(decision: &Decision) -> Result<ReasonCode, Error> {
         }
     }
     Ok(code)
-}
-
-/// Validate `decision` and append it to the chassis's chain (B-1, B-2).
-///
-/// The one way this product appends a new Decision: the chain is rahi's and
-/// this function names only its `append`. The one exception is 014's
-/// delivery of an erasure receipt: that Decision was validated when the
-/// erasure was staged and its act has committed, so it is delivered exactly
-/// as recorded and never refused afterwards (014 B-7, 024 D-3).
-///
-/// # Errors
-///
-/// [`Error::Validation`] from [`validate_decision`], or the ledger's error.
-pub async fn append_decision(ledger: &Ledger, decision: Decision) -> Result<Hash, Error> {
-    validate_decision(&decision)?;
-    ledger.append(decision).await
 }
 
 /// The `decision_ref` table (B-3).

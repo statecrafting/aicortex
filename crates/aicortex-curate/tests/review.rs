@@ -125,6 +125,9 @@ async fn fr001_a_quarantined_memory_is_admitted_as_an_assertion_and_never_higher
         .await,
         0
     );
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -192,6 +195,9 @@ async fn ac2_rejecting_a_quarantined_memory_erases_it_and_the_chain_verifies() {
     assert_eq!(resolved.resolution.as_deref(), Some("reject"));
     assert!(resolved.decision_id.is_some());
     assert_eq!(node.decisions("memory.erase").await, 1);
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -272,6 +278,9 @@ async fn d9_a_rejection_erases_and_closes_together_or_does_neither() {
         vec![resolved.decision_id.clone().unwrap()],
         "the item names the one erasure Decision"
     );
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -408,6 +417,9 @@ async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
         Some("the newer note supersedes the older")
     );
     assert_eq!(node.decisions("review.contradiction").await, 1);
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -484,6 +496,9 @@ async fn keep_edge_keeps_an_earlier_end_and_refuses_an_edge_no_longer_active() {
         edge(&node.handle(), &scope, "edg-c").await.valid_until,
         None
     );
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -635,6 +650,9 @@ async fn fr002_a_promotion_writes_one_decision_and_the_memory_carries_its_id() {
         .await;
     assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
     assert_eq!(node.decisions("memory.promote").await, 1);
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -767,6 +785,9 @@ async fn an_approval_of_an_item_closed_meanwhile_promotes_nothing() {
         .await;
     assert!(unknown.is_err(), "{unknown:?}");
     assert!(!read(&node, &scope, memory).await.trust.is_actionable());
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -889,14 +910,16 @@ async fn demotion_returns_the_memory_to_assertion_and_the_ledger_keeps_both_reco
         .promote(&scope, memory, &alice, None, at(30))
         .await
         .unwrap();
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
 
-/// D-5: a lapse whose act does not commit is followed by a refusal on the
-/// chain, and the memory keeps its grade.
+/// An aborted lapse commits neither its act nor its Decision.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_lapse_that_cannot_commit_is_refused_on_the_chain() {
+async fn a_lapse_that_cannot_commit_leaves_no_decision_on_the_chain() {
     let node = node().await;
     let scope = scope("alice");
     let memory = active(&node, &scope, "reconfirm me or else").await;
@@ -918,12 +941,15 @@ async fn a_lapse_that_cannot_commit_is_refused_on_the_chain() {
     let lapsed = promoter.expire_due(&scope, at(3_600)).await.unwrap();
     assert!(lapsed.is_empty(), "{lapsed:?}");
     assert!(read(&node, &scope, memory).await.trust.is_actionable());
-    assert_eq!(node.decisions("memory.promotion_lapsed").await, 1);
+    assert_eq!(node.decisions("memory.promotion_lapsed").await, 0);
     assert_eq!(
         node.decisions("memory.promotion_lapsed_failed").await,
-        1,
-        "the refusal follows the lapse it undoes"
+        0,
+        "an aborted transaction stages no Decision"
     );
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -963,6 +989,9 @@ async fn fr004_a_lapsed_promotion_returns_to_assertion_and_opens_a_review_item()
     let repeat = promoter.expire_due(&scope, at(7_200)).await.unwrap();
     assert!(repeat.is_empty());
     assert_eq!(node.decisions("memory.promotion_lapsed").await, 1);
+    aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
+        .await
+        .unwrap();
     node.ledger.verify().await.unwrap();
     node.shutdown().await;
 }
@@ -1099,5 +1128,80 @@ async fn the_queue_pages_filters_counts_and_withdraws_what_no_longer_waits() {
         .unwrap();
     assert_eq!(withdrawn.items.len(), 1);
     assert_eq!(withdrawn.items[0].subject, first.to_string());
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admit_and_promotion_commit_during_ledger_outage_and_deliver_after_healing() {
+    use aicortex_store::DecisionOutbox;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let node = node().await;
+    let scope = scope("alice");
+    let memory = quarantined(&node, &scope, "offline review").await;
+    let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
+    let failing = Arc::new(AtomicBool::new(true));
+    let switch = failing.clone();
+    let ledger = node
+        .ledger
+        .clone()
+        .with_append_seam(rahi_ledger::AppendSeam::new(move |_| {
+            let switch = switch.clone();
+            async move {
+                switch
+                    .load(Ordering::SeqCst)
+                    .then(|| Error::Upstream("ledger offline".to_owned()))
+            }
+        }));
+    let before = ledger.count().await.unwrap();
+    Reviewer::new(&node.handle(), &ledger)
+        .resolve(
+            &scope,
+            &item.id,
+            &person("alice"),
+            &Resolution::Admit,
+            at(10),
+        )
+        .await
+        .unwrap();
+    Promoter::new(&node.handle(), &ledger)
+        .promote(&scope, memory, &person("alice"), None, at(11))
+        .await
+        .unwrap();
+    assert!(read(&node, &scope, memory).await.trust.is_actionable());
+    assert_eq!(ledger.count().await.unwrap(), before);
+    assert_eq!(
+        DecisionOutbox::status(&node.handle())
+            .await
+            .unwrap()
+            .pending,
+        2
+    );
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &ledger, at(12), 100)
+            .await
+            .unwrap()
+            .retried,
+        2
+    );
+    failing.store(false, Ordering::SeqCst);
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &ledger, at(13), 100)
+            .await
+            .unwrap()
+            .appended,
+        2
+    );
+    assert_eq!(
+        DecisionOutbox::drain(&node.handle(), &ledger, at(13), 100)
+            .await
+            .unwrap()
+            .appended,
+        0
+    );
+    assert_eq!(ledger.count().await.unwrap(), before + 2);
+    ledger.verify().await.unwrap();
     node.shutdown().await;
 }

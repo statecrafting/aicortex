@@ -30,8 +30,8 @@ use aicortex_gate::{
     Reason, Verdict, ledger_entry,
 };
 use aicortex_store::{
-    DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionRefRepo, Lifecycle, MemoryRepo,
-    RefKind, ScopeId, append_decision, fingerprint,
+    DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo, Lifecycle,
+    MemoryRepo, RefKind, ScopeId, fingerprint,
 };
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
@@ -226,7 +226,6 @@ struct Drive<'a> {
     /// How many items of the page in hand are already committed.
     progress: usize,
     empty_pages: u32,
-    ledger_failed: bool,
 }
 
 impl Runner {
@@ -248,7 +247,6 @@ impl Runner {
             began: Instant::now(),
             progress: 0,
             empty_pages: 0,
-            ledger_failed: false,
         };
         let ended = drive.pages().await;
         let (state, failure) = match ended {
@@ -422,12 +420,6 @@ impl Drive<'_> {
             return self.page_dry(page).await;
         }
         self.page_real(page).await?;
-        // The items committed; a Decision that could not be appended stops the
-        // run here, with the cursor where the commit left it, so the next run
-        // does not replay the page (030 D-6).
-        if self.ledger_failed {
-            return Err(Interrupt::Failed(RunFailure::LedgerUnavailable));
-        }
         Ok(())
     }
 
@@ -553,7 +545,7 @@ impl Drive<'_> {
         ))
     }
 
-    /// Commit what the batch holds, and append the Decisions it implies.
+    /// Commit the batch and its Decisions atomically for outbox delivery.
     ///
     /// `through` is how many of the page's items the batch covers. With
     /// `finish` the cursor moves to the page's `next` (or is cleared, when
@@ -601,17 +593,19 @@ impl Drive<'_> {
                 None => CursorRepo::stage_clear(&mut done.txn, self.scope, source),
             }
         }
+        for pending in &done.decisions {
+            done.txn.push(DecisionOutbox::stage(
+                self.scope,
+                &Self::decision(pending),
+                at,
+            )?);
+        }
         self.runtime.store.txn(done.txn.into_statements()).await?;
 
         self.counts.add(&done.counts);
         self.progress = through;
         if let Some(next) = finish {
             self.cursor = next.cloned();
-        }
-        for pending in done.decisions {
-            if self.append(&pending).await.is_err() {
-                self.ledger_failed = true;
-            }
         }
         Ok(())
     }
@@ -792,7 +786,7 @@ impl Drive<'_> {
 
     /// Stage what a refusal or a quarantine owes: the digest key, and for a
     /// quarantine the reference that commits with the row (024 B-3). The
-    /// Decision itself is appended once the batch has committed.
+    /// Decision itself is staged into the same transaction by `flush`.
     fn stage_decision(
         &self,
         batch: &mut Batch,
@@ -832,26 +826,21 @@ impl Drive<'_> {
         Ok(())
     }
 
-    async fn append(&self, pending: &PendingDecision) -> Result<(), Error> {
+    fn decision(pending: &PendingDecision) -> Decision {
         let entry = &pending.entry;
         let outcome = if entry.denied {
             Outcome::Deny
         } else {
             Outcome::Allow
         };
-        append_decision(
-            &self.runtime.ledger,
-            Decision::new(
-                DecisionId::new(&pending.id),
-                DecisionKind::new(entry.kind),
-                entry.actor.clone(),
-                outcome,
-                entry.reason.clone(),
-            )
-            .with_payload(entry.payload.clone()),
+        Decision::new(
+            DecisionId::new(&pending.id),
+            DecisionKind::new(entry.kind),
+            entry.actor.clone(),
+            outcome,
+            entry.reason.clone(),
         )
-        .await?;
-        Ok(())
+        .with_payload(entry.payload.clone())
     }
 
     // ---- the end of a run ----

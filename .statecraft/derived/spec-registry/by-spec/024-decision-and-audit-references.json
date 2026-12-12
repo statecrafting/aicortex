@@ -35,6 +35,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-curate/tests/history.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/decision_outbox.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/src/decision_outbox_service.rs"
       }
     ],
     "extends": [
@@ -101,6 +109,102 @@
           "kind": "file",
           "path": "crates/aicortex-curate/src/promotion.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_process.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "017-entities-and-typed-edges",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/graph.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/review.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/drive.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/run.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -111,14 +215,14 @@
     "kind": "feature",
     "risk": "high",
     "sectionDigests": {
-      "024-decisions-and-audit": "b3de9f62a7699a74aef04ba58cb55b61c1dd08981a076ad1062953da01adbaa2",
+      "024-decisions-and-audit": "18df534b8618762156379f28bbd7347f1681337baad3794fa2bb4648474d4078",
       "1-purpose": "0832e2db04275d358ce3baa4ff8e5c0a783ad37ada2e11f51b491cfb85c2e3bd",
       "2-territory": "ba9640de56fc8938d5de0088e1d27505ad84ebcc1ae35c1ae7e0819824d987d9",
       "3-behavior": "6d35b1dc6325e69d52ef189a1d2995e2f5161161e17abe5469f67d4ac080e6e5",
       "4-functional-requirements": "8ab6c8d218ac05f1ac84f12ab1ebcf74a6df364fb940de6d1df144de0f30e17b",
       "5-acceptance-criteria": "314039582ceeef5eeae1cdc6534e0965c2ee063784e2753f3e1edd7a7b5a8127",
       "6-out-of-scope": "39c81f437ad60c5231d780bf9c0dd722d1f902c76f7d5ac23586798dbe358b6a",
-      "7-resolved-decisions": "f115584ec5f6bda064ed5cd6510f93c58134a25fdb530bb62cbc403c4f0f091c",
+      "7-resolved-decisions": "c0437dcd82834ba3dc4c40387adc177c2e085bb5949229fb38188d2afe87d816",
       "verification": "5a6d22a7ba05735d43e234e7a8e09048d883d83a03b1bbab8ab559184d6ce160"
     },
     "sectionHeadings": [
@@ -137,6 +241,6 @@
     "summary": "There is exactly one hash chain in a deployment and it belongs to the chassis. This product appends Decisions to it and stores references to them; it never builds a second chain, and it never puts memory content into the one that exists. The audit view is a join: a memory's history is its lifecycle rows plus the decisions that reference it, rendered in one timeline. This also fixes the vocabulary, because the sibling product in this family has its own object called a ledger and two things called ledger in one deployment would be a permanent source of confusion.\n",
     "title": "One chain, referenced: decisions live in rahi's ledger and memories point at them"
   },
-  "shardHash": "c4e74b4c18c7d8ca124eff16bd6296a253e210190e5bd8d352158d6031e7c1d0",
+  "shardHash": "44af5cc299ecf9ad5d16b9ed2f3fb8405d826e94f6d5933bfd35d0da9ee66720",
   "specVersion": "1.11.0"
 }

@@ -217,10 +217,31 @@ fn b2_the_workspace_pins_nine_rahi_crates_to_one_exact_version() -> Outcome {
     Ok(())
 }
 
-/// Spec 046 FR-001, at the version spec 059 FR-001 sets: the version every
-/// rahi package resolves to. The exact pin of B-2 is a requirement; this is
-/// what `cargo metadata --locked` says the requirement produced.
-const RAHI_VERSION: &str = "0.7.1";
+/// Spec 046 FR-001: the version every rahi package resolves to is the one
+/// exact version the workspace pins (B-2, proven by the test above). The pin
+/// is a requirement; this is what `cargo metadata --locked` says it produced.
+/// Read from the manifest rather than written here, so a chassis bump moves
+/// one file set (spec 066 D-4).
+fn pinned_rahi_version() -> Result<String, String> {
+    let doc = parse_toml(
+        &read(&workspace_root().join("Cargo.toml"))?,
+        "the workspace manifest",
+    )?;
+    let requirement = match doc
+        .get("workspace")
+        .and_then(|workspace| workspace.get("dependencies"))
+        .and_then(|deps| deps.get(RAHI_CRATES[0]))
+    {
+        Some(toml::Value::String(requirement)) => Some(requirement.as_str()),
+        Some(toml::Value::Table(table)) => table.get("version").and_then(toml::Value::as_str),
+        _ => None,
+    };
+    requirement
+        .filter(|requirement| is_exact(requirement))
+        .and_then(|requirement| requirement.strip_prefix('='))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{} has no exact pin", RAHI_CRATES[0]))
+}
 
 /// Spec 059 FR-003: the one action-gate-core the resolved tree may carry,
 /// the copy the workspace pins (spec 058 B-2) and rahi 0.7.1's kernel takes.
@@ -262,14 +283,12 @@ fn fr001_046_every_rahi_package_resolves_to_one_version() -> Outcome {
         .filter(|(name, _)| name.starts_with("rahi-"))
         .collect();
     assert!(!resolved.is_empty(), "no rahi package resolved");
+    let pinned = pinned_rahi_version()?;
     let stray: Vec<_> = resolved
         .iter()
-        .filter(|(_, version)| version != RAHI_VERSION)
+        .filter(|(_, version)| *version != pinned)
         .collect();
-    assert!(
-        stray.is_empty(),
-        "rahi packages off {RAHI_VERSION}: {stray:?}"
-    );
+    assert!(stray.is_empty(), "rahi packages off {pinned}: {stray:?}");
     Ok(())
 }
 
@@ -468,6 +487,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     let mut expected = rahi_ops::preflight::CHECKS.to_vec();
     expected.push("app.embedding");
     expected.push("app.graph");
+    expected.push("app.decision_outbox");
     expected.push("app.ingest");
     assert_eq!(names, expected, "report:\n{report}");
 
@@ -484,6 +504,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "rauthy",
         "app.embedding",
         "app.graph",
+        "app.decision_outbox",
         "app.ingest",
     ] {
         assert!(
