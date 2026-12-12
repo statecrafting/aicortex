@@ -144,53 +144,74 @@ async fn add_turn(store: &StoreHandle, scope: &Scope, fixture: Turn<'_>) -> Memo
 
 const CONVERSATION: &str = "c1";
 
+#[derive(Deserialize)]
+struct ConversationTurn {
+    owner: &'static str,
+    n: u64,
+    conversation: &'static str,
+    turn: u32,
+    text: &'static str,
+    assistant: bool,
+    status: &'static str,
+}
+
+fn conversation_fixture() -> Vec<ConversationTurn> {
+    serde_json::from_str(include_str!("../testdata/delivery/conversation.json"))
+        .expect("delivery conversation fixture must be valid JSON")
+}
+
 /// Eight turns of `c1` in `alice`: user and assistant alternate, turn 3 is
 /// quarantined, turn 6 is erased; `bob` has a turn of a same-id conversation.
 async fn conversation(store: &StoreHandle, alice: &Scope, bob: &Scope) {
-    let turns: [(&str, bool, &'static str); 8] = [
-        ("greetings from the user", false, "active"),
-        ("assistant reply about cargo ships", true, "active"),
-        ("QUARANTINEDTURN text", false, "quarantined"),
-        (
-            "the apple pie answer lives here. It goes on with more detail about the pie. \
-             It names the oven, the crust, and the cinnamon. It ends with the serving.",
-            true,
-            "active",
-        ),
-        ("thanks, apple and the harbour", false, "active"),
-        ("ERASEDTURN text", true, "erased"),
-        ("apple again from the user", false, "active"),
-        ("closing remark", true, "active"),
-    ];
-    for (index, (text, assistant, status)) in turns.iter().enumerate() {
-        let number = u32::try_from(index).unwrap() + 1;
+    for entry in conversation_fixture() {
+        let owner = match entry.owner {
+            "alice" => alice,
+            "bob" => bob,
+            other => panic!("unknown delivery fixture owner: {other}"),
+        };
         add_turn(
             store,
-            alice,
+            owner,
             Turn {
-                n: 100 + u64::from(number),
-                conversation: CONVERSATION,
-                turn: number,
-                text,
-                assistant: *assistant,
-                status,
+                n: entry.n,
+                conversation: entry.conversation,
+                turn: entry.turn,
+                text: entry.text,
+                assistant: entry.assistant,
+                status: entry.status,
             },
         )
         .await;
     }
-    add_turn(
-        store,
-        bob,
-        Turn {
-            n: 201,
-            conversation: CONVERSATION,
-            turn: 5,
-            text: "BOBSECRET apple note",
-            assistant: false,
-            status: "active",
-        },
-    )
-    .await;
+}
+
+#[test]
+fn conversation_fixture_preserves_scope_turns_and_status() {
+    let turns = conversation_fixture();
+    assert_eq!(turns.len(), 9, "delivery fixture must contain nine entries");
+    for (entry, number) in turns[..8].iter().zip(1..=8) {
+        assert_eq!(
+            entry.owner, "alice",
+            "first eight turns must belong to alice"
+        );
+        assert_eq!(entry.turn, number, "alice's turns must remain in order");
+        assert_eq!(entry.n, 100 + u64::from(number));
+        assert_eq!(entry.conversation, CONVERSATION);
+        assert_eq!(entry.assistant, number % 2 == 0);
+        let status = match number {
+            3 => "quarantined",
+            6 => "erased",
+            _ => "active",
+        };
+        assert_eq!(entry.status, status, "status drift at alice turn {number}");
+    }
+    let bob = &turns[8];
+    assert_eq!(bob.owner, "bob", "last turn must belong to bob");
+    assert_eq!(bob.turn, 5);
+    assert_eq!(bob.n, 201);
+    assert_eq!(bob.conversation, CONVERSATION);
+    assert!(!bob.assistant);
+    assert_eq!(bob.status, "active");
 }
 
 fn chat() -> SourceSystem {

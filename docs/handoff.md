@@ -7,77 +7,76 @@ stated here.
 
 ## State of main
 
-- **Chassis:** rahi `=0.10.2`, all nine crates (spec 066, complete). That
-  release carries crates by trusted publishing and images with provenance
-  and an SBOM. From rahi 0.9.0, a data directory written by an earlier
-  release is refused with exit 2 and has no in-place crossing (066 B-6), so
-  any existing deployment starts on a fresh volume.
-- **Schema:** version 18. Migration 17 is the ingest run's `expired`
-  count (031); migration 18 is the Decision outbox (024).
-- **Open pull requests:** none. No dependabot PR is open.
-- **Drafts:** none. Spec 065 was ratified with this handoff (065 D-7).
+- **Chassis:** rahi `=0.10.2`, all nine crates (spec 066, complete). From
+  rahi 0.9.0, a data directory written by an earlier release is refused with
+  exit 2 and has no in-place crossing (066 B-6), so any existing deployment
+  starts on a fresh volume.
+- **Schema:** version 18, unchanged this session (migration 17 is the ingest run's
+  `expired` count, migration 18 the Decision outbox).
+- **Open pull requests:** none (opened by this session); no dependabot PR.
+- **Drafts:** none. 065 was ratified in #189 and is approved and pending.
+- **Cell services:** `embedding`, the graph extraction worker,
+  `decision-outbox` and, new, `promotion-expiry` (023 D-12).
 
-## Landed in the last session
+## Landed in this session
 
 | PR | Spec | What |
 |---|---|---|
-| #179 | 010 | serde off the yanked 1.0.229, serde_json off three advisories |
-| #180 | 031 | import sources run in the cell, wiki links in the graph worker (extractor v2), `expired` in the run report |
-| #184 | 024 | Decisions staged in the act's transaction and delivered by the `decision-outbox` worker through `Ledger::append_once`; preflight `app.decision_outbox`; metrics for backlog, append failures and drain errors |
-| #185, #187, #188 | 066 | rahi 0.10.2 in three steps; the chassis version test reads the workspace pin |
+| #189 | 065 | ratified source credentials; the previous handoff |
+| #190 | 030 | `implementation: complete`: AC-2 holds with the three import sources 031 registers |
+| #191 | 023 | `promotion-expiry` managed service drives `Promoter::expire_due` across scopes (D-12) |
+| #192 | 024 | erasure's receipt Decision is handed to the outbox in one transaction with the receipt's `delivered` flag; no request path appends to the ledger (D-9) |
 
 ## Lessons the gates taught
 
-- **The governance check judges every commit at its own tree.** A commit
-  whose derived shards are stale fails, even if a later commit refreshes
-  them. Run `make refresh` before each commit, or squash onto a fresh
-  branch (agent force-push is denied, so open a new PR and close the old).
+- **The governance check judges every commit at its own tree.** Run
+  `make refresh` before each commit.
 - **Policy isolation (spec 044 section 3.3).** `Cargo.toml`, `Cargo.lock`
-  and `deny.toml` land alone, beside only the spec whose front matter
-  names them in quotes. A dependency bump that needs test changes is
-  split: tests that work on both versions first, the dependency change
-  second, the tests that need the new version third (066 D-4).
-- **A migration renumber has three places:** the version constant, the
-  `LIST` array's length in `migrations.rs`, and any test that slices the
-  list to stop before the newest migrations (`tests/schema.rs`).
-- **`statecraft-ai-review` findings** block the merge until fixed, or until
-  the owner approves the `statecraft-review-exception` environment. Every
-  PR that ratifies a spec also needs that approval.
-- **Background test jobs:** a chained `...; echo` reports exit 0 even when
-  cargo failed. Read the result lines, not the job status.
+  and `deny.toml` land alone. Nothing this session needed them.
+- **`statecraft-ai-review` can be wrong.** On #191 it claimed
+  `Promoter::new` takes one argument (it takes two, `promotion.rs:94`)
+  beside a real finding (a full batch of failing scopes retried every
+  second). Fixing the real one and pushing re-ran the review, which then
+  returned no findings, so no exception was needed.
+- **Watch by head sha.** A superseded commit's run stays `waiting` on the
+  review-exception environment after a push; a watcher that does not filter
+  on the PR's current head reports a phantom park. Do not edit a watcher
+  script while instances of it run: bash reads scripts incrementally.
+- **Codex and ownership.** A brief that forbids `specs/` must also say the
+  orchestrator adds the `establishes` claims, or Codex stops on the
+  ownership ratchet before writing anything.
 
 ## Next work
 
-`spec-spine registry plan` lists 018 and 021 as ready; every other spec
-waits on an in-progress dependency. What can move without outside input:
+`spec-spine registry plan` lists 018, 021 and 031 as ready (031 became
+ready when 030 completed). None of them can finish without outside input:
 
-1. **030: candidate for `complete`.** Its last status entry says the
-   registry is empty until 031. 031 now registers three sources in the
-   cell, so re-check AC-1 and AC-2 and flip it if they hold.
-2. **023: the expiry sweep.** `Promoter::expire_due` is not driven on a
-   schedule (023 D-8). A managed service like `decision-outbox` is the
-   pattern. `GateOverride` still has no producer.
-3. **024: the erasure receipt.** Erasure still appends its receipt
-   Decision on the request path. Moving it onto the outbox is spec 014's
-   change (024 D-8).
-4. **065: source credentials.** Approved and pending; its dependency 041
-   is pending, so it is not ready by build order. When it is, the mail
-   import spec of 065 D-2 follows it and takes `sources/mail.rs` from 031.
-5. **Spec 040's corpus** unblocks 018 AC-2 and 025 AC-4.
-
-What waits on outside input:
-
+- **018 AC-2** needs spec 040's corpus and runner; 040 is blocked by 035
+  (pending), so it is not buildable by build order.
 - **021 AC-2, 022 AC-2, 026, 056:** a real MCP client completing dynamic
-  registration needs a token with this resource's audience (020 D-14).
-  rahi 0.10.2 answers the anonymous POST with the 401 challenge now, so
-  the remaining gap is the audience, in rauthy or rahi.
+  registration needs a token with this resource's audience (020 D-14), in
+  rauthy or rahi.
 - **031 AC-2:** a real chat export of 1,000 or more conversations.
-- **031 B-6 (mail):** spec 065, then the mail import spec.
+  **031 B-6 (mail):** spec 065, then the mail import spec of 065 D-2, which
+  takes `sources/mail.rs` from 031.
+- **023** remaining before `complete`: the gate and graph do not open review
+  items themselves (D-4, reconciliation covers them), `GateOverride` has no
+  producer, a real rauthy person token is not exercised by the routes, and
+  022 is `in-progress`.
+- **024:** B-7 now holds on every path. Check what else its status needs
+  before flipping; it depends on 023.
+- **065:** approved and pending; its dependency 041 is pending.
 
-## How the last session worked
+A known pre-existing gap: the ignored CLI fixture test in
+`aicortex-store`, run explicitly, exits before erasure because rahi 0.10.2
+refuses its fixture volume (066 B-6). The fixture needs regenerating.
+
+## How this session worked
 
 Claude orchestrated and Codex implemented through `codex-task`, one
-worktree per spec under `~/.statecraft/worktrees/aicortex/`. Briefs must
-tell Codex to use plain `cargo` (the wrapper assigns the lane) and grant
-every file outside the spec's territory explicitly; Claude adds the
-`establishes` and `extends` claims and the dated decisions itself.
+worktree per spec under `~/.statecraft/worktrees/aicortex/`. Briefs tell
+Codex to use plain `cargo`, list every file it may touch, and forbid
+`specs/`, `.statecraft/` and the dependency files through
+`CODEX_TASK_FORBID`; Claude adds the claims and the dated decisions, runs
+`make spine`, commits signed, and watches each PR in the background until
+it merges.

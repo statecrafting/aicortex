@@ -73,8 +73,9 @@ impl Fixture {
     }
 
     /// A migrated node at the application path the released cell CLI opens.
-    pub async fn migrated_for_cell() -> Self {
-        let fixture = open_at("app-store", "a single-voter cell store opens", |_| {}).await;
+    /// Initialize the fresh directory through the CLI before opening its store.
+    pub async fn migrated_for_cell(initialize: impl Fn(&Path, &StoreConfig)) -> Self {
+        let fixture = open_at("app-store", "a single-voter cell store opens", initialize).await;
         fixture
             .handle()
             .migrate(aicortex_store::migrations())
@@ -141,7 +142,7 @@ async fn activate_test_model(store: &rahi_store::StoreHandle) {
 
 /// Open a single-voter node on free ports.
 pub async fn open() -> Fixture {
-    open_at("hiqlite", "a single-voter node opens", |_| {}).await
+    open_at("hiqlite", "a single-voter node opens", |_, _| {}).await
 }
 
 /// How many times a store open is attempted before a port collision fails
@@ -165,13 +166,14 @@ fn lost_its_port(error: &rahi_types::Error) -> bool {
 /// a fresh directory with fresh ports, and `place` runs again for each one: a
 /// half-opened node must not leave Raft or SQLite state behind for the node
 /// that replaces it, and a recovery must boot from the snapshot alone.
-async fn open_at(leaf: &str, what: &str, place: impl Fn(&Path)) -> Fixture {
+async fn open_at(leaf: &str, what: &str, place: impl Fn(&Path, &StoreConfig)) -> Fixture {
     let mut last = None;
     for _ in 0..OPEN_ATTEMPTS {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let data_dir = dir.path().join(leaf);
-        place(&data_dir);
-        match Store::open(&config(&data_dir)).await {
+        let cfg = config(&data_dir);
+        place(&data_dir, &cfg);
+        match Store::open(&cfg).await {
             Ok(store) => return Fixture { store, dir },
             Err(error) if lost_its_port(&error) => last = Some(error),
             Err(error) => panic!("{what}: {error}"),
@@ -324,7 +326,7 @@ pub async fn node() -> Node {
 /// on-disk placement as rahi-ops 0.1.0's restore. This tests database recovery,
 /// not the operator archive, identity-store restore, or production deployment.
 pub async fn recover_snapshot(bytes: &[u8]) -> Node {
-    let Fixture { store, dir } = open_at("hiqlite", "the snapshot boots", |data_dir| {
+    let Fixture { store, dir } = open_at("hiqlite", "the snapshot boots", |data_dir, _| {
         let db_dir = data_dir.join("state_machine/db");
         std::fs::create_dir_all(&db_dir).expect("the database directory");
         std::fs::write(db_dir.join("hiqlite.db"), bytes).expect("the snapshot is placed");

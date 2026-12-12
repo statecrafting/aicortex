@@ -421,6 +421,13 @@ prose, which 017 B-6 forbids.
 
 ## Status
 
+- **2026-12-12.** `implementation: in-progress`; no requirement changes.
+  `fr007_a_plain_search_is_unchanged_and_a_disabled_deployment_says_so`
+  compared two searches byte for byte under the system clock, so a second
+  boundary between them moved the recency prior (`1.0` against
+  `0.99999994`) and failed it on CI (#194's run). It now boots with one
+  fixed moment, as FR-006's test already does. FR-007 is unchanged.
+
 - **2026-11-26.** `implementation: in-progress`. Built and tested: B-1 to
   B-12 and FR-001 to FR-011. AC-1 to AC-4 pass
   (`cargo test -p aicortex-graph --locked --test pointer`,
