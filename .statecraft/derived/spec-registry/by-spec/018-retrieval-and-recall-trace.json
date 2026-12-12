@@ -217,15 +217,15 @@
     "kind": "kernel",
     "risk": "critical",
     "sectionDigests": {
-      "018-recall": "3f683f3d45dc2c8785cc013a8cd48c0d5dd2095cc93d36ddc88b008160ad9752",
+      "018-recall": "8a9e551437963f6e9d627e4175f14932bbba6593432a21228c59ce1aee400329",
       "1-purpose": "12eb79601c5277b1eaed13d354120dc5bc73aa78045db6e5227c103c01473fa1",
       "2-territory": "4445ce5a0d5cad27112cd1567995258302a3accfb185d41e791bcf981caf169c",
       "3-behavior": "ad1e5fa7c10be9541fea86cc72cc5995a86eb0a32b657e93c61a3a07b9b84479",
       "4-functional-requirements": "26dc1fca38a83c58188e946870d13ca8171164bf517a2d1809217a5cdcd3e9bf",
-      "5-acceptance-criteria": "ef3b3d9add1ffdb4c3acbdb47e3c1010dca083f333ca619ddfbdbc658488fd97",
+      "5-acceptance-criteria": "6d2451f9006344a6d21753ae7f94a442cd27a120743b99c615b21c5ec72e7240",
       "6-out-of-scope": "5a532b1ce244419b5b6f0278a72981af0774f61c5eb2c1f1fa7ce29fb967b204",
-      "7-resolved-decisions": "0a43d35ba63d2eab0735b7388be67f5e2b20ab2e1d7d1ba22b3ff26d937d9a24",
-      "status": "05085d34a3907d7e46987d6efd47e87a9b5aa2df29c35cb48189dac780af9f77",
+      "7-resolved-decisions": "a6201048ecbdf4f2688175f77f3037d7f71aa3413022b0a3f72247b3e87d9018",
+      "status": "63cebbf8ce86d34912260a30b08f765483bb71c9303edeb0523cd3b3784e633d",
       "verification": "b98d91f345350958f9006b4ae6e935b68063418d7b9a070d8527d8c7d64c3e0d"
     },
     "sectionHeadings": [
@@ -241,10 +241,10 @@
       "Verification"
     ],
     "specPath": "specs/018-retrieval-and-recall-trace/spec.md",
-    "status": "approved",
+    "status": "draft",
     "summary": "One query, four candidate channels (vector, text, recency, graph), one fused order, and a trace that explains it. Fusion is reciprocal rank with declared weights and an importance prior, chosen because it needs no score calibration between channels that do not share a scale. Every result set carries the query, the per-channel candidates and scores, the fusion arithmetic, and the reason each returned memory made the cut. A ranking that cannot be explained is not shippable, and an evaluation corpus (040) is the only way a weight changes.\n",
     "title": "Recall: four channels fused into one order, every result explainable, scope in the SQL"
   },
-  "shardHash": "d1969968668d46a89765306d07ce7becc85d520780a213ee13c49ccc24571851",
+  "shardHash": "21de34cc6c9947ed263b385c0551737f0cdaec6f2a31dab92a060166048990b8",
   "specVersion": "1.11.0"
 }

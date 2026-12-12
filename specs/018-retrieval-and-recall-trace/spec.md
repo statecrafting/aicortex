@@ -1,7 +1,7 @@
 ---
 id: "018-retrieval-and-recall-trace"
 title: "Recall: four channels fused into one order, every result explainable, scope in the SQL"
-status: approved
+status: draft
 kind: "kernel"
 domain: "retrieval"
 created: "2026-09-03"
@@ -181,8 +181,6 @@ against the memory tables.
 - **AC-1.** `cargo test -p aicortex-recall --locked` passes, and it
   contains a test for each of FR-001 to FR-009, the freshness
   requirements FR-008 and FR-009 included.
-- **AC-2.** The evaluation corpus (040) runs against this implementation
-  and records a baseline for recall at 5, 10, and 20.
 
 ## 6. Out of scope
 
@@ -328,7 +326,23 @@ expansion, likewise.
     runs the other three channels and the trace says the vector channel was
     skipped. The cell's embedder is the local provider, booted on first use.
 
+- **D-11 (2026-12-12, amendment at the owner's direction, pending the
+  owner's ratification).** AC-2 (the evaluation corpus run recording a
+  baseline for recall at 5, 10 and 20) moves to spec 040 as its AC-3 (040
+  D-5). It needed 040's corpus and runner, and 040 depends on this spec,
+  so it could never be met here and held this spec, and 025 and 040 behind
+  it, short of `complete`. B-10 is unchanged: the defaults of D-7 stay
+  provisional until 040 reports a baseline. This amendment changes what an
+  approved spec requires and no human has reviewed its text, so this spec
+  returns to `status: draft` (constitution V), as 040 D-3 did; the owner's
+  flip back to `approved` ratifies it.
+
 ## Status
+
+- **2026-12-12.** `implementation: in-progress`. AC-2 moved to 040 (D-11).
+  AC-1 holds (`cargo test -p aicortex-recall --locked`). Once the owner
+  ratifies this amendment, nothing in this spec's acceptance remains
+  unmet and it can be flipped to `complete`.
 
 - **2026-11-26.** `implementation: in-progress`. Parts 1 and 2 land B-1 to
   B-11 and FR-001 to FR-009. AC-1 holds (`cargo test -p aicortex-recall
