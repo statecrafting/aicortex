@@ -606,6 +606,18 @@ which are deployment configuration.
   cannot explain why a citation is missing. The tombstone carries no
   content, which is what the erasure right requires.
 
+- **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
+  `implementation` stays `complete`; no requirement changes. The ignored
+  `ac2_literal_cli_verifies_a_real_erased_fixture` (run with
+  `AICORTEX_VERIFY_BINARY`) had stopped before any erasure since spec 066:
+  the cell's `ledger verify` refuses a volume without rahi's upstream-era
+  mark (rahi 053 B-10, 066 B-6), and the fixture opened its store through
+  `rahi_store` directly, which writes none. The fixture now runs the cell's
+  own `aicortex migrate --plan` on the fresh directory first, so the chassis
+  writes its mark and fences, then opens the store. Run explicitly, the test
+  passes again and `ledger verify` reports `2 resident record(s), 0 sealed
+  segment(s)`.
+
 ## Verification
 
 ```verify:cli
