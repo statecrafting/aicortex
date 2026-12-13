@@ -26,10 +26,18 @@ establishes:
   - "crates/aicortex-ingest/src/sources/mail.rs"
   - "crates/aicortex-ingest/tests/mail.rs"
   - "crates/aicortex-ingest/testdata/mail/"
-extends:
-  - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/mod.rs", nature: additive }
-  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
-  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+# RESTORE ON APPROVAL. While this spec is a draft it claims no existing
+# file: the gate refuses any change to a path whose owner is a draft
+# (scripts/statecraft/gate.sh ratified(); `extends` counts as ownership),
+# so these edges would freeze 010's and 031's files for every other pull
+# request. The change that flips `status` to `approved` MUST restore them
+# as live `extends` entries, verbatim:
+#   extends:
+#     - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/mod.rs", nature: additive }
+#     - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
+#     - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+# The `establishes` entries above name files that do not exist yet and
+# freeze nothing; they stay live.
 supersedes:
   - { spec: "031-conversation-and-archive-imports", scope: partial, unit: "crates/aicortex-ingest/src/sources/mail.rs", note: "065 D-7: mail import over IMAPS is its own spec and takes this file from 031" }
 references:

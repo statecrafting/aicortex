@@ -24,32 +24,6 @@
         "path": "crates/aicortex-ingest/testdata/mail/"
       }
     ],
-    "extends": [
-      {
-        "nature": "additive",
-        "spec": "031-conversation-and-archive-imports",
-        "unit": {
-          "kind": "file",
-          "path": "crates/aicortex-ingest/src/sources/mod.rs"
-        }
-      },
-      {
-        "nature": "additive",
-        "spec": "010-chassis-adoption-and-workspace",
-        "unit": {
-          "kind": "file",
-          "path": "apps/aicortex/manifest.toml"
-        }
-      },
-      {
-        "nature": "additive",
-        "spec": "010-chassis-adoption-and-workspace",
-        "unit": {
-          "kind": "file",
-          "path": "apps/aicortex/src/cell.rs"
-        }
-      }
-    ],
     "extraFrontmatter": {
       "wave": 3
     },
@@ -125,6 +99,6 @@
     ],
     "title": "Mail import over IMAPS: the user's own account, a query the user supplies, quarantined by default"
   },
-  "shardHash": "1dbcf8372c0ef9280db25a72385bdca7889dd43a0b6cfe823ed769e2dc7cb4f2",
+  "shardHash": "a19b3b0417d131d4acb8aa698621fd12aa96a19d4cf1b180abac40097d8ff7e4",
   "specVersion": "1.11.0"
 }

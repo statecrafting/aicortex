@@ -29,20 +29,7 @@
       "031-conversation-and-archive-imports",
       "065-source-credentials"
     ],
-    "implementingPaths": [
-      {
-        "path": "apps/aicortex/manifest.toml",
-        "source": "spec-edge"
-      },
-      {
-        "path": "apps/aicortex/src/cell.rs",
-        "source": "spec-edge"
-      },
-      {
-        "path": "crates/aicortex-ingest/src/sources/mod.rs",
-        "source": "spec-edge"
-      }
-    ],
+    "implementingPaths": [],
     "resolvedUnits": [
       {
         "locations": [],
@@ -69,45 +56,6 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/mail.rs"
-        }
-      },
-      {
-        "locations": [
-          {
-            "file": "apps/aicortex/manifest.toml"
-          }
-        ],
-        "ownership": true,
-        "sourceField": "extends",
-        "unit": {
-          "kind": "file",
-          "path": "apps/aicortex/manifest.toml"
-        }
-      },
-      {
-        "locations": [
-          {
-            "file": "apps/aicortex/src/cell.rs"
-          }
-        ],
-        "ownership": true,
-        "sourceField": "extends",
-        "unit": {
-          "kind": "file",
-          "path": "apps/aicortex/src/cell.rs"
-        }
-      },
-      {
-        "locations": [
-          {
-            "file": "crates/aicortex-ingest/src/sources/mod.rs"
-          }
-        ],
-        "ownership": true,
-        "sourceField": "extends",
-        "unit": {
-          "kind": "file",
-          "path": "crates/aicortex-ingest/src/sources/mod.rs"
         }
       },
       {
@@ -176,5 +124,5 @@
     "specStatus": "draft"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "1dbcf8372c0ef9280db25a72385bdca7889dd43a0b6cfe823ed769e2dc7cb4f2"
+  "shardHash": "a19b3b0417d131d4acb8aa698621fd12aa96a19d4cf1b180abac40097d8ff7e4"
 }
