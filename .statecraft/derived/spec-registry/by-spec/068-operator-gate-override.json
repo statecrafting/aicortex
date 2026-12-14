@@ -25,6 +25,56 @@
         "path": "crates/aicortex-store/src/gate_override_table.rs"
       }
     ],
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "013-write-gate-and-redaction",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_key.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/routes.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/review.rs"
+        }
+      }
+    ],
     "extraFrontmatter": {
       "wave": 2
     },
@@ -49,7 +99,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "068-the-operator-gate-override": "a6090f8c432f80c79ea647081a8dd8f0157a60c95dc862aa5cf4c1c5052c95d6",
+      "068-the-operator-gate-override": "a89d021cf310abdd24bcd9b41a77279a0469db14a68099ab4abf9931b08777bc",
       "1-purpose": "ae563b3c7357f073fffe1fdfd9c8a1f1eae9db2e0d37fa13fb1850588348538b",
       "2-territory": "8fd299b6ea9feaae0b057c48474594e957c493931682836c6dafc373a28d96a6",
       "3-behavior": "3d98dd77d709dd519e97d5c2199e4053f31ae51f13ce03de53825deeeeee9fd9",
@@ -57,6 +107,7 @@
       "5-acceptance-criteria": "891218bb8ace73bf2b73812563ac98b5e7c59c2d3f4806cadad70b09cd705215",
       "6-out-of-scope": "9c99c41c5a0eb671c47bccc94f3699a9b539b19a4fb258abf52cb895f7e85fb7",
       "7-resolved-decisions": "80f17043b560f3badb1e72b856a5aed3ca70671d3665394dca6f820ab2ea76d7",
+      "status": "fada109af06514114bf11269624ba29acf50f7358f7cad042e7bdd3540df0f45",
       "verification": "48d98169bb6a457a3807ed604a1cce0d671180817db6177bd231006f8de0c8d8"
     },
     "sectionHeadings": [
@@ -68,13 +119,14 @@
       "5. Acceptance criteria",
       "6. Out of scope",
       "7. Resolved decisions",
+      "Status",
       "Verification"
     ],
     "specPath": "specs/068-operator-gate-override/spec.md",
-    "status": "draft",
+    "status": "approved",
     "summary": "Spec 013 B-5 says a refusal can be overridden per candidate by an operator-authenticated call, and 013 FR-003 and D-8 bind an override to exactly one candidate, but no surface calls `Gate::evaluate_overridden`, and spec 023 D-4 leaves the producer of its `GateOverride` review item to the spec that defines the operator override path. This is that spec. A person holding `memory.admin` on a scope resubmits a refused candidate naming the refusal's Decision; the content must reproduce that Decision's keyed digest, so the override admits exactly the bytes that were refused and nothing else. A refusal is overridden at most once, the admission appends exactly one Decision naming the operator, and a `GateOverride` review item is opened so a second look is on record.\n",
     "title": "The operator gate override: one refused candidate admitted by a person, bound to its refusal, ledgered, and queued for acknowledgement"
   },
-  "shardHash": "83f4d4b5bd508905bc20740561757da73804fdea4c48753a8a13dca2d06fa174",
+  "shardHash": "ff10859e8ae51a28c378198826cf61fa8aea78235b4b81c71ca8daa20227fd39",
   "specVersion": "1.11.0"
 }
