@@ -6,7 +6,7 @@ kind: "feature"
 domain: "retrieval"
 created: "2026-10-25"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 2
 depends_on:
@@ -533,6 +533,13 @@ tokenizer as the default counter (D-6).
   request and merging it.
 
 ## Status
+
+- **2026-12-14.** `implementation: complete`. The owner ratified D-11 and
+  AC-4 now lives in 040 (#197, #201), so AC-1 to AC-3 are this spec's whole
+  acceptance, and the delivery fixture is committed (#198). `spec-spine
+  verify 025` passes: AC-1 `cargo test -p aicortex-recall --locked --test
+  delivery` (14 tests), AC-2 `cargo test -p aicortex-api --locked --test
+  api` (17), AC-3 `cargo test -p aicortex-mcp --locked --test tools` (13).
 
 - **2026-12-12.** `implementation: in-progress`. AC-4 moved to 040 (D-11).
   AC-1 to AC-3 hold, and the delivery fixture is committed. Once the owner
