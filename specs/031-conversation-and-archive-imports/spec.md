@@ -415,6 +415,17 @@ import, which is spec 067 (D-12).
   one item between this spec and `complete`.
   The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
+- **D-13 (2026-12-14, build, a Claude export in the flat parser).** B-2
+  asks for the common assistant export formats, and D-4's `flat` parser
+  named only a `messages` array, so a claude.ai export, whose
+  conversations hold a `chat_messages` array, was refused whole. The
+  `flat` parser also recognises `chat_messages`, and a message whose
+  `text` is empty reads the `text` blocks of its `content` list, joined
+  by newlines; any other block (a tool call, a file) is not text. The
+  parser identifier stays `flat`, so no derived id of B-9 changes. The
+  fixture is `testdata/exports/claude.json`, pinned by
+  `b2_a_claude_export_reads_chat_messages_and_text_blocks`.
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`, part 1 of the build. Built:
