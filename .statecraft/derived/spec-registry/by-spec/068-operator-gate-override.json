@@ -1,0 +1,80 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-14",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "013-write-gate-and-redaction",
+      "014-memory-lifecycle-and-erasure",
+      "020-http-api-and-scopes"
+    ],
+    "domain": "memory",
+    "establishes": [
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/src/gate_override.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/gate_override.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/gate_override_table.rs"
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 2
+    },
+    "id": "068-operator-gate-override",
+    "implementation": "pending",
+    "kind": "feature",
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/013-write-gate-and-redaction/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/023-review-and-promotion/spec.md"
+        }
+      }
+    ],
+    "risk": "critical",
+    "sectionDigests": {
+      "068-the-operator-gate-override": "a6090f8c432f80c79ea647081a8dd8f0157a60c95dc862aa5cf4c1c5052c95d6",
+      "1-purpose": "ae563b3c7357f073fffe1fdfd9c8a1f1eae9db2e0d37fa13fb1850588348538b",
+      "2-territory": "8fd299b6ea9feaae0b057c48474594e957c493931682836c6dafc373a28d96a6",
+      "3-behavior": "3d98dd77d709dd519e97d5c2199e4053f31ae51f13ce03de53825deeeeee9fd9",
+      "4-functional-requirements": "3463cf1d8c8cd766cf1720bc5638342c5e9496f4801cbbf0ac50a2b80806bd85",
+      "5-acceptance-criteria": "891218bb8ace73bf2b73812563ac98b5e7c59c2d3f4806cadad70b09cd705215",
+      "6-out-of-scope": "9c99c41c5a0eb671c47bccc94f3699a9b539b19a4fb258abf52cb895f7e85fb7",
+      "7-resolved-decisions": "80f17043b560f3badb1e72b856a5aed3ca70671d3665394dca6f820ab2ea76d7",
+      "verification": "48d98169bb6a457a3807ed604a1cce0d671180817db6177bd231006f8de0c8d8"
+    },
+    "sectionHeadings": [
+      "068: The operator gate override",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "Verification"
+    ],
+    "specPath": "specs/068-operator-gate-override/spec.md",
+    "status": "draft",
+    "summary": "Spec 013 B-5 says a refusal can be overridden per candidate by an operator-authenticated call, and 013 FR-003 and D-8 bind an override to exactly one candidate, but no surface calls `Gate::evaluate_overridden`, and spec 023 D-4 leaves the producer of its `GateOverride` review item to the spec that defines the operator override path. This is that spec. A person holding `memory.admin` on a scope resubmits a refused candidate naming the refusal's Decision; the content must reproduce that Decision's keyed digest, so the override admits exactly the bytes that were refused and nothing else. A refusal is overridden at most once, the admission appends exactly one Decision naming the operator, and a `GateOverride` review item is opened so a second look is on record.\n",
+    "title": "The operator gate override: one refused candidate admitted by a person, bound to its refusal, ledgered, and queued for acknowledgement"
+  },
+  "shardHash": "83f4d4b5bd508905bc20740561757da73804fdea4c48753a8a13dca2d06fa174",
+  "specVersion": "1.11.0"
+}
