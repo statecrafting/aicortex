@@ -1,103 +1,101 @@
 # Session handoff
 
-Written 2026-12-12 at the end of an orchestration session that ran on
-through the evening under an overnight supervisor session. Each session
-replaces this file. It records state and next steps; the specs remain the
-authority, and `/prime` and `spec-spine registry plan` re-derive anything
-stated here.
+Written 2026-12-14 by the orchestration session of that day, which worked
+the previous handoff's first tasks. Each session replaces this file. It
+records state and next steps; the specs remain the authority, and `/prime`
+and `spec-spine registry plan` re-derive anything stated here. Re-check
+every claim below against the repository before acting on it.
 
-## Owner decisions waiting (one act each)
+## Landed 2026-12-14
 
-Every PR below is green except `statecraft-ai-review`, and waits only on the
-`statecraft-review-exception` environment. None is queued. Approve the
-exception on the PR's waiting run, then `gh pr merge <n>`.
+- **The five ratified PRs:** #197 (040 takes 018 AC-2 and 025 AC-4), #199
+  (018 drops AC-2), #201 (025 drops AC-4), #200 (draft spec 067), and #194
+  (031 mail import moves to 067). #194 was ejected as UNMERGEABLE on a
+  derived-shard conflict; merging `origin/main` and regenerating with
+  `make refresh` fixed it, and the exception re-run was approved under the
+  owner's merge-plus-shards rule.
+- **#206, #207:** 018 and 025 are `implementation: complete`. Both
+  `spec-spine verify` runs passed (018: 41 tests; 025: 14, 17, 13). The AI
+  review flagged the D-11 ratification as unverifiable; citing the
+  ratifying merge commits (`1793261`, `e66b136`) cleared it on #207 but not
+  on #206, which merged on a new owner-approved exception.
+- **#208:** 031 D-13. A claude.ai export (`chat_messages`, and `content`
+  text blocks when `text` is empty) was refused whole; the `flat` parser now
+  reads it. Fixture `testdata/exports/claude.json`, checked against the
+  documented shape only, as no real Claude export was available.
+- **#209:** draft spec 068, the operator gate override (below).
 
-| PR | What it does | Finding left | Evidence that answers it |
-|---|---|---|---|
-| #194 | 031: mail leaves 031 for spec 067 (D-12); 031 can then complete on AC-2 alone | medium, ratification: D-12 "defines its own ratification" by merge | 065 D-7, owner-ratified on main since #189: the mail spec "takes `sources/mail.rs` from 031's `establishes`". Your approval is the ratification. |
-| #197 | 040: takes 018 AC-2 and 025 AC-4 as AC-3/AC-4, adds depends_on 025 (D-5) | medium, ratification (owner direction not inspectable); low, the criteria sit in two specs until #199 and #201 land | Merge #197, #199 and #201 together. The direction came through the overnight supervisor; your approval ratifies it. |
-| #199 | 018: drops AC-2 (moved to 040, D-11); 018 can then flip `complete` (AC-1 holds) | medium, ratification | as #197 |
-| #201 | 025: drops AC-4 (moved to 040, D-11); 025 can then flip `complete` (AC-1 to AC-3 hold, fixture committed in #198) | medium, ratification | as #197 |
-| #200 | 067: draft spec "mail import over IMAPS", takes `sources/mail.rs` from 031 by a partial `supersedes` | medium: `wave: 3` vs the ordinal table; earlier security finding answered by rewriting D-1 (see below) | 065 (ordinal 65) is wave 3 by content too; lint is clean. Before merging, settle D-1 to D-3 and flip `status: draft` to `approved` on the branch. A draft on main would freeze every file it extends. |
+## Open decisions for the owner
 
-Why the amendments stay `approved` instead of returning to `draft` (040 D-3's
-old precedent): `scripts/statecraft/gate.sh` `ratified()` refuses any changed
-path whose owning spec is draft, and `spec-spine index owner` counts
-`extends` as ownership. A draft 031, 018 or 040 on main would freeze
-`erasure.rs`, `search.rs`, recall's `lib.rs` and the ingest crate for every
-other pull request.
+1. **Approve or amend draft 068** (`068-operator-gate-override`). It gives
+   013 B-5 its route and 023 D-4 its `GateOverride` producer: a person with
+   `memory.admin` on the scope resubmits the refused candidate naming the
+   refusal Decision, and the content must reproduce that Decision's keyed
+   digest. Points to check: D-2 (a scope owner's `memory.admin`, not 043's
+   operator role) and D-3 (no `depends_on` 023, which would deadlock).
+   The approving change MUST restore the six `extends` edges in its
+   `# RESTORE ON APPROVAL` block verbatim. After 068 lands, 023's status
+   records the producer as met there (a 023 change, the owner's call).
+2. **rahi 052 D-3:** rahi #244 sets the EdDSA wait to end 2026-12-28.
+3. **031 AC-2:** a real export of at least 1000 conversations; ChatGPT and
+   Claude shapes both parse now.
 
-067's open decisions: D-1, a protocol-neutral rahi egress capability (host,
-port and protocol, admitted before the socket opens) instead of stretching
-`http.egress` over IMAPS. That is a rahi change and goes to rahi's own
-agent. D-2: `async-imap` and `mail-parser`, in their own dependency PR. D-3:
-trust follows the `\Sent` mailbox, never the `From` header.
+## What each in-progress spec still needs
 
-## Landed this session
-
-| PR | Spec | What |
-|---|---|---|
-| #189 | 065 | ratified source credentials |
-| #190 | 030 | `complete` |
-| #191 | 023 | `promotion-expiry` managed service (D-12) |
-| #192 | 024 | erasure's receipt handed to the outbox (D-9) |
-| #193 | docs | the earlier handoff |
-| #195 | 024 | `complete` |
-| #198 | 025 | the claimed `testdata/delivery/` fixture |
-| #202 | 014 | the ignored CLI fixture runs `aicortex migrate --plan` so rahi 0.10.2 writes its era mark; `ledger verify` passes again |
-| #203 | 026 | de-flaked the FR-007 byte comparison with a fixed clock |
+- **031:** AC-2 only (above).
+- **021 AC-2, and with it 022 AC-2, 026 and 056:** rahi 052 built and
+  released (approved, in progress; parts #233, #238, #239 merged), the D-3
+  ruling, then one human browser sign-in with a real MCP client.
+- **023:** the gate and graph opening items themselves, a `GateOverride`
+  producer (068), a real rauthy person token, and 022.
+- **Build order:** 032 to 035 wait on 031; 040 on 035; 041 on 040; 065 on
+  041; 067 on 031, 065 and rahi 059 (still draft); 068 on its approval.
 
 ## State of main
 
 - **Chassis:** rahi `=0.10.2`, all nine crates. **Schema:** version 18.
-- **Complete this session:** 024 and 030.
-- **Ready by plan:** 018, 021, 031, all in progress, none finishable
-  without the items below.
+- **Ready set:** 021 and 031, both externally blocked. Nothing is buildable
+  by an agent until one of the decisions above moves.
+- **Worktrees:** this session removed every worktree whose PR merged.
+  Older ones remain, not inspected here: `017-entities-and-typed-edges`
+  (#126 closed), `020-complete` (#125 closed), `021-mcp-server` (#127
+  closed), and `030-adapters` (no PR); check for unmerged work before
+  removing any. `chore/055-profile-20` (`profile-20`) is excluded: never
+  delete it. Remove `handoff-2026-12-14` once this file merges.
+  Branch `067-mail-import` (closed #196) is kept.
 
-## What each in-progress spec still needs
+## 067 and 068 are drafts on main: the restore rule
 
-- **018:** #199 merged, then flip `complete`.
-- **025:** #201 merged, then flip `complete`.
-- **031:** #194 merged, then AC-2: a real chat export (ChatGPT or Claude
-  export zip) of at least 1000 conversations, readable locally.
-- **021 AC-2, and with it 022 AC-2, 026 and 056:** not a rauthy audience
-  gap, as the rahi session found tonight. rauthy 0.38.2 already puts an RFC
-  8707 `resource` into `aud` for a dynamically registered client when the
-  resource is on `dynamic_clients.allowed_resources`; the packaged cell
-  sets no `DYN_CLIENT_*` key, which approved rahi spec 052 covers (the
-  accepted audience is the cell's origin, 052 B-2, D-4). The one upstream
-  gap is the signing algorithm: rauthy signs those clients' tokens EdDSA
-  and rahi accepts RS256 only (052 D-3; the upstream issue text is ready
-  for the owner to post, and fallback (a) is pre-authorized). So 021 AC-2
-  waits on rahi 052 built and released, the owner's 052 D-3 ruling, then
-  one human browser sign-in with a real MCP client.
-- **023:** `GateOverride` has no producer (no spec defines the operator
-  override path), a real rauthy person token, and 022.
-- **Build order after that:** 032 to 035 wait on 031; 040 on 018, 025 and
-  035; 041 on 040; 065 on 041; 067 on 031 and 065.
+A draft owner freezes its paths for every other PR
+(`scripts/statecraft/gate.sh` `ratified()`; `extends` counts as
+ownership), so both drafts keep their `extends` edges in a
+`# RESTORE ON APPROVAL` comment block. The change that flips either to
+`approved` MUST restore its block verbatim as live entries. 067 must also
+settle its D-1 (rahi 059 released and pinned), D-2 (`async-imap` and
+`mail-parser` in their own dependency PR) and D-3. The restore is not
+machine-enforced (statecraft-cli spec 158 is the durable fix).
 
-## Lessons the gates taught
+## How to work
 
-- **Draft specs freeze code.** See above; never land an amendment that
-  returns an owning spec to `draft`.
-- **Stacked PRs are refused** (`gate.sh` `judge_base`). Use a partial
-  `supersedes` to hand over a unit instead of stacking on the PR that
-  releases it.
-- **Watch by head sha, ignore cancelled runs.** A superseded run's `fail`
-  or `waiting` is not the PR's state.
-- **A run waiting on the review exception cannot be rerun.** Fix a flake on
-  main, then merge main into the parked branch (signed).
-- **The PR hook blocks `gh pr create` on a stale index,** before anything in
-  the same command runs. Refresh and commit first.
-- **The AI review can be wrong** (#191's arity claim) and right in ways that
-  matter (#200's forged `From` and egress bypass). Fix the real ones before
-  asking for an exception.
-
-## How this session worked
-
-Claude orchestrated and Codex implemented through `codex-task`, one
-worktree per spec under `~/.statecraft/worktrees/aicortex/`. Briefs list
-every file Codex may touch, forbid `specs/`, `.statecraft/` and the
-dependency files, and say the orchestrator adds the claims. Spec text,
-claims, decisions and the gate were Claude's. Each PR was watched in the
-background until it merged or parked.
+- Claude orchestrates; Codex implements through `codex-task`, one worktree
+  per spec under `~/.statecraft/worktrees/aicortex/`, created with
+  `git -C ~/DevWork/aicortex worktree add <literal path> -b <branch>
+  origin/main`. One-function fixes stay with Claude (the codex skill's Fit
+  rule). Briefs forbid `specs/`, `.statecraft/` and dependency files; the
+  orchestrator adds claims and dated decisions.
+- `export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"`
+  first; interactive cargo runs use `lane1 cargo ...` inside a worktree.
+- Commit before running `make gate`: `couple` compares `origin/main` to
+  `HEAD`, so a spec edit still in the working tree reads as drift (exit 2).
+- A conflict on a derived shard is resolved by `make refresh`, never by
+  hand. Stop on any other `UU` path.
+- `gh pr merge N` arms auto-merge, but a PR whose advisory
+  `statecraft-ai-review` check failed may not enter the queue on its own
+  after an exception: enqueue it with the `enqueuePullRequest` GraphQL
+  mutation.
+- An AI-review failure on a spec PR needs a review exception, which only
+  the owner approves; the merge-plus-shards rule covers re-runs of a PR the
+  owner already approved. The review is sometimes wrong (068's wave claim,
+  #206's repeat of a finding #207 dropped) and sometimes right; fix real
+  findings before asking.
+- Never return an owning spec to `draft`; it freezes code.
