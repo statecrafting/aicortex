@@ -31,7 +31,9 @@ pub fn migration() -> Migration {
             locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
             created INTEGER NOT NULL
         );
-        CREATE INDEX gate_override_refusal_lookup ON decision_outbox (decision_id);
+        -- 068 D-4: B-3 reads a refusal from the outbox by id. The index is
+        -- the outbox's, so it carries the outbox's name.
+        CREATE INDEX decision_outbox_decision_id ON decision_outbox (decision_id);
         CREATE INDEX gate_override_memory ON gate_override (scope_id, memory_id);
     ",
     )

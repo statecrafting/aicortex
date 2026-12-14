@@ -198,7 +198,7 @@ that opens a `GateOverride` item. Tests are
 
 - **D-4 (2026-12-14, build, reading the refusal).** The refusal Decision is
   read from the decision outbox by id, an indexed read
-  (`gate_override_refusal_lookup` on `decision_outbox (decision_id)`), and,
+  (`decision_outbox_decision_id`, which this spec's migration adds), and,
   when the outbox no longer holds it, by a linear walk of
   `Ledger::records()`, because the chassis exposes no read by id. The walk
   is proportional to the chain; overrides are rare operator acts, so the
