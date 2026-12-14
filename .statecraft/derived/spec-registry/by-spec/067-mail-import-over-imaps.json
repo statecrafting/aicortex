@@ -1,0 +1,104 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-12",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "031-conversation-and-archive-imports",
+      "065-source-credentials"
+    ],
+    "domain": "ingest",
+    "establishes": [
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/src/sources/mail.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/tests/mail.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/testdata/mail/"
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 3
+    },
+    "id": "067-mail-import-over-imaps",
+    "implementation": "pending",
+    "kind": "feature",
+    "references": [
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/031-conversation-and-archive-imports/spec.md"
+        }
+      },
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/065-source-credentials/spec.md"
+        }
+      },
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/041-privacy-and-egress-boundary/spec.md"
+        }
+      },
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/030-source-adapter-framework/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "067-mail-import-over-imaps": "b1c2426eee1ec5c55d7c25051ae1e3f3306d6677cb7f29b7dc2138445f01c360",
+      "1-purpose": "74610f84436439bd9fdd7ff7351dbe61edeafbe46df4aa0129aa7a960712fb23",
+      "2-territory": "c955661c06b188c33e242aea9486e5e8e86875b7f39dff85212151e96ac01394",
+      "3-behavior": "424510472ecc13e9d2245cdb7852c4def575a5add3a32acdbf1caf72720e772d",
+      "4-functional-requirements": "b1dfbebdd5e5977861c64782c37fc8de35e5281d6870416d209f273143edcac2",
+      "5-acceptance-criteria": "b78778a8c031eeb5e87388d65452800b9dcae142c595443500a996a09c316845",
+      "6-out-of-scope": "b412d8c7dc4174d014432387c268e3d0eafcdc82f2173192f82396a6ff36a042",
+      "7-resolved-decisions": "88926d43f717bde3eb8b69d65f67de449ea9d59a3c9ea36300bb5b1e90eb73fc",
+      "verification": "00b3d9524a2de7b45df992b75cb94e12c9b67cb090f9a52d8c4d3b50e2215119"
+    },
+    "sectionHeadings": [
+      "067: Mail import over IMAPS",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "Verification"
+    ],
+    "specPath": "specs/067-mail-import-over-imaps/spec.md",
+    "status": "draft",
+    "summary": "Spec 031 B-6 names mail as an import source, and spec 065 D-2 and D-7 place it in a spec of its own after the credential store, because mail needs a secret 031 cannot hold and 065 depends, through 041, on 031 being complete. This spec takes the mail adapter from 031: a source adapter over the 030 framework that reads the user's own mailbox over IMAPS with an app password held by 065, runs only the search query the user supplies, maps each message to a memory with its thread as conversation provenance, treats every message the user did not send as a `Public` source that lands quarantined, and reaches only a host the repository manifest declares.\n",
+    "supersedes": [
+      {
+        "note": "065 D-7: mail import over IMAPS is its own spec and takes this file from 031",
+        "scope": "partial",
+        "spec": "031-conversation-and-archive-imports",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/mail.rs"
+        }
+      }
+    ],
+    "title": "Mail import over IMAPS: the user's own account, a query the user supplies, quarantined by default"
+  },
+  "shardHash": "a19b3b0417d131d4acb8aa698621fd12aa96a19d4cf1b180abac40097d8ff7e4",
+  "specVersion": "1.11.0"
+}
