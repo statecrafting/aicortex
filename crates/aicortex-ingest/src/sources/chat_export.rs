@@ -12,8 +12,10 @@
 //!   `children`, and a `message` whose `author.role`, `create_time` and
 //!   `content.parts` say who spoke, when, and what. The branch kept is the
 //!   last child at every fork (D-4).
-//! - `flat`: a conversation holds a `messages` array whose entries have a
-//!   `sender` or `role`, a `text`, and a `created_at`.
+//! - `flat`: a conversation holds a `messages` array, or Claude's
+//!   `chat_messages` array, whose entries have a `sender` or `role`, a
+//!   `text` (or a `content` that is a string or a list of `text` blocks), and
+//!   a `created_at`.
 //!
 //! A file is an array of conversations, or an object whose `conversations`
 //! is one.
@@ -310,7 +312,7 @@ fn refusal(index: usize, why: &str) -> RawItem {
 fn parse(raw: &Value) -> Option<Conversation> {
     if raw.get("mapping").is_some_and(Value::is_object) {
         Some(tree(raw))
-    } else if raw.get("messages").is_some_and(Value::is_array) {
+    } else if flat_list(raw).is_some() {
         Some(flat(raw))
     } else {
         None
@@ -396,10 +398,35 @@ fn tree(raw: &Value) -> Conversation {
     }
 }
 
-fn flat(raw: &Value) -> Conversation {
-    let messages = raw
-        .get("messages")
+/// The message list of a flat conversation: `messages`, or the
+/// `chat_messages` of a Claude export.
+fn flat_list(raw: &Value) -> Option<&Vec<Value>> {
+    raw.get("messages")
         .and_then(Value::as_array)
+        .or_else(|| raw.get("chat_messages").and_then(Value::as_array))
+}
+
+/// A flat message's text: `text`, else a string `content`, else the `text`
+/// blocks of a `content` list joined by newlines (a Claude export's message
+/// may carry an empty `text` and its words only in `content`).
+fn flat_text(message: &Value) -> Option<String> {
+    string(message.get("text"))
+        .or_else(|| string(message.get("content")))
+        .or_else(|| {
+            let blocks = message.get("content").and_then(Value::as_array)?;
+            let text = blocks
+                .iter()
+                .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|block| block.get("text").and_then(Value::as_str))
+                .filter(|text| !text.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(text).filter(|text| !text.trim().is_empty())
+        })
+}
+
+fn flat(raw: &Value) -> Conversation {
+    let messages = flat_list(raw)
         .map(|list| {
             list.iter()
                 .take(MAX_MESSAGES)
@@ -413,7 +440,7 @@ fn flat(raw: &Value) -> Conversation {
                             .unwrap_or("unknown"),
                     ),
                     name: string(message.get("name")),
-                    text: string(message.get("text")).or_else(|| string(message.get("content"))),
+                    text: flat_text(message),
                     at: message
                         .get("created_at")
                         .or_else(|| message.get("timestamp"))
