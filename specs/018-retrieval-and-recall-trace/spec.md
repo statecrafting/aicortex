@@ -336,9 +336,10 @@ expansion, likewise.
 
 ## Status
 
-- **2026-12-14.** `implementation: complete`. The owner ratified D-11 and
-  AC-2 now lives in 040 (#197, #199), so AC-1 is this spec's whole
-  acceptance. AC-1: `spec-spine verify 018` (`cargo test -p aicortex-recall
+- **2026-12-14.** `implementation: complete`. D-11 is ratified by the act
+  it names: the owner approved the review exception on #199 and it merged
+  to `main` as `1793261`; 040 took the criterion as its AC-3 in #197
+  (`c16dc2e`). AC-1 is now this spec's whole acceptance. AC-1: `spec-spine verify 018` (`cargo test -p aicortex-recall
   --locked`) passes, 41 tests. The provisional defaults of D-7 (B-10) stay
   provisional until 040 reports its baseline.
 
