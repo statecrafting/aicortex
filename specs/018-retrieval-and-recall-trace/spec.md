@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "retrieval"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: critical
 wave: 1
 depends_on:
@@ -335,6 +335,12 @@ expansion, likewise.
   provisional until 040 reports a baseline. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
 ## Status
+
+- **2026-12-14.** `implementation: complete`. The owner ratified D-11 and
+  AC-2 now lives in 040 (#197, #199), so AC-1 is this spec's whole
+  acceptance. AC-1: `spec-spine verify 018` (`cargo test -p aicortex-recall
+  --locked`) passes, 41 tests. The provisional defaults of D-7 (B-10) stay
+  provisional until 040 reports its baseline.
 
 - **2026-12-12.** `implementation: in-progress`. AC-2 moved to 040 (D-11).
   AC-1 holds (`cargo test -p aicortex-recall --locked`). Once the owner
