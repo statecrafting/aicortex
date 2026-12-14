@@ -27,6 +27,7 @@ establishes:
   - "crates/aicortex-mcp/testdata/sessions/"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
@@ -271,6 +272,24 @@ thesis.
   stand-in of the documented shape, and the route itself is tested in
   `aicortex-curate`.
 
+- **D-14 (2026-12-14, the owner's ruling on rahi 052 D-7).** rahi 052
+  grants a self-registered client `openid` plus the union of the scopes the
+  manifest's `[[auth.native_clients]]` declare, and aicortex declared none,
+  so the client of B-4 would have reached no tool. The owner ruled that
+  aicortex declares them there, rather than rahi deriving them from the
+  bearer routes. The manifest declares one native client, `aicortex-cli`
+  (`device_code` and `refresh_token`, rahi 038 B-2), with exactly the
+  scopes of B-5's seven tools: `memory.read`, `memory.write` and
+  `memory.delete`. `memory.promote` is left out because B-5 keeps
+  promotion a human act, and `memory.admin` because no tool needs it
+  (068). These three are also the ceiling of every client that registers
+  itself, including one nobody has seen before (rahi 052 D-17). That
+  ceiling still needs a person's sign-in and consent: a self-registered
+  client acts only under an authorization code a person completed (B-4).
+  `memory.delete` stays in, because without it `forget` (B-5) answers no
+  client. Widening the native client's scopes widens what every
+  self-registered client is granted, so it is a change to this decision.
+
 ## Status
 
 - **2026-11-24.** `implementation: in-progress`. B-1 to B-9 and FR-001 to
@@ -311,6 +330,14 @@ thesis.
   `not_yet_available`. AC-3 of spec 025 (`cargo test -p aicortex-mcp --locked
   --test tools`) covers the tool's delivery parameters. The AC-2 gaps above are
   unchanged.
+
+- **2026-12-17.** D-14 lands on rahi 0.11.0 (spec 070), whose native client
+  accepts the dotted scopes (rahi 038 D-15). Of the AC-2 gaps above, the
+  anonymous `POST` is answered with the 401 challenge since rahi 0.10.2
+  (066 B-3), and a rahi-supervised Rauthy serves dynamic registration since
+  0.11.0. Still open: a self-registered client that names no signing
+  algorithm is signed EdDSA, which the resource server refuses, until rahi
+  052 B-3 ships in 0.12.0. AC-2 is run when that release is pinned.
 
 ## Verification
 
