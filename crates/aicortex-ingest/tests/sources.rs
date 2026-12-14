@@ -146,6 +146,40 @@ async fn fr006_a_conversation_is_one_memory_per_stored_message_with_gaps_kept() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_a_claude_export_reads_chat_messages_and_text_blocks() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let report = rig.import(&alice, "claude.json").await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 3,
+            admitted: 2,
+            unmapped: 1,
+            ..RunCounts::default()
+        },
+        "a Claude conversation is read, not refused; the turn with only a file has no text"
+    );
+
+    let turns = rig
+        .turns(&alice, "6f1c2a7e-0b3d-4c55-9a1e-2d7f8e9a0b11")
+        .await;
+    assert_eq!(turn_numbers(&turns), vec![1, 2]);
+    assert_eq!(
+        turns[0].body.text,
+        "Bob owns the billing project from March."
+    );
+    assert_eq!(turns[0].actor.label.as_deref(), Some("user"));
+    assert_eq!(
+        turns[1].body.text, "Noted: Bob owns billing from March.",
+        "an empty text falls back to the content's text blocks, and a tool block is not text"
+    );
+    assert!(matches!(turns[1].actor.kind, ActorKind::Agent { .. }));
+    rig.node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_a_reimport_creates_no_new_memory_and_the_upload_is_gone_after_a_run() {
     let rig = rig().await;
     let alice = scope("alice");
