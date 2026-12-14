@@ -534,9 +534,10 @@ tokenizer as the default counter (D-6).
 
 ## Status
 
-- **2026-12-14.** `implementation: complete`. The owner ratified D-11 and
-  AC-4 now lives in 040 (#197, #201), so AC-1 to AC-3 are this spec's whole
-  acceptance, and the delivery fixture is committed (#198). `spec-spine
+- **2026-12-14.** `implementation: complete`. D-11 is ratified by the act
+  it names: the owner approved the review exception on #201 and it merged
+  to `main` as `e66b136`; 040 took the criterion as its AC-4 in #197
+  (`c16dc2e`). AC-1 to AC-3 are now this spec's whole acceptance, and the delivery fixture is committed (#198). `spec-spine
   verify 025` passes: AC-1 `cargo test -p aicortex-recall --locked --test
   delivery` (14 tests), AC-2 `cargo test -p aicortex-api --locked --test
   api` (17), AC-3 `cargo test -p aicortex-mcp --locked --test tools` (13).
