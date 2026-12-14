@@ -1,7 +1,7 @@
 ---
 id: "068-operator-gate-override"
 title: "The operator gate override: one refused candidate admitted by a person, bound to its refusal, ledgered, and queued for acknowledgement"
-status: draft
+status: approved
 kind: feature
 domain: memory
 created: "2026-12-14"
@@ -29,21 +29,13 @@ establishes:
   - "crates/aicortex-curate/src/gate_override.rs"
   - "crates/aicortex-curate/tests/gate_override.rs"
   - "crates/aicortex-store/src/gate_override_table.rs"
-# RESTORE ON APPROVAL. While this spec is a draft it claims no existing
-# file: the gate refuses any change to a path whose owner is a draft
-# (scripts/statecraft/gate.sh ratified(); `extends` counts as ownership),
-# so these edges would freeze 012's, 013's and 023's files for every other
-# pull request. The change that flips `status` to `approved` MUST restore
-# them as live `extends` entries, verbatim:
-#   extends:
-#     - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
-#     - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
-#     - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-store/src/decision_key.rs", nature: additive }
-#     - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
-#     - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
-#     - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
-# The `establishes` entries above name files that do not exist yet and
-# freeze nothing; they stay live.
+extends:
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-store/src/decision_key.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/023-review-and-promotion/spec.md" }, role: context }
@@ -199,6 +191,12 @@ that opens a `GateOverride` item. Tests are
   `GateOverride` item has no producer, and a spec that depended on 023 could
   not be built before 023 was complete, so each would wait on the other.
   When this spec lands, 023's status records the producer as met here.
+
+## Status
+
+- **2026-12-14.** `status: approved` by the owner. The six `extends` edges
+  held in the draft's `# RESTORE ON APPROVAL` block are restored verbatim.
+  `implementation: pending`.
 
 ## Verification
 
