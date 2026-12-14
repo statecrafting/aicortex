@@ -461,3 +461,17 @@ async fn admission_rolls_back_when_review_insert_fails() {
     assert_eq!(status, StatusCode::OK, "{body}");
     cell.shutdown().await;
 }
+
+/// 068 D-4: another scope's refusal is never read, so it cannot be overridden.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d4_another_scopes_refusal_is_refused_as_not_found() {
+    let cell = boot().await;
+    let id = refusal(&cell).await;
+    let bob = Who::person("sub-bob", ALL);
+    let (status, body) = send(&cell, Method::POST, ROUTE, &bob, request(&id)).await;
+    assert_refused(status, &body);
+    assert_eq!(cell.rows("memory").await, 0);
+    assert_eq!(cell.rows("gate_override").await, 0);
+    assert!(decisions(&cell, "gate.override").await.is_empty());
+    cell.shutdown().await;
+}

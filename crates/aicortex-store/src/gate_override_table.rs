@@ -53,23 +53,28 @@ pub struct GateOverrideRepo;
 
 impl GateOverrideRepo {
     /// Read an indexed outbox payload first, then the resident ledger (068 B-3).
-    /// The fallback is linear because the ledger exposes no public id lookup.
+    /// Both reads are bound to `owner` (068 D-4): a refusal recorded in a
+    /// scope another subject owns is never read. The fallback is linear
+    /// because the ledger exposes no public id lookup.
     ///
     /// # Errors
     /// Store, ledger or payload decoding failures.
     pub async fn refusal(
         store: &StoreHandle,
         ledger: &Ledger,
+        owner: &Sub,
         id: &str,
     ) -> Result<Option<Decision>, Error> {
+        let prefix = format!("{}/", owner.as_str());
         #[derive(Deserialize)]
         struct Row {
             decision: String,
         }
         let rows: Vec<Row> = store
             .query_consistent(
-                "SELECT decision FROM decision_outbox WHERE decision_id = ?1",
-                vec![Value::from(id)],
+                "SELECT decision FROM decision_outbox WHERE decision_id = ?1 \
+                 AND substr(json_extract(decision, '$.payload.scope'), 1, length(?2)) = ?2",
+                vec![Value::from(id), Value::from(prefix.as_str())],
             )
             .await?;
         if let Some(row) = rows.into_iter().next() {
@@ -79,7 +84,13 @@ impl GateOverrideRepo {
         }
         for record in ledger.records().await? {
             let decision = record.decision()?;
-            if decision.id.as_str() == id {
+            let owned = decision
+                .payload
+                .as_value()
+                .get("scope")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|scope| scope.starts_with(&prefix));
+            if decision.id.as_str() == id && owned {
                 return Ok(Some(decision));
             }
         }

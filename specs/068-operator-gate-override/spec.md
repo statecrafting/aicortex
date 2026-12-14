@@ -204,7 +204,12 @@ that opens a `GateOverride` item. Tests are
   is proportional to the chain; overrides are rare operator acts, so the
   cost is accepted until rahi offers a lookup. A refusal that only an
   archived segment holds is not found, and is refused like any other
-  unbound request.
+  unbound request. Both reads are bound to the caller as owner: the outbox
+  read keeps only a row whose Decision names a scope the caller owns, and
+  the walk applies the same test, so a refusal recorded in another
+  subject's scope is never read and is refused as not found. The binding
+  is to the owner, not to the request's scope, because a request naming
+  the wrong one of the caller's own scopes is a mismatch that B-8 counts.
 - **D-5 (2026-12-14, build, where AC-2 sees the marker).** Recall envelopes
   carry no provenance (019), so AC-2 asserts that recall returns the
   overridden memory by id and reads the override marker from the stored

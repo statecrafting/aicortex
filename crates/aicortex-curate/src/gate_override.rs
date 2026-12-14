@@ -161,7 +161,9 @@ async fn apply(
     let Some(id) = refusal_id(&request.refusal_decision) else {
         return refused(api, caller, scope, request, None, false).await;
     };
-    let Some(original) = GateOverrideRepo::refusal(store, api.app.ledger(), id).await? else {
+    let Some(original) =
+        GateOverrideRepo::refusal(store, api.app.ledger(), caller.sub(), id).await?
+    else {
         return refused(api, caller, scope, request, None, false).await;
     };
     let payload = original.payload.as_value();
