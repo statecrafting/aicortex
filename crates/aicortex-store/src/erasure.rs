@@ -177,6 +177,8 @@ impl Derivative {
 /// Naming it as an ordinary derivative would hide a frozen invariant inside a
 /// loop.
 pub const DERIVATIVES: &[Derivative] = &[
+    // Spec 068 B-6: the operator justification is erased with its memory.
+    Derivative::new("gate_override", "memory_id", "scope_id"),
     // Spec 016 B-5: the text index's postings. `stage_sweep` releases their
     // `token_df` counts first, while the postings still exist.
     Derivative::new("chunk_token", "memory_id", "scope_id"),

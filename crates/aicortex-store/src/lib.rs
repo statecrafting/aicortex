@@ -173,3 +173,7 @@ pub(crate) fn hex_digest(material: &[u8]) -> String {
     }
     hex
 }
+
+/// Operator override storage (068 B-4).
+pub mod gate_override_table;
+pub use gate_override_table::GateOverrideRepo;

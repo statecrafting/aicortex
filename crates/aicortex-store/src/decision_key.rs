@@ -185,6 +185,38 @@ impl core::fmt::Debug for SecretRow {
 }
 
 impl DecisionKeyRepo {
+    /// Verify a refusal digest without exposing its key (068 B-3).
+    /// Missing keys and malformed digests never verify.
+    ///
+    /// # Errors
+    /// Store read failures.
+    pub async fn verify(
+        store: &StoreHandle,
+        scope: &Scope,
+        id: &DecisionKeyId,
+        material: &[u8],
+        expected: &str,
+    ) -> Result<bool, Error> {
+        let Some(secret) = Self::get(store, scope, id).await? else {
+            return Ok(false);
+        };
+        if expected.len() != 64 || !expected.is_ascii() {
+            return Ok(false);
+        }
+        let mut tag = Vec::with_capacity(32);
+        for pair in expected.as_bytes().as_chunks::<2>().0 {
+            let Ok(hex) = std::str::from_utf8(pair) else {
+                return Ok(false);
+            };
+            let Ok(byte) = u8::from_str_radix(hex, 16) else {
+                return Ok(false);
+            };
+            tag.push(byte);
+        }
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &secret.secret);
+        Ok(hmac::verify(&key, material, &tag).is_ok())
+    }
+
     /// Stage the key row for one Decision, in the caller's transaction.
     ///
     /// `memory` is `Some` exactly when the verdict stored a row, which is

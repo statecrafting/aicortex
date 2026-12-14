@@ -456,10 +456,12 @@ async fn import_expiry_migration_preserves_old_runs_with_zero_count() {
     let fixture = common::open().await;
     let store = fixture.handle();
     let migrations = aicortex_store::migrations();
-    store
-        .migrate(&migrations[..migrations.len() - 2])
-        .await
+    // Stand just below the expiry migration, whatever later versions ship.
+    let cut = migrations
+        .iter()
+        .position(|m| m.version == aicortex_store::ingest_tables::INGEST_EXPIRED_VERSION)
         .unwrap();
+    store.migrate(&migrations[..cut]).await.unwrap();
     store
         .txn(vec![Statement::with_params(
             "INSERT INTO ingest_run (run_id, scope_id, source_id, started_by, state,
@@ -477,7 +479,8 @@ async fn import_expiry_migration_preserves_old_runs_with_zero_count() {
     let applied = store.migrate(migrations).await.unwrap();
     assert_eq!(applied.previous, 16);
     assert_eq!(applied.current, aicortex_store::EXPECTED_SCHEMA_VERSION);
-    assert_eq!(applied.applied, vec![17, 18]);
+    let later: Vec<u32> = migrations[cut..].iter().map(|m| m.version).collect();
+    assert_eq!(applied.applied, later);
     let counts: Vec<Count> = store
         .query_consistent(
             "SELECT expired FROM ingest_run WHERE scope_id = $1 AND run_id = $2",

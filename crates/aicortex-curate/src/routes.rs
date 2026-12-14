@@ -45,6 +45,11 @@ use crate::{
 #[must_use]
 pub fn routes() -> Vec<ApiRoute> {
     vec![
+        ApiRoute::new(
+            "/gate/overrides",
+            ApiScope::MemoryAdmin,
+            post(crate::gate_override::override_gate),
+        ),
         ApiRoute::new("/review", ApiScope::MemoryRead, get(list)),
         ApiRoute::new("/review", ApiScope::MemoryWrite, post(request)),
         ApiRoute::new("/review/count", ApiScope::MemoryRead, get(count)),
