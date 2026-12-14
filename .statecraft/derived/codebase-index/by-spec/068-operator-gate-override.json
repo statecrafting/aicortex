@@ -27,6 +27,10 @@
     ],
     "implementingPaths": [
       {
+        "path": "crates/aicortex-curate/Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-curate/src/lib.rs",
         "source": "spec-edge"
       },
@@ -77,6 +81,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/gate_override_table.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-curate/Cargo.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/Cargo.toml"
         }
       },
       {
@@ -188,5 +205,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ff10859e8ae51a28c378198826cf61fa8aea78235b4b81c71ca8daa20227fd39"
+  "shardHash": "abc9bae3782cca265714fe30e371345cabd1b0d30cc4542f0387b4cc03a88ef7"
 }
