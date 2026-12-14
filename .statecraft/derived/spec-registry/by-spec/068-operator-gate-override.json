@@ -73,6 +73,14 @@
           "kind": "file",
           "path": "crates/aicortex-curate/src/review.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/Cargo.toml"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -127,6 +135,6 @@
     "summary": "Spec 013 B-5 says a refusal can be overridden per candidate by an operator-authenticated call, and 013 FR-003 and D-8 bind an override to exactly one candidate, but no surface calls `Gate::evaluate_overridden`, and spec 023 D-4 leaves the producer of its `GateOverride` review item to the spec that defines the operator override path. This is that spec. A person holding `memory.admin` on a scope resubmits a refused candidate naming the refusal's Decision; the content must reproduce that Decision's keyed digest, so the override admits exactly the bytes that were refused and nothing else. A refusal is overridden at most once, the admission appends exactly one Decision naming the operator, and a `GateOverride` review item is opened so a second look is on record.\n",
     "title": "The operator gate override: one refused candidate admitted by a person, bound to its refusal, ledgered, and queued for acknowledgement"
   },
-  "shardHash": "ff10859e8ae51a28c378198826cf61fa8aea78235b4b81c71ca8daa20227fd39",
+  "shardHash": "abc9bae3782cca265714fe30e371345cabd1b0d30cc4542f0387b4cc03a88ef7",
   "specVersion": "1.11.0"
 }

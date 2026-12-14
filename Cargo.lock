@@ -226,6 +226,8 @@ version = "0.1.0"
 dependencies = [
  "aicortex-api",
  "aicortex-embed",
+ "aicortex-gate",
+ "aicortex-mcp",
  "aicortex-recall",
  "aicortex-store",
  "aicortex-types",

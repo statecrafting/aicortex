@@ -36,6 +36,7 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/Cargo.toml", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/023-review-and-promotion/spec.md" }, role: context }
