@@ -14,6 +14,7 @@ depends_on:
   - "014-memory-lifecycle-and-erasure"
   - "018-retrieval-and-recall-trace"
   - "020-http-api-and-scopes"
+  - "025-evidence-delivery-and-token-budget"
   - "035-agent-coordination"
 establishes:
   - "crates/aicortex-eval/Cargo.toml"
@@ -267,6 +268,13 @@ outside the gate, through governed egress, under 041.
 - **AC-1.** `cargo test -p aicortex-eval --locked` passes.
 - **AC-2.** `make eval` exits 0 against the committed baseline, and the
   baseline for the default profile is populated from a real run.
+- **AC-3.** The corpus runs against 018's recall, with 018 B-6's trace
+  persistence switched on for the corpus, and records a baseline for recall
+  at 5, 10, and 20 (formerly 018 AC-2; D-5).
+- **AC-4.** The corpus reports 025's `Chunk`, `Window`, `Record`, and
+  `Auto` evidence units side by side, with tokens delivered per query,
+  before any change to 025 B-3's default is proposed (formerly 025 AC-4;
+  D-5).
 
 ## 6. Out of scope
 
@@ -333,6 +341,18 @@ contradiction the probe finds, which is review (023) or curation (034).
   was read, so a later change to the card is visible against it.
   Rejected: committing a sample of real entries as the fixture, which
   would make FR-006 depend on the licence and on keeping its notice.
+
+- **D-5 (2026-12-12, amendment at the owner's direction, pending the
+  owner's ratification).** 018 AC-2 (a corpus run recording a recall
+  baseline at 5, 10 and 20) and 025 AC-4 (the four evidence units side by
+  side with tokens per query) both need this spec's corpus and runner,
+  while this spec depends on 018 and so cannot be built before 018 is
+  complete: neither criterion could ever be met where it was written. They
+  move here as AC-3 and AC-4, because a criterion belongs to the spec that
+  builds the instrument measuring it. The edge to 018 stays, so the runner
+  lands only against a complete recall contract, and an edge to 025 is
+  added for the same reason, since AC-4 measures 025's units. 018 and 025
+  each drop the criterion in their own amendment. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
 ## Verification
 
