@@ -29,3 +29,6 @@ pub use review::{
     Collected, ContradictionPair, DEFAULT_PAGE_ROWS, MAX_PAGE_ROWS, MAX_REASON_CHARS, Resolution,
     ReviewFilter, ReviewItem, ReviewKind, ReviewPage, ReviewQueue, ReviewState, Reviewer,
 };
+
+/// Operator override route (068 B-1).
+pub mod gate_override;

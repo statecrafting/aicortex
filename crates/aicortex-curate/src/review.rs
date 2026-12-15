@@ -370,6 +370,28 @@ impl Resolution {
 pub struct ReviewQueue;
 
 impl ReviewQueue {
+    /// Stage the acknowledgement item with its admission (068 B-7).
+    ///
+    /// # Errors
+    /// A timestamp outside the store's integer range.
+    pub fn stage_gate_override(
+        txn: &mut TxnBuilder,
+        scope: &Scope,
+        memory: MemoryId,
+        by: &Sub,
+        now: UnixSeconds,
+    ) -> Result<String, Error> {
+        let id = format!("rvw-{}", Uuid::now_v7().simple());
+        txn.push(Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state, requested_by)
+             VALUES (?1, ?2, 'gate_override', ?3, ?4, 'open', ?5)",
+            vec![Value::from(id.as_str()), Value::from(&ScopeId::of(scope)),
+                 Value::from(memory.to_string()), Value::Integer(sql_seconds(now)?),
+                 Value::from(by.as_str())],
+        ));
+        Ok(id)
+    }
+
     /// The queue.
     #[must_use]
     pub const fn new() -> Self {

@@ -6,7 +6,7 @@ kind: feature
 domain: memory
 created: "2026-12-14"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: complete
 risk: critical
 wave: 2
 depends_on:
@@ -37,6 +37,9 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/Cargo.toml", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/023-review-and-promotion/spec.md" }, role: context }
@@ -193,7 +196,50 @@ that opens a `GateOverride` item. Tests are
   not be built before 023 was complete, so each would wait on the other.
   When this spec lands, 023's status records the producer as met here.
 
+- **D-4 (2026-12-14, build, reading the refusal).** The refusal Decision is
+  read from the decision outbox by id, an indexed read
+  (`decision_outbox_decision_id`, which this spec's migration adds), and,
+  when the outbox no longer holds it, by a linear walk of
+  `Ledger::records()`, because the chassis exposes no read by id. The walk
+  is proportional to the chain; overrides are rare operator acts, so the
+  cost is accepted until rahi offers a lookup. A refusal that only an
+  archived segment holds is not found, and is refused like any other
+  unbound request. Both reads are bound to the caller as owner: the outbox
+  read keeps only a row whose Decision names a scope the caller owns, and
+  the walk applies the same test, so a refusal recorded in another
+  subject's scope is never read and is refused as not found. The binding
+  is to the owner, not to the request's scope, because a request naming
+  the wrong one of the caller's own scopes is a mismatch that B-8 counts.
+- **D-5 (2026-12-14, build, where AC-2 sees the marker).** Recall envelopes
+  carry no provenance (019), so AC-2 asserts that recall returns the
+  overridden memory by id and reads the override marker from the stored
+  memory itself. The recall envelope is not widened.
+- **D-6 (2026-12-14, build, an override that would merge).** When the
+  admitted content is already held in the scope, capture merges into the
+  existing row, which keeps that row's actor and provenance. An override
+  then would record an admission it did not make, so it is refused and the
+  refusal stays open (B-5).
+- **D-7 (2026-12-14, build, scope and record).** The refusal's scope is
+  rebuilt only among the caller's own scopes and must equal the request's
+  scope, so `memory.admin` on a scope reaches only refusals in it (B-2,
+  B-3). The override record is erased with its memory as a 014 derivative,
+  and with its scope through the key it names (`ON DELETE CASCADE` to
+  `decision_key`). The new table is schema version 19, not additive:
+  an older binary could not erase it. Curate gains `aicortex-gate` to
+  build the `Override`, and `aicortex-mcp` as a dev-dependency for FR-008.
+
 ## Status
+
+- **2026-12-14.** `implementation: complete`. B-1 to B-9 and FR-001 to
+  FR-008 hold in `cargo test -p aicortex-curate --locked --test
+  gate_override` (10 passed, `spec-spine verify 068`), against a served
+  cell: AC-1. AC-2 is
+  `ac2_entropy_override_recall_acknowledge_and_verify`: a capture the
+  entropy detector refuses, its override by a person's token, recall
+  returning the memory with the marker on the stored row (D-5), the
+  `GateOverride` item acknowledged, and `Ledger::verify()` green. The
+  workspace's tests pass (`cargo test --workspace --locked`). Two tests
+  that pinned the migration list's end were made to follow it (D-7).
 
 - **2026-12-14.** `status: approved` by the owner. The six `extends` edges
   held in the draft's `# RESTORE ON APPROVAL` block are restored verbatim.
