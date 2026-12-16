@@ -56,6 +56,10 @@ mints no credential, keeps no account row, and accepts no static shared key
 in a header, a query string, or a configuration file
 (`openbrain://static-shared-key`). Non-browser clients present
 rauthy-issued, audience-bound bearer tokens validated by `rahi://025`.
+The one exception is the browser clip key of spec 032 (069): minted per
+binding when the subject links a browser, returned once, verifying only
+clip requests to that binding, whose clips are always quarantined, revoked
+with the binding and erased with the scope.
 
 ## VIII. One store, one engine
 
