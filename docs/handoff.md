@@ -1,7 +1,7 @@
 # Session handoff
 
 Written 2026-12-15 by the orchestration session that started on
-2026-12-14. Each session replaces this file. It records state and next
+2026-12-14, updated 2026-12-16 when 031 completed. Each session replaces this file. It records state and next
 steps; the specs remain the authority, and `/prime` and
 `spec-spine registry plan` re-derive anything stated here. Re-check every
 claim below against the repository before acting on it.
@@ -25,35 +25,22 @@ claim below against the repository before acting on it.
   mismatch. Verified locally: `spec-spine verify 068`, 11 tests in
   `--test gate_override`, the store schema test, clippy, `make gate`; CI
   green, AI review no findings on the merged head.
+- **#214 (`52079eb`, 2026-12-16):** 031 `implementation: complete`.
+  The owner amended AC-2 to the full ChatGPT export (D-14); the real
+  export exposed that its tree nodes list no `children`, so the parser now
+  keeps the path to `current_node` (D-15). 177 of 179 conversations store
+  turns (2 hold no text), 1346 turns; the counts are in 031's Status. The
+  run is the ignored test `ac2_the_owners_full_chatgpt_export_imports_end_to_end`
+  with `AICORTEX_AC2_EXPORT` pointing at the export.
 - **rahi #250 merged** (2026-12-14): rahi 038 D-15 accepts the dotted
   scope names (`memory.read`) the pinned rauthy accepts in a native
   client. Not yet in a published release: crates.io still has 0.10.2.
 
 ## Open decisions for the owner
 
-1. **031 AC-2 cannot be met by the ChatGPT export alone.** The owner's
-   entire ChatGPT export is at
-   the one export directory (dated 2026-12-14) under
-   `~/DevWork/aicortex-data/ChatGPT/` (outside the repository; never commit
-   it, its directory name, or its content). It
-   holds **179 conversations**, split across `conversations-000.json`
-   (100) and `conversations-001.json` (79), with an
-   `export_manifest.json`, conversation summaries, and 254 `.dat`
-   attachments (171 MB in all). AC-2 asks for "a real export of at least
-   1000 conversations". The owner chooses: add a Claude export to reach
-   1000 (both shapes parse since #208), or amend AC-2 (a spec change the
-   owner ratifies). Either way, two build questions follow:
-   - The export is sharded. The `flat` parser reads one file (an array of
-     conversations, or an object with `conversations`). Importing two
-     files as two runs probably satisfies "imports end to end", but
-     whether a sharded export is one import (reading
-     `export_manifest.json`) is a B-2 question the spec does not settle.
-   - Whether the importer touches `conversation_summaries.json` or the
-     attachments is likewise unsettled; today it ignores them.
-   The counts go in 031's Status note once the run is done.
-2. **023's `GateOverride` producer is now met by 068.** Recording that in
+1. **023's `GateOverride` producer is now met by 068.** Recording that in
    023's status is a change to 023, so the owner decides it.
-3. **rahi release:** 021's native-client change (below) needs a rahi
+2. **rahi release:** 021's native-client change (below) needs a rahi
    release carrying #250 (and 052). rahi's own agent publishes; 052 D-3's
    EdDSA wait ends 2026-12-28 (rahi #244). rahi #249 (052 D-7 ruling,
    D-6 verb proposal) is open in rahi.
@@ -70,25 +57,27 @@ claim below against the repository before acting on it.
   Then: bump the pin in its own PR, rebase this branch, push, and do one
   human browser sign-in with a real MCP client for AC-2 (which also
   unblocks 022 AC-2, 026 and 056).
-- **031:** AC-2 only (decision 1).
 - **023:** the gate and graph opening items, a real rauthy person token,
-  and 022. Its producer is now met (decision 2).
-- **Build order:** 032 to 035 wait on 031; 040 on 035; 041 on 040; 065 on
-  041; 067 on 031, 065 and rahi 059 (still draft).
+  and 022. Its producer is now met (decision 1).
+- **Build order:** 032 is ready (approved, pending); 033 to 035 follow
+  it in order; 040 on 035; 041 on 040; 065 on
+  041; 067 on 065 and rahi 059 (still draft).
 
 ## State of main
 
 - **HEAD:** `5b44ac4`. **Chassis:** rahi `=0.10.2`, all nine crates.
   **Schema:** version 19 (`EXPECTED_SCHEMA_VERSION =
   gate_override_table::VERSION`, 19 migrations).
-- **Ready set:** 021 and 031, both externally blocked. One draft (067).
-  No open aicortex PRs besides this one.
+- **HEAD after #214:** `52079eb`.
+- **Ready set:** 021 (externally blocked) and 032 (buildable). One draft
+  (067). The owner directed (2026-12-16) that development continue
+  autonomously, spec by spec in build order, until every spec is done.
 - **Worktrees:** `017-entities-and-typed-edges` (2 commits not on main),
   `020-complete` (5), `021-mcp-server` (2), `030-adapters` (4), all clean.
   Their specs landed through other PRs, so these are probably
   squash-merged history; compare content with main before removing any.
   `chore/055-profile-20` (`profile-20`) is excluded: never delete it.
-  Remove `handoff-2026-12-15` once this file merges. Branches
+  Remove `handoff-2026-12-16` once this file merges. Branches
   `067-mail-import` (closed #196) and `021-native-scopes` are kept.
 
 ## 067 is a draft on main: the restore rule
@@ -139,8 +128,7 @@ machine-enforced (statecraft-cli spec 158 is the durable fix).
 
 1. Re-check this file: open PRs and the queue, the rahi pin and whether a
    rahi release carries #250, schema version, ready set.
-2. Ask the owner for decision 1 (031 AC-2), then run the import the answer
-   calls for and record the counts.
+2. Build 032, then 033, 034, 035, 040, 041 in order, one PR per spec.
 3. When rahi publishes a release with #250: pin it in its own PR, then
    rebase and push `021-native-scopes`.
-4. Mention decision 2 (023 status) if the owner has not ruled.
+4. Mention decision 1 (023 status) if the owner has not ruled.
