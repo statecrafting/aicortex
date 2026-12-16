@@ -63,16 +63,26 @@ pub(super) fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> 
 
 pub(super) async fn raw(request: Request) -> Result<(HeaderMap, Bytes), Failure> {
     let (parts, body) = request.into_parts();
-    if header(&parts.headers, "content-length")
+    ceiling(&parts.headers)?;
+    Ok((parts.headers, read(body).await?))
+}
+
+/// The declared length against the ceiling, before the body is read (D-5).
+pub(super) fn ceiling(headers: &HeaderMap) -> Result<(), Failure> {
+    if header(headers, "content-length")
         .and_then(|v| v.parse::<usize>().ok())
         .is_some_and(|size| size > MAX_BYTES)
     {
         return Err(Failure(StatusCode::PAYLOAD_TOO_LARGE));
     }
-    let bytes = to_bytes(body, MAX_BYTES)
+    Ok(())
+}
+
+/// Read the body, refusing it the moment it passes the ceiling (B-7).
+pub(super) async fn read(body: axum::body::Body) -> Result<Bytes, Failure> {
+    to_bytes(body, MAX_BYTES)
         .await
-        .map_err(|_| Failure(StatusCode::PAYLOAD_TOO_LARGE))?;
-    Ok((parts.headers, bytes))
+        .map_err(|_| Failure(StatusCode::PAYLOAD_TOO_LARGE))
 }
 
 pub(super) fn signature(

@@ -34,11 +34,15 @@ pub(super) async fn receive(
     api: &Api,
     request: Request,
 ) -> Result<Ack, Failure> {
-    let (headers, bytes) = verify::raw(request).await?;
+    // D-5: the declared length, then the endpoint budget, then the body.
+    let (parts, body) = request.into_parts();
+    verify::ceiling(&parts.headers)?;
     let now = webhooks.now();
     webhooks
         .budget
         .take("slack:endpoint".into(), 600, now.get())?;
+    let headers = parts.headers;
+    let bytes = verify::read(body).await?;
     let key = webhooks.slack_key(api).await?;
     if !verify::signature(&headers, &bytes, key.as_bytes(), false, now.get()) {
         return Err(webhooks.budget.invalid());

@@ -133,9 +133,10 @@ Outbound posting into chat platforms, which this product does not do.
 - **D-2 (2026-12-16, owner's ruling, the browser fallback key).** B-8's
   signed fallback for a browser that cannot hold an OAuth session needs a
   signing key, and the only place one can come from is this codebase,
-  which thesis 002 section 6 refuses ("No credential originates in this
-  codebase"). The owner ruled that the fallback is built, as a bounded
-  exception to that clause, recorded in 002 as D-5. The key is the
+  which thesis 002 section 6 and frozen constitution principle VII
+  refuse ("No credential originates in this codebase"). The owner ruled
+  that the fallback is built; amendment spec 069 amends VII for it and
+  records the matching exception in 002 as D-5. The key is the
   narrowest credential that serves B-8: 32 random bytes minted when the
   authenticated subject creates a browser binding, returned once in that
   response and never again; it verifies only clip requests to its own
@@ -143,8 +144,7 @@ Outbound posting into chat platforms, which this product does not do.
   `Public` and quarantined (B-4), so the key cannot admit an active
   memory; deleting the binding revokes it, and erasing the scope erases
   it (014). The OAuth path (022 B-5) stays the primary one.
-  The owner ratifies this ruling by approving the review exception on the
-  pull request that carries it and merging it.
+  The bounds here are 069 B-2's; code that breaks one contradicts VII.
 - **D-3 (2026-12-16, build, the first chat platform).** Slack is the
   first platform: its signature scheme is documented and stable
   (`v0=` HMAC-SHA-256 over `v0:<timestamp>:<raw body>` with the app's
