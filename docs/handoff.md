@@ -33,8 +33,9 @@ claim below against the repository before acting on it.
 
 1. **031 AC-2 cannot be met by the ChatGPT export alone.** The owner's
    entire ChatGPT export is at
-   `~/DevWork/aicortex-data/ChatGPT/14391a587ba65ef07d6b953f299189a05f2d8298eb2d2db353a9bb86021b680d-2026-12-14-16-42-02-15702b057de440e7a64c9152f4b83679`
-   (outside the repository; never commit it or quote its content). It
+   the one export directory (dated 2026-12-14) under
+   `~/DevWork/aicortex-data/ChatGPT/` (outside the repository; never commit
+   it, its directory name, or its content). It
    holds **179 conversations**, split across `conversations-000.json`
    (100) and `conversations-001.json` (79), with an
    `export_manifest.json`, conversation summaries, and 254 `.dat`
