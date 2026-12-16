@@ -92,6 +92,10 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
         "scope",
         "scope_counter",
         "decision_key",
+        "webhook_binding",
+        "webhook_link",
+        "webhook_key",
+        "webhook_attempt",
     ] {
         assert!(
             names.contains(&expected),

@@ -98,6 +98,7 @@ pub struct Api {
     pub search: Search,
     supplied: Arc<Vec<ApiRoute>>,
     cursor: Arc<OnceCell<CursorKey>>,
+    signed_webhooks: Option<(MethodRouter<Api>, MethodRouter<Api>)>,
 }
 
 /// A route the composing app supplies, whose handler lives above this crate
@@ -147,6 +148,7 @@ impl Api {
             search: Search::default(),
             supplied: Arc::new(Vec::new()),
             cursor: Arc::new(OnceCell::new()),
+            signed_webhooks: None,
         }
     }
 
@@ -183,6 +185,17 @@ impl Api {
         let mut all = self.supplied.as_ref().clone();
         all.extend(routes);
         self.supplied = Arc::new(all);
+        self
+    }
+
+    /// Mount only the two signature-authenticated endpoints outside the scope gate (032 B-1).
+    #[must_use]
+    pub fn with_signed_webhooks(
+        mut self,
+        slack: MethodRouter<Api>,
+        browser: MethodRouter<Api>,
+    ) -> Self {
+        self.signed_webhooks = Some((slack, browser));
         self
     }
 
@@ -338,6 +351,27 @@ pub fn router_with(api: Api) -> Router {
             scoped(supplied.scope, k, supplied.method.clone()),
         );
     }
+    if let Some((slack, browser)) = &api.signed_webhooks {
+        routes = routes
+            .route("/webhooks/slack", slack.clone())
+            .route("/webhooks/browser", browser.clone());
+    }
     let routes = routes.with_state(api);
+    Router::new().nest(API_PREFIX, routes)
+}
+
+/// The two signature-authenticated webhook endpoints alone, under the API
+/// prefix and outside every scope gate (032 B-1). [`router_with`] mounts
+/// the same two through [`Api::with_signed_webhooks`]; a test that serves
+/// them beside a cell builds them here, where routers are built.
+pub fn signed_webhooks_router(
+    api: Api,
+    slack: MethodRouter<Api>,
+    browser: MethodRouter<Api>,
+) -> Router {
+    let routes = Router::new()
+        .route("/webhooks/slack", slack)
+        .route("/webhooks/browser", browser)
+        .with_state(api);
     Router::new().nest(API_PREFIX, routes)
 }

@@ -1,44 +1,4 @@
 {
-  "diagnostics": {
-    "errors": [],
-    "warnings": [
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/src/webhook/mod.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/webhook/mod.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/src/webhook/verify.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/webhook/verify.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/src/webhook/chat.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/webhook/chat.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/src/webhook/browser.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/webhook/browser.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/src/webhook/binding.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/webhook/binding.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-ingest/tests/webhook.rs' does not exist",
-        "path": "crates/aicortex-ingest/tests/webhook.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '032-capture-sources-and-webhooks' file unit 'crates/aicortex-store/src/webhook_tables.rs' does not exist",
-        "path": "crates/aicortex-store/src/webhook_tables.rs"
-      }
-    ]
-  },
   "mapping": {
     "dependsOn": [
       "031-conversation-and-archive-imports"
@@ -61,7 +21,15 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/router.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-embed/tests/config.rs",
         "source": "spec-edge"
       },
       {
@@ -70,6 +38,30 @@
       },
       {
         "path": "crates/aicortex-ingest/src/registry.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/binding.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/browser.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/chat.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/verify.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/webhook.rs",
         "source": "spec-edge"
       },
       {
@@ -85,13 +77,21 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/webhook_tables.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/schema.rs",
         "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/binding.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -100,7 +100,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/browser.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -109,7 +113,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/chat.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -118,7 +126,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/mod.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -127,7 +139,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/verify.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -136,7 +152,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/webhook.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -145,7 +165,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/webhook_tables.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -208,6 +232,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/router.rs"
           }
         ],
@@ -216,6 +253,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-embed/tests/config.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/tests/config.rs"
         }
       },
       {
@@ -314,5 +364,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "7bdd8f28bf366178f2d80545be695e82f0f81dc72d6f6a28aed798d311b59a3e"
+  "shardHash": "c98cad4c244f66b9a756addbbddf5f5d36818b2d33a17b464d209de701887274"
 }

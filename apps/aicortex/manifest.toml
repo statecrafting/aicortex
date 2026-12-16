@@ -11,7 +11,11 @@
 # (rahi://039 B-8): a ceiling outlives the binary that first read it.
 schema_version = "1.0.0"
 
-capabilities = []
+# Signed Slack ingress reads only its declared signing secret (032 B-1, D-3).
+[[capabilities]]
+id = "slack-signing-secret"
+kind = "secret.read"
+resource = "slack-signing-secret"
 
 [app]
 name = "aicortex"
@@ -21,10 +25,11 @@ org = "statecrafting"
 tables = []
 kv = []
 counters = []
-secrets = []
+secrets = ["slack-signing-secret"]
 egress = []
 
-[services]
+[services.webhooks]
+capabilities = ["slack-signing-secret"]
 
 [gate]
 checks = []

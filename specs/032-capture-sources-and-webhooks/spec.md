@@ -6,7 +6,7 @@ kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 3
 depends_on:
@@ -23,6 +23,8 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/tests/config.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -169,6 +171,40 @@ Outbound posting into chat platforms, which this product does not do.
   content before it is verified and inside its binding's limit. A browser
   clip names its binding in a header, so its per-binding limit runs
   before the body is read at all.
+- **D-6 (2026-12-16, build, a capture that repeats an active memory).**
+  A forwarded message or a clip whose text a memory in the scope already
+  holds is a merge under 014 B-2: no new memory, no quarantined row, no
+  quarantine Decision, and the acknowledgement's state is `merged` with
+  the existing memory's id. Nothing is elevated, because the scope's owner
+  already asserted that text. A webhook or clip capture never sets a body
+  title or media (a clip's URL and title live in provenance only), so a
+  merge cannot copy outside material into an existing memory.
+- **D-7 (2026-12-16, build, where things live).** The bindings, link
+  codes, browser keys and attempt counters are tables in the store's
+  migration list (`crates/aicortex-store/src/webhook_tables.rs`), erased
+  with their scope. Attempts from a workspace no scope has bound yet are
+  held in a bounded in-process map (at most 4096 identities) and attached
+  to the first scope that links in that workspace, because before a link
+  there is no owner to persist them for. The rate budgets are per process,
+  fixed one-minute windows: per endpoint, per workspace and per identity
+  for Slack, per binding for the browser. The signed routes mount outside
+  the scope gate through `Api::with_signed_webhooks`, and
+  `signed_webhooks_router` builds the same two for a test. The Slack
+  signing secret is the manifest's `slack-signing-secret`, read through
+  the kernel facade by the `webhooks` service, whose value the cell takes
+  from `AICORTEX_SLACK_SIGNING_SECRET`.
+
+## Status
+
+- **2026-12-16, AC-1.** Built: signed Slack slash commands and message
+  shortcuts (B-1, B-3, D-3, D-5), the link-code flow (B-2, D-4), the
+  trust split (B-4, D-1), browser clips over OAuth and over the signed
+  fallback with the minted per-binding key (B-5, B-8, D-2), content-free
+  acknowledgements (B-6), and the ceilings and budgets (B-7). Holding in
+  `cargo test -p aicortex-ingest --locked --test webhook` (FR-001 to
+  FR-005 and the D-6 merges). AC-2 needs a Slack app pointed at a running
+  instance, which only the owner can create; `implementation` stays
+  `in-progress` until that run is recorded here.
 
 ## Verification
 
