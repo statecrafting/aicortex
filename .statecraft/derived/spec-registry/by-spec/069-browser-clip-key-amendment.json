@@ -1,0 +1,72 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-16",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "002-memory-thesis",
+      "032-capture-sources-and-webhooks"
+    ],
+    "domain": "governance",
+    "extraFrontmatter": {
+      "wave": 3
+    },
+    "id": "069-browser-clip-key-amendment",
+    "implementation": "pending",
+    "kind": "governance",
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "standards/spec/constitution.md"
+        }
+      },
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/002-memory-thesis/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/032-capture-sources-and-webhooks/spec.md"
+        }
+      }
+    ],
+    "risk": "critical",
+    "sectionDigests": {
+      "069-amend-principle-vii-for-the-browser-clip-key": "24ed8c96515aac7b53a8edc2ed3b30f023ef97fbcb7c6b06cc907aaa5481fb6d",
+      "1-purpose": "857f4e4dd68f2835f679109a666dda5f94d5da42879cf6d5fe1cf828e6f49590",
+      "2-territory": "7086532f5303af405129408f6e656a112a74b222a030407af52f09cb2f2d728a",
+      "3-behavior": "aa5f0dec09e265d7df73868facdb217b18304819bc9d6fbd9a7a803e9e298054",
+      "4-functional-requirements": "d222cd96f652a13a40024289600f13a8de0aac3d6b055a60ca784106b150c65e",
+      "5-acceptance-criteria": "50e319fead6934d636ca4ed8a663c62b2bda17fabca96bc17ac5cd59584fcc17",
+      "6-out-of-scope": "381fbc19c34bbc8de30b509ca27d20b8522ceddfbe35d691664287838d035995",
+      "7-resolved-decisions": "bc75c97bef0f4073ce7f5279e148cb85ea64b7a0d104bbf9fb53f21280a00bd0",
+      "verification": "4d91eb93b74871e4f545b25e7d3e680df63489744908b607dbe1b646f3280d6b"
+    },
+    "sectionHeadings": [
+      "069: Amend principle VII for the browser clip key",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "Verification"
+    ],
+    "specPath": "specs/069-browser-clip-key-amendment/spec.md",
+    "status": "draft",
+    "summary": "Constitution principle VII is frozen: this repository mints no credential and accepts no static shared key. Spec 032 B-8 asks for a signed-webhook fallback for a browser extension that cannot hold an OAuth session, and that fallback needs a signing key no platform supplies. On 2026-12-16 the owner ruled that the fallback is built. This amendment states the one exception that ruling needs, bounds it, and leaves every other word of principle VII standing.\n",
+    "title": "Amend frozen principle VII: one bounded credential, the browser clip key"
+  },
+  "shardHash": "409b828f7eda492dcdfe56489b7cb733de357415cfa3db7357f0aadf0066ba01",
+  "specVersion": "1.11.0"
+}

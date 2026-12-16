@@ -1,0 +1,54 @@
+{
+  "mapping": {
+    "dependsOn": [
+      "002-memory-thesis",
+      "032-capture-sources-and-webhooks"
+    ],
+    "implementingPaths": [],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "specs/002-memory-thesis/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/002-memory-thesis/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/032-capture-sources-and-webhooks/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/032-capture-sources-and-webhooks/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "standards/spec/constitution.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "standards/spec/constitution.md"
+        }
+      }
+    ],
+    "specId": "069-browser-clip-key-amendment",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "409b828f7eda492dcdfe56489b7cb733de357415cfa3db7357f0aadf0066ba01"
+}
