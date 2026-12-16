@@ -4,8 +4,26 @@
       "002-memory-thesis",
       "032-capture-sources-and-webhooks"
     ],
-    "implementingPaths": [],
+    "implementingPaths": [
+      {
+        "path": "standards/spec/constitution.md",
+        "source": "spec-edge"
+      }
+    ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "standards/spec/constitution.md"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "standards/spec/constitution.md"
+        }
+      },
       {
         "locations": [
           {
@@ -47,8 +65,8 @@
       }
     ],
     "specId": "069-browser-clip-key-amendment",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "409b828f7eda492dcdfe56489b7cb733de357415cfa3db7357f0aadf0066ba01"
+  "shardHash": "8ff076c4b5c60cc9883bf20a301917510b963c338e68ce2178421ec2aa6f526e"
 }

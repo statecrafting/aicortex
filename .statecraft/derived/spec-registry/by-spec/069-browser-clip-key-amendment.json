@@ -10,11 +10,21 @@
       "032-capture-sources-and-webhooks"
     ],
     "domain": "governance",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "000-aicortex-bootstrap",
+        "unit": {
+          "kind": "file",
+          "path": "standards/spec/constitution.md"
+        }
+      }
+    ],
     "extraFrontmatter": {
       "wave": 3
     },
     "id": "069-browser-clip-key-amendment",
-    "implementation": "pending",
+    "implementation": "complete",
     "kind": "governance",
     "references": [
       {
@@ -41,7 +51,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "069-amend-principle-vii-for-the-browser-clip-key": "24ed8c96515aac7b53a8edc2ed3b30f023ef97fbcb7c6b06cc907aaa5481fb6d",
+      "069-amend-principle-vii-for-the-browser-clip-key": "fd52eec955b17db9e3dbdb7b80672df7613489b7080501bfd70be8f36102842c",
       "1-purpose": "857f4e4dd68f2835f679109a666dda5f94d5da42879cf6d5fe1cf828e6f49590",
       "2-territory": "7086532f5303af405129408f6e656a112a74b222a030407af52f09cb2f2d728a",
       "3-behavior": "aa5f0dec09e265d7df73868facdb217b18304819bc9d6fbd9a7a803e9e298054",
@@ -49,6 +59,7 @@
       "5-acceptance-criteria": "50e319fead6934d636ca4ed8a663c62b2bda17fabca96bc17ac5cd59584fcc17",
       "6-out-of-scope": "381fbc19c34bbc8de30b509ca27d20b8522ceddfbe35d691664287838d035995",
       "7-resolved-decisions": "bc75c97bef0f4073ce7f5279e148cb85ea64b7a0d104bbf9fb53f21280a00bd0",
+      "status": "16b6f050a3d9a7465c796c58aad6a09b4a1cafc7898060ef7be5f846122db70e",
       "verification": "4d91eb93b74871e4f545b25e7d3e680df63489744908b607dbe1b646f3280d6b"
     },
     "sectionHeadings": [
@@ -60,13 +71,14 @@
       "5. Acceptance criteria",
       "6. Out of scope",
       "7. Resolved decisions",
+      "Status",
       "Verification"
     ],
     "specPath": "specs/069-browser-clip-key-amendment/spec.md",
-    "status": "draft",
+    "status": "approved",
     "summary": "Constitution principle VII is frozen: this repository mints no credential and accepts no static shared key. Spec 032 B-8 asks for a signed-webhook fallback for a browser extension that cannot hold an OAuth session, and that fallback needs a signing key no platform supplies. On 2026-12-16 the owner ruled that the fallback is built. This amendment states the one exception that ruling needs, bounds it, and leaves every other word of principle VII standing.\n",
     "title": "Amend frozen principle VII: one bounded credential, the browser clip key"
   },
-  "shardHash": "409b828f7eda492dcdfe56489b7cb733de357415cfa3db7357f0aadf0066ba01",
+  "shardHash": "8ff076c4b5c60cc9883bf20a301917510b963c338e68ce2178421ec2aa6f526e",
   "specVersion": "1.11.0"
 }

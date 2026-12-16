@@ -1,26 +1,19 @@
 ---
 id: "069-browser-clip-key-amendment"
 title: "Amend frozen principle VII: one bounded credential, the browser clip key"
-status: draft
+status: approved
 kind: "governance"
 domain: "governance"
 created: "2026-12-16"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: complete
 risk: critical
 wave: 3
 depends_on:
   - "002-memory-thesis"
   - "032-capture-sources-and-webhooks"
-# RESTORE ON APPROVAL. While this spec is a draft it claims no existing
-# file: the gate refuses any change to a path whose owner is a draft
-# (scripts/statecraft/gate.sh ratified(); `extends` counts as ownership),
-# so this edge would freeze 000's constitution for every other pull
-# request. The change that flips `status` to `approved` MUST restore it
-# as a live `extends` entry, verbatim, and make the amendment of B-1 in
-# the same change:
-#   extends:
-#     - { spec: "000-aicortex-bootstrap", unit: "standards/spec/constitution.md", nature: additive }
+extends:
+  - { spec: "000-aicortex-bootstrap", unit: "standards/spec/constitution.md", nature: additive }
 references:
   - { unit: { kind: file, path: "standards/spec/constitution.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/002-memory-thesis/spec.md" }, role: constraint }
@@ -105,6 +98,15 @@ XI. Any credential other than the browser clip key.
 - **D-2 (2026-12-16, specs invalidated).** None. 032 D-2 already records
   the ruling and is consistent with B-2. Spec 002 section 6 is amended by
   B-3, not invalidated.
+
+## Status
+
+- **2026-12-16.** `status: approved` by the owner, who approved this
+  spec's text as drafted when asked whether to approve 069 or drop the
+  fallback. This change restores the `extends` edge on 000's constitution
+  verbatim from the draft's `# RESTORE ON APPROVAL` block and makes the
+  amendment: principle VII carries B-1's sentence (FR-001) and spec 002
+  carries D-5 citing this spec (FR-002). `implementation: complete`.
 
 ## Verification
 
