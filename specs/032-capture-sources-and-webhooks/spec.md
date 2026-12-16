@@ -158,6 +158,16 @@ Outbound posting into chat platforms, which this product does not do.
   and workspace ids are bound to the scope that issued the code. A code
   never travels from the platform to the person, so a platform message
   log never holds one that works.
+- **D-5 (2026-12-16, build, what "before parsing" means for B-7).** A
+  Slack request names its workspace and user only inside the body, so a
+  per-binding limit cannot run before every read of it. The order is:
+  the payload ceiling on the raw length, then a per-endpoint limit, then
+  the signature over the raw bytes (B-1), then a read of the identity
+  fields alone (workspace and user) and the per-binding limit, and only
+  then the parse of the content. Nothing a request carries is parsed as
+  content before it is verified and inside its binding's limit. A browser
+  clip names its binding in a header, so its per-binding limit runs
+  before the body is read at all.
 
 ## Verification
 
