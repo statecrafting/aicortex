@@ -37,7 +37,7 @@ claim below against the repository before acting on it.
    (outside the repository; never commit it or quote its content). It
    holds **179 conversations**, split across `conversations-000.json`
    (100) and `conversations-001.json` (79), with an
-   `export_manifest.json`, conversation summaries, and about 260 `.dat`
+   `export_manifest.json`, conversation summaries, and 254 `.dat`
    attachments (171 MB in all). AC-2 asks for "a real export of at least
    1000 conversations". The owner chooses: add a Claude export to reach
    1000 (both shapes parse since #208), or amend AC-2 (a spec change the
