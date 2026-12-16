@@ -1239,3 +1239,145 @@ async fn fr005_imported_injection_is_returned_only_in_an_untrusted_envelope() {
     );
     cell.shutdown().await;
 }
+
+/// Whether any node of a tree conversation holds text, on any branch.
+fn has_text(conversation: &serde_json::Value) -> bool {
+    conversation
+        .get("mapping")
+        .and_then(|m| m.as_object())
+        .is_some_and(|nodes| {
+            nodes.values().any(|node| {
+                let parts = node
+                    .pointer("/message/content/parts")
+                    .and_then(|p| p.as_array());
+                parts.is_some_and(|parts| {
+                    parts
+                        .iter()
+                        .filter_map(|p| p.as_str())
+                        .any(|t| !t.trim().is_empty())
+                }) || node
+                    .pointer("/message/content/text")
+                    .and_then(|t| t.as_str())
+                    .is_some_and(|t| !t.trim().is_empty())
+            })
+        })
+}
+
+/// 031 AC-2: the owner's full ChatGPT export imports end to end (D-14).
+///
+/// The export is private and never committed: the test reads the directory
+/// `AICORTEX_AC2_EXPORT` names, imports each `conversations*.json` shard
+/// as one run with extraction on, and prints counts only, never content.
+/// Run it with `cargo test -p aicortex-ingest --locked --test sources --
+/// --ignored ac2_`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs the owner's private export in AICORTEX_AC2_EXPORT"]
+async fn ac2_the_owners_full_chatgpt_export_imports_end_to_end() {
+    let dir = PathBuf::from(std::env::var("AICORTEX_AC2_EXPORT").expect("AICORTEX_AC2_EXPORT"));
+    let mut shards: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("conversations") && name.ends_with(".json"))
+        })
+        .collect();
+    shards.sort();
+    assert!(!shards.is_empty(), "no conversations*.json in the export");
+    let rig = rig().await;
+    let alice = scope("alice");
+    let (mut conversations, mut stored, mut turns, mut text_free) =
+        (0_usize, 0_usize, 0_usize, 0_usize);
+    let mut total = RunCounts::default();
+    for shard in &shards {
+        let bytes = std::fs::read(shard).unwrap();
+        let list: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let list = list
+            .as_array()
+            .or_else(|| list.get("conversations").and_then(|c| c.as_array()))
+            .expect("a list of conversations")
+            .clone();
+        let upload = rig.staging.put(&alice, &bytes).expect("it stages");
+        let report = rig.run_extracting(&alice, &upload, false, true).await;
+        assert_eq!(report.state, RunState::Completed, "{:?}", report.failure);
+        assert!(report.failure.is_none());
+        let c = report.counts;
+        total.seen += c.seen;
+        total.admitted += c.admitted;
+        total.updated += c.updated;
+        total.merged += c.merged;
+        total.quarantined += c.quarantined;
+        total.refused += c.refused;
+        total.unmapped += c.unmapped;
+        total.expired += c.expired;
+        for conversation in &list {
+            conversations += 1;
+            if !has_text(conversation) {
+                // B-9: a conversation with no message that has text stores
+                // nothing; it is counted here so the total stays honest.
+                text_free += 1;
+                continue;
+            }
+            let id = conversation
+                .get("conversation_id")
+                .or_else(|| conversation.get("id"))
+                .and_then(|id| id.as_str())
+                .expect("a ChatGPT conversation carries its id");
+            let read = rig.turns(&alice, id).await;
+            if !read.is_empty() {
+                stored += 1;
+                turns += read.len();
+            }
+        }
+    }
+    eprintln!(
+        "031 AC-2: shards={} conversations={conversations} with_turns={stored} text_free={text_free} turns={turns} counts={}",
+        shards.len(),
+        serde_json::to_string(&total).unwrap()
+    );
+    assert_eq!(
+        stored + text_free,
+        conversations,
+        "every conversation with text lands"
+    );
+    assert_eq!(
+        total.unmapped
+            + total.admitted
+            + total.updated
+            + total.merged
+            + total.quarantined
+            + total.refused,
+        total.seen,
+        "the six intake counts sum to seen"
+    );
+    rig.node.shutdown().await;
+}
+
+/// 031 D-15: a tree whose nodes name only their parent keeps the branch
+/// ending at `current_node`, and a node without text is counted, not stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d15_a_parent_only_tree_keeps_the_branch_to_its_current_node() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let report = rig.import(&alice, "tree-parents.json").await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 5,
+            admitted: 4,
+            unmapped: 1,
+            ..RunCounts::default()
+        },
+        "the thoughts node has no text, and the replaced question is not read"
+    );
+    let turns = rig.turns(&alice, "tree-p1").await;
+    assert_eq!(turn_numbers(&turns), vec![1, 3, 4, 5]);
+    assert!(
+        turns
+            .iter()
+            .all(|m| !m.body.text.contains("edited question"))
+    );
+    rig.node.shutdown().await;
+}

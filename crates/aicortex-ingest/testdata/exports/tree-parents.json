@@ -1,0 +1,17 @@
+[
+ {
+  "conversation_id": "tree-p1",
+  "title": "Synthetic thread whose nodes name only their parent",
+  "create_time": 1700000000,
+  "current_node": "p5",
+  "mapping": {
+   "p0": { "id": "p0", "parent": null, "message": null },
+   "p1": { "id": "p1", "parent": "p0", "message": { "id": "q-u1", "author": { "role": "user", "name": null }, "create_time": 1700000010, "content": { "content_type": "text", "parts": ["We decided to keep imports behind a dry run."] } } },
+   "p2": { "id": "p2", "parent": "p1", "message": { "id": "q-t1", "author": { "role": "assistant", "name": null }, "create_time": 1700000015, "content": { "content_type": "thoughts", "thoughts": [] } } },
+   "p3": { "id": "p3", "parent": "p2", "message": { "id": "q-a1", "author": { "role": "assistant", "name": null }, "create_time": 1700000020, "content": { "content_type": "text", "parts": ["Understood: dry run first."] } } },
+   "p4a": { "id": "p4a", "parent": "p3", "message": { "id": "q-u-abandoned", "author": { "role": "user", "name": null }, "create_time": 1700000030, "content": { "content_type": "text", "parts": ["An edited question the user replaced."] } } },
+   "p4b": { "id": "p4b", "parent": "p3", "message": { "id": "q-u2", "author": { "role": "user", "name": null }, "create_time": 1700000040, "content": { "content_type": "text", "parts": ["I prefer short summaries."] } } },
+   "p5": { "id": "p5", "parent": "p4b", "message": { "id": "q-a2", "author": { "role": "assistant", "name": null }, "create_time": 1700000050, "content": { "content_type": "text", "parts": ["Noted: short summaries."] } } }
+  }
+ }
+]
