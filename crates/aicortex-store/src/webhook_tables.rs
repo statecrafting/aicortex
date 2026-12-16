@@ -267,8 +267,9 @@ impl WebhookRepo {
             "SELECT digest FROM webhook_link WHERE scope_id = ?1 AND id = ?2 AND platform = 'slack' AND used = 0 AND expires > ?3",
             vec![Value::from(&ScopeId::of(&scope)), Value::from(id), Value::Integer(seconds(now))]).await?;
         let row = rows.into_iter().next().ok_or_else(invalid_code)?;
-        ring::constant_time::verify_slices_are_equal(code_digest(code).as_ref(), &row.digest)
-            .map_err(|_| invalid_code())?;
+        if !same_digest(code_digest(code).as_ref(), &row.digest) {
+            return Err(invalid_code());
+        }
         let binding = Binding {
             id: uuid::Uuid::now_v7().to_string(),
             scope,
@@ -391,6 +392,16 @@ fn binding_values(binding: &Binding) -> Result<Vec<Value>, Error> {
 /// browser key of D-2 stays the only credential that originates here.
 fn code_digest(code: &str) -> ring::digest::Digest {
     ring::digest::digest(&ring::digest::SHA256, code.as_bytes())
+}
+
+/// Compare two digests without an early exit on the first differing byte.
+fn same_digest(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .fold(0_u8, |acc, (a, b)| acc | (a ^ b))
+            == 0
 }
 fn invalid_code() -> Error {
     Error::Validation("invalid link code".into())
