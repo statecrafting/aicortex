@@ -334,14 +334,33 @@ fn role(value: &str) -> String {
     }
 }
 
-fn tree(raw: &Value) -> Conversation {
-    let empty = serde_json::Map::new();
-    let nodes = raw
-        .get("mapping")
-        .and_then(Value::as_object)
-        .unwrap_or(&empty);
-    let mut messages = Vec::new();
+/// The node keys of the branch a tree conversation keeps, root first.
+///
+/// When the nodes list their `children`, the walk starts at the first root
+/// in key order and follows the last child at every fork (D-4). An export
+/// whose nodes carry only `parent` (ChatGPT's since at least 2026-12) names
+/// the branch by `current_node`: the path from the root to it (D-15).
+fn branch(raw: &Value, nodes: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut path = Vec::new();
     let mut visited = BTreeSet::new();
+    let listed = nodes.values().any(|node| node.get("children").is_some());
+    if !listed {
+        let mut at = string(raw.get("current_node")).filter(|key| nodes.contains_key(key));
+        while let Some(key) = at.take() {
+            if !visited.insert(key.clone()) {
+                break;
+            }
+            at = nodes
+                .get(&key)
+                .and_then(|node| node.get("parent"))
+                .and_then(Value::as_str)
+                .filter(|parent| nodes.contains_key(*parent))
+                .map(str::to_owned);
+            path.push(key);
+        }
+        path.reverse();
+        return path;
+    }
     // The first root in key order, then the last child at every fork.
     let mut at = nodes
         .iter()
@@ -352,11 +371,32 @@ fn tree(raw: &Value) -> Conversation {
         })
         .map(|(key, _)| key.clone());
     while let Some(key) = at.take() {
-        if !visited.insert(key.clone()) || messages.len() >= MAX_MESSAGES {
+        if !visited.insert(key.clone()) {
             break;
         }
         let Some(node) = nodes.get(&key) else { break };
-        if let Some(message) = node.get("message").filter(|m| m.is_object()) {
+        at = node
+            .get("children")
+            .and_then(Value::as_array)
+            .and_then(|children| children.last())
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        path.push(key);
+    }
+    path
+}
+
+fn tree(raw: &Value) -> Conversation {
+    let empty = serde_json::Map::new();
+    let nodes = raw
+        .get("mapping")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let messages = branch(raw, nodes)
+        .into_iter()
+        .filter_map(|key| {
+            let node = nodes.get(&key)?;
+            let message = node.get("message").filter(|m| m.is_object())?;
             let author = message.get("author");
             let parts = message
                 .pointer("/content/parts")
@@ -370,7 +410,7 @@ fn tree(raw: &Value) -> Conversation {
                 })
                 .or_else(|| string(message.pointer("/content/text")))
                 .filter(|text| !text.trim().is_empty());
-            messages.push(Message {
+            Some(Message {
                 id: string(message.get("id")).or_else(|| Some(key.clone())),
                 role: role(
                     author
@@ -381,15 +421,10 @@ fn tree(raw: &Value) -> Conversation {
                 name: string(author.and_then(|a| a.get("name"))),
                 text: parts,
                 at: message.get("create_time").and_then(time_of),
-            });
-        }
-        at = node
-            .get("children")
-            .and_then(Value::as_array)
-            .and_then(|children| children.last())
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-    }
+            })
+        })
+        .take(MAX_MESSAGES)
+        .collect();
     Conversation {
         parser: "tree",
         id: string(raw.get("conversation_id")).or_else(|| string(raw.get("id"))),

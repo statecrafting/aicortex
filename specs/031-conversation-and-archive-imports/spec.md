@@ -6,7 +6,7 @@ kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: medium
 wave: 3
 depends_on:
@@ -243,8 +243,8 @@ are built.
 ## 5. Acceptance criteria
 
 - **AC-1.** `cargo test -p aicortex-ingest --locked --test sources` passes.
-- **AC-2.** A real export of at least 1000 conversations imports end to
-  end, with the counts recorded in the spec's Status note.
+- **AC-2.** The owner's full ChatGPT export imports end to end, with the
+  counts recorded in the spec's Status note (amended 2026-12-16, D-14).
 - **AC-3.** `cargo test -p aicortex-types --locked` and `cargo test -p
   aicortex-store --locked` pass with the conversation reference added
   (FR-009, B-11).
@@ -426,6 +426,34 @@ import, which is spec 067 (D-12).
   fixture is `testdata/exports/claude.json`, pinned by
   `b2_a_claude_export_reads_chat_messages_and_text_blocks`.
 
+- **D-14 (2026-12-16, owner's ruling, AC-2 is the owner's full ChatGPT
+  export).** AC-2 asked for a real export of at least 1000 conversations.
+  The owner's entire ChatGPT history, exported 2026-12-14, holds 179, so
+  no export the owner has could meet it; the owner ruled that AC-2 accepts
+  the full ChatGPT export instead. The export is private and never
+  committed. It arrives as several files (`conversations-000.json`,
+  `conversations-001.json`, beside a manifest, summaries and attachments);
+  each conversations file is uploaded and imported as one run, and the
+  runs together are the import. The summaries and the attachments are not
+  read (B-9 stores text). The run is
+  `ac2_the_owners_full_chatgpt_export_imports_end_to_end` in
+  `tests/sources.rs`, ignored by default and pointed at the export by
+  `AICORTEX_AC2_EXPORT`; it prints counts and never content.
+  The owner ratifies this amendment by approving the review exception on
+  its pull request and merging it.
+- **D-15 (2026-12-16, build, a tree that names only parents).** The real
+  ChatGPT export lists no `children` on any node: a node holds only `id`,
+  `message` and `parent`, and the conversation names `current_node`. D-4's
+  walk followed `children` from the root, so it read the empty root alone
+  and every conversation stored nothing. When no node of a conversation
+  lists `children`, the branch kept is the path from the root to
+  `current_node`, which is the branch the user kept last, as D-4 intends;
+  a node off that path is not imported. When nodes list `children`, D-4's
+  walk is unchanged. D-5's bound counts messages, not nodes. The parser
+  identifier stays `tree`, so no derived id of B-9 changes. Fixture
+  `testdata/exports/tree-parents.json`, pinned by
+  `d15_a_parent_only_tree_keeps_the_branch_to_its_current_node`.
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`, part 1 of the build. Built:
@@ -481,6 +509,23 @@ import, which is spec 067 (D-12).
   not built: the mail adapter (B-6, awaiting spec 065), and AC-2, which needs
   a real export of at least 1000 conversations. `implementation` stays
   `in-progress`.
+- **2026-12-16, AC-2 and complete.** The owner's full ChatGPT export
+  (D-14) imports end to end through the shipped runner over the real gate
+  and store, with extraction on, after D-15's fix. Two runs, both
+  `Completed` with no failure: 179 conversations, of which 177 store
+  turns and 2 hold no text on their kept branch (one image-only, one with no
+  message), so they store nothing (B-9); 1346 conversation turns stored.
+  Counts summed over both runs: `seen` 3218, `admitted` 1364, `updated`
+  74, `merged` 1, `quarantined` 0, `refused` 16, `unmapped` 1763,
+  `expired` 0. `unmapped` is messages with no text (reasoning, tool and
+  image-only messages). `updated` comes from conversations branched from
+  another: 57 messages in 15 conversations carry the same message id,
+  text and position in more than one conversation, and B-9 makes the
+  message id the external id, so each is one memory. `refused` is the
+  write gate's refusals. Command: `AICORTEX_AC2_EXPORT=<export dir> cargo
+  test -p aicortex-ingest --locked --test sources -- --include-ignored`
+  (32 passed). Mail left this spec for 067 (D-12), so every behavior here
+  is built: `implementation: complete`.
 
 ## Verification
 

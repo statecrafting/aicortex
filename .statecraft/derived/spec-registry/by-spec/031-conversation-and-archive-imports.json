@@ -235,7 +235,7 @@
       "wave": 3
     },
     "id": "031-conversation-and-archive-imports",
-    "implementation": "in-progress",
+    "implementation": "complete",
     "kind": "feature",
     "references": [
       {
@@ -255,16 +255,16 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "031-imports": "ee75d771f734ed735adedce820b8582ce163d3d316f1b0c756d7fd4a678e67cb",
+      "031-imports": "41cca91c3a7e92a1547aab55b52624e805996db83ebe9e9bdefc17f096d60368",
       "1-purpose": "e91161e052a1a58fcf3cd30631d8a5571f48665ee7f4b3a3e0bb25185931c7be",
       "2-territory": "0ff401582b9ba98be62682493b187ff2f36228a65d00eb771070a8ed39a5f4da",
       "3-behavior": "cb79317dff2ece017a7e508c43f0fa47917a194df6a849f55ddf6dd42a5dc4b1",
       "4-functional-requirements": "a0bf6064138822780d99dac7a32482d2327d500ce6f8f1e94ae03c22a3dbae44",
-      "5-acceptance-criteria": "f58c807f92702f226aacd3e4c8eac42c5f8754df180292315d9cd78fe3c316fd",
+      "5-acceptance-criteria": "0ebe0b02f5d137adf5030e2d995866a4d079d4d1e8e5f9a358cbf13e23721f34",
       "6-out-of-scope": "3f014ba819016f3ea8ae6be95602c07a1ff9b5b5d3df1fc667f4432014891169",
-      "7-resolved-decisions": "5f85665b0a481228b764de2457e39aaaff075763cfa44902de008f3be03eaa82",
+      "7-resolved-decisions": "6080801d57f58fa81d945cc572f01dfd9dac770d931e6b9c3a177f4b70b8f77e",
       "conversations-as-messages-amended-2026-10-30-d-2": "7ceaf5795a5fc123b8722eb914369e377634857b38169aedfabe677e859b06fb",
-      "status": "f83ef5d6f7274e08042b050202b10ef67e976a5fc463e4cc2888d4077fdb0c1e",
+      "status": "edce485a5f38c02212335f512725f7d6ac93ac328ad5d98c6b24077cefa5efdb",
       "verification": "350469a6a7ebd41a03803dde9d7e0b3da2d7f1ee7ad0bb7cd27befafbf422193"
     },
     "sectionHeadings": [
@@ -285,6 +285,6 @@
     "summary": "A memory system is worth little on day one and a great deal once it knows what you already said. This spec brings a user's existing history in: chat exports from the major assistants, a note vault on disk, a read-later archive (mail is spec 067), each as an adapter over the framework. A conversation is stored as one memory per message, linked by a shared conversation id and a turn number in provenance, so each turn keeps its own author and trust class and can be redacted or forgotten alone. The interesting work is not fetching, it is extracting from those turns the memories worth keeping, and doing it without sending the archive anywhere.\n",
     "title": "Bringing a history in: chat exports, note vaults, and read-later archives"
   },
-  "shardHash": "3ac6fe135ab11239361af09fdfeb369ba0bb0d00875c8e49b729214f6e48b1b6",
+  "shardHash": "2e653b33d9f3a453e53a2c8f0468aedbc260d8463542568ac1d225ab4ea2621e",
   "specVersion": "1.11.0"
 }
