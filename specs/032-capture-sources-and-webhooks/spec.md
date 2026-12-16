@@ -18,9 +18,18 @@ establishes:
   - "crates/aicortex-ingest/src/webhook/browser.rs"
   - "crates/aicortex-ingest/src/webhook/binding.rs"
   - "crates/aicortex-ingest/tests/webhook.rs"
+  - "crates/aicortex-store/src/webhook_tables.rs"
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
 summary: >
@@ -117,6 +126,38 @@ Outbound posting into chat platforms, which this product does not do.
   authored by the bound subject. The alternative, trusting a verified
   transport, is exactly how a memory store becomes an injection vector for
   anyone who can post in a shared channel.
+
+- **D-2 (2026-12-16, owner's ruling, the browser fallback key).** B-8's
+  signed fallback for a browser that cannot hold an OAuth session needs a
+  signing key, and the only place one can come from is this codebase,
+  which thesis 002 section 6 refuses ("No credential originates in this
+  codebase"). The owner ruled that the fallback is built, as a bounded
+  exception to that clause, recorded in 002 as D-5. The key is the
+  narrowest credential that serves B-8: 32 random bytes minted when the
+  authenticated subject creates a browser binding, returned once in that
+  response and never again; it verifies only clip requests to its own
+  binding (no read, no other route, no other scope); a clip it signs is
+  `Public` and quarantined (B-4), so the key cannot admit an active
+  memory; deleting the binding revokes it, and erasing the scope erases
+  it (014). The OAuth path (022 B-5) stays the primary one.
+  The owner ratifies this ruling by approving the review exception on the
+  pull request that carries it and merging it.
+- **D-3 (2026-12-16, build, the first chat platform).** Slack is the
+  first platform: its signature scheme is documented and stable
+  (`v0=` HMAC-SHA-256 over `v0:<timestamp>:<raw body>` with the app's
+  signing secret, `X-Slack-Signature` and `X-Slack-Request-Timestamp`),
+  and its explicit acts (a message shortcut, a slash command) match B-3.
+  The signing secret is the platform's, not one this codebase mints: it is
+  a manifest-declared secret read through the kernel's facade. The replay
+  window is 300 seconds either side of the node's clock.
+- **D-4 (2026-12-16, build, linking).** B-2's linking flow starts on the
+  authenticated side and finishes on the platform's signed side: the
+  subject asks the API for a link code (single use, ten minutes, stored as
+  a hash, bound to the subject's scope), then sends it from the platform
+  (`/aicortex link <code>` in Slack). The verified request's platform user
+  and workspace ids are bound to the scope that issued the code. A code
+  never travels from the platform to the person, so a platform message
+  log never holds one that works.
 
 ## Verification
 
