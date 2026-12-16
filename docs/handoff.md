@@ -1,77 +1,104 @@
 # Session handoff
 
-Written 2026-12-14 by the orchestration session of that day, which worked
-the previous handoff's first tasks. Each session replaces this file. It
-records state and next steps; the specs remain the authority, and `/prime`
-and `spec-spine registry plan` re-derive anything stated here. Re-check
-every claim below against the repository before acting on it.
+Written 2026-12-15 by the orchestration session that started on
+2026-12-14. Each session replaces this file. It records state and next
+steps; the specs remain the authority, and `/prime` and
+`spec-spine registry plan` re-derive anything stated here. Re-check every
+claim below against the repository before acting on it.
 
-## Landed 2026-12-14
+## Landed since the last handoff
 
-- **The five ratified PRs:** #197 (040 takes 018 AC-2 and 025 AC-4), #199
-  (018 drops AC-2), #201 (025 drops AC-4), #200 (draft spec 067), and #194
-  (031 mail import moves to 067). #194 was ejected as UNMERGEABLE on a
-  derived-shard conflict; merging `origin/main` and regenerating with
-  `make refresh` fixed it, and the exception re-run was approved under the
-  owner's merge-plus-shards rule.
-- **#206, #207:** 018 and 025 are `implementation: complete`. Both
-  `spec-spine verify` runs passed (018: 41 tests; 025: 14, 17, 13). The AI
-  review flagged the D-11 ratification as unverifiable; citing the
-  ratifying merge commits (`1793261`, `e66b136`) cleared it on #207 but not
-  on #206, which merged on a new owner-approved exception.
-- **#208:** 031 D-13. A claude.ai export (`chat_messages`, and `content`
-  text blocks when `text` is empty) was refused whole; the `flat` parser now
-  reads it. Fixture `testdata/exports/claude.json`, checked against the
-  documented shape only, as no real Claude export was available.
-- **#209:** draft spec 068, the operator gate override (below).
+- **#210:** 068 approved by the owner, its `# RESTORE ON APPROVAL` edges
+  restored verbatim.
+- **#212:** 068's dependency change on its own (the governance
+  policy-isolation guard refuses a `Cargo.toml` mixed with other paths):
+  `aicortex-curate` gains `aicortex-gate`, and `aicortex-mcp` as a
+  dev-dependency.
+- **#211 (`5b44ac4`):** 068 built and `implementation: complete`.
+  `POST /api/v1/gate/overrides` (`ApiScope::MemoryAdmin`, interactive
+  principals only) admits a refused candidate whose normalized bytes
+  reproduce the refusal's keyed digest, once, ledgered, and stages a
+  `GateOverride` review item. Schema version 19 (`gate_override`, and the
+  index `decision_outbox_decision_id`). Decisions D-4 to D-7 record the
+  build's choices; D-4 binds the refusal lookup to the caller as owner,
+  not to the request's scope, because B-8 counts a wrong own-scope as a
+  mismatch. Verified locally: `spec-spine verify 068`, 11 tests in
+  `--test gate_override`, the store schema test, clippy, `make gate`; CI
+  green, AI review no findings on the merged head.
+- **rahi #250 merged** (2026-12-14): rahi 038 D-15 accepts the dotted
+  scope names (`memory.read`) the pinned rauthy accepts in a native
+  client. Not yet in a published release: crates.io still has 0.10.2.
 
 ## Open decisions for the owner
 
-1. **Approve or amend draft 068** (`068-operator-gate-override`). It gives
-   013 B-5 its route and 023 D-4 its `GateOverride` producer: a person with
-   `memory.admin` on the scope resubmits the refused candidate naming the
-   refusal Decision, and the content must reproduce that Decision's keyed
-   digest. Points to check: D-2 (a scope owner's `memory.admin`, not 043's
-   operator role) and D-3 (no `depends_on` 023, which would deadlock).
-   The approving change MUST restore the six `extends` edges in its
-   `# RESTORE ON APPROVAL` block verbatim. After 068 lands, 023's status
-   records the producer as met there (a 023 change, the owner's call).
-2. **rahi 052 D-3:** rahi #244 sets the EdDSA wait to end 2026-12-28.
-3. **031 AC-2:** a real export of at least 1000 conversations; ChatGPT and
-   Claude shapes both parse now.
+1. **031 AC-2 cannot be met by the ChatGPT export alone.** The owner's
+   entire ChatGPT export is at
+   the one export directory (dated 2026-12-14) under
+   `~/DevWork/aicortex-data/ChatGPT/` (outside the repository; never commit
+   it, its directory name, or its content). It
+   holds **179 conversations**, split across `conversations-000.json`
+   (100) and `conversations-001.json` (79), with an
+   `export_manifest.json`, conversation summaries, and 254 `.dat`
+   attachments (171 MB in all). AC-2 asks for "a real export of at least
+   1000 conversations". The owner chooses: add a Claude export to reach
+   1000 (both shapes parse since #208), or amend AC-2 (a spec change the
+   owner ratifies). Either way, two build questions follow:
+   - The export is sharded. The `flat` parser reads one file (an array of
+     conversations, or an object with `conversations`). Importing two
+     files as two runs probably satisfies "imports end to end", but
+     whether a sharded export is one import (reading
+     `export_manifest.json`) is a B-2 question the spec does not settle.
+   - Whether the importer touches `conversation_summaries.json` or the
+     attachments is likewise unsettled; today it ignores them.
+   The counts go in 031's Status note once the run is done.
+2. **023's `GateOverride` producer is now met by 068.** Recording that in
+   023's status is a change to 023, so the owner decides it.
+3. **rahi release:** 021's native-client change (below) needs a rahi
+   release carrying #250 (and 052). rahi's own agent publishes; 052 D-3's
+   EdDSA wait ends 2026-12-28 (rahi #244). rahi #249 (052 D-7 ruling,
+   D-6 verb proposal) is open in rahi.
 
 ## What each in-progress spec still needs
 
-- **031:** AC-2 only (above).
-- **021 AC-2, and with it 022 AC-2, 026 and 056:** rahi 052 built and
-  released (approved, in progress; parts #233, #238, #239 merged), the D-3
-  ruling, then one human browser sign-in with a real MCP client.
-- **023:** the gate and graph opening items themselves, a `GateOverride`
-  producer (068), a real rauthy person token, and 022.
+- **021:** branch `021-native-scopes` (`22da277`, local only, not pushed;
+  its worktree was removed, the branch remains) declares
+  `[[auth.native_clients]] id = "aicortex-cli"` with
+  `memory.read`, `memory.write`, `memory.delete` in
+  `apps/aicortex/manifest.toml`, plus 021 D-14 recording the owner's
+  ruling. rahi 0.10.2 rejects the dotted names, so
+  `b4_fr003_the_manifest_is_closed...` fails until the rahi pin moves.
+  Then: bump the pin in its own PR, rebase this branch, push, and do one
+  human browser sign-in with a real MCP client for AC-2 (which also
+  unblocks 022 AC-2, 026 and 056).
+- **031:** AC-2 only (decision 1).
+- **023:** the gate and graph opening items, a real rauthy person token,
+  and 022. Its producer is now met (decision 2).
 - **Build order:** 032 to 035 wait on 031; 040 on 035; 041 on 040; 065 on
-  041; 067 on 031, 065 and rahi 059 (still draft); 068 on its approval.
+  041; 067 on 031, 065 and rahi 059 (still draft).
 
 ## State of main
 
-- **Chassis:** rahi `=0.10.2`, all nine crates. **Schema:** version 18.
-- **Ready set:** 021 and 031, both externally blocked. Nothing is buildable
-  by an agent until one of the decisions above moves.
-- **Worktrees:** this session removed every worktree whose PR merged.
-  Older ones remain, not inspected here: `017-entities-and-typed-edges`
-  (#126 closed), `020-complete` (#125 closed), `021-mcp-server` (#127
-  closed), and `030-adapters` (no PR); check for unmerged work before
-  removing any. `chore/055-profile-20` (`profile-20`) is excluded: never
-  delete it. Remove `handoff-2026-12-14` once this file merges.
-  Branch `067-mail-import` (closed #196) is kept.
+- **HEAD:** `5b44ac4`. **Chassis:** rahi `=0.10.2`, all nine crates.
+  **Schema:** version 19 (`EXPECTED_SCHEMA_VERSION =
+  gate_override_table::VERSION`, 19 migrations).
+- **Ready set:** 021 and 031, both externally blocked. One draft (067).
+  No open aicortex PRs besides this one.
+- **Worktrees:** `017-entities-and-typed-edges` (2 commits not on main),
+  `020-complete` (5), `021-mcp-server` (2), `030-adapters` (4), all clean.
+  Their specs landed through other PRs, so these are probably
+  squash-merged history; compare content with main before removing any.
+  `chore/055-profile-20` (`profile-20`) is excluded: never delete it.
+  Remove `handoff-2026-12-15` once this file merges. Branches
+  `067-mail-import` (closed #196) and `021-native-scopes` are kept.
 
-## 067 and 068 are drafts on main: the restore rule
+## 067 is a draft on main: the restore rule
 
 A draft owner freezes its paths for every other PR
 (`scripts/statecraft/gate.sh` `ratified()`; `extends` counts as
-ownership), so both drafts keep their `extends` edges in a
-`# RESTORE ON APPROVAL` comment block. The change that flips either to
-`approved` MUST restore its block verbatim as live entries. 067 must also
-settle its D-1 (rahi 059 released and pinned), D-2 (`async-imap` and
+ownership), so 067 keeps its `extends` edges in a
+`# RESTORE ON APPROVAL` comment block. The change that flips it to
+`approved` MUST restore that block verbatim as live entries, and settle
+its D-1 (rahi 059 released and pinned), D-2 (`async-imap` and
 `mail-parser` in their own dependency PR) and D-3. The restore is not
 machine-enforced (statecraft-cli spec 158 is the durable fix).
 
@@ -82,20 +109,38 @@ machine-enforced (statecraft-cli spec 158 is the durable fix).
   `git -C ~/DevWork/aicortex worktree add <literal path> -b <branch>
   origin/main`. One-function fixes stay with Claude (the codex skill's Fit
   rule). Briefs forbid `specs/`, `.statecraft/` and dependency files; the
-  orchestrator adds claims and dated decisions.
+  orchestrator adds claims and dated decisions. Codex stops at territory
+  boundaries; grant the file (an `extends` edge) or decide the question,
+  then resume.
 - `export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"`
   first; interactive cargo runs use `lane1 cargo ...` inside a worktree.
+  Never stash while a background build runs in the same worktree.
 - Commit before running `make gate`: `couple` compares `origin/main` to
   `HEAD`, so a spec edit still in the working tree reads as drift (exit 2).
+- A dependency change (`Cargo.toml`, `Cargo.lock`) is its own PR; land it
+  first, then merge `origin/main` into the feature branch so the files
+  drop out of its diff.
 - A conflict on a derived shard is resolved by `make refresh`, never by
   hand. Stop on any other `UU` path.
-- `gh pr merge N` arms auto-merge, but a PR whose advisory
-  `statecraft-ai-review` check failed may not enter the queue on its own
-  after an exception: enqueue it with the `enqueuePullRequest` GraphQL
-  mutation.
+- A migration that adds a schema version breaks tests that pin the end of
+  the migration list (`crates/aicortex-store/tests/schema.rs`,
+  `apps/aicortex/tests/migrate.rs`); the schema test now locates its cut
+  by version.
+- A green PR may still sit outside the merge queue: enqueue it with the
+  `enqueuePullRequest` GraphQL mutation. The same applies after an
+  exception.
 - An AI-review failure on a spec PR needs a review exception, which only
   the owner approves; the merge-plus-shards rule covers re-runs of a PR the
-  owner already approved. The review is sometimes wrong (068's wave claim,
-  #206's repeat of a finding #207 dropped) and sometimes right; fix real
-  findings before asking.
+  owner already approved. Fix real findings before asking: both of #211's
+  findings were fixed rather than excepted.
 - Never return an owning spec to `draft`; it freezes code.
+
+## First tasks for the next session
+
+1. Re-check this file: open PRs and the queue, the rahi pin and whether a
+   rahi release carries #250, schema version, ready set.
+2. Ask the owner for decision 1 (031 AC-2), then run the import the answer
+   calls for and record the counts.
+3. When rahi publishes a release with #250: pin it in its own PR, then
+   rebase and push `021-native-scopes`.
+4. Mention decision 2 (023 status) if the owner has not ruled.
