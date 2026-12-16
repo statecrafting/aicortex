@@ -3,10 +3,7 @@
 use aicortex_types::Scope;
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
-use ring::{
-    hmac,
-    rand::{SecureRandom, SystemRandom},
-};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::{ScopeId, ScopeRepo};
@@ -227,7 +224,7 @@ impl WebhookRepo {
         let encoded =
             serde_json::to_vec(scope).map_err(|_| Error::Integrity("invalid scope".into()))?;
         let code = format!("{}.{}.{}", hex(&encoded), id, hex(&secret));
-        let digest = hmac::sign(&code_key(), code.as_bytes());
+        let digest = code_digest(&code);
         let mut txn = TxnBuilder::new();
         ScopeRepo::ensure(&mut txn, scope, now);
         txn.push(Statement::with_params(
@@ -270,7 +267,8 @@ impl WebhookRepo {
             "SELECT digest FROM webhook_link WHERE scope_id = ?1 AND id = ?2 AND platform = 'slack' AND used = 0 AND expires > ?3",
             vec![Value::from(&ScopeId::of(&scope)), Value::from(id), Value::Integer(seconds(now))]).await?;
         let row = rows.into_iter().next().ok_or_else(invalid_code)?;
-        hmac::verify(&code_key(), code.as_bytes(), &row.digest).map_err(|_| invalid_code())?;
+        ring::constant_time::verify_slices_are_equal(code_digest(code).as_ref(), &row.digest)
+            .map_err(|_| invalid_code())?;
         let binding = Binding {
             id: uuid::Uuid::now_v7().to_string(),
             scope,
@@ -388,8 +386,11 @@ fn binding_values(binding: &Binding) -> Result<Vec<Value>, Error> {
     ])
 }
 
-fn code_key() -> hmac::Key {
-    hmac::Key::new(hmac::HMAC_SHA256, b"aicortex:032:link-code-digest")
+/// A link code is stored only as its SHA-256 (032 D-4). The code carries
+/// 32 random bytes, so a plain hash suffices and no key is involved: the
+/// browser key of D-2 stays the only credential that originates here.
+fn code_digest(code: &str) -> ring::digest::Digest {
+    ring::digest::digest(&ring::digest::SHA256, code.as_bytes())
 }
 fn invalid_code() -> Error {
     Error::Validation("invalid link code".into())
