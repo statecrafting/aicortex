@@ -1240,27 +1240,48 @@ async fn fr005_imported_injection_is_returned_only_in_an_untrusted_envelope() {
     cell.shutdown().await;
 }
 
-/// Whether any node of a tree conversation holds text, on any branch.
+/// Whether the branch a parent-only tree keeps (D-15: root to
+/// `current_node`) holds a message with text. The real export lists no
+/// `children`, so this mirrors the branch the parser reads and no other.
 fn has_text(conversation: &serde_json::Value) -> bool {
-    conversation
-        .get("mapping")
-        .and_then(|m| m.as_object())
-        .is_some_and(|nodes| {
-            nodes.values().any(|node| {
-                let parts = node
-                    .pointer("/message/content/parts")
-                    .and_then(|p| p.as_array());
-                parts.is_some_and(|parts| {
-                    parts
-                        .iter()
-                        .filter_map(|p| p.as_str())
-                        .any(|t| !t.trim().is_empty())
-                }) || node
-                    .pointer("/message/content/text")
-                    .and_then(|t| t.as_str())
-                    .is_some_and(|t| !t.trim().is_empty())
-            })
-        })
+    let Some(nodes) = conversation.get("mapping").and_then(|m| m.as_object()) else {
+        return false;
+    };
+    assert!(
+        nodes.values().all(|node| node.get("children").is_none()),
+        "this check covers the parent-only shape the real export has"
+    );
+    let mut at = conversation
+        .get("current_node")
+        .and_then(|k| k.as_str())
+        .map(str::to_owned);
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(key) = at.take() {
+        let Some(node) = nodes.get(&key) else { break };
+        if !visited.insert(key) {
+            break;
+        }
+        let parts = node
+            .pointer("/message/content/parts")
+            .and_then(|p| p.as_array());
+        let text = parts.is_some_and(|parts| {
+            parts
+                .iter()
+                .filter_map(|p| p.as_str())
+                .any(|t| !t.trim().is_empty())
+        }) || node
+            .pointer("/message/content/text")
+            .and_then(|t| t.as_str())
+            .is_some_and(|t| !t.trim().is_empty());
+        if text {
+            return true;
+        }
+        at = node
+            .get("parent")
+            .and_then(|p| p.as_str())
+            .map(str::to_owned);
+    }
+    false
 }
 
 /// 031 AC-2: the owner's full ChatGPT export imports end to end (D-14).

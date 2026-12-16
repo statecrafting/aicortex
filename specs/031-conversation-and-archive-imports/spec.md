@@ -513,7 +513,7 @@ import, which is spec 067 (D-12).
   (D-14) imports end to end through the shipped runner over the real gate
   and store, with extraction on, after D-15's fix. Two runs, both
   `Completed` with no failure: 179 conversations, of which 177 store
-  turns and 2 hold no text on any branch (one image-only, one with no
+  turns and 2 hold no text on their kept branch (one image-only, one with no
   message), so they store nothing (B-9); 1346 conversation turns stored.
   Counts summed over both runs: `seen` 3218, `admitted` 1364, `updated`
   74, `merged` 1, `quarantined` 0, `refused` 16, `unmapped` 1763,
