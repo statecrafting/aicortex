@@ -119,6 +119,14 @@
           "kind": "file",
           "path": "apps/aicortex/manifest.toml"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -164,6 +172,6 @@
     "summary": "Capture that happens while you work: a message forwarded from a chat system, a page clipped from the browser. Both arrive as webhooks, which means both are unauthenticated in the OAuth sense and must be treated accordingly. Signatures are verified per platform, the external identity is bound to a local subject by an explicit linking step, and content from a channel other people can write to is quarantined by default rather than trusted because it arrived over a verified transport.\n",
     "title": "Live capture: signed webhooks from chat systems and the browser, quarantined by default"
   },
-  "shardHash": "0b4e796247adb20530586411b2318977511d5a2ccd205975b866146319f5ab80",
+  "shardHash": "7bdd8f28bf366178f2d80545be695e82f0f81dc72d6f6a28aed798d311b59a3e",
   "specVersion": "1.11.0"
 }
