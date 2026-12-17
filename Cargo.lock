@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "action-gate-core"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "462261da44651a95c079c2e4a9f5f777eaa1bb22f76157bf70bc04b8e9a6e2b3"
+checksum = "405073f772b061804c71f54bf85ee41dbd98ee8f9e469445f6b34c2b7cb292fa"
 dependencies = [
  "action-gate-types",
  "canonical-keysort-json",
@@ -14,7 +14,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.0",
 ]
 
 [[package]]
@@ -3670,9 +3670,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rahi-cli"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97f8d02df557946e6735ae50facf42cbd3fd1b6b20c803d7438cf4605714be90"
+checksum = "7e14b5ca1f4e0235ecedb56114d88ca7a3652e50d9ed739ce5b44b461a03371f"
 dependencies = [
  "axum",
  "rahi-edge",
@@ -3688,9 +3688,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-edge"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4fc313921c4c7fab2dbb027b99ce6e118df337f29c462c81ecd1e66f360a4dff"
+checksum = "543992d52753166e6a365ae0e5af0ec4d4f4ec908561be6091dc1e4180eb636c"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3715,9 +3715,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-idp"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "870ce6886ac70a7bbbec50a937d205b3db84f33ac222cb1e19355b8c9f6adc0b"
+checksum = "2a71ab82445a5d5e007985ccb5aeddb243cfbc142fe7a15081dc01e175a6478f"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3735,9 +3735,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-kernel"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "51271b266893f07788a22c80f23c0998b13e620399c713edf94feac9ceb7e6be"
+checksum = "8bb3faf2c1235ea4463a0eca242700a3b4e02d6aefec5367b5ef20822d189ce3"
 dependencies = [
  "action-gate-core",
  "action-gate-types",
@@ -3745,18 +3745,20 @@ dependencies = [
  "rahi-ledger",
  "rahi-store",
  "rahi-types",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-rustls",
  "toml 1.1.6+spec-1.1.0",
  "tracing",
 ]
 
 [[package]]
 name = "rahi-ledger"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3a8895919dad08021c5a8a54eee3d296cd95d62fddee8e7552f0c9ae7f8951b"
+checksum = "a97b94886d3e57ee4f29772b4db26b43d73e3ace918f25cc30f30100d28f866d"
 dependencies = [
  "async-trait",
  "attest-ledger-core",
@@ -3776,9 +3778,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-ops"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b005693a6b2195aa8f7800a2444808adf8582a00f911e6bfb350c679f4ef14d4"
+checksum = "0ae38d8999d2a5bc89a1aae02bbcba7a5c8771c6798e4e7625b2d67e8f2492a2"
 dependencies = [
  "age",
  "base64 0.23.1",
@@ -3803,9 +3805,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-store"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd2ecf21828914f38cae9e1cbb6a65bd97f2c92754cc981b27fde6c886577cd1"
+checksum = "3a529dfe75e805710e4929deeff466884cdb266b83502def2e88a501b31d0b95"
 dependencies = [
  "attest-ledger-core",
  "futures-core",
@@ -3818,9 +3820,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-types"
-version = "0.10.2"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fdcabbf98780b4ae20e2d964237786aacc3a51b660ce506927e97411df1a248"
+checksum = "af4742b4863d31e6836863eba2515cb62e8b68b67e0087417e2f9d5821ea1d26"
 dependencies = [
  "serde",
 ]
@@ -4745,7 +4747,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
