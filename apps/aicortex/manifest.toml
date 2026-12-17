@@ -45,5 +45,16 @@ otel = false
 [auth]
 operator_role = "aicortex_operator"
 
+# Spec 021 D-14, the owner's ruling on rahi 052 D-7. A client that registers
+# itself (rahi 052 B-4) is granted `openid` plus the union of the scopes the
+# native clients below declare, so this declaration is what lets an MCP
+# client that bootstraps itself (021 B-4) reach the seven tools. Exactly the
+# tools' scopes (021 B-5): not `memory.promote`, which stays a human act, and
+# not `memory.admin`. Each scope is one a bearer route requires (038 B-2).
+[[auth.native_clients]]
+id = "aicortex-cli"
+flows = ["device_code", "refresh_token"]
+scopes = ["memory.read", "memory.write", "memory.delete"]
+
 [contract]
 version = "0.1.0"
