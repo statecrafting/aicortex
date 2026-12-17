@@ -18,7 +18,9 @@ struct Identity {
 #[derive(Deserialize)]
 struct Message {
     text: String,
-    user: String,
+    user: Option<String>,
+    // A bot's message names no user, only its bot (B-4: anyone else).
+    bot_id: Option<String>,
     ts: Option<String>,
 }
 #[derive(Deserialize)]
@@ -73,9 +75,14 @@ pub(super) async fn receive(
         if shortcut.kind != "message_action" {
             return Err(malformed());
         }
+        let author = match (shortcut.message.user, shortcut.message.bot_id) {
+            (Some(user), _) => user,
+            (None, Some(bot)) => format!("bot:{bot}"),
+            (None, None) => return Err(malformed()),
+        };
         (
             shortcut.message.text,
-            shortcut.message.user,
+            author,
             shortcut.channel.map(|c| c.id),
             shortcut.message.ts,
         )

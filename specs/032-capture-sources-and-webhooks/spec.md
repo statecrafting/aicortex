@@ -6,7 +6,7 @@ kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 3
 depends_on:
@@ -193,6 +193,12 @@ Outbound posting into chat platforms, which this product does not do.
   signing secret is the manifest's `slack-signing-secret`, read through
   the kernel facade by the `webhooks` service, whose value the cell takes
   from `AICORTEX_SLACK_SIGNING_SECRET`.
+- **D-8 (2026-12-17, build, a bot's message).** A Slack message a bot
+  posted names a `bot_id` and no `user`. B-4 counts it as authored by
+  someone other than the bound subject, so a shortcut on it lands
+  quarantined with the author recorded as `bot:<bot_id>`; a message that
+  names neither is malformed and refused. The AC-2 run found the gap: the
+  first build refused such a message instead of quarantining it.
 
 ## Status
 
@@ -205,6 +211,18 @@ Outbound posting into chat platforms, which this product does not do.
   FR-005 and the D-6 merges). AC-2 needs a Slack app pointed at a running
   instance, which only the owner can create; `implementation` stays
   `in-progress` until that run is recorded here.
+- **2026-12-17, AC-2.** Slack verified end to end against a running
+  instance: the cell served on loopback with a live rauthy, reached
+  through a public tunnel by a Slack app the owner created (one bot
+  scope, `commands`; no events). The owner linked a Slack identity with a
+  one-time code (`/aicortex link`), then a slash command and two message
+  shortcuts on the owner's own messages each landed `active` as an
+  `Assertion` by a `Human`, with team, channel, user and author in the
+  provenance. An unsigned request through the tunnel was refused 401. The
+  workspace has one member, so the other-author path (FR-003) was driven
+  through the same tunnel with requests signed by the app's secret: a
+  message by another user landed `quarantined`, and a bot's message
+  landed `quarantined` after the D-8 fix (before it, 400).
 
 ## Verification
 

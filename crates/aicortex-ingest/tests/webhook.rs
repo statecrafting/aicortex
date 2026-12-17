@@ -284,6 +284,25 @@ async fn fr003_own_assertions_active_forwarded_public_quarantined() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr003_a_bot_message_is_someone_else_and_lands_quarantined() {
+    let test = Test::boot().await;
+    test.link().await;
+    let payload = json!({"type":"message_action","team":{"id":"T"},"user":{"id":"U"},
+        "channel":{"id":"C"},"message":{"text":"A bot's message about the release",
+        "subtype":"bot_message","bot_id":"B1","ts":"123.47"}});
+    let (status, body) = test
+        .slack(
+            &format!("payload={}", encode(&payload.to_string())),
+            NOW,
+            SECRET,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["state"], "quarantined");
+    test.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr004_browser_closed_schema_signature_isolation_and_erasure() {
     let test = Test::boot().await;
     let (binding, key) = test.key().await;
