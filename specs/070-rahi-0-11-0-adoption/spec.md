@@ -154,6 +154,12 @@ Rauthy 0.38.4 and the registration endpoint.
   tree; (2) the manifest, lock and `deny.toml` alone, with the build
   record. Implementation is complete when (2) lands.
 
+- **D-5 (2026-12-17, wave).** The contract maps waves to ordinals only
+  through 059, so no range names 070. This spec takes wave 4, as every
+  chassis adoption before it did (046, 058, 059 and 066 all declare wave 4
+  whatever their ordinal): a chassis bump belongs with the proof and
+  packaging wave whose CI it must pass, not with a product wave.
+
 ## 8. Open questions
 
 None.
