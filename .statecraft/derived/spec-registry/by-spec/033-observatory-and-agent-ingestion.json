@@ -41,7 +41,7 @@
       "wave": 3
     },
     "id": "033-observatory-and-agent-ingestion",
-    "implementation": "pending",
+    "implementation": "in-progress",
     "kind": "feature",
     "references": [
       {
@@ -80,6 +80,6 @@
     "summary": "The most valuable memories in a software team are the decisions made inside driven sessions and then forgotten when the session ends. This spec accepts them: a generic session-event ingestion contract that any orchestrator or agent runtime can post to, with claude-observatory as its first producer, and a decision feed that turns sealed session decisions into memories. It is deliberately not Claude-specific, and it is deliberately a push into a documented schema rather than a reader of any particular tool's private files.\n",
     "title": "Machine intake: session decisions from the orchestrator and memories written by agents"
   },
-  "shardHash": "a4d06ad6cc634b7acfd15a8ca2d33e2bb0133e1a0955ea86da7cb7f754d95f86",
+  "shardHash": "4725ed788a432d896c0523c68b37efe9ea3340fb8f0f90aef3c040ff832e8511",
   "specVersion": "1.11.0"
 }
