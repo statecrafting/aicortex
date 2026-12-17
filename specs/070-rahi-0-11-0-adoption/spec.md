@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-17"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -159,6 +159,17 @@ Rauthy 0.38.4 and the registration endpoint.
   chassis adoption before it did (046, 058, 059 and 066 all declare wave 4
   whatever their ordinal): a chassis bump belongs with the proof and
   packaging wave whose CI it must pass, not with a product wave.
+
+- **D-6 (2026-12-17, build record, step 2).** All nine pins moved to
+  `=0.11.0` and action-gate-core to `=0.3.1`; `Cargo.lock` resolves each
+  rahi crate once, at 0.11.0, and action-gate-core once, at 0.3.1. B-6's
+  re-check: every chassis-only ignore and skip still matches (quick-xml
+  0.39.4, age 0.12.1 with basic-toml and crypto-bigint 0.5,
+  curve25519-dalek 4.1.3 beside 5.1.0, tower-http 0.6.11 beside 0.7.1),
+  so none is removed and each reason names 0.11.0. `cargo deny check`
+  passes with no unmatched ignore or skip; `cargo test --workspace
+  --locked` passes (593 passed, 0 failed, 3 ignored) with clippy
+  `-D warnings`. AC-1 and AC-2 hold, and the spec is complete.
 
 ## 8. Open questions
 
