@@ -206,6 +206,17 @@ scheduled only once a human approves it (amended 2026-09-12, D-4).
   (AGENTS.md, "Working the backlog" step 1). The maintainer adopted this on
   2026-09-12; the agent authored the text and this entry records that
   authority rather than assuming it.
+- **D-5 (2026-12-16, amendment 069, one bounded exception to section 6's
+  static shared key).** Spec 032 B-8 lets the browser extension fall back
+  to a signed webhook where a browser cannot hold an OAuth session, and
+  that fallback needs a signing key no platform supplies. The owner ruled
+  that it is built, and amendment spec 069 amends frozen principle VII
+  for it: a per-binding key minted by this codebase, returned once,
+  verifying only clip requests to its own binding, whose clips are always
+  quarantined, revoked with the binding and erased with the scope. It is
+  the only credential that originates here; section 6 holds for
+  everything else, and the refusal it records (one key, for every user of
+  every deployment) stays refused.
 
 ## Verification
 
