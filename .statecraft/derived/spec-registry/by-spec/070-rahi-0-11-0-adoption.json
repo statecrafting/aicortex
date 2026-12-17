@@ -1,0 +1,119 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-17",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "066-rahi-0-10-2-adoption"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "070-rahi-0-11-0-adoption",
+    "implementation": "in-progress",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "All rahi crates in the resolved tree resolve to one exact version, 0.11.0, the version the workspace pins, and action-gate-core resolves once, at the version the workspace pins."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every chassis-only waiver in deny.toml is re-checked against the 0.11.0 tree: removed when it no longer matches, and kept with its reason updated to name 0.11.0 when it still does."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "The manifest's schema_version is one the pinned chassis reads: the same major as rahi_types::MANIFEST_SCHEMA_VERSION and no newer."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/066-rahi-0-10-2-adoption/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/021-mcp-server/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "070-rahi-0-11-0-adoption": "1340e451d86f7eccc8409f9511a31855dd1c2190353109d5110e47921ae7af18",
+      "1-purpose": "f44d5d27f59e3e6b88f1534859821cd175a7bbc2034ea911860d2babc537a5c9",
+      "2-territory": "ea347e0e3a575edaacd133cee86acd4ea172fd56a23493b7316775563865ed22",
+      "3-behavior": "6bbc76c94a0b988b77d962945edba575b1ffea68d70553b4c9dbf1e6943d1f36",
+      "4-functional-requirements": "5dfecfcec4b5cd9f3ba0bafb389c2c0af3f23d7a69837c179c38f04703275dd6",
+      "5-acceptance-criteria": "4d4c4d59644ce4b291833a958bb0a2ac08ca6f12ed4afcf9e4ff591a8add9bf8",
+      "6-out-of-scope": "2182677184a1264f4f296a8351f20a6ab650b387e4c442a0752fdc9e111d00ac",
+      "7-resolved-decisions": "b7ac60ae9d3cb89deb7cb96f655cf50b1e16e9327710999b36876ddf94942130",
+      "8-open-questions": "2af25fa398e9859888d16c9ca7d8fb1c5f393184b01e4a1cfd714da4a97f419e",
+      "verification": "a3e27c8b760dc0b8ded5b219376917ca87354be68fa307ed459eb72982c77df5"
+    },
+    "sectionHeadings": [
+      "070: rahi 0.11.0 adoption",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/070-rahi-0-11-0-adoption/spec.md",
+    "status": "approved",
+    "summary": "The nine rahi crates are pinned at `=0.10.2` (spec 066). rahi 0.11.0 is the first release whose native client accepts a dotted scope such as `memory.read` (rahi 038 D-15), which spec 021's native-client change waits for. It also adds governed TLS connections (`net.connect`, manifest schema 1.1.0), post-sign-in landing, dynamic client registration served by Rauthy, and Rauthy 0.38.4, and it takes action-gate-core 0.3.1. This spec moves all nine pins and action-gate-core in one change, makes the two tests that wrote a chassis-coupled literal read it from its source, keeps the manifest at schema 1.0.0, and re-runs the supply-chain revisit spec 010 requires at a chassis bump.\n",
+    "title": "Move every chassis pin to rahi 0.11.0 together, so native client scopes may be dotted"
+  },
+  "shardHash": "09af838274ea691569c58c3d848b0c8b689f604f5ac00bbcba47cc05811d5b5a",
+  "specVersion": "1.11.0"
+}

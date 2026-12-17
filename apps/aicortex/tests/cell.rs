@@ -223,6 +223,11 @@ fn b2_the_workspace_pins_nine_rahi_crates_to_one_exact_version() -> Outcome {
 /// Read from the manifest rather than written here, so a chassis bump moves
 /// one file set (spec 066 D-4).
 fn pinned_rahi_version() -> Result<String, String> {
+    pinned_version(RAHI_CRATES[0])
+}
+
+/// The exact version the workspace manifest pins `name` at (spec 070 B-2).
+fn pinned_version(name: &str) -> Result<String, String> {
     let doc = parse_toml(
         &read(&workspace_root().join("Cargo.toml"))?,
         "the workspace manifest",
@@ -230,7 +235,7 @@ fn pinned_rahi_version() -> Result<String, String> {
     let requirement = match doc
         .get("workspace")
         .and_then(|workspace| workspace.get("dependencies"))
-        .and_then(|deps| deps.get(RAHI_CRATES[0]))
+        .and_then(|deps| deps.get(name))
     {
         Some(toml::Value::String(requirement)) => Some(requirement.as_str()),
         Some(toml::Value::Table(table)) => table.get("version").and_then(toml::Value::as_str),
@@ -240,12 +245,8 @@ fn pinned_rahi_version() -> Result<String, String> {
         .filter(|requirement| is_exact(requirement))
         .and_then(|requirement| requirement.strip_prefix('='))
         .map(str::to_owned)
-        .ok_or_else(|| format!("{} has no exact pin", RAHI_CRATES[0]))
+        .ok_or_else(|| format!("{name} has no exact pin"))
 }
-
-/// Spec 059 FR-003: the one action-gate-core the resolved tree may carry,
-/// the copy the workspace pins (spec 058 B-2) and rahi 0.10.2's kernel takes.
-const ACTION_GATE_CORE_VERSION: &str = "0.3.0";
 
 /// Every package `cargo metadata --locked` resolves, as (name, version).
 fn resolved_packages() -> Result<Vec<(String, String)>, String> {
@@ -294,6 +295,9 @@ fn fr001_046_every_rahi_package_resolves_to_one_version() -> Outcome {
 
 #[test]
 fn fr003_059_action_gate_core_resolves_once() -> Outcome {
+    // Spec 059 FR-003: the one copy the resolved tree may carry is the one
+    // the workspace pins (spec 058 B-2), read from the pin (spec 070 B-2).
+    let pinned = pinned_version("action-gate-core")?;
     let copies: Vec<String> = resolved_packages()?
         .into_iter()
         .filter(|(name, _)| name == "action-gate-core")
@@ -301,8 +305,8 @@ fn fr003_059_action_gate_core_resolves_once() -> Outcome {
         .collect();
     assert_eq!(
         copies,
-        [ACTION_GATE_CORE_VERSION],
-        "action-gate-core must resolve exactly once, at {ACTION_GATE_CORE_VERSION}"
+        [pinned.as_str()],
+        "action-gate-core must resolve exactly once, at {pinned}"
     );
     Ok(())
 }
@@ -378,6 +382,34 @@ fn fr004_fr005_the_pin_check_refuses_each_defect() -> Outcome {
     Ok(())
 }
 
+/// A manifest schema the chassis reads: the same major, and no newer than
+/// the chassis's own (010 D-7, 070 B-4).
+fn readable_schema(named: &str, chassis: &str) -> Result<bool, String> {
+    let parse = |version: &str| -> Result<(u64, u64, u64), String> {
+        let parts = version
+            .split('.')
+            .map(str::parse::<u64>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| format!("schema {version}: {err}"))?;
+        match parts.as_slice() {
+            [major, minor, patch] => Ok((*major, *minor, *patch)),
+            _ => Err(format!("schema {version} is not major.minor.patch")),
+        }
+    };
+    let (named, chassis) = (parse(named)?, parse(chassis)?);
+    Ok(named.0 == chassis.0 && named <= chassis)
+}
+
+#[test]
+fn fr003_070_a_schema_is_readable_within_its_major_and_no_newer() -> Outcome {
+    assert!(readable_schema("1.0.0", "1.0.0")?);
+    assert!(readable_schema("1.0.0", "1.1.0")?);
+    assert!(!readable_schema("1.0.0", "2.0.0")?);
+    assert!(!readable_schema("1.2.0", "1.1.0")?);
+    assert!(readable_schema("1.0", "1.1.0").is_err());
+    Ok(())
+}
+
 #[test]
 fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome {
     let manifest = Manifest::parse(Aicortex::manifest()).map_err(|err| err.to_string())?;
@@ -385,10 +417,14 @@ fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome
     let hash = manifest.hash().map_err(|err| err.to_string())?;
     assert_eq!(hash, again.hash().map_err(|err| err.to_string())?);
 
-    assert_eq!(
-        manifest.schema_version.as_deref(),
-        Some(MANIFEST_SCHEMA_VERSION),
-        "B-4: the ceiling names the schema the pinned chassis speaks"
+    let named = manifest
+        .schema_version
+        .as_deref()
+        .ok_or("B-4: the ceiling names no schema")?;
+    assert!(
+        readable_schema(named, MANIFEST_SCHEMA_VERSION)?,
+        "B-4: the ceiling names schema {named}, which the pinned chassis's \
+         {MANIFEST_SCHEMA_VERSION} does not read (010 D-7, 070 B-4)"
     );
     assert_eq!(manifest.app.name.as_str(), "aicortex");
     assert!(
