@@ -390,6 +390,34 @@ async fn fr005_acknowledgements_never_echo_content_and_limits_precede_parsing() 
     test.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d2_the_binding_guard_refuses_a_write_through_a_revoked_binding() {
+    let test = Test::boot().await;
+    test.link().await;
+    let store = test.cell.store.handle();
+    let binding = WebhookRepo::list(&store, &scope()).await.unwrap().remove(0);
+    let attempts = [("U2".to_owned(), 1)];
+    WebhookRepo::attach_attempts(&store, &binding, &attempts)
+        .await
+        .expect("a live binding passes the guard");
+    WebhookRepo::delete(&store, &scope(), &binding.id)
+        .await
+        .unwrap();
+    assert!(
+        WebhookRepo::attach_attempts(&store, &binding, &attempts)
+            .await
+            .is_err(),
+        "a write staged behind a revoked binding's guard must abort its transaction"
+    );
+    assert!(
+        WebhookRepo::attempts(&store, &scope())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    test.close().await;
+}
+
 /// Seed an owner assertion with a title so an outside title cannot replace it (032 D-6).
 async fn asserted(test: &Test, text: &str) -> Memory {
     let (status, result) = test
