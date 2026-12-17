@@ -88,12 +88,23 @@ impl Cell for Aicortex {
             &staging,
             state.kernel().manifest(),
         );
+        let env = rahi_cli::process_env();
+        let webhooks = aicortex_ingest::webhook::Webhooks::new(rahi_kernel::Secrets::new(
+            std::sync::Arc::new(move |name: &str| {
+                (name == aicortex_ingest::webhook::SLACK_SECRET)
+                    .then(|| env.get("AICORTEX_SLACK_SIGNING_SECRET").cloned())
+                    .flatten()
+            }),
+        ));
+        let (slack, browser) = webhooks.signed_routes();
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
             .with_routes(aicortex_curate::routes::routes())
             .with_routes(aicortex_ingest::routes::routes(runner))
-            .with_routes(aicortex_ingest::upload::routes(staging));
+            .with_routes(aicortex_ingest::upload::routes(staging))
+            .with_routes(webhooks.routes())
+            .with_signed_webhooks(slack, browser);
         aicortex_api::router_with(api.clone()).merge(aicortex_mcp::router(api))
     }
 

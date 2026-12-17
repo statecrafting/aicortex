@@ -349,6 +349,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
                 | aicortex_store::migrations::GRAPH_VERSION
                 | aicortex_store::migrations::RECALL_TRACE_VERSION
                 | aicortex_store::gate_override_table::VERSION
+                | aicortex_store::webhook_tables::VERSION
         );
         assert_eq!(
             migration.additive, expected,

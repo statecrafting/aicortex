@@ -33,6 +33,10 @@
       {
         "kind": "file",
         "path": "crates/aicortex-ingest/tests/webhook.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/webhook_tables.rs"
       }
     ],
     "extends": [
@@ -46,10 +50,98 @@
       },
       {
         "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "020-http-api-and-scopes",
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/tests/config.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/manifest.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
         }
       }
     ],
@@ -57,7 +149,7 @@
       "wave": 3
     },
     "id": "032-capture-sources-and-webhooks",
-    "implementation": "pending",
+    "implementation": "complete",
     "kind": "feature",
     "references": [
       {
@@ -70,14 +162,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "032-live-capture": "d0831ca4f2718a4c59b4850ecbcaa6b9a93cc88237d44f6f2e04ea2a89a7ef02",
+      "032-live-capture": "20ff55128b4e8e08c7577391187d49f11d2b711658dc041bf2180161f58b922a",
       "1-purpose": "f4cbf5952adf16ed60054fa6ce70a0edc1780f598cb697d47a679686a9be66b6",
       "2-territory": "ee8ef16208e4c51546c17443decc69638bf433873db7e5907b3b51748122d176",
       "3-behavior": "2091bf86c4f6265593c968102b2f9ce737076c56bc74b861696249624cb32d62",
       "4-functional-requirements": "6e2b9445c68f9db63d42e3ed1d5af0c7b9f4bb96fe8f90ada0cf6c7d1a66c60a",
       "5-acceptance-criteria": "0d7e6efecf85dab43d3d3332687b13d614715a60e28add782386acda4143aa57",
       "6-out-of-scope": "e9e4110ffff477e939fff0436c04e682fb2d862890172a0b6c43fb837688356b",
-      "7-resolved-decisions": "cbf5a3ee357cda58806fc0bfa2ebf0ed135f2fd7dd859e2a4b775640fd86510c",
+      "7-resolved-decisions": "91561c14a7fe9508db28e07d16c8d4b1ecd10a971e76d79ce5fbfedf98a57ea6",
+      "status": "def6cae4a3eab8cb0318e553e4abf4bbb40ec3f810ede7fb4da9b5f0b474de01",
       "verification": "4d3670df5f514fd08d50c9607f7d8b14512c2173ba50495576c6b0abd8579d31"
     },
     "sectionHeadings": [
@@ -89,6 +182,7 @@
       "5. Acceptance criteria",
       "6. Out of scope",
       "7. Resolved decisions",
+      "Status",
       "Verification"
     ],
     "specPath": "specs/032-capture-sources-and-webhooks/spec.md",
@@ -96,6 +190,6 @@
     "summary": "Capture that happens while you work: a message forwarded from a chat system, a page clipped from the browser. Both arrive as webhooks, which means both are unauthenticated in the OAuth sense and must be treated accordingly. Signatures are verified per platform, the external identity is bound to a local subject by an explicit linking step, and content from a channel other people can write to is quarantined by default rather than trusted because it arrived over a verified transport.\n",
     "title": "Live capture: signed webhooks from chat systems and the browser, quarantined by default"
   },
-  "shardHash": "560b471e2d4af20a0641742bc8efdcb5b0fa32bf889b72a470846bc49469d74f",
+  "shardHash": "e907bec7614ae493ea8c58e0fbdc8ff3e1376c88699246cc6fbaf7f52f4c2799",
   "specVersion": "1.11.0"
 }

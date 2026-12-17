@@ -177,3 +177,7 @@ pub(crate) fn hex_digest(material: &[u8]) -> String {
 /// Operator override storage (068 B-4).
 pub mod gate_override_table;
 pub use gate_override_table::GateOverrideRepo;
+
+/// Scope-owned webhook credentials (032 D-2).
+pub mod webhook_tables;
+pub use webhook_tables::WebhookRepo;

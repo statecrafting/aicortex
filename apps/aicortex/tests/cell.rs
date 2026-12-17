@@ -434,9 +434,33 @@ fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome
     assert!(manifest.resources.tables.is_empty());
     assert!(manifest.resources.kv.is_empty());
     assert!(manifest.resources.counters.is_empty());
-    assert!(manifest.resources.secrets.is_empty());
-    assert!(manifest.capabilities.is_empty());
-    assert!(manifest.services.is_empty());
+    assert_eq!(
+        manifest
+            .resources
+            .secrets
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>(),
+        vec!["slack-signing-secret"]
+    );
+    assert_eq!(manifest.capabilities.len(), 1);
+    for capability in &manifest.capabilities {
+        assert_eq!(capability.id.as_str(), "slack-signing-secret");
+        assert_eq!(capability.kind, rahi_kernel::CapabilityKind::SecretRead);
+        assert_eq!(capability.resource.as_str(), "slack-signing-secret");
+    }
+    assert_eq!(manifest.services.len(), 1);
+    for (name, service) in &manifest.services {
+        assert_eq!(name.as_str(), "webhooks");
+        assert_eq!(
+            service
+                .capabilities
+                .iter()
+                .map(|c| c.as_str())
+                .collect::<Vec<_>>(),
+            vec!["slack-signing-secret"]
+        );
+    }
     // FR-003 asserted an empty list while no crate owned schema. Spec 012
     // made `aicortex-store` the first that does, so what B-1 requires of this
     // seam is now observable: the list is exactly the one that crate

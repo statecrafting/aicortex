@@ -897,6 +897,7 @@ impl Eraser {
         crate::graph_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::recall_trace_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::ingest_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",

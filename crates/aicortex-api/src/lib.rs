@@ -45,7 +45,7 @@ pub use error::{ApiError, ApiResult, Problem};
 pub use events::{ApiEvent, Events};
 pub use router::{
     API_PREFIX, Api, ApiRoute, Caller, DEMOTE_PREFIX, Limits, PROMOTE_PREFIX, REVIEW_PREFIX,
-    bearer_routes, router, router_with,
+    bearer_routes, router, router_with, signed_webhooks_router,
 };
 pub use scopes::ApiScope;
 pub use search::{QueryEmbedder, Search};

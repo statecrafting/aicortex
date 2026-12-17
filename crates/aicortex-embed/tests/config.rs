@@ -284,7 +284,14 @@ fn socket_count() -> usize {
 async fn the_local_provider_opens_no_socket_and_the_manifest_declares_no_egress() {
     let manifest = app_manifest();
     assert!(manifest.resources.egress.is_empty());
-    assert!(manifest.capabilities.is_empty());
+    // 032 declares a secret read for the Slack signing secret; no
+    // capability of any kind reaches the network.
+    assert!(
+        manifest
+            .capabilities
+            .iter()
+            .all(|capability| capability.kind != rahi_kernel::CapabilityKind::HttpEgress)
+    );
 
     // The probe can see a socket when one exists.
     let before = socket_count();
