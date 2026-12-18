@@ -156,7 +156,12 @@ as a design position.
   insert and answers with the winner's id. Each event is acknowledged with
   its memory id and one of `admitted`, `merged`, `quarantined`, `refused`
   or `duplicate`, never with any of its text. An actor the producer names
-  is the actor it asserts, never a promotion authority.
+  is the actor it asserts, never a promotion authority. The contract is
+  claimed as the `src/schema/` directory and the producer guide by its
+  top section: a whole-file claim on a JSON or Markdown file is in no
+  content hash (`L-008`), and a directory under `clients/` must be a client
+  with a matrix row (022). The directory holds only this contract; a
+  second schema there would need its own claim.
 
 ## Status
 

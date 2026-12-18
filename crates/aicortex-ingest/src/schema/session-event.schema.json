@@ -144,7 +144,7 @@
             "type": "string",
             "minLength": 1,
             "format": "uri",
-            "pattern": "^https?://[^\\s/?#@]+(?:[/?#][^\\s]*)?$",
+            "pattern": "^https?://[^\\s\\u0000-\\u001f\\u007f-\\u009f/?#@]+(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f]*)?$",
             "maxLength": 2048,
             "x-maxUtf8Bytes": 2048,
             "description": "Absolute HTTP(S) URI accepted by the HTTP URI parser, with no credentials or whitespace; never fetched."

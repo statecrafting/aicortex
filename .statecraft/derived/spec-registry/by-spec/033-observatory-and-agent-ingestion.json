@@ -79,14 +79,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "033-machine-intake": "90b59cdd890c6f3f7b71b98f91c606d9f1ef21bbc71afb5dcd09af974fb42990",
+      "033-machine-intake": "24805f38d031ebdd3ca40f9d6292123c2d5d47fa1a9bee182ac5524fc34977df",
       "1-purpose": "e362ded7d0c39f1b14c2c2835cc59f3393e9bc1f21b09c2a18126c393cd0e150",
       "2-territory": "285bd9c2deccb0e896a6461b79ef268dda7417c5ae6205ef2b5a0c85d5fe4dd4",
       "3-behavior": "01a225e5bc88ed0163d2a793191fe2cc9d98e6db564159681d37893966be7531",
       "4-functional-requirements": "caed37e8533b14593840985b032fca02d3159ccbf0f11f88d9541721d8abdbaa",
       "5-acceptance-criteria": "3a1d91537713d16f60cfb8e0c46ceeeab5d327d4252f068451543d44020282aa",
       "6-out-of-scope": "5e7e8e29e0c7b700fad090a87cc320a48c7c4942c317965321c603273242fe1b",
-      "7-resolved-decisions": "fffc129b1558cedbb09cc42ff7eef634b5cfe626b5950b5bad082d3be9af62a1",
+      "7-resolved-decisions": "0f181628c1990f518a04e5df4cbb870553499ebab1e7c1b7df8c4265319a7ce4",
       "status": "377ff5993a9f46191be0856aaed23f3d10587b63c6abd3b87497389edf7410d6",
       "verification": "ec984961f88ab859151a5680799b02ea5e4d1f232d58c7e1cc1fed706a5f1642"
     },
@@ -107,6 +107,6 @@
     "summary": "The most valuable memories in a software team are the decisions made inside driven sessions and then forgotten when the session ends. This spec accepts them: a generic session-event ingestion contract that any orchestrator or agent runtime can post to, with claude-observatory as its first producer, and a decision feed that turns sealed session decisions into memories. It is deliberately not Claude-specific, and it is deliberately a push into a documented schema rather than a reader of any particular tool's private files.\n",
     "title": "Machine intake: session decisions from the orchestrator and memories written by agents"
   },
-  "shardHash": "2d7fa6083d70c56ed5aa1230a8ccc8ff6fa72af52ba92e406345b8f844e451dc",
+  "shardHash": "e7c9c1d30192ea32232c4a5e2382106a50778ddf6ba9688fbd12598f37709116",
   "specVersion": "1.11.0"
 }
