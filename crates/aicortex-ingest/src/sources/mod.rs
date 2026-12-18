@@ -19,7 +19,9 @@ use crate::adapter::{AdapterContext, AdapterError, AdapterResult, Page, RawItem}
 use crate::cursor::Cursor;
 use crate::upload::{Staging, UploadId};
 
+pub mod agent_session;
 pub mod chat_export;
+pub mod decision_feed;
 pub mod extract;
 pub mod readlater;
 pub mod vault;

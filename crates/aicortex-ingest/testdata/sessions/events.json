@@ -1,0 +1,98 @@
+[
+  {
+    "event": {
+      "producer": {
+        "id": "claude-observatory",
+        "version": "1.0"
+      },
+      "event_id": "event-0",
+      "session_id": "session-033",
+      "project": "project-a",
+      "spec": "033-observatory-and-agent-ingestion",
+      "kind": "decision",
+      "actor": {
+        "kind": "human",
+        "id": "speaker-1"
+      },
+      "timestamp": 1797500000,
+      "body": "decision: the session selected transactional storage for intake.",
+      "links": [
+        "https://example.org/specs/033"
+      ]
+    },
+    "memory_kind": "decision",
+    "actor_kind": "human"
+  },
+  {
+    "event": {
+      "producer": {
+        "id": "claude-observatory",
+        "version": "1.0"
+      },
+      "event_id": "event-1",
+      "session_id": "session-033",
+      "project": "project-a",
+      "spec": "033-observatory-and-agent-ingestion",
+      "kind": "correction",
+      "actor": {
+        "kind": "agent",
+        "id": "speaker-1"
+      },
+      "timestamp": 1797500000,
+      "body": "correction: the session selected transactional storage for intake.",
+      "links": [
+        "https://example.org/specs/033"
+      ]
+    },
+    "memory_kind": "correction",
+    "actor_kind": "agent"
+  },
+  {
+    "event": {
+      "producer": {
+        "id": "claude-observatory",
+        "version": "1.0"
+      },
+      "event_id": "event-2",
+      "session_id": "session-033",
+      "project": "project-a",
+      "spec": "033-observatory-and-agent-ingestion",
+      "kind": "outcome",
+      "actor": {
+        "kind": "agent",
+        "id": "speaker-1"
+      },
+      "timestamp": 1797500000,
+      "body": "outcome: the session selected transactional storage for intake.",
+      "links": [
+        "https://example.org/specs/033"
+      ]
+    },
+    "memory_kind": "observation",
+    "actor_kind": "agent"
+  },
+  {
+    "event": {
+      "producer": {
+        "id": "claude-observatory",
+        "version": "1.0"
+      },
+      "event_id": "event-3",
+      "session_id": "session-033",
+      "project": "project-a",
+      "spec": "033-observatory-and-agent-ingestion",
+      "kind": "blocker",
+      "actor": {
+        "kind": "human",
+        "id": "speaker-1"
+      },
+      "timestamp": 1797500000,
+      "body": "blocker: the session selected transactional storage for intake.",
+      "links": [
+        "https://example.org/specs/033"
+      ]
+    },
+    "memory_kind": "task",
+    "actor_kind": "human"
+  }
+]
