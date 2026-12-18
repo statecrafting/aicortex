@@ -162,6 +162,8 @@ as a design position.
   content hash (`L-008`), and a directory under `clients/` must be a client
   with a matrix row (022). The directory holds only this contract; a
   second schema there would need its own claim.
+  Text lengths count characters, as the schema's `maxLength` does; the
+  identifier types' own byte ceilings are marked `x-maxUtf8Bytes`.
 
 ## Status
 

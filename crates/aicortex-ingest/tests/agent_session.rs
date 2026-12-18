@@ -397,6 +397,10 @@ fn fr001_bounds_unknown_fields_and_invalid_values_are_rejected() {
     assert!(
         agent_session::parse(&serde_json::to_vec(&vec![event(); MAX_EVENTS + 1]).unwrap()).is_err()
     );
+    // Lengths count characters, as the schema's maxLength does (033 D-4).
+    let mut wide = event();
+    wide["body"] = json!("\u{00e9}".repeat(65_536));
+    assert!(agent_session::parse(&serde_json::to_vec(&wide).unwrap()).is_ok());
     for (field, value) in [
         ("timestamp", json!(-1)),
         ("timestamp", json!(253_402_300_800_u64)),

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aicortex:session-event:v1",
   "title": "Session event v1",
-  "description": "033 B-1. One event, or an HTTP request array of 1 to 100 events. The entire encoded request is at most 262144 bytes. x-maxUtf8Bytes denotes the additional UTF-8 byte ceiling enforced on ingest. Keys are unpadded and contain no Unicode control characters.",
+  "description": "033 B-1. One event, or an HTTP request array of 1 to 100 events. The entire encoded request is at most 262144 bytes. Lengths count characters, except where x-maxUtf8Bytes names a UTF-8 byte ceiling that the identifier types also enforce. Keys are unpadded and contain no Unicode control characters.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -21,7 +21,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "x-maxUtf8Bytes": 512,
           "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
         }
       },
@@ -34,14 +33,12 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "x-maxUtf8Bytes": 512,
       "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
     },
     "session_id": {
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "x-maxUtf8Bytes": 512,
       "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
     },
     "project": {
@@ -57,7 +54,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "x-maxUtf8Bytes": 512,
           "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
         },
         {
@@ -71,7 +67,6 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "x-maxUtf8Bytes": 512,
           "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
         },
         {
@@ -110,7 +105,6 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 512,
-              "x-maxUtf8Bytes": 512,
               "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
             },
             {
@@ -146,7 +140,6 @@
             "format": "uri",
             "pattern": "^https?://[^\\s\\u0000-\\u001f\\u007f-\\u009f/?#@]+(?:[/?#][^\\s\\u0000-\\u001f\\u007f-\\u009f]*)?$",
             "maxLength": 2048,
-            "x-maxUtf8Bytes": 2048,
             "description": "Absolute HTTP(S) URI accepted by the HTTP URI parser, with no credentials or whitespace; never fetched."
           }
         },
@@ -185,7 +178,6 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 512,
-                  "x-maxUtf8Bytes": 512,
                   "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
                 },
                 {

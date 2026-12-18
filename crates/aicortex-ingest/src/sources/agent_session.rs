@@ -116,9 +116,11 @@ fn invalid() -> ApiError {
     ApiError::invalid("the session event does not satisfy the published contract")
 }
 
+/// Lengths count characters, as JSON Schema's `maxLength` does (033 D-4);
+/// the request's byte ceiling bounds the whole body.
 fn key(text: &str) -> bool {
     !text.is_empty()
-        && text.len() <= 512
+        && text.chars().count() <= 512
         && text.trim() == text
         && !text.chars().any(char::is_control)
 }
@@ -139,7 +141,7 @@ impl SessionEvent {
                 .any(|text| !key(text))
             || self.timestamp > 253_402_300_799
             || self.body.is_empty()
-            || self.body.len() > 65_536
+            || self.body.chars().count() > 65_536
             || (self.corrects.is_some() && self.kind != EventKind::Correction)
         {
             return Err(invalid());
@@ -210,7 +212,7 @@ impl SessionEvent {
 }
 
 fn valid_link(link: &str) -> bool {
-    if link.len() > 2048 || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if link.chars().count() > 2048 || link.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
     link.parse::<Uri>().ok().is_some_and(|uri| {
