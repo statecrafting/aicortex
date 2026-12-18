@@ -112,7 +112,7 @@
           {
             "file": "clients/session-events.md",
             "span": {
-              "endLine": 118,
+              "endLine": 119,
               "startLine": 1
             }
           }
@@ -182,5 +182,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "4b3ed0750ca4f1b0ebb959bc1f020c345113e353ae9af022c2175d4f653fc039"
+  "shardHash": "88c55cf25d033c804c9b827daa30988e62e652c6cfa49d2fdcdef6689c2bb7f1"
 }

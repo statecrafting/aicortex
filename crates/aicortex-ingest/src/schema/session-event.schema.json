@@ -126,8 +126,7 @@
     "body": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 65536,
-      "x-maxUtf8Bytes": 65536
+      "maxLength": 65536
     },
     "links": {
       "anyOf": [

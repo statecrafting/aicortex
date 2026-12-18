@@ -50,15 +50,16 @@ Optional fields may be omitted or null: `spec`, `task`, `links`, `corrects`, `sc
 A request is one event object or an array of 1 to 100 events (`MAX_EVENTS`).
 The entire encoded request must fit 256 KiB (`MAX_REQUEST_BYTES`), enforced before
 JSON parsing, including streamed requests. Bodies are nonempty, at most 65,536
-UTF-8 bytes. Producer IDs, actor IDs and project keys fit 128 UTF-8 bytes;
-producer IDs use lowercase ASCII letters, digits, underscores, dots, colons or
-hyphens. Other identifiers and model names fit 512 UTF-8 bytes. Identifiers must
-be nonempty, trimmed and free of control characters. Timestamps are integer Unix
-seconds from 0 through 253402300799. `links` holds at most 16 HTTP(S) URIs, each
-at most 2,048 UTF-8 bytes, with a host, no credentials and no whitespace or control
-characters. Links are provenance only and are never fetched. Schema
-`x-maxUtf8Bytes` annotations express byte limits enforced by the parser in
-addition to JSON Schema character limits.
+characters. Producer IDs, actor IDs and project keys fit 128 UTF-8 bytes,
+the ceiling of the identifier types; producer IDs use lowercase ASCII
+letters, digits, underscores, dots, colons or hyphens. Other identifiers and
+model names fit 512 characters. Identifiers must be nonempty, trimmed and free
+of control characters. Timestamps are integer Unix seconds from 0 through
+253402300799. `links` holds at most 16 HTTP(S) URIs, each at most 2,048
+characters, with a host, no credentials and no whitespace or control
+characters. Links are provenance only and are never fetched. Lengths count
+characters, as JSON Schema's `maxLength` does, except the 128-byte identifier
+ceilings, which the schema marks `x-maxUtf8Bytes`.
 
 ## Destination and provenance (033 B-3 to B-5)
 
