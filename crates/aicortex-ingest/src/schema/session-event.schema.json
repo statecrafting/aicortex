@@ -143,7 +143,7 @@
           "items": {
             "type": "string",
             "format": "uri",
-            "pattern": "^https?://[^\\s/@]+[^\\s]*$",
+            "pattern": "^https?://[^\\s/?#@]+(?:[/?#][^\\s]*)?$",
             "maxLength": 2048,
             "x-maxUtf8Bytes": 2048,
             "description": "Absolute HTTP(S) URI accepted by the HTTP URI parser, with no credentials or whitespace; never fetched."
