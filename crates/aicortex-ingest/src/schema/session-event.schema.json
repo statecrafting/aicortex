@@ -142,6 +142,7 @@
           "maxItems": 16,
           "items": {
             "type": "string",
+            "minLength": 1,
             "format": "uri",
             "pattern": "^https?://[^\\s/?#@]+(?:[/?#][^\\s]*)?$",
             "maxLength": 2048,
@@ -181,7 +182,11 @@
             "owner": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "x-maxUtf8Bytes": 512,
+                  "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
                 },
                 {
                   "type": "null"

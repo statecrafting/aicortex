@@ -130,7 +130,8 @@ impl SessionEvent {
     /// A content-free problem when the event violates the contract.
     pub fn validate(&self) -> ApiResult<()> {
         let required = [&self.producer.version, &self.event_id, &self.session_id];
-        let optional = [&self.spec, &self.task, &self.actor.model];
+        let owner = self.scope.as_ref().and_then(|scope| scope.owner.clone());
+        let optional = [&self.spec, &self.task, &self.actor.model, &owner];
         if required.iter().any(|text| !key(text))
             || optional
                 .iter()

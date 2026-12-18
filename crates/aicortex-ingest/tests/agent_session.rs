@@ -405,6 +405,11 @@ fn fr001_bounds_unknown_fields_and_invalid_values_are_rejected() {
         ("body", json!("x".repeat(65_537))),
         ("links", json!(["javascript:alert(1)"])),
         ("links", json!(["https://user:pass@example.org/"])),
+        ("links", json!([""])),
+        (
+            "scope",
+            json!({"kind":"shared","share":"team","owner":"x".repeat(513)}),
+        ),
         ("links", json!(vec!["https://example.org/"; 17])),
         ("event_id", json!(" padded ")),
         ("corrects", json!(MemoryId::now_v7())),
