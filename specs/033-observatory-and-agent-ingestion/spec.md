@@ -17,7 +17,7 @@ establishes:
   - "crates/aicortex-ingest/src/schema/"
   - "crates/aicortex-ingest/tests/agent_session.rs"
   - "crates/aicortex-ingest/testdata/sessions/"
-  - "clients/session-events/"
+  - { kind: section, file: "clients/session-events.md", anchor: "session-events" }
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/mod.rs", nature: additive }
@@ -164,7 +164,7 @@ as a design position.
   (B-1), the push route under `memory.write` (B-2), the trust and kind
   mapping (B-3, B-4), the project default and reachable shared scopes
   (B-5), replay as a no-op (B-6), the gate on every event (B-7), and the
-  producer guide in `clients/session-events/README.md` (B-8). Holding in
+  producer guide in `clients/session-events.md` (B-8). Holding in
   `cargo test -p aicortex-ingest --locked --test agent_session` (FR-001 to
   FR-005). AC-2 needs a real producer posting one real session: the
   claude-observatory named in B-8 does not exist yet, so `implementation`

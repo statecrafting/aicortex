@@ -1,4 +1,4 @@
-# Session events (033 B-1 to B-8)
+# Session events
 
 Producers push durable decisions, corrections, outcomes and blockers to
 `POST /api/v1/ingest/sessions`. claude-observatory is the first intended producer;
