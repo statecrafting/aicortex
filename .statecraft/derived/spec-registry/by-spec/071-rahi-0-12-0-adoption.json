@@ -1,0 +1,118 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-19",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "070-rahi-0-11-0-adoption"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "071-rahi-0-12-0-adoption",
+    "implementation": "pending",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "All rahi crates in the resolved tree resolve to one exact version, 0.12.0, the version the workspace pins, and action-gate-core resolves once, at the version the workspace pins."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every chassis-only waiver in deny.toml is re-checked against the 0.12.0 tree: removed when it no longer matches, and kept with its reason updated to name 0.12.0 when it still does."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "The manifest's schema_version stays one the pinned chassis reads: the same major as rahi_types::MANIFEST_SCHEMA_VERSION and no newer (070 B-4)."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/070-rahi-0-11-0-adoption/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/021-mcp-server/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/020-http-api-and-scopes/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "071-rahi-0-12-0-adoption": "7210c62790445186d584983cc69896389b5a275c723e27f56093407cea2724d3",
+      "1-purpose": "34add8385d720fc335514cffbfa0a54c7d1f3a098960204d2b08a5eea146c111",
+      "2-territory": "74ad68a0b78f8bb1012b80ef4e839db42d5f5ca6ed30b671622762b2f253327f",
+      "3-behavior": "d288816b140650d6d54a1c5645d0d5b6336e64dcf40b23bcb78fb1ea62d98b6c",
+      "4-functional-requirements": "77c43f7d46b9317842596bbf731839ad35297698b2d8d0dc2252455e94a0a1da",
+      "5-acceptance-criteria": "4f95eadd20ca7442b53034fc417f9ecad1ef4a5a3b25653d83b4f7da485ee08f",
+      "6-out-of-scope": "6c0309f15bfc6566d03c4a818d2bec21a7f8a390d9493dd1f07f113fe9d107b4",
+      "7-resolved-decisions": "fac2852a486ed510776065f97053a25ad11bdb773fdabe403afe57b0bb0c3c82",
+      "8-open-questions": "22b448a8479a186de509ea6857591aaec423ffc13d746e0aea410e520d91cb7c",
+      "verification": "b2dcf21897295916fffd238d29a263898b280845dd62effe607e242e530a6d40"
+    },
+    "sectionHeadings": [
+      "071: rahi 0.12.0 adoption",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/071-rahi-0-12-0-adoption/spec.md",
+    "status": "draft",
+    "summary": "The nine rahi crates are pinned at `=0.11.0` (spec 070). rahi 0.12.0 is the first release in which a client that registered itself and named no signing algorithm receives an RS256 token, the one algorithm the chassis's resource server verifies (rahi 052 B-3, D-18). That is the last chassis gap in front of spec 021's AC-2, a real MCP client completing the bootstrap against a running instance. The release also makes a bearer principal's `issued_at` the token's `iat` (rahi 025 D-13), adds the operator verb `idp registration-token` (rahi 060), and makes `preflight` fail a Rauthy older than 0.38.4 while registration is advertised (rahi 052 D-19). This spec moves all nine pins in one change, keeps the manifest at schema 1.0.0, and re-runs the supply-chain revisit spec 010 requires at a chassis bump. It is drafted before the tag exists so it can be approved the hour the tag is cut; section 8 lists what must be checked against the tag.\n",
+    "title": "Move every chassis pin to rahi 0.12.0 together, so a self-registered client's token is admitted"
+  },
+  "shardHash": "67efaf6db2be86934f358ef91903c6d069338d799c6fb3956fbf9570399876b6",
+  "specVersion": "1.11.0"
+}
