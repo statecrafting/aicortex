@@ -24,6 +24,7 @@ establishes:
   - "crates/aicortex-curate/tests/routes.rs"
   - "apps/aicortex/src/promotion_expiry_service.rs"
   - "apps/aicortex/tests/promotion_expiry.rs"
+  - "apps/aicortex/tests/review_ledger.rs"
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
@@ -274,6 +275,18 @@ concern; the routes and the queue count are the surface for now.
   Rejected: a sweep per scope on each request, which ties expiry to traffic.
 
 ## Status
+
+- **2026-12-19.** `implementation: in-progress`. AC-2 runs against a served
+  cell: `apps/aicortex/tests/review_ledger.rs` boots the real `aicortex serve`
+  against a live rauthy (020 D-14), and a person token from a real PKCE login
+  promotes and demotes a captured memory and rejects a browser clip the gate
+  quarantined (an asserted origin, 032), all over HTTP. Then the real
+  `aicortex ledger verify` binary exits 0 and the reopened chain holds exactly
+  one record for each returned decision id. It runs in the `live` workflow
+  with `AICORTEX_REQUIRE_RAUTHY=1`. This settles the 2026-11-26 entry's
+  remaining two items, the binary and the real rauthy token. `GateOverride`
+  has its producer in 068. The gate and graph open items by reconciliation
+  (D-4). What still holds this spec in progress is its dependency 022.
 
 - **2026-12-12.** `implementation: in-progress`. The expiry sweep of D-8 is
   wired into the cell (D-12) and asserted across two scopes in
