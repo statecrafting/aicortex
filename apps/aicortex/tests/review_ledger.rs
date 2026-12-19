@@ -143,10 +143,7 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
         .expect("serve starts");
     let mut serving = Some(Serving(child));
     let cell = format!("http://127.0.0.1:{app}");
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .expect("the HTTP client builds");
+    let http = reqwest::Client::default();
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         if let Ok(answer) = http.get(format!("{cell}/readyz")).send().await
@@ -262,15 +259,22 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
             .expect("an erasure decision id")
             .to_owned(),
     ));
-    send(
+    // A rejected memory is erased: what remains is a tombstone with no content.
+    let erased = send(
         &http,
         Method::GET,
         format!("{cell}/api/v1/memories/{quarantined}"),
         &token,
         None,
-        StatusCode::NOT_FOUND,
+        StatusCode::OK,
     )
     .await;
+    assert_eq!(erased["items"][0]["status"], "erased");
+    let envelope = erased["memories"][0].as_str().expect("a framed tombstone");
+    assert!(
+        !envelope.contains("backup retention"),
+        "the rejected memory's content survived its erasure"
+    );
 
     let mut verified = run(&["ledger", "verify"], &env);
     if !verified.status.success() {
