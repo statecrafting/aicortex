@@ -1,51 +1,66 @@
 {
-  "diagnostics": {
-    "errors": [],
-    "warnings": [
-      {
-        "code": "W-001",
-        "message": "spec '033-observatory-and-agent-ingestion' file unit 'crates/aicortex-ingest/src/sources/agent_session.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/agent_session.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '033-observatory-and-agent-ingestion' file unit 'crates/aicortex-ingest/src/sources/decision_feed.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/sources/decision_feed.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '033-observatory-and-agent-ingestion' file unit 'crates/aicortex-ingest/src/schema/session-event.schema.json' does not exist",
-        "path": "crates/aicortex-ingest/src/schema/session-event.schema.json"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '033-observatory-and-agent-ingestion' file unit 'crates/aicortex-ingest/tests/agent_session.rs' does not exist",
-        "path": "crates/aicortex-ingest/tests/agent_session.rs"
-      }
-    ]
-  },
   "mapping": {
     "dependsOn": [
       "032-capture-sources-and-webhooks"
     ],
     "implementingPaths": [
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "clients/session-events.md",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/registry.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/schema/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/agent_session.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/decision_feed.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/testdata/sessions/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/agent_session.rs",
         "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/schema/"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
           "kind": "file",
-          "path": "crates/aicortex-ingest/src/schema/session-event.schema.json"
+          "path": "crates/aicortex-ingest/src/schema/"
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/agent_session.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -54,7 +69,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/decision_feed.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -63,12 +82,60 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/testdata/sessions/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/testdata/sessions/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/agent_session.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/agent_session.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "clients/session-events.md",
+            "span": {
+              "endLine": 119,
+              "startLine": 1
+            }
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "anchor": "session-events",
+          "file": "clients/session-events.md",
+          "kind": "section"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
         }
       },
       {
@@ -82,6 +149,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/src/registry.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/mod.rs"
         }
       },
       {
@@ -102,5 +182,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "a4d06ad6cc634b7acfd15a8ca2d33e2bb0133e1a0955ea86da7cb7f754d95f86"
+  "shardHash": "88c55cf25d033c804c9b827daa30988e62e652c6cfa49d2fdcdef6689c2bb7f1"
 }

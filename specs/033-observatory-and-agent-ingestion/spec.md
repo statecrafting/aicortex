@@ -6,7 +6,7 @@ kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: medium
 wave: 3
 depends_on:
@@ -14,10 +14,14 @@ depends_on:
 establishes:
   - "crates/aicortex-ingest/src/sources/agent_session.rs"
   - "crates/aicortex-ingest/src/sources/decision_feed.rs"
-  - "crates/aicortex-ingest/src/schema/session-event.schema.json"
+  - "crates/aicortex-ingest/src/schema/"
   - "crates/aicortex-ingest/tests/agent_session.rs"
+  - "crates/aicortex-ingest/testdata/sessions/"
+  - { kind: section, file: "clients/session-events.md", anchor: "session-events" }
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
+  - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/mod.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
 summary: >
@@ -65,9 +69,10 @@ Two adapter modules and one JSON schema inside `aicortex-ingest`.
   `Assertion` by an `Agent` actor. Nothing from this path is ever
   `Evidence` about the world; it is evidence about what a session decided,
   which is recorded as such in the memory kind (`Decision`).
-- **B-4 (mapping).** A session decision maps to a `Decision` memory whose
-  provenance names the producer, the session, and the spec, and whose
-  entities include the project and the spec. Corrections map to
+- **B-4 (mapping, amended 2026-12-17, D-3).** A session decision maps to a
+  `Decision` memory whose provenance names the producer, the session, the
+  project, and the spec or task. Its entities are what extraction (017)
+  finds in its text, as for every memory. Corrections map to
   `Correction` memories that supersede what they correct (014 B-4) when the
   prior memory is identified.
 - **B-5 (cross-project recall).** Session memories are scoped to a project
@@ -127,6 +132,50 @@ as a design position.
   until Statecraft spec 005 is complete; until then no Statecraft-specific
   schema enters `session-event.schema.json`, and claude-observatory stays
   the first producer (B-8).
+
+- **D-3 (2026-12-17, owner ruling on B-4).** B-4 asked that a session
+  memory's entities include its project and spec. Entities attach to a
+  memory only as mentions 017's extractor finds in the body text, with a
+  byte span, and a session event's project and spec are usually not in its
+  body. The owner chose to amend B-4 rather than extend 017's graph with
+  span-free asserted entities: the project and the spec or task ride in the
+  memory's provenance (the source's locator), and entities come from
+  extraction as for any memory.
+
+- **D-4 (2026-12-17, build: shapes the spec left open).** The route takes
+  one event or an array of at most 100, at most 256 KiB, bounded while the
+  body is read; every event and its scope is validated before any write,
+  so a malformed batch writes nothing. `outcome` maps to an `Observation`
+  and `blocker` to a `Task`, so no memory kind is added. A `corrects` is
+  accepted only on a `correction`, and supersedes only a memory in the same
+  scope that is not erased, and only when the gate admits the correction:
+  a quarantined correction must not remove an active claim from recall.
+  The idempotency key is the producer id and event id, recorded in the
+  ingest item map (030) under the reserved source `session-events` in the
+  same transaction as the memory, so a concurrent replay loses the unique
+  insert and answers with the winner's id. Each event is acknowledged with
+  its memory id and one of `admitted`, `merged`, `quarantined`, `refused`
+  or `duplicate`, never with any of its text. An actor the producer names
+  is the actor it asserts, never a promotion authority. The contract is
+  claimed as the `src/schema/` directory and the producer guide by its
+  top section: a whole-file claim on a JSON or Markdown file is in no
+  content hash (`L-008`), and a directory under `clients/` must be a client
+  with a matrix row (022). The directory holds only this contract; a
+  second schema there would need its own claim.
+  Text lengths count characters, as the schema's `maxLength` does; the
+  identifier types' own byte ceilings are marked `x-maxUtf8Bytes`.
+
+## Status
+
+- **2026-12-17, AC-1.** Built: the contract and its published schema
+  (B-1), the push route under `memory.write` (B-2), the trust and kind
+  mapping (B-3, B-4), the project default and reachable shared scopes
+  (B-5), replay as a no-op (B-6), the gate on every event (B-7), and the
+  producer guide in `clients/session-events.md` (B-8). Holding in
+  `cargo test -p aicortex-ingest --locked --test agent_session` (FR-001 to
+  FR-005). AC-2 needs a real producer posting one real session: the
+  claude-observatory named in B-8 does not exist yet, so `implementation`
+  stays `in-progress` until a real producer's run is recorded here.
 
 ## Verification
 
