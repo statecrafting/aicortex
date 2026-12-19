@@ -54,6 +54,26 @@ fn run(args: &[&str], env: &BTreeMap<String, String>) -> Output {
 
 struct Serving(Child);
 
+impl Serving {
+    /// SIGTERM, then wait: an operator's stop, which releases hiqlite's lock
+    /// so the directory reopens. A kill would leave the unclean-stop marker.
+    fn stop(mut self) {
+        let terminated = Command::new("kill")
+            .args(["-TERM", &self.0.id().to_string()])
+            .status()
+            .expect("kill runs");
+        assert!(terminated.success(), "SIGTERM was not delivered to serve");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.0.try_wait().expect("serve's status reads").is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "serve did not stop within 60s of SIGTERM"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
 impl Drop for Serving {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -270,7 +290,9 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
     )
     .await;
     assert_eq!(erased["items"][0]["status"], "erased");
-    let envelope = erased["memories"][0].as_str().expect("a framed tombstone");
+    let envelope = erased["memories"][0]
+        .as_str()
+        .unwrap_or_else(|| panic!("the tombstone is not one framed envelope: {erased}"));
     assert!(
         !envelope.contains("backup retention"),
         "the rejected memory's content survived its erasure"
@@ -280,7 +302,7 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
     if !verified.status.success() {
         // Some deployments cannot attach beside the serving replica. The
         // acceptance criterion still requires the real CLI to verify it.
-        drop(serving.take());
+        serving.take().expect("serve is running").stop();
         verified = run(&["ledger", "verify"], &env);
     }
     assert!(
@@ -289,7 +311,9 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
         String::from_utf8_lossy(&verified.stderr)
     );
     assert!(String::from_utf8_lossy(&verified.stdout).starts_with("ledger verify: ok"));
-    drop(serving.take());
+    if let Some(serving) = serving.take() {
+        serving.stop();
+    }
 
     // Prove the verified chain contains these acts, not just boot records.
     // Read the same resident records used by curate's route tests, without
@@ -303,10 +327,8 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
         assert_eq!(
             records
                 .iter()
-                .filter(|record| {
-                    let decision = record.decision().expect("a decision record");
-                    decision.kind.as_str() == kind && decision.id.as_str() == id
-                })
+                .filter_map(|record| record.decision().ok())
+                .filter(|decision| decision.kind.as_str() == kind && decision.id.as_str() == id)
                 .count(),
             1,
             "the chain contains exactly one {kind} record for the returned decision id"
