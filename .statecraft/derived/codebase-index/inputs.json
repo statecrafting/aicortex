@@ -88,7 +88,7 @@
       "contentHash": "1973123f558c8933d8aab19fc6da225f4634c76b4241dbb83f9bd568cdbc4526"
     },
     ".github/workflows/live.yml": {
-      "contentHash": "a029ccef9d74d4783ab2359bf6014d701f323ab8ab73acff0341c00fd5135ee3"
+      "contentHash": "7b638fcc12420d85b7b62bc0db2aa97d1b1f02be55d14899684b32cfbf44f557"
     },
     ".github/workflows/release.yml": {
       "contentHash": "2ee05614d258d10f393dfcaefdeb7fc086e208ec8a3ab9b42bd56f7bac2b5254"
