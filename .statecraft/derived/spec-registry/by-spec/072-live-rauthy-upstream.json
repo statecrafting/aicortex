@@ -1,0 +1,97 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-19",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "020-http-api-and-scopes"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/common/live.rs"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "072-live-rauthy-upstream",
+    "implementation": "pending",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "The live fixture's Rauthy image is the one rahi's docker/Dockerfile pins for the rahi version the workspace pins, pinned by digest."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every test the live workflow runs passes against the new image with AICORTEX_REQUIRE_RAUTHY=1, so none of them can pass by skipping."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/020-http-api-and-scopes/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/071-rahi-0-12-0-adoption/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "scripts/live-rauthy.sh"
+        }
+      }
+    ],
+    "risk": "medium",
+    "sectionDigests": {
+      "072-the-live-fixture-on-upstream-rauthy": "72e67777d6dd7c34ef893c0be97f907a1e9fd04ecc3ecacbf273fd04fa2be80c",
+      "1-purpose": "d12818831068afef032cc985ee04e7a4ff2772bd6cb35222731545c01b091069",
+      "2-territory": "4a17c64e68b3604662ec41cf8bad3f06318b4bb4971e3ebd63821be072537cad",
+      "3-behavior": "b26540f82c9f6d400198751d0cd268e853871711d324588478eba783649ecb33",
+      "4-functional-requirements": "01645364b57b3675efd75970a33b37331dc5e0a8503863622d7cb3d9d896ef19",
+      "5-acceptance-criteria": "0bf6154be7d468c12d37ee58a27455d7f0f65b993148f552fe8a8c6e9313560e",
+      "6-out-of-scope": "dbe2d245aa4bcffefc7d4de8c4a32b3aae75ed6f01caf0b6d0a7b45b46e858e8",
+      "7-resolved-decisions": "29990836504232dd5525fd8bdd786200f02017d8a82a4d322f752dd54eb71fec",
+      "8-open-questions": "b65bb3c3ea5ca13720b28033140c9dc5c01ec29043470f1560f85e9a4157272b",
+      "verification": "b6121d7c7d4d0d361ea78fdfcb2fe3b86f098b46945597574368cbf0160fc737"
+    },
+    "sectionHeadings": [
+      "072: the live fixture on upstream Rauthy",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/072-live-rauthy-upstream/spec.md",
+    "status": "draft",
+    "summary": "`scripts/live-rauthy.sh` (020 D-14) starts the Rauthy that every live test signs in against. It still pins `rauthy-patched:0.36.2-patched.3`, a fork rahi retired in its spec 053; rahi now packages upstream Rauthy 0.38.4 (0.11.0 and the 0.12.0 candidate). 020 D-14 says the fixture's image is the one rahi ships its cell with, so the fixture has drifted from its own rule. This spec moves the pin to the image rahi's Dockerfile names, rewrites the fixture's Rauthy environment for the 0.38 configuration names, and keeps every live test the workflow runs (020 AC-2, 020 FR-009, 023 AC-2) passing against it.\n",
+    "title": "Run the live identity fixture on the upstream Rauthy the chassis packages, not the retired patched fork"
+  },
+  "shardHash": "33059a002a0f187d4e04d50e19355201896c8fa7104843853cfc819d0f38c9f7",
+  "specVersion": "1.11.0"
+}
