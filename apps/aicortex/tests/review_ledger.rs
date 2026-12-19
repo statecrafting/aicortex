@@ -5,9 +5,10 @@
 //! rauthy with its administrator token and the cell's OIDC client custodied
 //! as in `serve_capture.rs`. A person token issued after a real PKCE login
 //! drives every capture and review act over HTTP. A public browser clip
-//! exercises the gate's quarantine path. The CLI verifies beside the server
-//! (or after stopping it if attachment fails), and the reopened chain must
-//! contain the exact decision ids returned by the three review acts.
+//! exercises the gate's quarantine path. Serve then stops cleanly, the
+//! Decision outbox is drained as the cell's worker drains it, the real CLI
+//! verifies the chain, and the reopened chain must contain the exact decision
+//! ids returned by the three review acts.
 //!
 //! Without `AICORTEX_TEST_RAUTHY_URL` the test skips, and with
 //! `AICORTEX_REQUIRE_RAUTHY=1` a skip is a failure.
@@ -28,6 +29,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use aicortex::Aicortex;
+use aicortex_store::DecisionOutbox;
 use rahi_cli::Booted;
 use rahi_kernel::Manifest;
 use rahi_ops::KeySet;
@@ -298,40 +300,68 @@ async fn ac2_ledger_verify_succeeds_after_promotion_demotion_and_quarantine_reje
         "the rejected memory's content survived its erasure"
     );
 
-    let mut verified = run(&["ledger", "verify"], &env);
-    if !verified.status.success() {
-        // Some deployments cannot attach beside the serving replica. The
-        // acceptance criterion still requires the real CLI to verify it.
-        serving.take().expect("serve is running").stop();
-        verified = run(&["ledger", "verify"], &env);
+    // Every act stages its Decision in the outbox in the act's own
+    // transaction; the serving cell's worker appends it to the chain. Stop
+    // serve cleanly, then deliver anything it had not reached yet, exactly as
+    // its worker would, so the chain the CLI verifies holds all three acts.
+    serving.take().expect("serve is running").stop();
+    {
+        let booted = Booted::open::<Aicortex>(&env)
+            .await
+            .expect("the deployment reopens");
+        let ledger = booted.ledger().await.expect("the ledger opens");
+        let store = booted.store.handle();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let status = DecisionOutbox::status(&store)
+                .await
+                .expect("the outbox status reads");
+            assert_eq!(status.dead, 0, "a staged Decision was dead-lettered");
+            if status.pending == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the outbox did not drain");
+            DecisionOutbox::drain(&store, &ledger, aicortex_embed::unix_now(), 100)
+                .await
+                .expect("the outbox drains");
+        }
+        booted.store.shutdown().await.expect("the store closes");
     }
+
+    let verified = run(&["ledger", "verify"], &env);
     assert!(
         verified.status.success(),
         "aicortex ledger verify: {}",
         String::from_utf8_lossy(&verified.stderr)
     );
-    assert!(String::from_utf8_lossy(&verified.stdout).starts_with("ledger verify: ok"));
-    if let Some(serving) = serving.take() {
-        serving.stop();
-    }
+    let stdout = String::from_utf8_lossy(&verified.stdout);
+    assert!(stdout.starts_with("ledger verify: ok"), "{stdout}");
 
     // Prove the verified chain contains these acts, not just boot records.
-    // Read the same resident records used by curate's route tests, without
-    // draining or appending anything after the CLI's verification.
+    // Nothing is drained or appended after the CLI's verification.
     let booted = Booted::open::<Aicortex>(&env)
         .await
         .expect("the deployment reopens");
     let ledger = booted.ledger().await.expect("the ledger opens");
     let records = ledger.records().await.expect("the chain reads");
+    let chained: Vec<(String, String)> = records
+        .iter()
+        .filter_map(|record| record.decision().ok())
+        .map(|decision| {
+            (
+                decision.kind.as_str().to_owned(),
+                decision.id.as_str().to_owned(),
+            )
+        })
+        .collect();
     for (kind, id) in decisions {
         assert_eq!(
-            records
+            chained
                 .iter()
-                .filter_map(|record| record.decision().ok())
-                .filter(|decision| decision.kind.as_str() == kind && decision.id.as_str() == id)
+                .filter(|(chained_kind, chained_id)| chained_kind == kind && *chained_id == id)
                 .count(),
             1,
-            "the chain contains exactly one {kind} record for the returned decision id"
+            "the chain holds exactly one {kind} record with id {id}; it holds {chained:?}"
         );
     }
     booted.store.shutdown().await.expect("the store closes");

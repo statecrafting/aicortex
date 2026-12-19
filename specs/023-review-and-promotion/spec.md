@@ -280,7 +280,9 @@ concern; the routes and the queue count are the surface for now.
   cell: `apps/aicortex/tests/review_ledger.rs` boots the real `aicortex serve`
   against a live rauthy (020 D-14), and a person token from a real PKCE login
   promotes and demotes a captured memory and rejects a browser clip the gate
-  quarantined (an asserted origin, 032), all over HTTP. Then the real
+  quarantined (an asserted origin, 032), all over HTTP. Serve stops cleanly,
+  the Decision outbox is drained as the cell's worker drains it (each act
+  stages its Decision in its own transaction, 014), then the real
   `aicortex ledger verify` binary exits 0 and the reopened chain holds exactly
   one record for each returned decision id. It runs in the `live` workflow
   with `AICORTEX_REQUIRE_RAUTHY=1`. This settles the 2026-11-26 entry's
