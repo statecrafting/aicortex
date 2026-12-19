@@ -11,12 +11,13 @@ risk: medium
 wave: 4
 depends_on:
   - "020-http-api-and-scopes"
+establishes:
+  - "scripts/live-rauthy.sh"
 extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/live.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/020-http-api-and-scopes/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/071-rahi-0-12-0-adoption/spec.md" }, role: context }
-  - { unit: { kind: file, path: "scripts/live-rauthy.sh" }, role: context }
 obligations:
   - { id: "I-1", kind: invariant, text: "The live fixture's Rauthy image is the one rahi's docker/Dockerfile pins for the rahi version the workspace pins, pinned by digest.", anchor: "3-behavior" }
   - { id: "R-1", kind: requirement, text: "Every test the live workflow runs passes against the new image with AICORTEX_REQUIRE_RAUTHY=1, so none of them can pass by skipping.", anchor: "3-behavior" }
@@ -109,8 +110,10 @@ Any change to what the live tests assert.
 
 ## 7. Resolved decisions
 
-- **D-1 (2026-12-19, wave).** Wave 4, as the chassis adoptions it follows
-  (070 D-5).
+- **D-1 (2026-12-19, wave).** The contract maps waves to ordinals only
+  through 059, so no range names 072. This spec takes wave 4, the proof and
+  packaging wave whose live workflow it serves, as every chassis adoption
+  numbered past 059 does (066 and 070 both declare wave 4, 070 D-5).
 
 ## 8. Open questions
 
@@ -122,11 +125,12 @@ approves the spec as written.
   **Recommendation: pin that digest now**, independent of 071, so the
   fixture is right on the current chassis and stays right through 0.12.0;
   B-1 then only moves again when rahi's Dockerfile does.
-- **Q-2 (where the rule lives).** The fixture has no owning spec in
-  `establishes` (020 D-14 names it in prose). **Recommendation: this spec
-  establishes `scripts/live-rauthy.sh`**, so the next pin move is a governed
-  change with an owner and its digest is in a content hash, rather than
-  only a sentence in 020.
+- **Q-2 (where the rule lives).** The fixture had no owning spec in
+  `establishes` (020 D-14 names it in prose). This draft establishes
+  `scripts/live-rauthy.sh`, so the next pin move is a governed change with
+  an owner. **Recommendation: keep that claim.** The alternative, leaving
+  the script unowned and the rule a sentence in 020, means nothing refuses
+  a pin that drifts again.
 - **Q-3 (a 0.38 driver change).** If 0.38 changed the login form, the proof
   of work or the registration response, `live.rs` must follow.
   **Recommendation: allow an additive change to `live.rs`** (the `extends`
