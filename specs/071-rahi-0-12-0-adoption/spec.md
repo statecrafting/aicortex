@@ -104,8 +104,9 @@ revisit, and `Cargo.lock`, which moves with the manifest. The two tests
 
 - **FR-001.** `fr001_046_every_rahi_package_resolves_to_one_version`
   passes with every resolved `rahi-*` package at `0.12.0`.
-- **FR-002.** `fr003_059_action_gate_core_resolves_once` passes against
-  the workspace pin.
+- **FR-002.** Spec 059's FR-003 holds: its test, whose name carries that
+  spec's numbering (`fr003_059_action_gate_core_resolves_once`), passes
+  against the workspace pin.
 - **FR-003.** `b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled`
   passes with the manifest at `1.0.0` against the 0.12.0 chassis constant.
 
