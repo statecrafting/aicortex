@@ -85,15 +85,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "071-rahi-0-12-0-adoption": "7210c62790445186d584983cc69896389b5a275c723e27f56093407cea2724d3",
+      "071-rahi-0-12-0-adoption": "5d56a151a292ae1c3112f2e58610fe15ec8739902f60d151cecd63344044c98b",
       "1-purpose": "34add8385d720fc335514cffbfa0a54c7d1f3a098960204d2b08a5eea146c111",
       "2-territory": "74ad68a0b78f8bb1012b80ef4e839db42d5f5ca6ed30b671622762b2f253327f",
       "3-behavior": "d288816b140650d6d54a1c5645d0d5b6336e64dcf40b23bcb78fb1ea62d98b6c",
       "4-functional-requirements": "77c43f7d46b9317842596bbf731839ad35297698b2d8d0dc2252455e94a0a1da",
       "5-acceptance-criteria": "4f95eadd20ca7442b53034fc417f9ecad1ef4a5a3b25653d83b4f7da485ee08f",
-      "6-out-of-scope": "6c0309f15bfc6566d03c4a818d2bec21a7f8a390d9493dd1f07f113fe9d107b4",
-      "7-resolved-decisions": "fac2852a486ed510776065f97053a25ad11bdb773fdabe403afe57b0bb0c3c82",
-      "8-open-questions": "22b448a8479a186de509ea6857591aaec423ffc13d746e0aea410e520d91cb7c",
+      "6-out-of-scope": "d74dc1af7178c08a3650da10436c55df40daeb2b1255500e13f60581154e6222",
+      "7-resolved-decisions": "f72b0693a8cfcd953933610cd39f45ec58d5c62d156fda8d7fcf9910e84a40e7",
+      "8-open-questions": "ce77aa90575936f381be6c7d03062c89bdd1d1afbc4358571f1801d119289d65",
       "verification": "b2dcf21897295916fffd238d29a263898b280845dd62effe607e242e530a6d40"
     },
     "sectionHeadings": [
@@ -109,10 +109,10 @@
       "Verification"
     ],
     "specPath": "specs/071-rahi-0-12-0-adoption/spec.md",
-    "status": "draft",
+    "status": "approved",
     "summary": "The nine rahi crates are pinned at `=0.11.0` (spec 070). rahi 0.12.0 is the first release in which a client that registered itself and named no signing algorithm receives an RS256 token, the one algorithm the chassis's resource server verifies (rahi 052 B-3, D-18). That is the last chassis gap in front of spec 021's AC-2, a real MCP client completing the bootstrap against a running instance. The release also makes a bearer principal's `issued_at` the token's `iat` (rahi 025 D-13), adds the operator verb `idp registration-token` (rahi 060), and makes `preflight` fail a Rauthy older than 0.38.4 while registration is advertised (rahi 052 D-19). This spec moves all nine pins in one change, keeps the manifest at schema 1.0.0, and re-runs the supply-chain revisit spec 010 requires at a chassis bump. It is drafted before the tag exists so it can be approved the hour the tag is cut; section 8 lists what must be checked against the tag.\n",
     "title": "Move every chassis pin to rahi 0.12.0 together, so a self-registered client's token is admitted"
   },
-  "shardHash": "67efaf6db2be86934f358ef91903c6d069338d799c6fb3956fbf9570399876b6",
+  "shardHash": "4c9ce8be9b5dcb937423f06d64dd8b6bbda111071998ddc627c225c2dbfb09ae",
   "specVersion": "1.11.0"
 }
