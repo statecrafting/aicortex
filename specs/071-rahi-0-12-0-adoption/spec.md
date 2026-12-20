@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-19"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -158,6 +158,19 @@ registration-token verb.
   `cargo test --workspace --locked` passed 611 with 3 ignored, and its one
   failure was 010 B-2's guard refusing the override itself; `cargo deny
   check` passed with no unmatched ignore or skip.
+
+- **D-5 (2026-12-20, build record, step 2).** rahi 0.12.0 is on crates.io
+  for all nine crates with trusted-publishing data. All nine pins moved to
+  `=0.12.0`; `Cargo.lock` resolves each rahi crate once, at 0.12.0, and
+  `action-gate-core` stays at 0.3.1. No test was edited (B-2) and the
+  manifest stays at `1.0.0` (B-3). B-5's re-check: every chassis-only
+  ignore and skip still matches the 0.12.0 tree (quick-xml 0.39.4, age
+  0.12.1 with basic-toml and crypto-bigint 0.5, curve25519-dalek 4.1.3
+  beside 5.1.0, tower-http 0.6.11 beside 0.7.1), so none is removed and
+  each reason names 0.12.0. `cargo deny check` passes with no unmatched
+  ignore or skip; `cargo test --workspace --locked` passes (612 passed, 0
+  failed, 3 ignored) with clippy `-D warnings`. AC-1 and AC-2 hold, and
+  the spec is complete.
 
 ## 8. Open questions
 

@@ -15,15 +15,15 @@ ignore = [
   # Each of these reaches aicortex only through the pinned chassis, whose
   # tree this workspace may not patch (constitution VI); the fix lands in
   # rahi or upstream of it, and each entry goes when that release does
-  # (spec 010 D-6). Each was re-checked against the rahi 0.11.0 tree and
-  # still matches (spec 066 B-5, spec 070 B-6); the bincode and
+  # (spec 010 D-6). Each was re-checked against the rahi 0.12.0 tree and
+  # still matches (spec 066 B-5, spec 070 B-6, spec 071 B-5); the bincode and
   # bundled-SQLite entries went with the patched hiqlite at the 0.10.2 bump.
   #
   # quick-xml 0.39 under s3-simple 0.8, reached only from rahi-ledger's
   # sealed-segment store since hiqlite 0.17 takes the fixed release. Both are denial of service while parsing XML, and the
   # only XML in this tree is the listing of the operator's own backup bucket.
-  { id = "RUSTSEC-2026-0194", reason = "rahi 0.11.0: quick-xml duplicate-attribute check; parses only the operator's own S3 listing, through the chassis" },
-  { id = "RUSTSEC-2026-0195", reason = "rahi 0.11.0: quick-xml NsReader allocation; parses only the operator's own S3 listing, through the chassis" },
+  { id = "RUSTSEC-2026-0194", reason = "rahi 0.12.0: quick-xml duplicate-attribute check; parses only the operator's own S3 listing, through the chassis" },
+  { id = "RUSTSEC-2026-0195", reason = "rahi 0.12.0: quick-xml NsReader allocation; parses only the operator's own S3 listing, through the chassis" },
   # basic-toml and crypto-bigint 0.5 under rahi-ops -> age 0.12, the
   # chassis's backup encryption. The patched crypto-bigint is the 0.7 line,
   # which the elliptic-curve 0.13 that age pins cannot take. rahi-ops keys
@@ -31,10 +31,10 @@ ignore = [
   # P-256 operation runs on a backup key: age reaches p256 only through its
   # tag recipients, which nothing here constructs. Both ignores come out
   # when the chassis takes an age release that drops them (spec 059 D-4),
-  # checked at every chassis bump (spec 010 D-6, D-11). rahi 0.11.0 still
+  # checked at every chassis bump (spec 010 D-6, D-11). rahi 0.12.0 still
   # carries age 0.12.1.
-  { id = "RUSTSEC-2026-0374", reason = "rahi 0.11.0: basic-toml is unmaintained; reached only through the chassis's age -> i18n-embed-fl, at build time" },
-  { id = "RUSTSEC-2026-0387", reason = "rahi 0.11.0: crypto-bigint 0.5 timing; reached only through the chassis's age -> p256 tag recipients, unused: backups are keyed with x25519" },
+  { id = "RUSTSEC-2026-0374", reason = "rahi 0.12.0: basic-toml is unmaintained; reached only through the chassis's age -> i18n-embed-fl, at build time" },
+  { id = "RUSTSEC-2026-0387", reason = "rahi 0.12.0: crypto-bigint 0.5 timing; reached only through the chassis's age -> p256 tag recipients, unused: backups are keyed with x25519" },
   # curve25519-dalek 4.1.3 under rahi-ops -> age 0.12 -> x25519-dalek,
   # ignored 2026-11-30. On 4.0.0 to 4.1.3 the AVX-512 backend is selected
   # automatically when the crate is compiled on a nightly toolchain and the
@@ -47,7 +47,7 @@ ignore = [
   # chassis moves to curve25519-dalek >= 5.1.0 (spec 010 D-17). The 5.x copy
   # under rahi-ledger -> ed25519-dalek 3 is locked at the patched 5.1.0 and
   # needs no ignore.
-  { id = "RUSTSEC-2026-0620", reason = "2026-11-30, rahi 0.11.0: curve25519-dalek 4.1.3 AVX-512 backend, auto-selected only on nightly; holds while every build uses the pinned stable toolchain; remove when the chassis moves to curve25519-dalek >= 5.1.0" },
+  { id = "RUSTSEC-2026-0620", reason = "2026-11-30, rahi 0.12.0: curve25519-dalek 4.1.3 AVX-512 backend, auto-selected only on nightly; holds while every build uses the pinned stable toolchain; remove when the chassis moves to curve25519-dalek >= 5.1.0" },
   # chrono and chrono-tz were declared unmaintained in November 2026 with no
   # successor release. Unlike the entries above, aicortex-claims names both
   # directly (claim valid-time parsing, spec 052), and the chassis reaches
@@ -110,11 +110,11 @@ deny = [
 ]
 # A duplicate the chassis forces into a refused stack is skipped by exact
 # version, never by crate, so the waiver lapses when rahi converges it
-# (spec 058 B-5, D-3). rahi 0.11.0's edge still takes tower-http 0.7 for its
+# (spec 058 B-5, D-3). rahi 0.12.0's edge still takes tower-http 0.7 for its
 # static slot, a minor ahead of the 0.6 copy reqwest carries under hiqlite's
 # cryptr (re-checked in spec 059 B-4).
 skip = [
-  { crate = "tower-http@0.6.11", reason = "rahi 0.11.0: reqwest 0.13 under hiqlite carries 0.6, rahi-edge takes 0.7 (spec 058 D-3, spec 066 B-5, spec 070 B-6)" },
+  { crate = "tower-http@0.6.11", reason = "rahi 0.12.0: reqwest 0.13 under hiqlite carries 0.6, rahi-edge takes 0.7 (spec 058 D-3, spec 066 B-5, spec 070 B-6, spec 071 B-5)" },
 ]
 # Not refused, and so still reported as warnings: at the published rahi
 # 0.1.0 the chassis carries two copies of aws-lc-sys (0.39.1 under s3-simple,
