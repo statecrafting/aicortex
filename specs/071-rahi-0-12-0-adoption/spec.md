@@ -130,10 +130,10 @@ registration-token verb.
 - **D-1 (2026-12-19, wave).** Wave 4, as every chassis adoption before it
   (070 D-5).
 
-- **D-2 (2026-12-19, owner approval).** Approved by the owner's delegation
-  of 2026-12-18, under the owner's instruction of 2026-12-19 to take the
-  recommended option on every open item, and only once the v0.12.0 tag
-  existed, as the draft's Q-3 required.
+- **D-2 (2026-12-19, approval, by the owner's delegation of 2026-12-18).**
+  Approved by the owner's delegation of 2026-12-18, under the owner's
+  instruction of 2026-12-19 to proceed with the recommended options, and
+  only once the v0.12.0 tag existed, as the draft's Q-3 required.
 
 - **D-3 (2026-12-19, the draft's open items, as recommended).**
   (Q-1) The live-rauthy fixture stays out of this spec; its move to
