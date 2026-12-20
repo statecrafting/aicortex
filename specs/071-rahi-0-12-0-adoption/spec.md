@@ -161,8 +161,12 @@ registration-token verb.
 
 - **D-5 (2026-12-20, build record, step 2).** rahi 0.12.0 is on crates.io
   for all nine crates with trusted-publishing data. All nine pins moved to
-  `=0.12.0`; `Cargo.lock` resolves each rahi crate once, at 0.12.0, and
-  `action-gate-core` stays at 0.3.1. No test was edited (B-2) and the
+  `=0.12.0`. `Cargo.lock` resolves eight rahi crates once each, at
+  0.12.0; the ninth, `rahi-harness`, is a workspace pin no member depends
+  on, so nothing resolves it, exactly as at 0.11.0 (main's lock holds no
+  `rahi-harness` entry either). The pin moves with the other eight because
+  066 B-1 moves all nine together, `rahi-harness` included; whether to drop
+  it is not this spec's question. `action-gate-core` stays at 0.3.1. No test was edited (B-2) and the
   manifest stays at `1.0.0` (B-3). B-5's re-check: every chassis-only
   ignore and skip still matches the 0.12.0 tree (quick-xml 0.39.4, age
   0.12.1 with basic-toml and crypto-bigint 0.5, curve25519-dalek 4.1.3
