@@ -367,7 +367,13 @@ thesis.
     metadata lists. The resource server admitted the self-registered client's
     token, so the signing gap of 2026-12-17 is closed (rahi 052 B-3). The
     client listed all seven tools, captured a memory and read it back through
-    `fetch`, framed (019).
+    `fetch`, framed (019). The script asserts each of these (the anonymous
+    401 and its `resource_metadata`, the 201 registration at the instance's
+    own origin, PKCE `S256` with a resource, the granted scopes, the seven
+    tools, the framed read-back) and exits non-zero on any miss; it sends the
+    person's password and any registration token to the instance's origin
+    only, follows no redirect in the sign-in, and bounds every request. The
+    runs recorded here are of the script as committed.
   - Registration setting: the run above used `RAHI_IDP_REGISTRATION=open`.
     Under rahi's default, `token`, the same client's first registration at
     `clients_dyn` is a 401 without the value of `aicortex idp

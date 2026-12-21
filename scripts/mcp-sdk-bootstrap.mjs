@@ -28,6 +28,14 @@ const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf
 
 const url = new URL(process.env.MCP_URL);
 const redirectUrl = "http://127.0.0.1:53682/callback";
+// Every request is bounded: none waits longer than this.
+const TIMEOUT_MS = 30_000;
+const bounded = (signal) =>
+  signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS);
+const fail = (why) => {
+  console.error(`AC-2 not met: ${why}`);
+  process.exit(4);
+};
 const trace = [];
 const log = (step, detail) => {
   trace.push({ step, ...detail });
@@ -38,20 +46,23 @@ const log = (step, detail) => {
 // REGISTRATION_TOKEN, when set, is presented to the registration endpoint
 // only: rahi's `token` setting, where an operator hands it over in advance.
 const registrationToken = process.env.REGISTRATION_TOKEN;
+const registrationPath = "/auth/v1/clients_dyn";
 const fetchTraced = async (input, init) => {
   const href = typeof input === "string" ? input : input.url ?? String(input);
   const target = new URL(href);
-  // Only to the instance's own origin: the token never follows metadata that
-  // points registration somewhere else.
-  if (registrationToken && target.origin === url.origin && target.pathname.endsWith("/clients_dyn")) {
+  // Only to the instance's own registration endpoint, by exact origin and
+  // path: the token never follows metadata that points registration elsewhere.
+  if (registrationToken && target.origin === url.origin && target.pathname === registrationPath) {
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${registrationToken}`);
     init = { ...init, headers };
   }
+  init = { ...init, signal: bounded(init?.signal) };
   const response = await fetch(input, init);
   const auth = new Headers(init?.headers).has("authorization");
   log("http", {
     method: init?.method ?? "GET",
+    origin: target.origin,
     path: target.pathname,
     status: response.status,
     bearer: auth,
@@ -133,10 +144,17 @@ const solvePow = (challenge) => {
   throw new Error("the proof of work counter space ran out");
 };
 
-// The person signs in at the authorization endpoint the SDK chose.
+// The person signs in at the authorization endpoint the SDK chose, which must
+// be the instance's own origin: the password goes nowhere else. No request
+// here follows a redirect, and each is bounded.
 const personSignsIn = async (target) => {
-  const base = `${target.origin}/auth/v1`;
-  const session = await fetch(`${base}/oidc/session`, { method: "POST" });
+  if (target.origin !== url.origin) {
+    fail(`the authorization endpoint ${target.origin} is not the instance's origin ${url.origin}`);
+  }
+  const base = `${url.origin}/auth/v1`;
+  const once = (path, init) =>
+    fetch(`${base}${path}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const session = await once("/oidc/session", { method: "POST" });
   if (!session.ok) throw new Error(`POST /oidc/session answered ${session.status}`);
   const cookie = session.headers
     .getSetCookie()
@@ -144,7 +162,7 @@ const personSignsIn = async (target) => {
     .join("; ");
   if (!cookie) throw new Error("the session set no cookie");
   const { csrf_token: csrf } = await session.json();
-  const pow = await fetch(`${base}/pow`, { method: "POST" });
+  const pow = await once("/pow", { method: "POST" });
   if (!pow.ok) throw new Error(`POST /pow answered ${pow.status}`);
   const challenge = (await pow.text()).trim();
   const param = (name) => target.searchParams.get(name) ?? undefined;
@@ -159,9 +177,8 @@ const personSignsIn = async (target) => {
   for (const name of ["state", "nonce", "code_challenge", "code_challenge_method", "resource"]) {
     if (param(name) !== undefined) body[name] = param(name);
   }
-  const answer = await fetch(`${base}/oidc/authorize`, {
+  const answer = await once("/oidc/authorize", {
     method: "POST",
-    redirect: "manual",
     headers: { cookie, "x-csrf-token": csrf, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -172,11 +189,16 @@ const personSignsIn = async (target) => {
     throw new Error(`POST /oidc/authorize answered ${answer.status}: ${await answer.text()}`);
   }
   const callback = new URL(location, target);
+  if (`${callback.origin}${callback.pathname}` !== redirectUrl) {
+    throw new Error(`the login answered a callback to ${callback.origin}${callback.pathname}, not ${redirectUrl}`);
+  }
   if (!store.state || callback.searchParams.get("state") !== store.state) {
     throw new Error("the callback's state is not the one this client sent");
   }
+  const code = callback.searchParams.get("code");
+  if (!code) throw new Error("the callback carries no authorization code");
   log("signed-in", { callback: `${callback.origin}${callback.pathname}` });
-  return callback.searchParams.get("code");
+  return code;
 };
 
 const transportFor = () =>
@@ -190,14 +212,43 @@ try {
 } catch (error) {
   if (!(error instanceof UnauthorizedError) || !authorizationUrl) throw error;
 }
+// B-4, asserted from what the SDK did rather than taken on trust.
+const first = trace.find((entry) => entry.step === "http");
+if (!first || first.path !== url.pathname || first.status !== 401 || first.bearer) {
+  fail("the first request was not an anonymous request to the MCP endpoint answered 401");
+}
+if (!/resource_metadata="[^"]+"/.test(first.challenge ?? "")) {
+  fail("the 401 carried no resource_metadata in WWW-Authenticate");
+}
+const registration = trace.find(
+  (entry) => entry.step === "http" && entry.origin === url.origin && entry.path === registrationPath,
+);
+if (!registration || registration.status !== 201 || !store.client?.client_id) {
+  fail("the client did not register itself (201) at the instance's registration endpoint");
+}
+if (authorizationUrl.searchParams.get("code_challenge_method") !== "S256") {
+  fail("the authorization request did not use PKCE S256");
+}
+if (!authorizationUrl.searchParams.get("resource")) {
+  fail("the authorization request named no resource");
+}
 const code = await personSignsIn(authorizationUrl);
 await transport.finishAuth(code);
+// D-14's ceiling: exactly these scopes, whatever the client asked for.
+const granted = (store.tokens?.scope ?? "").split(" ").filter(Boolean).sort().join(" ");
+if (granted !== "memory.delete memory.read memory.write openid") {
+  fail(`the token was granted "${granted}", not openid with D-14's three scopes`);
+}
 
 client = new Client({ name: "aicortex-ac2-sdk-client", version: "1" });
 transport = transportFor();
 await client.connect(transport);
 const text = (result) => JSON.parse(result.content[0].text);
 const tools = (await client.listTools()).tools.map((tool) => tool.name);
+const seven = ["capture", "fetch", "forget", "list", "relate", "search", "update"];
+if ([...tools].sort().join(",") !== seven.join(",")) {
+  fail(`the server listed ${tools.join(", ")}, not B-5's seven tools`);
+}
 const note = `an sdk client remembers ${Date.now()}`;
 const captured = await client.callTool({
   name: "capture",
@@ -208,7 +259,10 @@ const id = text(captured).results[0].id;
 const fetched = await client.callTool({ name: "fetch", arguments: { id } });
 const body = fetched.structuredContent ?? text(fetched);
 await client.close();
-const framed = typeof body.framing === "string" && body.memories.some((m) => m.includes(note));
+const framed =
+  typeof body.framing === "string" &&
+  Array.isArray(body.memories) &&
+  body.memories.some((m) => typeof m === "string" && m.includes(note));
 const evidence = {
   sdk: `@modelcontextprotocol/sdk ${version}`,
   node: process.version,
@@ -221,6 +275,5 @@ const evidence = {
 console.log(JSON.stringify(evidence));
 // AC-2 is the memory read back, framed as untrusted (019); anything less fails.
 if (evidence.fetchIsError || !framed) {
-  console.error("the captured memory did not come back framed through fetch");
-  process.exit(4);
+  fail("the captured memory did not come back framed through fetch");
 }
