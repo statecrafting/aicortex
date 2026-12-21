@@ -75,8 +75,10 @@ with `AICORTEX_REQUIRE_RAUTHY=1`.
 - **B-2 (the environment speaks 0.38).** The fixture's `rauthy.env` uses the
   configuration names Rauthy 0.38 reads. Where a name the fixture writes was
   renamed between 0.36 and 0.38, the fixture writes the new one; rahi's
-  `rahi-ops` `rauthy_env.rs` is the reference for the names a 0.38.4 node
-  is given (for example `LISTEN_PORT` and `HQL_LISTEN_ADDR`). A variable
+  `rahi-ops` `rauthy.env.template` (v0.12.0) is the reference for the names
+  a 0.38.4 node is given (for example `LISTEN_PORT_HTTP`,
+  `HQL_LISTEN_ADDR_API` and `HQL_LISTEN_ADDR_RAFT`, and
+  `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD_PLAIN`). A variable
   0.38 no longer reads is removed rather than left inert.
 - **B-3 (registration is signed RS256 by default).** The fixture sets
   `DYN_CLIENT_DEFAULT_TOKEN_ALG=RS256`, as the chassis does under its default
@@ -163,6 +165,23 @@ Any change to what the live tests assert.
   provenance at run time, and neither does rahi's build. The digest pin
   is the guarantee, and following rahi's pin is the review. These facts were
   read with an anonymous registry token, no stored login.
+
+- **D-6 (2026-12-21, B-2's example corrected before approval).** The
+  draft's example, `LISTEN_PORT` and `HQL_LISTEN_ADDR` from `rauthy_env.rs`,
+  named the placeholder keys rahi fills into its template, not Rauthy
+  variables. With them in place of the fixture's names, Rauthy 0.38.4 did not
+  read the administrator's password: its first start logged a new random
+  password for `admin@localhost`. With the names rahi's
+  `rauthy.env.template` (v0.12.0) writes, it read them. Those are the names the
+  fixture already writes, so the build renames nothing. Its environment change
+  is B-3's `DYN_CLIENT_DEFAULT_TOKEN_ALG=RS256` added and
+  `DYN_CLIENT_RATE_LIMIT_SEC=0` removed. Rauthy 0.38 does not read that name
+  (rahi 052 D-16 removed the same line from its own fixture). In 0.38 the
+  registration rate limit is `DYN_CLIENT_RATE_LIMIT_REG`, a duration, default
+  one registration per address per hour. Rauthy applies it only when
+  registration needs no token (rahi 052 D-13 and D-16; Rauthy's source is not
+  read here). The fixture requires a token, so no rate limit applies to its
+  registrations. Only B-2's example and its citation changed; its rule did not.
 
 ## 8. Open questions
 
