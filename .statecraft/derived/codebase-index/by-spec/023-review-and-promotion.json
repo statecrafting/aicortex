@@ -17,6 +17,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/tests/review_ledger.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/capture.rs",
         "source": "spec-edge"
       },
@@ -138,6 +142,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/promotion_expiry.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/review_ledger.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/review_ledger.rs"
         }
       },
       {
@@ -470,5 +487,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ec985ee3ae9700d9ac5269ef05d9b8fb2084864b9d3ad3f833db312c2d6ee627"
+  "shardHash": "8aea61d1adfdb81f9b4cfee7c21e97a2ee536c1c80cb011a440cb8dbe5acb2d8"
 }

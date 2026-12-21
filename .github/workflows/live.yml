@@ -48,6 +48,10 @@ jobs:
         env:
           AICORTEX_REQUIRE_RAUTHY: "1"
         run: cargo test -p aicortex --locked --test serve_capture -- --nocapture
+      - name: AC-2 (spec 023)
+        env:
+          AICORTEX_REQUIRE_RAUTHY: "1"
+        run: cargo test -p aicortex --locked --test review_ledger -- --nocapture
       - name: rauthy's log, on a failure
         if: failure()
         run: docker logs aicortex-rauthy-live
