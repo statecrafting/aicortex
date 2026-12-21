@@ -8,7 +8,10 @@
 #   scripts/live-rauthy.sh down    remove it
 #
 # The image is the one rahi ships its cell with, pinned by digest (rahi
-# docker/Dockerfile, ARG RAUTHY_IMAGE). Bump it here when rahi's pin moves.
+# docker/Dockerfile, ARG RAUTHY_IMAGE; spec 072 B-1): upstream Rauthy 0.38.4,
+# the pin of rahi 0.12.0. Bump it here when rahi's pin moves. The environment
+# below uses the names a 0.38 node reads, after rahi-ops rauthy.env.template
+# (B-2).
 #
 # Nothing here is a credential of the product: the registration token, the
 # bootstrap administrator, and the API key secret belong to a throwaway
@@ -22,7 +25,7 @@ set -euo pipefail
 
 PORT="${AICORTEX_LIVE_PORT:-8080}"
 NAME="${AICORTEX_LIVE_NAME:-aicortex-rauthy-live}"
-IMAGE="${AICORTEX_LIVE_IMAGE:-ghcr.io/bartekus/rauthy-patched:0.36.2-patched.3@sha256:d75cac0f708f3e238c458b622fea2f0b7dda9b67e9435eeafa37698d88a2a3c8}"
+IMAGE="${AICORTEX_LIVE_IMAGE:-ghcr.io/sebadob/rauthy:0.38.4@sha256:59681c630b6665947a28561fd25267741c6163663eb5ec7acd048bb2846fe51c}"
 ORIGIN="http://localhost:${PORT}"
 REG_TOKEN="aicortex-live-registration-token"
 API_KEY_NAME="aicortex"
@@ -60,7 +63,7 @@ ENC_KEYS=live/${ENC_KEY}
 ENC_KEY_ACTIVE=live
 ENABLE_DYN_CLIENT_REG=true
 DYN_CLIENT_REG_TOKEN=${REG_TOKEN}
-DYN_CLIENT_RATE_LIMIT_SEC=0
+DYN_CLIENT_DEFAULT_TOKEN_ALG=RS256
 BOOTSTRAP_ADMIN_EMAIL=${ADMIN}
 BOOTSTRAP_ADMIN_PASSWORD_PLAIN=${ADMIN_PASSWORD}
 BOOTSTRAP_API_KEY_SECRET=${API_KEY_SECRET}
