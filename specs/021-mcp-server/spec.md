@@ -25,6 +25,7 @@ establishes:
   - "crates/aicortex-mcp/tests/support/mod.rs"
   - "crates/aicortex-mcp/tests/live.rs"
   - "crates/aicortex-mcp/testdata/sessions/"
+  - "scripts/mcp-sdk-bootstrap.mjs"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
@@ -338,6 +339,49 @@ thesis.
   0.11.0. Still open: a self-registered client that names no signing
   algorithm is signed EdDSA, which the resource server refuses, until rahi
   052 B-3 ships in 0.12.0. AC-2 is run when that release is pinned.
+
+- **2026-12-21.** AC-2 is met, on the rahi 0.12.0 pins (spec 071, #229 at
+  `07e61ead`), in a local run on a developer machine, not in CI. The spec
+  stays `in-progress` until the owner answers the open item below. This is
+  what was run.
+  - Instance: a packaged single container, aicortex built `--release
+    --locked` on `rust:1.100.1-bookworm` and placed as the cell binary on
+    `ghcr.io/statecrafting/rahi-runtime:0.12.0` (`sha256:5f631791...`), which
+    carries the pinned upstream Rauthy 0.38.4. Its entry point runs
+    `first-boot`, `migrate --adopt-manifest` and `supervise`, so Rauthy is a
+    binary the chassis supervises, not a fixture. Only `RAHI_PUBLIC_URL`,
+    `RAHI_IDP_REGISTRATION` and `AICORTEX_EMBED_PROVIDER=off` were set. The
+    image definition was a throwaway; packaging is 043's.
+  - Real client: the official TypeScript SDK client,
+    `@modelcontextprotocol/sdk` 1.32.3 on Node 24.6.0, over streamable HTTP
+    (`scripts/mcp-sdk-bootstrap.mjs`, protocol revision `2025-11-25`), given
+    the MCP URL and nothing else. Its own auth flow did every step of B-4: the
+    anonymous `POST /mcp` was answered 401 with `resource_metadata`; it read
+    the protected resource metadata, discovered Rauthy at `/auth/v1`,
+    registered at `/auth/v1/clients_dyn` (201), and sent the person to the
+    authorization endpoint with PKCE `S256` and the resource indicator. A
+    person created for the run signed in there; the one step a browser would
+    show was driven through Rauthy's login API with the URL exactly as the SDK
+    built it. The token exchange granted `openid memory.delete memory.read
+    memory.write`, D-14's ceiling, although the SDK asked for every scope the
+    metadata lists. The resource server admitted the self-registered client's
+    token, so the signing gap of 2026-12-17 is closed (rahi 052 B-3). The
+    client listed all seven tools, captured a memory and read it back through
+    `fetch`, framed (019).
+  - Registration setting: the run above used `RAHI_IDP_REGISTRATION=open`.
+    Under rahi's default, `token`, the same client's first registration at
+    `clients_dyn` is a 401 without the value of `aicortex idp
+    registration-token` (rahi 060), and with it the same run passes. B-4's
+    "the user pastes a URL and nothing else" therefore holds only under
+    `open`.
+  - Open for the owner, not decided here: which registration setting a
+    deployment runs (`open` or `token`) is a security posture, and whether
+    B-4 is read as assuming `open` changes what this spec requires. The
+    recommendation: B-4 states that it assumes `open`, the deployment's
+    setting is decided in 043, and this spec is then complete, AC-1 and AC-2
+    holding.
+  - `relate` is served: nothing constructs `Plan::NotYetAvailable` any more,
+    so the staging of D-3 has ended for every tool.
 
 ## Verification
 

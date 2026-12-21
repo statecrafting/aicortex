@@ -1,0 +1,198 @@
+// Spec 021 AC-2: the official TypeScript SDK client completes B-4's bootstrap
+// against a running instance: it opens with nothing but the URL, follows the
+// 401 to the protected resource metadata, registers itself, is authorized by a
+// person with PKCE, then captures a memory and reads it back.
+//
+//   MCP_URL         the server's MCP endpoint (required)
+//   MCP_SDK         the directory holding node_modules/@modelcontextprotocol/sdk
+//   PERSON_EMAIL    the person who signs in at the authorization step
+//   PERSON_PASSWORD that person's password
+//   REGISTRATION_TOKEN  optional: under rahi's `token` registration setting,
+//                   the value of `idp registration-token`
+//
+// The person's sign-in is the one step a browser would show; it is driven
+// here through rauthy's own login API (session, proof of work, authorize),
+// with the authorization URL exactly as the SDK built it.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const sdkDir = process.env.MCP_SDK ?? process.cwd();
+const root = path.join(sdkDir, "node_modules/@modelcontextprotocol/sdk");
+const load = (file) => import(pathToFileURL(path.join(root, "dist/esm", file)).href);
+const { Client } = await load("client/index.js");
+const { StreamableHTTPClientTransport } = await load("client/streamableHttp.js");
+const { UnauthorizedError } = await load("client/auth.js");
+const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+
+const url = new URL(process.env.MCP_URL);
+const redirectUrl = "http://127.0.0.1:53682/callback";
+const trace = [];
+const log = (step, detail) => {
+  trace.push({ step, ...detail });
+  console.error(`${step}: ${JSON.stringify(detail)}`);
+};
+
+// Record every request the SDK makes, so the run shows the bootstrap steps.
+// REGISTRATION_TOKEN, when set, is presented to the registration endpoint
+// only: rahi's `token` setting, where an operator hands it over in advance.
+const registrationToken = process.env.REGISTRATION_TOKEN;
+const fetchTraced = async (input, init) => {
+  const href = typeof input === "string" ? input : input.url ?? String(input);
+  if (registrationToken && new URL(href).pathname.endsWith("/clients_dyn")) {
+    const headers = new Headers(init?.headers);
+    headers.set("authorization", `Bearer ${registrationToken}`);
+    init = { ...init, headers };
+  }
+  const response = await fetch(input, init);
+  const target = new URL(typeof input === "string" ? input : input.url ?? String(input));
+  const auth = new Headers(init?.headers).has("authorization");
+  log("http", {
+    method: init?.method ?? "GET",
+    path: target.pathname,
+    status: response.status,
+    bearer: auth,
+    challenge: response.headers.get("www-authenticate") ?? undefined,
+  });
+  return response;
+};
+
+let authorizationUrl;
+const store = {};
+const provider = {
+  get redirectUrl() {
+    return redirectUrl;
+  },
+  get clientMetadata() {
+    return {
+      client_name: "aicortex-ac2-sdk-client",
+      redirect_uris: [redirectUrl],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    };
+  },
+  clientInformation: () => store.client,
+  saveClientInformation: (info) => {
+    store.client = info;
+    log("registered", { client_id: info.client_id, alg: info.id_token_signed_response_alg ?? info.access_token_signed_response_alg });
+  },
+  tokens: () => store.tokens,
+  saveTokens: (tokens) => {
+    store.tokens = tokens;
+    log("tokens", { token_type: tokens.token_type, scope: tokens.scope, expires_in: tokens.expires_in });
+  },
+  redirectToAuthorization: (target) => {
+    authorizationUrl = new URL(target);
+    log("authorize", {
+      endpoint: `${authorizationUrl.origin}${authorizationUrl.pathname}`,
+      scope: authorizationUrl.searchParams.get("scope"),
+      resource: authorizationUrl.searchParams.get("resource"),
+      pkce: authorizationUrl.searchParams.get("code_challenge_method"),
+    });
+  },
+  saveCodeVerifier: (verifier) => {
+    store.verifier = verifier;
+  },
+  codeVerifier: () => store.verifier,
+};
+
+const leadingZeroBits = (bytes) => {
+  let bits = 0;
+  for (const byte of bytes) {
+    if (byte === 0) {
+      bits += 8;
+      continue;
+    }
+    bits += Math.clz32(byte) - 24;
+    break;
+  }
+  return bits;
+};
+const solvePow = (challenge) => {
+  const difficulty = Number(challenge.split(":")[1]);
+  for (let counter = 0; ; counter += 1) {
+    const attempt = `${challenge}${counter}`;
+    if (leadingZeroBits(crypto.createHash("sha256").update(attempt).digest()) >= difficulty) {
+      return attempt;
+    }
+  }
+};
+
+// The person signs in at the authorization endpoint the SDK chose.
+const personSignsIn = async (target) => {
+  const base = `${target.origin}/auth/v1`;
+  const session = await fetch(`${base}/oidc/session`, { method: "POST" });
+  if (!session.ok) throw new Error(`POST /oidc/session answered ${session.status}`);
+  const cookie = session.headers.get("set-cookie").split(";")[0];
+  const { csrf_token: csrf } = await session.json();
+  const challenge = (await (await fetch(`${base}/pow`, { method: "POST" })).text()).trim();
+  const param = (name) => target.searchParams.get(name) ?? undefined;
+  const body = {
+    email: process.env.PERSON_EMAIL,
+    password: process.env.PERSON_PASSWORD,
+    pow: solvePow(challenge),
+    client_id: param("client_id"),
+    redirect_uri: param("redirect_uri"),
+    scopes: (param("scope") ?? "openid").split(" "),
+  };
+  for (const name of ["state", "nonce", "code_challenge", "code_challenge_method", "resource"]) {
+    if (param(name) !== undefined) body[name] = param(name);
+  }
+  const answer = await fetch(`${base}/oidc/authorize`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { cookie, "x-csrf-token": csrf, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const location = answer.headers.get("location");
+  if (!answer.ok || !location) {
+    throw new Error(`POST /oidc/authorize answered ${answer.status}: ${await answer.text()}`);
+  }
+  const callback = new URL(location, target);
+  if ((callback.searchParams.get("state") ?? undefined) !== param("state")) throw new Error("state mismatch");
+  log("signed-in", { callback: `${callback.origin}${callback.pathname}` });
+  return callback.searchParams.get("code");
+};
+
+const transportFor = () =>
+  new StreamableHTTPClientTransport(url, { authProvider: provider, fetch: fetchTraced });
+
+let client = new Client({ name: "aicortex-ac2-sdk-client", version: "1" });
+let transport = transportFor();
+try {
+  await client.connect(transport);
+  throw new Error("the server accepted an anonymous client; B-4 expects a 401 challenge");
+} catch (error) {
+  if (!(error instanceof UnauthorizedError) || !authorizationUrl) throw error;
+}
+const code = await personSignsIn(authorizationUrl);
+await transport.finishAuth(code);
+
+client = new Client({ name: "aicortex-ac2-sdk-client", version: "1" });
+transport = transportFor();
+await client.connect(transport);
+const text = (result) => JSON.parse(result.content[0].text);
+const tools = (await client.listTools()).tools.map((tool) => tool.name);
+const note = `an sdk client remembers ${Date.now()}`;
+const captured = await client.callTool({
+  name: "capture",
+  arguments: { candidates: [{ kind: "observation", text: note }] },
+});
+if (captured.isError) throw new Error(`capture failed: ${JSON.stringify(captured.content)}`);
+const id = text(captured).results[0].id;
+const fetched = await client.callTool({ name: "fetch", arguments: { id } });
+const body = fetched.structuredContent ?? text(fetched);
+await client.close();
+console.log(
+  JSON.stringify({
+    sdk: `@modelcontextprotocol/sdk ${version}`,
+    node: process.version,
+    protocol: transport.protocolVersion ?? null,
+    tools,
+    id,
+    fetchIsError: fetched.isError === true,
+    framed: typeof body.framing === "string" && body.memories.some((m) => m.includes(note)),
+  }),
+);
