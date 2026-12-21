@@ -110,14 +110,20 @@ const leadingZeroBits = (bytes) => {
   }
   return bits;
 };
+// Rauthy's difficulty is small (single digits to low teens of bits); a
+// challenge outside 1..32 bits is refused rather than searched without end.
 const solvePow = (challenge) => {
   const difficulty = Number(challenge.split(":")[1]);
-  for (let counter = 0; ; counter += 1) {
+  if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 32) {
+    throw new Error(`the proof of work challenge states no usable difficulty: ${challenge}`);
+  }
+  for (let counter = 0; counter < 2 ** 36; counter += 1) {
     const attempt = `${challenge}${counter}`;
     if (leadingZeroBits(crypto.createHash("sha256").update(attempt).digest()) >= difficulty) {
       return attempt;
     }
   }
+  throw new Error("the proof of work counter space ran out");
 };
 
 // The person signs in at the authorization endpoint the SDK chose.
@@ -146,8 +152,10 @@ const personSignsIn = async (target) => {
     headers: { cookie, "x-csrf-token": csrf, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+  // Rauthy's JSON login answers 202 with the callback in Location; a 3xx
+  // carrying it is accepted as well, and anything else is a refusal.
   const location = answer.headers.get("location");
-  if (!answer.ok || !location) {
+  if (answer.status >= 400 || !location) {
     throw new Error(`POST /oidc/authorize answered ${answer.status}: ${await answer.text()}`);
   }
   const callback = new URL(location, target);
