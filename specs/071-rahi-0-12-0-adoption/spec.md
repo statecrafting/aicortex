@@ -1,7 +1,7 @@
 ---
 id: "071-rahi-0-12-0-adoption"
 title: "Move every chassis pin to rahi 0.12.0 together, so a self-registered client's token is admitted"
-status: draft
+status: approved
 kind: "tooling"
 domain: "chassis"
 created: "2026-12-19"
@@ -122,8 +122,7 @@ revisit, and `Cargo.lock`, which moves with the manifest. The two tests
 Spec 021's AC-2 run itself (a real MCP client registering, authorizing,
 capturing and retrieving against a running instance), which is recorded on
 021 after this lands. Spec 022's AC-2, which follows 021's. The live-rauthy
-fixture's image pin (`scripts/live-rauthy.sh`, spec 020), unless Q-1 is
-settled otherwise. Spec 043's and 044's operational adoption of the
+fixture's image pin (`scripts/live-rauthy.sh`, draft spec 072; D-3). Spec 043's and 044's operational adoption of the
 registration-token verb.
 
 ## 7. Resolved decisions
@@ -131,40 +130,38 @@ registration-token verb.
 - **D-1 (2026-12-19, wave).** Wave 4, as every chassis adoption before it
   (070 D-5).
 
+- **D-2 (2026-12-19, approval, by the owner's delegation of 2026-12-18).**
+  Approved by the owner's delegation of 2026-12-18, under the owner's
+  instruction of 2026-12-19 to proceed with the recommended options, and
+  only once the v0.12.0 tag existed, as the draft's Q-3 required.
+
+- **D-3 (2026-12-19, the draft's open items, as recommended).**
+  (Q-1) The live-rauthy fixture stays out of this spec; its move to
+  upstream Rauthy 0.38.4 is drafted separately as spec 072. (Q-2) Two pull
+  requests, as 070 D-3: this approval alone, then `Cargo.toml`,
+  `Cargo.lock` and `deny.toml` alone with the build record; implementation
+  is complete when the second lands. (Q-3) Approval is conditional on the
+  tag, and D-4 records the check. (Q-4) This spec edits no line of 021; the
+  AC-2 run records its own entry there.
+
+- **D-4 (2026-12-19, the tag checked).** rahi `v0.12.0` is a signed tag on
+  `47e1195`, whose tree is identical to the release preparation `a69b5e8`
+  on top of `ffe9a15`, the commit this draft was written from. Its
+  CHANGELOG entry names exactly section 1's four changes and says a cell
+  that calls only `rahi_cli::run` needs no code change. (a)
+  `MANIFEST_SCHEMA_VERSION` is `1.1.0`, unchanged from 0.11.0, so the
+  manifest stays at `1.0.0` and 070 B-4 holds. (b) rahi-kernel pins
+  `action-gate-core` `=0.3.1`, the workspace's pin, so B-1 moves no
+  `action-gate-core` line. (c) No required environment variable and no
+  `Cell` method is added. A dry run of the bump against `a69b5e8` (a local
+  path override, never committed) built with clippy `-D warnings` clean;
+  `cargo test --workspace --locked` passed 611 with 3 ignored, and its one
+  failure was 010 B-2's guard refusing the override itself; `cargo deny
+  check` passed with no unmatched ignore or skip.
+
 ## 8. Open questions
 
-Each carries the recommendation the drafter would build if the owner
-approves the spec as written.
-
-- **Q-1 (the live fixture's rauthy).** `scripts/live-rauthy.sh` still pins
-  `rauthy-patched:0.36.2-patched.3`, older than the 0.38.4 the chassis now
-  packages and older than D-19's floor. The fixture backs 020's AC-2, 020
-  FR-009 and 023's AC-2, none of which registers a client dynamically.
-  **Recommendation: leave the fixture out of this spec.** 021's AC-2 is
-  run against a packaged instance whose Rauthy the rahi 0.12.0 supervisor
-  starts and configures, which is where B-3's setting lives. Moving the
-  fixture to upstream 0.38.4 is its own change under 020, because it
-  changes what three live tests run against.
-- **Q-2 (how many pull requests).** The policy-isolation guard (spec 044
-  section 3.3) refuses a pull request that changes `Cargo.toml`,
-  `Cargo.lock` or `deny.toml` with anything but their owning spec (066
-  D-4, 070 D-3). **Recommendation: two, as 070 D-3:** (1) this spec's
-  approval with nothing else, since B-2 needs no test edit; (2) the
-  manifest, lock and `deny.toml` alone, with the build record.
-  Implementation is complete when (2) lands.
-- **Q-3 (checks against the tag).** This draft was written from rahi
-  `main` at `ffe9a15`, before 0.12.0's CHANGELOG entry and tag existed.
-  **Recommendation: approve it on the condition that the tag's CHANGELOG
-  names no consumer-contract change beyond section 1.** At approval the
-  drafter checks that the tag: (a) keeps `MANIFEST_SCHEMA_VERSION` at major
-  1 (070 B-4 then holds with no edit); (b) names the `action-gate-core`
-  version rahi-kernel pins (B-1); (c) adds no required environment
-  variable or `Cell` method. If any of these fails, the spec goes back to
-  draft with the difference written in, rather than being widened at build.
-- **Q-4 (021's status after the bump).** **Recommendation: this spec
-  touches no line of 021.** Its 2026-12-17 status entry already says AC-2
-  is run when 0.12.0 is pinned; the AC-2 run records its own entry, with
-  the client and version used, as 021 AC-2 requires.
+None. D-3 settles Q-1 to Q-4 of the draft.
 
 ## Verification
 
