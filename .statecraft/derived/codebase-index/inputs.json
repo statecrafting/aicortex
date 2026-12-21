@@ -169,7 +169,7 @@
       "contentHash": "f2d1c806870b519ccb8ab1937e86d16a5eb4170a38a42f35b7f1a826c7024216"
     },
     "scripts/mcp-sdk-bootstrap.mjs": {
-      "contentHash": "19bcf8283f92a3bd4c8ac52877b5629ce01b6b261d1ba1b8f797c436de3cdca7"
+      "contentHash": "87bbaa348047d33a7f911366048c683d94d6519428e5d6f33e2b89ada6fd9bc5"
     },
     "scripts/mcp-sdk-client.mjs": {
       "contentHash": "bdb84bb58cc9d5dc816efbdc3c82cf98abb3ac26bdef0d1e97da950051f8aff3"

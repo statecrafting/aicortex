@@ -144,7 +144,9 @@ const personSignsIn = async (target) => {
     .join("; ");
   if (!cookie) throw new Error("the session set no cookie");
   const { csrf_token: csrf } = await session.json();
-  const challenge = (await (await fetch(`${base}/pow`, { method: "POST" })).text()).trim();
+  const pow = await fetch(`${base}/pow`, { method: "POST" });
+  if (!pow.ok) throw new Error(`POST /pow answered ${pow.status}`);
+  const challenge = (await pow.text()).trim();
   const param = (name) => target.searchParams.get(name) ?? undefined;
   const body = {
     email: process.env.PERSON_EMAIL,
