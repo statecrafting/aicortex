@@ -168,6 +168,9 @@
     "scripts/live-rauthy.sh": {
       "contentHash": "f2d1c806870b519ccb8ab1937e86d16a5eb4170a38a42f35b7f1a826c7024216"
     },
+    "scripts/mcp-sdk-bootstrap.mjs": {
+      "contentHash": "b15d21e55aa713dbe1ca593e5a6fbec205bd531e8837230450ef1df77f07dad6"
+    },
     "scripts/mcp-sdk-client.mjs": {
       "contentHash": "bdb84bb58cc9d5dc816efbdc3c82cf98abb3ac26bdef0d1e97da950051f8aff3"
     },
