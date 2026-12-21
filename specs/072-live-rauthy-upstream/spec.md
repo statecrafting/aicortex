@@ -1,7 +1,7 @@
 ---
 id: "072-live-rauthy-upstream"
 title: "Run the live identity fixture on the upstream Rauthy the chassis packages, not the retired patched fork"
-status: draft
+status: approved
 kind: "tooling"
 domain: "chassis"
 created: "2026-12-19"
@@ -115,10 +115,58 @@ Any change to what the live tests assert.
   packaging wave whose live workflow it serves, as every chassis adoption
   numbered past 059 does (066 and 070 both declare wave 4, 070 D-5).
 
+- **D-2 (2026-12-21, approval).** Approved, with D-3 settling every open
+  question to the recommendation the draft carried. Who approved it is
+  recorded by the merge of the change that adds this entry.
+
+- **D-3 (2026-12-21, the draft's open questions, as recommended).** None of
+  the four needed a choice the draft had not already written down, so each is
+  settled to its recommendation. (Q-1) The fixture pins rahi's digest now:
+  rahi `v0.12.0` (`47e1195`), which this workspace pins since 071 (#229),
+  names `ghcr.io/sebadob/rauthy:0.38.4@sha256:59681c630b6665947a28561fd25267741c6163663eb5ec7acd048bb2846fe51c`
+  in `docker/Dockerfile`, the same digest 0.11.0 named, so no later move is
+  pending. (Q-2) This spec keeps its `establishes` claim on
+  `scripts/live-rauthy.sh`, so the next pin move is a change to an owned
+  unit. (Q-3) An additive change to `live.rs` is allowed if 0.38 needs one,
+  recorded as a dated decision here; a change to what any live test asserts
+  goes back to the owner. (Q-4) `AICORTEX_LIVE_IMAGE` stays, under the same
+  digest rule.
+
+- **D-4 (2026-12-21, what the live tests run against).** The live workflow
+  starts one Rauthy with `scripts/live-rauthy.sh up` and runs three tests
+  against it with `AICORTEX_REQUIRE_RAUTHY=1`: 020 AC-2 (`aicortex-api`
+  `--test live`), 020 FR-009 (`aicortex` `--test serve_capture`) and 023
+  AC-2 (`aicortex` `--test review_ledger`, on main since #225, so FR-002's
+  condition for it is met). Before this spec all three run against
+  `ghcr.io/bartekus/rauthy-patched:0.36.2-patched.3@sha256:d75cac0f708f3e238c458b622fea2f0b7dda9b67e9435eeafa37698d88a2a3c8`;
+  after it, against the upstream 0.38.4 digest of D-3. No test loses a
+  behaviour it relied on. The fork's repairs were all inside hiqlite (rahi
+  053 section 1: the lock-handler panic, readiness after crash recovery,
+  terminal node failure), none of which a single-node throwaway fixture
+  exercises. The driver uses only upstream endpoints: `clients_dyn`, the
+  administrator's `PUT /clients/{id}` with `default_aud`, `access_token_alg`
+  and `challenges`, `/scopes`, and the login of `/oidc/session`, `/pow`,
+  `/oidc/authorize` and `/oidc/token`. rahi 0.12.0 drives the same
+  endpoints against 0.38.4 (`rahi-harness`, `rahi-idp` `native.rs` for
+  `default_aud`), and 021's AC-2 run of 2026-12-21 signed a person in
+  through the same login on a packaged 0.38.4. Whether the 0.36 environment
+  names still start a 0.38.4 node is what B-2 settles in the build, and AC-1
+  proves it.
+
+- **D-5 (2026-12-21, how the image is pinned).** By the digest of its
+  multi-architecture OCI index, as rahi pins it. The digest is what `up`
+  checks (B-1), so a moved tag cannot change what runs: on 2026-12-21 the
+  tag `0.38.4` resolves to that same digest. The index holds `linux/amd64`
+  and `linux/arm64` images. Each has a BuildKit attestation manifest with
+  SLSA provenance (`https://slsa.dev/provenance/v0.2`), and no cosign
+  signature is published for it. The fixture does not verify that
+  provenance at run time, and neither does rahi's build. The digest pin
+  is the guarantee, and following rahi's pin is the review. These facts were
+  read with an anonymous registry token, no stored login.
+
 ## 8. Open questions
 
-Each carries the recommendation the drafter would build if the owner
-approves the spec as written.
+None open. The draft's four are kept as written below; D-3 settles each.
 
 - **Q-1 (which pin: 0.38.4 now, or whatever 0.12.0 names).** rahi 0.11.0
   and the 0.12.0 candidate both pin 0.38.4 at the same digest.

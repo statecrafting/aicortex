@@ -63,15 +63,15 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "072-the-live-fixture-on-upstream-rauthy": "b5a9e865de898a417cfd817f5eeb311a2de9e6c7fdd0fb42f04d542c35f3f45d",
+      "072-the-live-fixture-on-upstream-rauthy": "58cefa410d4c600affa3f4433a32e5b83374f6595ced3ae7d067bca267aa3ba5",
       "1-purpose": "d12818831068afef032cc985ee04e7a4ff2772bd6cb35222731545c01b091069",
       "2-territory": "4a17c64e68b3604662ec41cf8bad3f06318b4bb4971e3ebd63821be072537cad",
       "3-behavior": "b26540f82c9f6d400198751d0cd268e853871711d324588478eba783649ecb33",
       "4-functional-requirements": "01645364b57b3675efd75970a33b37331dc5e0a8503863622d7cb3d9d896ef19",
       "5-acceptance-criteria": "0bf6154be7d468c12d37ee58a27455d7f0f65b993148f552fe8a8c6e9313560e",
       "6-out-of-scope": "dbe2d245aa4bcffefc7d4de8c4a32b3aae75ed6f01caf0b6d0a7b45b46e858e8",
-      "7-resolved-decisions": "e4ba9991e8c6ecea5f543eac3070c37bcfce5bb840c9aa43db159e754d0730c8",
-      "8-open-questions": "80cb6e519a1d1190934f4d6f66f73df84a08b233f7ab9e70cc6ca5973283a3a3",
+      "7-resolved-decisions": "a46c9afd24a6c63b7c4680b9c0a0d552527ce790ed24fff3f71716eb0afc5f57",
+      "8-open-questions": "cb618ee37ace46e4c8cc2f18f97f1302b60b28d4c17d91e301a0e7bc7a1c9233",
       "verification": "b6121d7c7d4d0d361ea78fdfcb2fe3b86f098b46945597574368cbf0160fc737"
     },
     "sectionHeadings": [
@@ -87,10 +87,10 @@
       "Verification"
     ],
     "specPath": "specs/072-live-rauthy-upstream/spec.md",
-    "status": "draft",
+    "status": "approved",
     "summary": "`scripts/live-rauthy.sh` (020 D-14) starts the Rauthy that every live test signs in against. It still pins `rauthy-patched:0.36.2-patched.3`, a fork rahi retired in its spec 053; rahi now packages upstream Rauthy 0.38.4 (0.11.0 and the 0.12.0 candidate). 020 D-14 says the fixture's image is the one rahi ships its cell with, so the fixture has drifted from its own rule. This spec moves the pin to the image rahi's Dockerfile names, rewrites the fixture's Rauthy environment for the 0.38 configuration names, and keeps every live test the workflow runs (020 AC-2, 020 FR-009, 023 AC-2) passing against it.\n",
     "title": "Run the live identity fixture on the upstream Rauthy the chassis packages, not the retired patched fork"
   },
-  "shardHash": "9f9e7d8bb9c88e7d82281cf05534c8b11ea3690857fd9531505182c50fbd1424",
+  "shardHash": "ffd049d94d25a521844213fc04a271edb7896061b66d9bb8a574c00ddc45a241",
   "specVersion": "1.11.0"
 }
