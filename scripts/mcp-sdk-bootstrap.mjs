@@ -40,13 +40,15 @@ const log = (step, detail) => {
 const registrationToken = process.env.REGISTRATION_TOKEN;
 const fetchTraced = async (input, init) => {
   const href = typeof input === "string" ? input : input.url ?? String(input);
-  if (registrationToken && new URL(href).pathname.endsWith("/clients_dyn")) {
+  const target = new URL(href);
+  // Only to the instance's own origin: the token never follows metadata that
+  // points registration somewhere else.
+  if (registrationToken && target.origin === url.origin && target.pathname.endsWith("/clients_dyn")) {
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${registrationToken}`);
     init = { ...init, headers };
   }
   const response = await fetch(input, init);
-  const target = new URL(typeof input === "string" ? input : input.url ?? String(input));
   const auth = new Headers(init?.headers).has("authorization");
   log("http", {
     method: init?.method ?? "GET",
@@ -131,7 +133,11 @@ const personSignsIn = async (target) => {
   const base = `${target.origin}/auth/v1`;
   const session = await fetch(`${base}/oidc/session`, { method: "POST" });
   if (!session.ok) throw new Error(`POST /oidc/session answered ${session.status}`);
-  const cookie = session.headers.get("set-cookie").split(";")[0];
+  const cookie = session.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
+  if (!cookie) throw new Error("the session set no cookie");
   const { csrf_token: csrf } = await session.json();
   const challenge = (await (await fetch(`${base}/pow`, { method: "POST" })).text()).trim();
   const param = (name) => target.searchParams.get(name) ?? undefined;
