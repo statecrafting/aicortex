@@ -3670,9 +3670,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rahi-cli"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e14b5ca1f4e0235ecedb56114d88ca7a3652e50d9ed739ce5b44b461a03371f"
+checksum = "cd82e2be699e33c988d94f750378079843193aa4656e0b6e03aaf86cf23e3f8a"
 dependencies = [
  "axum",
  "rahi-edge",
@@ -3688,9 +3688,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-edge"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "543992d52753166e6a365ae0e5af0ec4d4f4ec908561be6091dc1e4180eb636c"
+checksum = "d4fe2bbbb0fa13152b2a8be2a0ab56d65ec5b8f4077380bb7975105696f7c4f9"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3715,9 +3715,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-idp"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a71ab82445a5d5e007985ccb5aeddb243cfbc142fe7a15081dc01e175a6478f"
+checksum = "90cd81fac9747d9088e39efcee195cda305b6af65da96dac26130827ae1f4ed4"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -3735,9 +3735,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-kernel"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bb3faf2c1235ea4463a0eca242700a3b4e02d6aefec5367b5ef20822d189ce3"
+checksum = "f9979868d396ee20e7874ee4710e83985302f9e757a8d84029209b8419010c63"
 dependencies = [
  "action-gate-core",
  "action-gate-types",
@@ -3756,9 +3756,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-ledger"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a97b94886d3e57ee4f29772b4db26b43d73e3ace918f25cc30f30100d28f866d"
+checksum = "e6cd10c1ee992f50e099054e8f71ad73a4fa68ec519fc0517dd8d489f0eafe59"
 dependencies = [
  "async-trait",
  "attest-ledger-core",
@@ -3778,9 +3778,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-ops"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ae38d8999d2a5bc89a1aae02bbcba7a5c8771c6798e4e7625b2d67e8f2492a2"
+checksum = "b0e0c9ce19a7cf1826e094154ff61a93e775319020f22507c971faf1d3cf2215"
 dependencies = [
  "age",
  "base64 0.23.1",
@@ -3805,9 +3805,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-store"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a529dfe75e805710e4929deeff466884cdb266b83502def2e88a501b31d0b95"
+checksum = "0ed90b9bed507d58f34e7ee2d46e0e63361ab3298679410c575e1d6c352116e5"
 dependencies = [
  "attest-ledger-core",
  "futures-core",
@@ -3820,9 +3820,9 @@ dependencies = [
 
 [[package]]
 name = "rahi-types"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af4742b4863d31e6836863eba2515cb62e8b68b67e0087417e2f9d5821ea1d26"
+checksum = "492e588dadcdd4ba7baf0c1224461450dda2dce4bf904f1ed5cfbb584472ebef"
 dependencies = [
  "serde",
 ]
@@ -4747,7 +4747,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
