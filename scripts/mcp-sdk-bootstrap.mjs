@@ -94,6 +94,11 @@ const provider = {
       pkce: authorizationUrl.searchParams.get("code_challenge_method"),
     });
   },
+  // A fresh state per authorization, checked on the callback below.
+  state: () => {
+    store.state = crypto.randomBytes(16).toString("base64url");
+    return store.state;
+  },
   saveCodeVerifier: (verifier) => {
     store.verifier = verifier;
   },
@@ -165,7 +170,9 @@ const personSignsIn = async (target) => {
     throw new Error(`POST /oidc/authorize answered ${answer.status}: ${await answer.text()}`);
   }
   const callback = new URL(location, target);
-  if ((callback.searchParams.get("state") ?? undefined) !== param("state")) throw new Error("state mismatch");
+  if (!store.state || callback.searchParams.get("state") !== store.state) {
+    throw new Error("the callback's state is not the one this client sent");
+  }
   log("signed-in", { callback: `${callback.origin}${callback.pathname}` });
   return callback.searchParams.get("code");
 };
@@ -199,14 +206,19 @@ const id = text(captured).results[0].id;
 const fetched = await client.callTool({ name: "fetch", arguments: { id } });
 const body = fetched.structuredContent ?? text(fetched);
 await client.close();
-console.log(
-  JSON.stringify({
-    sdk: `@modelcontextprotocol/sdk ${version}`,
-    node: process.version,
-    protocol: transport.protocolVersion ?? null,
-    tools,
-    id,
-    fetchIsError: fetched.isError === true,
-    framed: typeof body.framing === "string" && body.memories.some((m) => m.includes(note)),
-  }),
-);
+const framed = typeof body.framing === "string" && body.memories.some((m) => m.includes(note));
+const evidence = {
+  sdk: `@modelcontextprotocol/sdk ${version}`,
+  node: process.version,
+  protocol: transport.protocolVersion ?? null,
+  tools,
+  id,
+  fetchIsError: fetched.isError === true,
+  framed,
+};
+console.log(JSON.stringify(evidence));
+// AC-2 is the memory read back, framed as untrusted (019); anything less fails.
+if (evidence.fetchIsError || !framed) {
+  console.error("the captured memory did not come back framed through fetch");
+  process.exit(4);
+}
