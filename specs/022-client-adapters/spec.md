@@ -240,6 +240,16 @@ server.
   `clients/README.md` and `clients/matrix.toml` since this spec was
   approved, and `clients/capture-core.mjs` added by this build.
 
+- **D-10 (the owner's decision of 2026-12-22: how a hook gets its token).**
+  The direction for D-3's open question is a device-code sign-in: a person
+  approves the hook in a browser, the hook's token carries `memory.read` and
+  `memory.write` only (B-6), and it is stored in the per-client token file D-3
+  names, so no key is pasted. This is not built yet. The manifest declares one
+  native client, `aicortex-cli`, and hooks that shared it could not be
+  revoked one at a time, which B-5 requires. Open follow-up: specify one
+  native client per hook, then build the sign-in. Until then a hook with no
+  token sends nothing, as D-3 says. The flow has not been tried here.
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`. Built and tested: B-1 to
