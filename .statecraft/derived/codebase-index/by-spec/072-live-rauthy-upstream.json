@@ -68,8 +68,8 @@
       }
     ],
     "specId": "072-live-rauthy-upstream",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "9f9e7d8bb9c88e7d82281cf05534c8b11ea3690857fd9531505182c50fbd1424"
+  "shardHash": "be9c829e71d93acac9cda8d5aa279eb6aac27610b5ed33916dce1e7b7c2d62a3"
 }
