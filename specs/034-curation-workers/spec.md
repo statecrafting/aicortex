@@ -20,9 +20,18 @@ establishes:
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
   - "crates/aicortex-curate/testdata/curation/"
+  - "crates/aicortex-store/src/curation_tables.rs"
+  - "crates/aicortex-store/tests/curation_tables.rs"
 extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/tests/audit.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
@@ -206,6 +215,30 @@ isolation (012 B-9).
   requirement or criterion of this spec names a session event, and the one
   intake reference, B-12's empty listing, is 030's, which is complete. This
   spec stays `in-progress` until 033 completes.
+
+- **D-10 (2026-12-22, build, migration 21).** The curation tables are
+  migration 21 (`CURATION_VERSION`), in `aicortex-store` beside 023's for
+  023 D-3's reason: `curation_worker`, `curation_budget`, `curation_run`,
+  `curation_action`, `curation_held_plan`. The same migration rebuilds
+  `review_item` to admit three kinds, `near_duplicate`, `stale_memory` and
+  `held_run`, and `decision_ref` to admit one, `curate`, because SQLite
+  cannot widen a `CHECK`. Every row is copied with its rowid, by which a
+  memory's history orders references of the same second. `curate` names a
+  worker's change and its undo alike, the Decision telling them apart. The
+  history (024 B-4) reads it as an event with no change to its code, and
+  nothing writes it until the workers do.
+  It is not additive: an older binary fails on a kind it does not know and
+  does not erase these tables. Rows hold ids, labels, counts, times and a
+  digest of ids; ids and labels are checked for shape, so prose is refused.
+  A scope erasure removes the five tables' rows and the items of the three
+  new kinds. With the configuration gone every worker is off, so a worker
+  the erasure caught can start, spend and record nothing more.
+- **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
+  counts the three kinds. A stale item's subject is the memory, shown to the
+  reviewer; a held run's is the held plan's id, which names no memory; a
+  near-duplicate's is left to the worker that raises it. No resolution of
+  023 answers them, and its reconciliation does not withdraw them; both
+  arrive with their producers.
 
 ## Verification
 

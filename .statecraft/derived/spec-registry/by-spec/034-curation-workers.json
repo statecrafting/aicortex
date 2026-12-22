@@ -41,6 +41,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-curate/testdata/curation/"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/curation_tables.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/curation_tables.rs"
       }
     ],
     "extends": [
@@ -58,6 +66,62 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/review.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/audit.rs"
         }
       }
     ],
@@ -85,14 +149,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "17049fd9114e7b902ee4374380146f9d5cff88b97624583cda76307cc6467d8c",
+      "034-curation": "b900fd4af4c187a2ec4ce5a6b5dd7ad35fc7a156294e4ecd22d8cb95821f8a7a",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "9693cb700169943d4a1a42464633be46c82d7120ec9f215f34a5568ee58d874f",
       "4-functional-requirements": "5cd6bc1e5cc5e4bff548574798b3457d1ed63d57457bfd837b13b8d5e293c362",
       "5-acceptance-criteria": "7e99e70d1551ca9f2b93bdd6743700b9bb4dec1fc4917ce989d0e217e2bdafdd",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "aebae9e913458ac413d1b8787172a1a1bc439efc4c1d1dcc59882ec1c21dd11f",
+      "7-resolved-decisions": "dd7e27042aed390914548c0f38a9a27e57305a0744f6ceb4d7d6105c11fe83ce",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -111,6 +175,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "e5e21d383b18dbb0f5afbb236a6ab66904494338fa282fb21b5388daa533d429",
+  "shardHash": "57195ae45bbee5ba591aec8842f4a2eb873f7dca92c7ec8a4686881506572854",
   "specVersion": "1.11.0"
 }
