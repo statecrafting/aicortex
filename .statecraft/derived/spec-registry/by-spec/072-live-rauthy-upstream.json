@@ -63,14 +63,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "072-the-live-fixture-on-upstream-rauthy": "6d09c1d583aedec7b922f948d5b8ce22aec8aab5ec62c539d9e8c71fdad10b1c",
+      "072-the-live-fixture-on-upstream-rauthy": "4d68e2f736a01e63a661f1b049552aca3becd7775f3d9452367d24364fe29b1b",
       "1-purpose": "d12818831068afef032cc985ee04e7a4ff2772bd6cb35222731545c01b091069",
       "2-territory": "4a17c64e68b3604662ec41cf8bad3f06318b4bb4971e3ebd63821be072537cad",
       "3-behavior": "2fb829014ec9085d71513cdf4267e7b20b8df6d19a0eb54521a5ed15a53ec10d",
       "4-functional-requirements": "01645364b57b3675efd75970a33b37331dc5e0a8503863622d7cb3d9d896ef19",
       "5-acceptance-criteria": "0bf6154be7d468c12d37ee58a27455d7f0f65b993148f552fe8a8c6e9313560e",
       "6-out-of-scope": "dbe2d245aa4bcffefc7d4de8c4a32b3aae75ed6f01caf0b6d0a7b45b46e858e8",
-      "7-resolved-decisions": "d51acaa2d41e6de97b12764bff0059366af92620bb3a143463cd8717073ed262",
+      "7-resolved-decisions": "3bc11d57b63d2d97220f7dc11254698f4a1f398bb129797600dc4d84718a1118",
       "8-open-questions": "cb618ee37ace46e4c8cc2f18f97f1302b60b28d4c17d91e301a0e7bc7a1c9233",
       "verification": "b6121d7c7d4d0d361ea78fdfcb2fe3b86f098b46945597574368cbf0160fc737"
     },
@@ -91,6 +91,6 @@
     "summary": "`scripts/live-rauthy.sh` (020 D-14) starts the Rauthy that every live test signs in against. It still pins `rauthy-patched:0.36.2-patched.3`, a fork rahi retired in its spec 053; rahi now packages upstream Rauthy 0.38.4 (0.11.0 and the 0.12.0 candidate). 020 D-14 says the fixture's image is the one rahi ships its cell with, so the fixture has drifted from its own rule. This spec moves the pin to the image rahi's Dockerfile names, rewrites the fixture's Rauthy environment for the 0.38 configuration names, and keeps every live test the workflow runs (020 AC-2, 020 FR-009, 023 AC-2) passing against it.\n",
     "title": "Run the live identity fixture on the upstream Rauthy the chassis packages, not the retired patched fork"
   },
-  "shardHash": "f00d54948fd1f93e73776bab35383f17fb103666042236cd37cb0dbaa96964ff",
+  "shardHash": "9df5ab62c8858495f26de28481e45de33b680e4d607a1b7152bc5759febb8185",
   "specVersion": "1.11.0"
 }

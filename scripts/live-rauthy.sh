@@ -11,7 +11,8 @@
 # docker/Dockerfile, ARG RAUTHY_IMAGE; spec 072 B-1): upstream Rauthy 0.38.4,
 # the pin of rahi 0.12.0. Bump it here when rahi's pin moves. The environment
 # below uses the names a 0.38 node reads, after rahi-ops rauthy.env.template
-# (B-2).
+# (B-2). HEALTH_CHECK_DELAY=0s makes the health answer `up` waits for a real
+# storage check from the first request (D-7).
 #
 # Nothing here is a credential of the product: the registration token, the
 # bootstrap administrator, and the API key secret belong to a throwaway
@@ -59,6 +60,7 @@ HQL_LISTEN_ADDR_API=127.0.0.1
 HQL_LISTEN_ADDR_RAFT=127.0.0.1
 HQL_SECRET_RAFT=AicortexLiveRaftSecret0123456789abcdefghijklmnopqrstuvwxyz0123456789
 HQL_SECRET_API=AicortexLiveApiClusterSecret0123456789abcdefghijklmnopqrstuvwxyz0123456789
+HEALTH_CHECK_DELAY=0s
 ENC_KEYS=live/${ENC_KEY}
 ENC_KEY_ACTIVE=live
 ENABLE_DYN_CLIENT_REG=true
