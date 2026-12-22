@@ -91,7 +91,8 @@ two documents.
   Publishing beyond loopback is the operator's edit, and
   `docs/operations.md` states the choice beside it: `open` lets anyone who
   can reach the origin register a client, though never sign in as a person;
-  `token` refuses that and costs the URL-only connection.
+  `token` refuses that and costs the URL-only connection. It also states
+  the chassis's limit on registrations under `open` (D-2).
   `docs/configuration.md` documents the setting (B-4).
 
 ## 4. Functional requirements
@@ -128,21 +129,22 @@ mechanics, and the verbs themselves.
   image. The default image stays small enough to pull quickly, and the
   air-gapped case is a documented build argument rather than a fork.
 
-- **D-2 (2026-12-22, amendment, proposed, pending the owner's
-  ratification).** The owner's decision of 2026-12-22 on 021 leaves each
-  deployment's registration setting to this spec (021 D-15). This entry
-  proposes the answer; the owner has not yet decided it. Recommended: `open`
-  for the compose deployment, bound to loopback, because AC-2's "connect a
-  client" and 021 B-4 both promise a URL and nothing else, and only the
-  machine's own users can reach it. The image keeps the chassis default, so an
-  instance exposed without a decision is closed to strangers. The reference
-  deployment (044) states its own value when it is built. Rejected: `open`
-  in the image, which would open registration on an exposed instance nobody
-  configured; `token` in compose, which breaks the URL-only connection for
-  the deployment most users run; and `off`, under which no client can
-  register itself. Added B-9 and FR-006. The spec stays `approved` for the
-  reason 040 D-5 gives; the owner ratifies by approving this pull request's
-  review exception and merging it.
+- **D-2 (2026-12-22, amendment, the owner's decision of 2026-12-22).** 021
+  D-15 leaves each deployment's registration setting to this spec. The
+  compose deployment runs `open`, published on loopback, because AC-2's
+  "connect a client" and 021 B-4 both promise a URL and a sign-in, and only
+  the machine's own users can reach it. The image keeps the chassis default,
+  so an instance exposed without a decision is closed to strangers. The
+  reference deployment (044) states its own value when it is built.
+  Known limit: under `open`, rahi 0.12.0 fixes registration at one new client
+  per address per hour, and a deployment cannot change that, so a second
+  client connected soon after the first is refused with 429 (observed on
+  2026-12-22 with two clients on one machine). The owner decided to ask rahi
+  to make the limit configurable, as rahi's own change; nothing here works
+  around it. Rejected: `open` in the image, which would open registration on
+  an exposed instance nobody configured; `token` in compose, which breaks the
+  URL-only connection for the deployment most users run; and `off`, under
+  which no client can register itself. Added B-9 and FR-006.
 
 ## Verification
 
