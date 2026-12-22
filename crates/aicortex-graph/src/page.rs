@@ -251,8 +251,8 @@ pub struct FactGroup {
 /// One open contradiction (017 B-10): every side, and no winner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageContradiction {
-    /// Its id. Until spec 023 gives the review queue a record of its own, this
-    /// is the review item the contradiction waits on (D-5).
+    /// The contradiction record's id. The review item it waits on (023), when
+    /// one exists, is the one whose `subject` is this id (D-10).
     pub id: String,
     /// The shared predicate.
     pub predicate: Predicate,
