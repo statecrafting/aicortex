@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "protocol"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: critical
 wave: 2
 depends_on:
@@ -92,7 +92,9 @@ authorization logic of its own and no SQL.
   discovers rauthy, registers dynamically if it must, completes
   authorization code with PKCE, and returns with a token. The user pastes
   a URL and nothing else: no key, no secret, no configuration file with a
-  credential in it.
+  credential in it. This assumes open registration
+  (`RAHI_IDP_REGISTRATION=open`); under `token` the client also needs the
+  registration token (D-15).
 - **B-5 (the tools).** Exactly seven, each mapping to an API handler and a
   scope: `capture` (write), `search` (read), `fetch` (read), `list`
   (read), `update` (write), `forget` (delete), `relate` (read, entity
@@ -291,7 +293,19 @@ thesis.
   client. Widening the native client's scopes widens what every
   self-registered client is granted, so it is a change to this decision.
 
+- **D-15 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-4
+  assumes open registration, and states it. The AC-2 run of 2026-12-21
+  showed that pasting a URL and nothing else is enough only under
+  `RAHI_IDP_REGISTRATION=open`; under rahi's default, `token`, the first
+  registration is refused without the instance's registration token (rahi
+  060). Which setting each deployment runs is decided in spec 043, not here,
+  and this entry changes no default. With that settled the spec is complete.
+
 ## Status
+
+- **2026-12-22.** `implementation: complete`. The open item of 2026-12-21 is
+  answered by the owner's decision of 2026-12-22 (D-15). AC-1 holds, and AC-2
+  is the run recorded on 2026-12-21; it was not run again.
 
 - **2026-11-24.** `implementation: in-progress`. B-1 to B-9 and FR-001 to
   FR-006 are built and tested (AC-1: `cargo test -p aicortex-mcp --locked`),
