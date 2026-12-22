@@ -81,6 +81,18 @@ two documents.
 - **B-8 (upgrade).** An upgrade is a new image and `migrate`. The chassis
   version is a pinned dependency, so a chassis upgrade is a version bump
   with its own release note.
+- **B-9 (the registration setting; added 2026-12-22, D-2).** Each
+  deployment states `RAHI_IDP_REGISTRATION`; none relies on an unstated
+  default. `docker/compose.yml` sets `open` and publishes its port on the
+  loopback address only, so connecting a client is a URL and a sign-in (021
+  B-4, 022 B-2). The image sets nothing, so an instance started without the
+  setting has the chassis default, `token`, under which a client that
+  registers itself also needs the instance's registration token (021 D-15).
+  Publishing beyond loopback is the operator's edit, and
+  `docs/operations.md` states the choice beside it: `open` lets anyone who
+  can reach the origin register a client, though never sign in as a person;
+  `token` refuses that and costs the URL-only connection.
+  `docs/configuration.md` documents the setting (B-4).
 
 ## 4. Functional requirements
 
@@ -94,6 +106,9 @@ two documents.
   integration suite runs.
 - **FR-005.** The fat image variant runs with no network route and no
   weights fetch.
+- **FR-006.** A test asserts that `docker/compose.yml` sets
+  `RAHI_IDP_REGISTRATION` to `open` and publishes only on loopback, and that
+  `docs/configuration.md` names the setting and its three values.
 
 ## 5. Acceptance criteria
 
@@ -112,6 +127,22 @@ mechanics, and the verbs themselves.
 - **D-1 (2026-09-03, this spec).** Two image variants rather than one fat
   image. The default image stays small enough to pull quickly, and the
   air-gapped case is a documented build argument rather than a fork.
+
+- **D-2 (2026-12-22, amendment, proposed, pending the owner's
+  ratification).** The owner's decision of 2026-12-22 on 021 leaves each
+  deployment's registration setting to this spec (021 D-15). This entry
+  proposes the answer; the owner has not yet decided it. Recommended: `open`
+  for the compose deployment, bound to loopback, because AC-2's "connect a
+  client" and 021 B-4 both promise a URL and nothing else, and only the
+  machine's own users can reach it. The image keeps the chassis default, so an
+  instance exposed without a decision is closed to strangers. The reference
+  deployment (044) states its own value when it is built. Rejected: `open`
+  in the image, which would open registration on an exposed instance nobody
+  configured; `token` in compose, which breaks the URL-only connection for
+  the deployment most users run; and `off`, under which no client can
+  register itself. Added B-9 and FR-006. The spec stays `approved` for the
+  reason 040 D-5 gives; the owner ratifies by approving this pull request's
+  review exception and merging it.
 
 ## Verification
 
