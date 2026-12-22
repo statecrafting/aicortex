@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-19"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: medium
 wave: 4
 depends_on:
@@ -182,6 +182,12 @@ Any change to what the live tests assert.
   registration needs no token (rahi 052 D-13 and D-16; Rauthy's source is not
   read here). The fixture requires a token, so no rate limit applies to its
   registrations. Only B-2's example and its citation changed; its rule did not.
+
+- **D-7 (2026-12-22, health means storage).** The fixture also sets
+  `HEALTH_CHECK_DELAY=0s`, as rahi's template does (rahi 053 B-8). Without
+  it Rauthy answers its health endpoint 200 unconditionally for a while after
+  start, so `up` could report a node healthy before its store is, and FR-001
+  would not mean what it says. No behavior of B-1 to B-4 changes.
 
 ## 8. Open questions
 
