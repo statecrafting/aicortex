@@ -184,14 +184,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "040-evaluation": "6640b5609f299a47849a9372e08b36867c796a8dd69228d261cdabf2788c0212",
+      "040-evaluation": "2e0e6f0a9e10b67d3cb3374d1757f44c687baf39096b563afacb174acc64a0cf",
       "1-purpose": "167d8c6e6afd1f32c0253beaa993a57e96427c498823dc96654346f8ec879aaa",
       "2-territory": "176d7d52f9cba780f571c0b215d9436d84719cd3f6d9b5f053c17755d213e9bc",
       "3-behavior": "34fd0d7bc208c6508faadfe8f5b697dc87af8bdd1e69e613f7d24ff4fad6aaf5",
       "4-functional-requirements": "b1777c57c7e07602bc01f48d4a591f32bf2b12c6398ec4d1791c2071785f159c",
-      "5-acceptance-criteria": "aba93df021a36a6c1424a3273c17941d533c6b8001ee8db8fda6e776958be68e",
+      "5-acceptance-criteria": "07c77b4de50741bb2a1f8eb3de2447be7097f292c099839c3459cef0b3110555",
       "6-out-of-scope": "33f2f03fc366e22654b44c1b85d7a1f2ba4047517de079be45f8818b496befe6",
-      "7-resolved-decisions": "b6ed091a419ada3d059f8bc551b3a58672a56095054ecc7afa6f64e9044015b7",
+      "7-resolved-decisions": "25b7273a9acdfda5e9f1537a88cc9120c34a1c7179aaa3e271292761320787f4",
       "method-additions-2026-10-25-d-3": "40da5b6c087eb20a06b86fe4a3de6a0d32a61857bbddf5c8c1ea6ecaf1599d5a",
       "verification": "6d81704f3d575fb29f01c3d51cc1bc61de1857fb3cebd2b896e2a137241f0f29"
     },
@@ -212,6 +212,6 @@
     "summary": "Retrieval quality is the product, and it degrades invisibly. This spec builds the instrument: a committed golden corpus of memories and queries with judged relevance, a runner that loads it into a temporary instance and executes every query, metrics that are the standard ones rather than invented, a baseline file per configuration, and a gate that fails a change which moves a metric down by more than its tolerance without an explicit, justified baseline update. Constitution XIV becomes a command with an exit code.\n",
     "title": "Evaluation: a golden corpus, recall and precision at k, and a gate that refuses a silent regression"
   },
-  "shardHash": "6eee581264fff0f063c912042eed10a755a94509f8896a91fee9eb27581bf2cb",
+  "shardHash": "3fa0de2eb6ae1efc35599acc2527b5b26ebe82146072d0605f8120340b299d8a",
   "specVersion": "1.11.0"
 }

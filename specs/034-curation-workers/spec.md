@@ -84,13 +84,17 @@ Five worker modules, the scheduler, and their fixtures inside
 - **B-5 (expire).** The expiry pass of 014 B-5 runs here, plus a staleness
   pass that flags memories whose class has a natural half-life and that
   nothing has referenced in a long time, as review items rather than
-  automatic expiry.
+  automatic expiry. A reference is an appearance in a persisted recall trace
+  (018 B-6), and a scope without traces for the whole period has nothing
+  flagged (amended 2026-12-22, D-7).
 - **B-6 (digest).** A periodic digest per scope summarizes what arrived,
   what changed, what is waiting in review, and what contradicted itself.
   A digest is itself a memory of kind `Reference`, carries an envelope,
   and inherits the minimum trust class of its sources (019 B-5). Digests
   are opt-in per scope and delivered through the API and the event stream,
-  never by mail from this product.
+  never by mail from this product. A digest stores the ids of the memories it
+  quotes, never their text, and renders each quote when it is read (amended
+  2026-12-22, D-6).
 - **B-7 (reversibility).** Every curator action is a lifecycle transition
   with a recorded decision reference (024), and `POST /curation/{run}/undo`
   reverses a run within a retention window by restoring the superseded
@@ -113,8 +117,8 @@ Five worker modules, the scheduler, and their fixtures inside
   either limit is held before it commits anything: it writes nothing,
   retires nothing, leaves the previous state live, records the held plan's
   counts, raises a review item (023), and emits an event. A held run is
-  released only by an operator decision recorded in the ledger, which
-  admits that one plan and does not raise the valve. The valve counts
+  released only by the scope owner's decision recorded in the ledger, which
+  admits that one plan and does not raise the valve (amended 2026-12-22, D-5). The valve counts
   across runs in the window, so splitting a large retirement into many
   small runs does not pass it. It sits beside B-7's undo: the undo
   repairs a bad run after the fact, and the valve keeps a bad run from
@@ -126,7 +130,8 @@ Five worker modules, the scheduler, and their fixtures inside
   as in B-11, unless the source is proven empty. Proven empty means a fact
   in the store, not the absence of output: the source memory is no longer
   `Active`, or its body is normalized-empty, or a source adapter (030)
-  recorded an explicit empty listing with its checkpoint. An extractor
+  recorded an explicit empty listing with its checkpoint, which is a
+  completed run that saw zero items (D-8). An extractor
   that failed, timed out, or returned nothing is never proof.
 - **B-13 (a partial result retires nothing; added 2026-10-25, D-3).** A
   batch cut short by B-10's budget, by a lease loss, or by an input bound
@@ -153,8 +158,8 @@ Five worker modules, the scheduler, and their fixtures inside
 - **FR-008.** A fixture run planning one more retirement than the valve
   allows writes nothing, leaves every prior status unchanged, and raises
   one review item; two runs in one window whose sum crosses the valve are
-  treated the same way on the second run; an operator release admits that
-  plan once.
+  treated the same way on the second run; the scope owner's release admits
+  that plan once.
 - **FR-009.** An enrichment re-run whose extractor returns no entities for
   a memory that still has live edges is held; the same re-run after the
   memory is superseded retires the edges.
@@ -165,8 +170,7 @@ Five worker modules, the scheduler, and their fixtures inside
 
 - **AC-1.** `cargo test -p aicortex-curate --locked` passes.
 - **AC-2.** On a 50000-memory fixture scope, a full curation cycle
-  completes within its budget and the evaluation corpus (040) shows recall
-  no worse than before the cycle.
+  completes within its budget (recall over the cycle is 040 AC-5; D-9).
 
 ## 6. Out of scope
 
@@ -206,6 +210,26 @@ isolation (012 B-9).
   requirement or criterion of this spec names a session event, and the one
   intake reference, B-12's empty listing, is 030's, which is complete. This
   spec stays `in-progress` until 033 completes.
+- **D-5 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The
+  scope's owner releases a held plan, not the deployment operator (B-11,
+  FR-008). It is their memory, and 023's person-only routes already carry
+  such decisions.
+- **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** A digest
+  keeps no copy of quoted text (B-6). A stored quote would survive its
+  source's erasure, against constitution XIII. FR-005 holds on the rendered
+  digest: an erased source has no quote to render.
+- **D-7 (2026-12-22, amendment, the owner's decision of 2026-12-22).** Staleness
+  reads recall traces where they are kept (B-5). Recall does not update a
+  memory's last use, so without traces a memory recalled daily would look
+  stale. Traces are off by default and have a retention window (018 B-6), so
+  a period they do not cover flags nothing.
+- **D-8 (2026-12-22, the owner's decision of 2026-12-22).** B-12's "explicit
+  empty listing" is a completed 030 run that saw zero items. 030 records no
+  other such fact and does not change.
+- **D-9 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The
+  recall half of AC-2 moves to 040 as its AC-5. It needs 040's corpus, and
+  040 depends on this spec through 035, so it could never be met here. This is
+  what 040 D-5 did for 018 and 025.
 
 ## Verification
 
