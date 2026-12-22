@@ -306,6 +306,17 @@ thesis.
 - **2026-12-22.** `implementation: complete`. The open item of 2026-12-21 is
   answered by the owner's decision of 2026-12-22 (D-15). AC-1 holds, and AC-2
   is the run recorded on 2026-12-21; it was not run again.
+  That run is the evidence for B-4 as it now reads, because it exercised
+  both settings the added sentence names, with the committed
+  `scripts/mcp-sdk-bootstrap.mjs`. The 2026-12-21 entry ("Registration
+  setting") records them: under `open` the client given only the URL
+  completed the bootstrap; under `token` its first registration was a 401
+  without the registration token, and with it (the script's
+  `REGISTRATION_TOKEN`) the same run passed. The sentence states what that
+  run observed and asks for no new behavior. No product code has changed
+  since the tree that entry names: `git diff 07e61ead..HEAD -- apps crates
+  Cargo.toml Cargo.lock` lists one file, the test
+  `apps/aicortex/tests/review_ledger.rs` (023).
 
 - **2026-11-24.** `implementation: in-progress`. B-1 to B-9 and FR-001 to
   FR-006 are built and tested (AC-1: `cargo test -p aicortex-mcp --locked`),

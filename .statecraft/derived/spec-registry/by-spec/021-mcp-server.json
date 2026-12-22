@@ -134,7 +134,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "021-the-mcp-server": "7c69d2605cafd4aa2eaf80bee905f483ded7a775967e905dbfdc617007206923",
+      "021-the-mcp-server": "af67e935a38edcd125c605fa5eaae54912e2fd078ef9a896986ba618e2b87c5a",
       "1-purpose": "cc0e1557dc41e0bfd1a28a660a749ded7a413329b508e68e4ff175682b891b18",
       "2-territory": "d5842d4011564bfc565ed7e326514a51176947785a8d6b3a4b4c0587187b2ae1",
       "3-behavior": "0c6e31b648a54c3f6ac34ea36a2eb18ca926154a7ab228f8bea111aedfaf252d",
@@ -142,7 +142,7 @@
       "5-acceptance-criteria": "7bf3f5fc1f23a4a8385dedc2ee15e4e8e183fb8c3b26d37a551eea358f23e831",
       "6-out-of-scope": "3c24c16f329ea129e2fc1e4736e95d252c1444af057f98d30f219f1bd3142ee0",
       "7-resolved-decisions": "5b509a41e1946302e911ee18e4bc68a05f3d4b2116b8e17f9237a328b39a3961",
-      "status": "9691ff52afafbf377a62f9c91be65c6c78bbeb177cd6d21921a3e5b21cf98158",
+      "status": "e68b5d78fdf92bc34b31a376a6e6c7b270dca7740a119a40a6187f160b5665de",
       "verification": "257672220f7d5b576f9378bd12f61ce1fd948f9cbf41a97c122cdd311c25ce34"
     },
     "sectionHeadings": [
@@ -162,6 +162,6 @@
     "summary": "One remote MCP server over streamable HTTP, stateless per request, serving every client that speaks the protocol. Seven tools, no more: capture, search, fetch, list, update, forget, and relate. Authorization is the chassis's resource server, so an unauthenticated initialize answers the challenge that lets a client discover the authorization server and register itself without the user pasting anything. Tool results carry envelopes and the framing statement, and the tool descriptions themselves never contain recalled content.\n",
     "title": "The MCP server: streamable HTTP, a small tool surface, OAuth discovery that bootstraps itself"
   },
-  "shardHash": "6417ecfff392612e6cb73c3043faa98d4e4959c5c14c2f2dc62ba355274471ff",
+  "shardHash": "18e83205b03057d2de85ff75b7fdff98d490ff34fe5a9a0eaee5b33ac17c140b",
   "specVersion": "1.11.0"
 }
