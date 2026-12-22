@@ -6,7 +6,7 @@ kind: "feature"
 domain: "memory"
 created: "2026-10-25"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
@@ -191,6 +191,20 @@ operator configuration.
 - **D-2 (2026-10-25, this spec).** Admission debits a conservative ceiling
   before each batch rather than the preview's estimate. The preview is an
   estimate and can be low; the cap is a promise and must not be.
+- **D-4 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 041 is `pending`, under the owner's decision of 2026-12-22
+  (spec 048 D-2, pull request 239). 041 is ordering-only here: 015, the other
+  dependency, is complete, and nothing below uses anything 041 has yet to
+  build. B-8 leaves capture-time embedding to "015 and 041's metering" and so
+  excludes it; B-5 settles from the usage the provider reports, not from a
+  meter of 041; section 1 cites 041 B-6 as a reason only. What a remote pass
+  goes through, the governed `RemoteProvider`
+  (`crates/aicortex-embed/src/remote.rs`) and the ceiling check of
+  `EmbeddingConfig::check`, is 015's and on the default branch. 041's two
+  freezes, on that file and on `apps/aicortex/manifest.toml`, constrain this
+  spec and supply nothing to it. FR-001 to FR-008 name a fake provider or a
+  local one, so no linked transport is needed to test them. This spec stays
+  `in-progress` until 041 completes and its own acceptance holds.
 
 ## Verification
 
