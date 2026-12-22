@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "protocol"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: critical
 wave: 2
 depends_on:
@@ -92,7 +92,9 @@ authorization logic of its own and no SQL.
   discovers rauthy, registers dynamically if it must, completes
   authorization code with PKCE, and returns with a token. The user pastes
   a URL and nothing else: no key, no secret, no configuration file with a
-  credential in it.
+  credential in it. This assumes open registration
+  (`RAHI_IDP_REGISTRATION=open`); under `token` the client also needs the
+  registration token (D-15).
 - **B-5 (the tools).** Exactly seven, each mapping to an API handler and a
   scope: `capture` (write), `search` (read), `fetch` (read), `list`
   (read), `update` (write), `forget` (delete), `relate` (read, entity
@@ -291,7 +293,45 @@ thesis.
   client. Widening the native client's scopes widens what every
   self-registered client is granted, so it is a change to this decision.
 
+- **D-15 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-4
+  assumes open registration, and states it. The AC-2 run of 2026-12-21
+  showed that pasting a URL and nothing else is enough only under
+  `RAHI_IDP_REGISTRATION=open`; under rahi's default, `token`, the first
+  registration is refused without the instance's registration token (rahi
+  060). Which setting each deployment runs is decided in spec 043, not here,
+  and this entry changes no default. With that settled the spec is complete.
+
 ## Status
+
+- **2026-12-22.** `implementation: complete`. The open item of 2026-12-21 is
+  answered by the owner's decision of 2026-12-22 (D-15). AC-1 holds, and AC-2
+  was run again on 2026-12-22 against B-4 as D-15 amends it, in a local run
+  on a developer machine, not in CI. This is what was run.
+  - Tree: commit `4c2900369a950097fe57a4409504c528430f400c` (tree
+    `92fd24b4b4c3cf24a11d38902b1a4c283322383d`), exported with `git archive`.
+    The commit that adds this record changes only this spec and its derived
+    shards.
+  - Instance: aicortex built `--release --locked` on
+    `rust:1.100.1-bookworm` with a new build cache, placed as the cell binary
+    on `ghcr.io/statecrafting/rahi-runtime:0.12.0`
+    (`sha256:5f631791de4450960308f01cbabc93f140e28c73284cd4d8a1562f8f03d0a9b2`),
+    linux/arm64. The pulls used an empty `DOCKER_CONFIG`, so no stored login.
+    The resulting local image, never published, is
+    `sha256:4911bfab3692d9e579a6031930f5fe5fd964f2588997513f53de5fe73cb09da4`.
+    Each case had its own new container and volume, and a person created for
+    it. Only `RAHI_PUBLIC_URL`, `RAHI_IDP_REGISTRATION` and
+    `AICORTEX_EMBED_PROVIDER=off` were set.
+  - Client: `@modelcontextprotocol/sdk` 1.32.3 on Node 26.0.0, protocol
+    revision `2025-11-25`, driven by `scripts/mcp-sdk-bootstrap.mjs` of that
+    commit, which asserts each step listed on 2026-12-21.
+  - `open`, given the URL and nothing else: passed (exit 0). Registration
+    201, granted `openid memory.delete memory.read memory.write`, seven
+    tools, the captured memory read back framed.
+  - `token`, with the value of `idp registration-token`: passed (exit 0),
+    with the same results.
+  - `token`, without it: refused as D-15 says. The anonymous `POST /mcp` was
+    challenged as before, then registration at `/auth/v1/clients_dyn`
+    answered 401 and the client stopped (exit 1) with no token.
 
 - **2026-11-24.** `implementation: in-progress`. B-1 to B-9 and FR-001 to
   FR-006 are built and tested (AC-1: `cargo test -p aicortex-mcp --locked`),
