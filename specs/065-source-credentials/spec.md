@@ -6,7 +6,7 @@ kind: kernel
 domain: ingest
 created: "2026-11-30"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 3
 depends_on:
@@ -276,6 +276,25 @@ consume this spec and belong to the spec that builds mail import (section
   selects one by configuration; a free host waits for a rahi manifest
   overlay. Per D-5, the seven units of 010, 012, 014 and 020 are now
   `extends` edges, all additive.
+
+- **D-11 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 023 is `in-progress` and 041 is `pending`, under the owner's
+  decision of 2026-12-22 (048 D-2, pull request 239, not yet merged when this
+  was written). The other six dependencies are `complete`.
+  - **023: its code is on the default branch.** The one thing used is B-4's
+    person-only rule: `require_person` in
+    `crates/aicortex-curate/src/routes.rs` over `Caller::is_service` in
+    `crates/aicortex-api/src/router.rs`. 023's Status of 2026-12-19 names one
+    thing holding it open, its dependency 022, and no clause here names a
+    client adapter.
+  - **041: ordering only.** Its section 2 says it has no files of its own.
+    What this spec takes from it is a rule and not code: the comment form of
+    its B-2 for a manifest widening, which 032 already follows in
+    `apps/aicortex/manifest.toml`. This spec adds no egress host and does not
+    touch `remote.rs`, the two things 041 freezes for egress.
+
+  This spec stays `in-progress` until 023 and 041 are `complete` and its own
+  acceptance holds.
 
 ## Verification
 
