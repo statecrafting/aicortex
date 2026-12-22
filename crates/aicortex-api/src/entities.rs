@@ -454,7 +454,8 @@ pub struct FactGroupOut {
 /// One open contradiction: every side, and no winner.
 #[derive(Serialize)]
 pub struct ContradictionOut {
-    /// Its id, which names the review item it waits on.
+    /// The contradiction record's id, which is the `subject` of the review item
+    /// it waits on, when one exists (D-10).
     pub id: String,
     /// The shared predicate.
     pub predicate: &'static str,
