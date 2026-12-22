@@ -43,8 +43,9 @@ states what this product does with it.
 
 ## 2. Territory
 
-No files of its own. It freezes the manifest's egress list and the remote
-provider's call path, and every spec that could open a socket satisfies its
+The `/api/v1/status` route (B-7, D-6) and the tests of section 4. Otherwise
+it freezes the manifest's egress list and the remote provider's call path,
+and every spec that could open a socket satisfies its
 requirements in that spec's own tests.
 
 ## 3. Behavior
@@ -79,14 +80,16 @@ requirements in that spec's own tests.
 - **B-7 (visible state).** `preflight` and `/api/v1/status` report the
   effective ceiling, which optional features are enabled, and the count of
   outbound calls since boot per host. A user can see what their instance is
-  doing without reading configuration files.
+  doing without reading configuration files. This spec owns the route. It
+  needs `memory.read`, and the capture state it returns (B-11) covers only the
+  caller's own scopes (amended 2026-12-22, D-6).
 - **B-8 (denials are evidence).** A denied egress attempt is a ledgered
   Decision (`rahi://015`), so an attempt to reach an undeclared host leaves
   a record rather than a log line.
 - **B-9 (the container boundary).** The image runs the app and rauthy and
   nothing else; no sidecar agent, no shell-based cron reaching outward, and
   no fetch at runtime except the model weights fetch of 015 B-5, which is
-  performed by `preflight`, verified against a pinned digest, and skipped
+  performed by `serve` (015 D-32), verified against a pinned digest, and skipped
   entirely when the weights are present.
 - **B-10 (evaluation judge egress; added 2026-10-25, D-2).** The judge
   model of 040 B-12, and the reader and judge of 040 B-9's optional
@@ -139,8 +142,7 @@ requirements in that spec's own tests.
 
 - **AC-1.** `cargo test --workspace --locked` passes with the
   no-network integration test enabled.
-- **AC-2.** The default image, run with no network route, serves capture
-  and recall end to end.
+- **AC-2.** Moved to 043 as its AC-3 (2026-12-22, D-4).
 
 ## 6. Out of scope
 
@@ -168,6 +170,16 @@ which the product does not perform.
 
 - **D-3 (2026-10-30, owner approval).** The owner reviewed the D-2
   amendment and approved this spec; it returns to `status: approved`.
+- **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** AC-2, the default
+  image serving capture and recall with no network route, moves to 043 as its
+  AC-3. It needs the image 043 builds, and 043 depends on this spec through
+  042, so it could never be met here. 040 D-5 did the same for 018 and 025.
+- **D-5 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-9 says `serve`
+  fetches the weights, as 015 D-32 decided on 2026-10-10. It still said
+  `preflight`.
+- **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** This spec owns
+  `/api/v1/status`. B-7 and B-11 require it and no spec had it. It is under
+  `memory.read` and shows capture state for the caller's scopes only.
 
 ## Verification
 

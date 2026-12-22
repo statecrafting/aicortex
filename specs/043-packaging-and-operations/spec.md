@@ -51,8 +51,8 @@ two documents.
   binary, one volume, one origin, die-together supervision, multi-arch.
   This spec adds no second process.
 - **B-2 (model weights).** The image ships without weights by default and
-  `preflight` fetches them once to the volume against a pinned digest (015
-  B-5). A build argument produces a fat variant with weights embedded for
+  `serve` fetches them once to the volume against a pinned digest (015 B-5,
+  D-32). A build argument produces a fat variant with weights embedded for
   air-gapped installs, and both variants report which they are.
 - **B-3 (operator routes).** Mounted on the chassis's operator surface,
   gated by its operator role: dead-letter listing and requeue, re-embed
@@ -116,6 +116,9 @@ two documents.
 - **AC-1.** `cargo test -p aicortex --locked` passes.
 - **AC-2.** `docker compose up` yields a working instance: sign in,
   connect a client, capture, recall.
+- **AC-3.** The default image, run with no network route and with the pinned
+  weights already on the volume, serves capture and recall end to end
+  (formerly 041 AC-2; D-3).
 
 ## 6. Out of scope
 
@@ -145,6 +148,12 @@ mechanics, and the verbs themselves.
   an exposed instance nobody configured; `token` in compose, which breaks the
   URL-only connection for the deployment most users run; and `off`, under
   which no client can register itself. Added B-9 and FR-006.
+- **D-3 (2026-12-22, amendment, the owner's decision of 2026-12-22).** AC-3 is 041's
+  former AC-2, moved because it needs the image this spec builds (041 D-4).
+  The weights are on the volume beforehand, because the default image ships
+  without them (B-2).
+- **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-2 says `serve`
+  fetches the weights (015 D-32). It still said `preflight`.
 
 ## Verification
 
