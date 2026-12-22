@@ -5,12 +5,15 @@
 //! explicitly: the pipeline holds no scope inventory (D-17, D-18), so an
 //! operator names the scope, and a pass over many scopes is many calls.
 
+use aicortex_store::ReadStore;
 use rahi_kernel::{Egress, Governed, Manifest};
 use rahi_store::StoreHandle;
 use rahi_types::{Error, Sub, UnixSeconds};
 
 use crate::activation::{Activation, activate_provider};
+use crate::chunk::Chunker;
 use crate::config::EmbeddingConfig;
+use crate::preview::{ReembeddingPreview, preview_reembedding};
 use crate::registry::ModelRegistry;
 use crate::remote::EmbeddingTransport;
 use crate::worker::{ReembeddingBatch, stage_reembedding_batch};
@@ -72,6 +75,26 @@ pub async fn reembed_scope(
         })
         .transpose()?;
     stage_reembedding_batch(store, scope_id, &active, cursor, limit, now).await
+}
+
+/// Preview the re-embedding of all of `scope_id` for the active revision
+/// (spec 049 B-2): counts and estimated cost, with no provider call, no
+/// write, and nothing enqueued.
+///
+/// # Errors
+///
+/// [`Error::Conflict`] when no model is active; the errors of
+/// [`preview_reembedding`].
+pub async fn preview_scope(
+    store: &impl ReadStore,
+    config: &EmbeddingConfig,
+    chunker: &Chunker,
+    scope_id: &str,
+) -> Result<ReembeddingPreview, Error> {
+    let active = ModelRegistry::active(store)
+        .await?
+        .ok_or_else(|| Error::Conflict("no embedding model is active".to_owned()))?;
+    preview_reembedding(store, config, chunker, scope_id, &active).await
 }
 
 /// Drop one inactive revision's vectors and chunks for `scope_id`, once the

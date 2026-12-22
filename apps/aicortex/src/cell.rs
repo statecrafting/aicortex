@@ -28,7 +28,7 @@ use rahi_cli::{AppCheck, Cell, ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
 use rahi_idp::BearerRoutes;
 use rahi_store::{Migration, MigrationSet};
-use rahi_types::Result;
+use rahi_types::{EnvReader, Result};
 
 /// The node's event bus (spec 020 B-6, D-15).
 ///
@@ -53,6 +53,14 @@ pub struct Aicortex;
 impl Aicortex {
     /// The capability ceiling, embedded at build (B-4).
     pub const MANIFEST: &'static str = include_str!("../manifest.toml");
+}
+
+/// The operator router over an explicit environment.
+///
+/// [`Cell::operator_routes`] calls it with the process environment; a test
+/// supplies a map, because the provider configuration is read here (015 D-27).
+pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
+    embedding::mount(Router::new()).with_state(embedding::Embedding::new(state, env))
 }
 
 impl Cell for Aicortex {
@@ -121,8 +129,7 @@ impl Cell for Aicortex {
     /// status); the provider configuration is read from the process
     /// environment once, here.
     fn operator_routes(state: AppState) -> Router {
-        let embedding = embedding::Embedding::new(state, &rahi_cli::process_env());
-        embedding::mount(Router::new()).with_state(embedding)
+        operator_router(state, &rahi_cli::process_env())
     }
 
     /// The embedding preflight check (spec 015 B-3, AC-2, FR-005): the

@@ -10,7 +10,8 @@
 //! - the managed services: which are mounted, that the worker embeds a
 //!   staged memory once a model is activated after boot, that the gauges
 //!   follow the queue, and that both services return `Ok` on shutdown and
-//!   never before it.
+//!   never before it;
+//! - the re-embed route's dry run (spec 049 B-2).
 
 #![allow(
     clippy::expect_used,
@@ -36,12 +37,14 @@ use aicortex_types::{
     Scope, SourceRef, SourceSystem, TrustClass,
 };
 use rahi_cli::{AppOutcome, Cell};
-use rahi_kernel::Manifest;
+use rahi_edge::AppState;
+use rahi_kernel::{Kernel, Manifest};
+use rahi_ledger::{Ledger, LedgerSigner};
 use rahi_store::{
     EncKey, EncKeys, FailureDetail, RetryPolicy, Store, StoreConfig, StoreHandle, StoreSecrets,
     TxnBuilder, Value, Work,
 };
-use rahi_types::{Sub, UnixSeconds};
+use rahi_types::{Config, Sub, UnixSeconds};
 use ring::digest::{SHA256, digest};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -778,5 +781,131 @@ async fn b3_the_collector_publishes_the_dead_letter_count_and_stops_on_shutdown(
         .expect("the collector stops on shutdown")
         .expect("the collector does not panic");
     assert!(outcome.is_ok(), "{outcome:?}");
+    fixture.shutdown().await;
+}
+
+/// Serve the operator routes over `env` and return their address.
+async fn operator_surface(store: &StoreHandle, env: &BTreeMap<String, String>) -> String {
+    let manifest = shipped_manifest();
+    let ledger = Ledger::open(
+        store.clone(),
+        LedgerSigner::from_seed([31; 32]),
+        manifest.hash().expect("manifest hashes"),
+    )
+    .await
+    .expect("ledger opens");
+    let kernel = Kernel::boot(manifest, store.clone(), ledger.clone())
+        .await
+        .expect("kernel boots");
+    let config = Config::from_env(&BTreeMap::from([(
+        "RAHI_PUBLIC_URL",
+        "http://localhost:8080",
+    )]))
+    .expect("config parses");
+    let state = AppState::new(kernel, store.clone(), ledger, config);
+    let router = aicortex::operator_router(state, env);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a loopback port");
+    let origin = format!("http://{}", listener.local_addr().expect("its address"));
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    origin
+}
+
+async fn reembed(origin: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+    let response = reqwest::Client::default()
+        .post(format!("{origin}/embedding/reembed"))
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .expect("the route answers");
+    let status = response.status().as_u16();
+    let text = response.text().await.expect("a body");
+    (status, serde_json::from_str(&text).expect("a JSON body"))
+}
+
+/// Spec 049 B-2, B-3: a dry run reports and stages nothing, for a remote and
+/// a local provider, and a request without it stages as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec049_b2_the_reembed_route_previews_and_stages_only_without_dry_run() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    insert_scope(&store).await;
+    insert_memory(&store, &memory("red green")).await;
+    let mut priced = remote_env("https://models.example/embed");
+    for (key, value) in [
+        ("AICORTEX_EMBED_BYTES_PER_TOKEN", "4"),
+        ("AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS", "2000000"),
+        ("AICORTEX_EMBED_PRICE_CURRENCY", "USD"),
+    ] {
+        priced.insert(key.to_owned(), value.to_owned());
+    }
+    let unpriced = remote_env("https://models.example/embed");
+    let local = local_env(&fixture.models_dir());
+    let work = "SELECT COUNT(*) AS count FROM rahi_processing";
+    let dry = serde_json::json!({ "scope_id": SCOPE, "dry_run": true });
+
+    let mut model = test_model();
+    model.model_id = ModelId::new("remote-model").expect("model id");
+    model.dims = 8;
+    activate(&store, &model).await;
+    let origin = operator_surface(&store, &priced).await;
+    let (status, body) = reembed(&origin, dry.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "dry_run": true,
+            "scope_id": SCOPE,
+            "target": { "model_id": "remote-model", "revision": 1 },
+            "memories": 1,
+            "refused_memories": 0,
+            "chunks": 1,
+            "embedded_chunks": 0,
+            "chunks_to_embed": 1,
+            "estimated_input_tokens": 3,
+            "pricing": "declared",
+            "pricing_unknown_reason": null,
+            "estimated_cost_micros": 6,
+            "currency": "USD",
+        })
+    );
+    let (status, body) = reembed(
+        &origin,
+        serde_json::json!({ "scope_id": SCOPE, "dry_run": true, "limit": 1 }),
+    )
+    .await;
+    assert!((400..500).contains(&status), "{status}: {body}");
+
+    let unknown = operator_surface(&store, &unpriced).await;
+    let (status, body) = reembed(&unknown, dry.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["pricing"], "pricing unknown");
+    assert!(body["estimated_cost_micros"].is_null(), "{body}");
+    assert_eq!(count(&store, work).await, 0, "a dry run enqueued work");
+
+    // Part 1 leaves the pass itself as it was, for either provider.
+    let (status, body) = reembed(&origin, serde_json::json!({ "scope_id": SCOPE })).await;
+    assert_eq!((status, &body["staged"]), (200, &serde_json::json!(1)));
+    assert_eq!(count(&store, work).await, 1);
+
+    model.model_id = ModelId::new("static-fixture").expect("model id");
+    model.dims = 2;
+    model.revision = 2;
+    activate(&store, &model).await;
+    let origin = operator_surface(&store, &local).await;
+    let (status, body) = reembed(&origin, dry).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["pricing"], "local");
+    assert_eq!(body["estimated_cost_micros"], 0);
+    assert_eq!(body["estimated_input_tokens"], 2);
+    assert_eq!(count(&store, work).await, 1, "a dry run enqueued work");
+    let (status, body) = reembed(
+        &origin,
+        serde_json::json!({ "scope_id": SCOPE, "dry_run": false }),
+    )
+    .await;
+    assert_eq!((status, &body["staged"]), (200, &serde_json::json!(1)));
     fixture.shutdown().await;
 }
