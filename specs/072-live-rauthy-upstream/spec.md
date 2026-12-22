@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-19"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: medium
 wave: 4
 depends_on:
@@ -212,6 +212,17 @@ None open. The draft's four are kept as written below; D-3 settles each.
 - **Q-4 (local runs).** A developer's mirror can still override the image
   with `AICORTEX_LIVE_IMAGE`. **Recommendation: keep it**, with the same
   digest rule.
+
+## Status
+
+- **2026-12-22.** `implementation: complete`. AC-1: the `live` workflow
+  passed on #234, the pull request that moved the pin, in run
+  51014944443 on its merged head
+  `39e82364147f69f56c34b1bc396773bc6b7ba68a`, with
+  `AICORTEX_REQUIRE_RAUTHY=1`. 020 AC-2, 020 FR-009 and 023 AC-2 each ran and
+  passed against upstream Rauthy 0.38.4 at D-3's digest. AC-2: the script
+  names no `rauthy-patched`. `live.rs` and the tests' assertions are
+  unchanged.
 
 ## Verification
 
