@@ -45,6 +45,10 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
+amends:
+  - "010-chassis-adoption-and-workspace"
+amends_sections:
+  - "3-behavior"
 references:
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
   - { unit: { kind: file, path: "specs/041-privacy-and-egress-boundary/spec.md" }, role: constraint }
@@ -111,8 +115,7 @@ enforces.
   Definitions are the standard ones and are stated in `metrics.rs` with
   their formulas.
 - **B-4 (the runner).** `aicortex-eval run --corpus <name> --config
-  <profile>` boots a temporary instance through rahi's harness, imports
-  the corpus, waits for embedding to drain, executes every query, and
+  <profile>` boots a temporary instance in process (D-8), imports the corpus, waits for embedding to drain, executes every query, and
   writes a report. It is hermetic: no network, the local provider, a fixed
   seed, and an injected clock.
 - **B-5 (baselines).** `eval/baselines/<profile>.toml` records the last
@@ -127,8 +130,11 @@ enforces.
   human decision visible in review.
 - **B-7 (reports are diffable).** The report is deterministic text and
   includes per-query deltas against the baseline, so a reviewer sees which
-  queries got worse rather than only that the mean moved.
+  queries got worse rather than only that the mean moved. Latency is written
+  to a separate report, which is not compared byte for byte (D-9).
 - **B-8 (the corpus is honest).** Judgments record who made them and when.
+  Agents may draft the memories, queries, and judgments; the owner reviews
+  the judgments before a baseline rests on them (D-11).
   A query added because it failed is marked as such, so the corpus does
   not silently become a set of things that already pass.
 
@@ -224,7 +230,9 @@ outside the gate, through governed egress, under 041.
   nothing to the memory store. Every judgment records the judge model and
   version, the prompt version, and the time (B-8). The memory text sent to
   the judge is framed with 019's envelope, and the call goes through the
-  kernel's governed egress facade, off by default (041).
+  kernel's governed egress facade, off by default (041). In the first build
+  the judge sees only the temporary instance and the judged corpus, never a
+  user's scope or captured queries (D-12).
 - **B-13 (the probe complements 052).** 052 gives typed claims an explicit
   history, so a superseded value is known to be superseded. Prose memories
   outside 050 to 052 carry no such structure, and nothing tells the
@@ -236,15 +244,15 @@ outside the gate, through governed egress, under 041.
 ## 4. Functional requirements
 
 - **FR-001.** `aicortex-eval run` on the committed corpus is deterministic:
-  two runs produce identical reports.
+  two runs produce identical quality reports (B-7).
 - **FR-002.** `check` fails when fusion weights are perturbed enough to
   move recall at 10 below tolerance, and passes when they are unchanged.
 - **FR-003.** Metric implementations match hand-computed values on a small
   fixture, asserted in `tests/metrics.rs`.
 - **FR-004.** The runner completes the judged corpus within its time
   budget on CI hardware and reports latency percentiles.
-- **FR-005.** The no-answer query returns an empty result, and returning
-  anything scores zero for it.
+- **FR-005.** A no-answer query scores zero when anything is returned for it.
+  Recall is not required to abstain (amended 2026-12-22, D-7).
 - **FR-006.** The external adapter refuses a dataset whose digest does not
   match the pinned one, and over a committed miniature synthetic fixture in
   the LongMemEval layout (written by hand for this repository, copying no
@@ -353,6 +361,28 @@ contradiction the probe finds, which is review (023) or curation (034).
   lands only against a complete recall contract, and an edge to 025 is
   added for the same reason, since AC-4 measures 025's units. 018 and 025
   each drop the criterion in their own amendment. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
+
+- **D-7 (2026-12-22, amendment, the owner's decision of 2026-12-22).** FR-005 is a
+  scoring rule only. Recall has no relevance floor, so an unrelated query in a
+  scope that holds anything returns results, and the metric records that as
+  zero. A relevance floor changes recall and gets its own later spec.
+- **D-8 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The runner boots
+  its instance in process with a fixed clock (B-4). Rahi's harness spawns the
+  built binary and cannot inject a clock.
+- **D-9 (2026-12-22, amendment, the owner's decision of 2026-12-22).** Latency goes in a
+  report of its own. It differs on every run, so it could not sit in a report
+  FR-001 requires to be identical.
+- **D-10 (2026-12-22, amendment of 010 B-1, the owner's decision of 2026-12-22).** Where
+  010 B-1 allows `float_arithmetic` only in `aicortex-index` and
+  `aicortex-recall`, it is also allowed in `aicortex-eval`, through the same
+  one documented `allow` at the crate root. The metrics of B-3 and B-12 need
+  it.
+- **D-11 (2026-12-22, the owner's decision of 2026-12-22).** Agents draft the judged
+  corpus and the owner reviews the judgments. Each judgment says which.
+- **D-12 (2026-12-22, the owner's decision of 2026-12-22).** In the first build the
+  judge model sees only the temporary instance and the judged corpus.
+  Sampling captured queries (B-12) waits for a setting that lets a scope's
+  owner enable it (041 B-10).
 
 ## Verification
 
