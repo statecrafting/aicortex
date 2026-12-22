@@ -305,18 +305,33 @@ thesis.
 
 - **2026-12-22.** `implementation: complete`. The open item of 2026-12-21 is
   answered by the owner's decision of 2026-12-22 (D-15). AC-1 holds, and AC-2
-  is the run recorded on 2026-12-21; it was not run again.
-  That run is the evidence for B-4 as it now reads, because it exercised
-  both settings the added sentence names, with the committed
-  `scripts/mcp-sdk-bootstrap.mjs`. The 2026-12-21 entry ("Registration
-  setting") records them: under `open` the client given only the URL
-  completed the bootstrap; under `token` its first registration was a 401
-  without the registration token, and with it (the script's
-  `REGISTRATION_TOKEN`) the same run passed. The sentence states what that
-  run observed and asks for no new behavior. No product code has changed
-  since the tree that entry names: `git diff 07e61ead..HEAD -- apps crates
-  Cargo.toml Cargo.lock` lists one file, the test
-  `apps/aicortex/tests/review_ledger.rs` (023).
+  was run again on 2026-12-22 against B-4 as D-15 amends it, in a local run
+  on a developer machine, not in CI. This is what was run.
+  - Tree: commit `4c2900369a950097fe57a4409504c528430f400c` (tree
+    `92fd24b4b4c3cf24a11d38902b1a4c283322383d`), exported with `git archive`.
+    The commit that adds this record changes only this spec and its derived
+    shards.
+  - Instance: aicortex built `--release --locked` on
+    `rust:1.100.1-bookworm` with a new build cache, placed as the cell binary
+    on `ghcr.io/statecrafting/rahi-runtime:0.12.0`
+    (`sha256:5f631791de4450960308f01cbabc93f140e28c73284cd4d8a1562f8f03d0a9b2`),
+    linux/arm64. The pulls used an empty `DOCKER_CONFIG`, so no stored login.
+    The resulting local image, never published, is
+    `sha256:4911bfab3692d9e579a6031930f5fe5fd964f2588997513f53de5fe73cb09da4`.
+    Each case had its own new container and volume, and a person created for
+    it. Only `RAHI_PUBLIC_URL`, `RAHI_IDP_REGISTRATION` and
+    `AICORTEX_EMBED_PROVIDER=off` were set.
+  - Client: `@modelcontextprotocol/sdk` 1.32.3 on Node 26.0.0, protocol
+    revision `2025-11-25`, driven by `scripts/mcp-sdk-bootstrap.mjs` of that
+    commit, which asserts each step listed on 2026-12-21.
+  - `open`, given the URL and nothing else: passed (exit 0). Registration
+    201, granted `openid memory.delete memory.read memory.write`, seven
+    tools, the captured memory read back framed.
+  - `token`, with the value of `idp registration-token`: passed (exit 0),
+    with the same results.
+  - `token`, without it: refused as D-15 says. The anonymous `POST /mcp` was
+    challenged as before, then registration at `/auth/v1/clients_dyn`
+    answered 401 and the client stopped (exit 1) with no token.
 
 - **2026-11-24.** `implementation: in-progress`. B-1 to B-9 and FR-001 to
   FR-006 are built and tested (AC-1: `cargo test -p aicortex-mcp --locked`),
