@@ -106,9 +106,9 @@ amendment spec, not a quiet exception.
   routes of B-4.
 - `apps/aicortex/src/credential_key.rs` (new): reads the key-encryption key
   through `Governed<Secrets>` and hands the store a sealing key.
-- `apps/aicortex/manifest.toml` (010's): one declared secret name,
-  `credential_kek`, with a comment naming this spec (041 B-2's form for a
-  widening). `apps/aicortex/src/cell.rs` (010's) constructs the facade and
+- `apps/aicortex/manifest.toml` (010's): two declared secret names,
+  `credential_kek` and `credential_kek_previous` (B-8, D-9), each with a
+  comment naming this spec (041 B-2's form for a widening). `apps/aicortex/src/cell.rs` (010's) constructs the facade and
   the key at boot.
 - Tests: `crates/aicortex-store/tests/credentials.rs`,
   `crates/aicortex-api/tests/credentials.rs`.
@@ -125,7 +125,8 @@ consume this spec and belong to the spec that builds mail import (section
 ## 3. Behavior
 
 - **B-1 (what a credential is).** A source credential is a tuple of
-  (scope, source id, label, sealed secret, key id, created, rotated), where
+  (credential id, scope, source id, label, sealed secret, key id, created,
+  rotated), where the credential id is a random opaque value (D-8),
   the source id names a registered adapter (030's registry) and the label
   distinguishes two accounts of one source. A scope holds at most one
   credential per (source id, label). It MUST NOT carry a username field for
@@ -149,8 +150,8 @@ consume this spec and belong to the spec that builds mail import (section
   answers `credential_key_mismatch`, never garbage.
 - **B-4 (write-only surface).** The owner of a scope MAY `PUT
   /scopes/{scope}/credentials/{source}/{label}` with the secret in the body,
-  `GET /scopes/{scope}/credentials` to list (source id, label, key id,
-  created, rotated) and nothing else, and `DELETE` one. No route, response,
+  `GET /scopes/{scope}/credentials` to list (credential id, source id, label,
+  key id, created, rotated) and nothing else, and `DELETE` one. No route, response,
   error body, or event ever contains the secret or any derivative of it. The
   routes are person-only (a delegated agent token is refused, as 023's
   person-only routes are) and require the scope's write scope.
@@ -164,9 +165,9 @@ consume this spec and belong to the spec that builds mail import (section
   (014 B-9), removes the row in the same transaction. A credential is never
   a memory and is never recalled, embedded, indexed, or exported (042).
 - **B-7 (nothing enters the chain).** Each write, rotation, deletion, and
-  open is recorded as a Decision that names the scope, source id, label,
-  and key id, and MUST NOT carry the secret, its length, or a digest of it
-  (constitution XIII, 013 B-9).
+  open is recorded as a Decision that names the scope, source id, credential
+  id, and key id, and MUST NOT carry the label, the secret, its length, or a
+  digest of any of them (constitution XIII, 013 B-9; amended 2026-12-22, D-8).
 - **B-8 (rotation).** A `PUT` over an existing credential replaces it. When
   the operator replaces the key-encryption key, the previous key MAY be
   supplied under `credential_kek_previous`; the cell reseals every
@@ -276,6 +277,23 @@ consume this spec and belong to the spec that builds mail import (section
   selects one by configuration; a free host waits for a rahi manifest
   overlay. Per D-5, the seven units of 010, 012, 014 and 020 are now
   `extends` edges, all additive.
+- **D-8 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-7's
+  Decisions name an opaque credential id instead of the label. A label
+  separates two accounts of one source, so people will write an email address
+  in it, and erasure cannot reach the immutable chain. The id is random, not
+  derived from the label. B-1 gains the id, and B-4's listing returns it so an
+  owner can match a ledger entry to a credential that still exists; after a
+  deletion the entry points at nothing.
+- **D-9 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The
+  manifest declares `credential_kek_previous` beside `credential_kek`. B-8
+  reads both and the kernel refuses an undeclared name, while section 2 named
+  only one. This widens the manifest that 041 will freeze, so it lands before
+  041 does.
+- **D-10 (2026-12-22, the owner's decision of 2026-12-22).** `zeroize` becomes
+  a direct dependency of the store, for B-5's zeroing on drop: a plain
+  overwrite may be optimized away, and `unsafe` is forbidden here. It is
+  already in the lock file. D-4's "adds no dependency" is about the seal and
+  stands. The manifest change lands in its own pull request.
 
 ## Verification
 
