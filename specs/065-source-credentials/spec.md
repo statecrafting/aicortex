@@ -281,9 +281,10 @@ consume this spec and belong to the spec that builds mail import (section
   Decisions name an opaque credential id instead of the label. A label
   separates two accounts of one source, so people will write an email address
   in it, and erasure cannot reach the immutable chain. The id is random, not
-  derived from the label. B-1 gains the id, and B-4's listing returns it so an
-  owner can match a ledger entry to a credential that still exists; after a
-  deletion the entry points at nothing.
+  derived from the label. The owner decided the ledger entry only. A necessary
+  consequence, not part of that decision: B-1 gains the id, and B-4's listing
+  returns it, because otherwise nobody could match a ledger entry to a
+  credential that still exists. After a deletion the entry points at nothing.
 - **D-9 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The
   manifest declares `credential_kek_previous` beside `credential_kek`. B-8
   reads both and the kernel refuses an undeclared name, while section 2 named
