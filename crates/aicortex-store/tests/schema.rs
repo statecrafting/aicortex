@@ -96,6 +96,7 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
         "webhook_link",
         "webhook_key",
         "webhook_attempt",
+        "source_credentials",
     ] {
         assert!(
             names.contains(&expected),
@@ -141,7 +142,7 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
 /// `decision_key` is one of them (spec 013 B-9): a key is an object of
 /// somebody's scope, and a read that could reach across scopes would be a way
 /// to confirm another subject's refusal digests.
-const SCOPED_TABLES: [&str; 18] = [
+const SCOPED_TABLES: [&str; 19] = [
     "memory",
     "memory_derivation",
     "provenance",
@@ -160,6 +161,7 @@ const SCOPED_TABLES: [&str; 18] = [
     "curation_run",
     "curation_action",
     "curation_held_plan",
+    "source_credentials",
 ];
 
 /// The predicate column every such statement must name.
