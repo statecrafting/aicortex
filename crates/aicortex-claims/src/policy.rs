@@ -21,10 +21,13 @@ pub struct ProjectionPolicy {
 
 impl ProjectionPolicy {
     /// The first policy: fourteen hours and this build's database identity.
+    ///
+    /// Its version string is `2`: correcting the projection changed views
+    /// that version `1` had produced (spec 052 D-14).
     #[must_use]
     pub fn v1() -> Self {
         Self {
-            version: "1".to_owned(),
+            version: "2".to_owned(),
             floating_window_seconds: 14 * 60 * 60,
             time_zone_database: SUPPORTED_TZDB_VERSION.to_owned(),
             possible_counts: true,

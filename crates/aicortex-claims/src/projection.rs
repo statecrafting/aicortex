@@ -63,14 +63,42 @@ pub enum SlotState {
     Absent,
 }
 
+/// Which of a claim's own times could not be resolved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnresolvedTime {
+    /// When the claim holds: it could not be placed, so it is no candidate.
+    Valid,
+    /// When its source said so, used only for ordering: it is a candidate,
+    /// not ranked by that time.
+    Source,
+}
+
+/// A claim one of whose times names no instant, for example a wall time that
+/// a forward transition skips or a zone the pinned database does not hold.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnresolvedClaim {
+    /// The claim.
+    pub claim_id: ClaimId,
+    /// Which time.
+    pub time: UnresolvedTime,
+    /// Why, for a person.
+    pub reason: String,
+}
+
 /// One slot in canonical identity order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotView {
     /// Scope, subject, predicate, and slot identity.
     pub slot: SlotId,
-    /// Projected state.
+    /// Projected state, computed without the claims `unresolved` could not
+    /// place. When that list is not empty, the state may be incomplete.
     pub state: SlotState,
+    /// Unretracted claims of this slot with a time that names no instant, in
+    /// canonical order.
+    pub unresolved: Vec<UnresolvedClaim>,
 }
 
 /// Symmetric contradiction proposal. `left` is always less than `right`.
@@ -148,6 +176,14 @@ impl core::error::Error for ProjectionError {}
 struct Window {
     definite: Option<(i64, i64)>,
     possible: (i64, i64),
+    /// The latest second at which a single point's unit may begin, which is
+    /// where an exclusive end at that point stops possible coverage. Only
+    /// meaningful for the window of a point.
+    latest_start: i64,
+    /// The earliest second at which a single point's unit may end, which is
+    /// where an exclusive start at that point begins possible coverage. Only
+    /// meaningful for the window of a point.
+    earliest_end: i64,
 }
 
 fn date_start(date: aicortex_types::CivilDate) -> Result<NaiveDate, ProjectionError> {
@@ -204,6 +240,8 @@ fn point_window(point: &TimePoint, policy: &ProjectionPolicy) -> Result<Window, 
                 first.possible.0.min(last.possible.0),
                 first.possible.1.max(last.possible.1),
             ),
+            latest_start: first.latest_start.max(last.latest_start),
+            earliest_end: first.earliest_end.min(last.earliest_end),
         });
     }
     match point.value() {
@@ -221,6 +259,8 @@ fn point_window(point: &TimePoint, policy: &ProjectionPolicy) -> Result<Window, 
             Ok(Window {
                 definite: Some((start, end)),
                 possible: (start, end),
+                latest_start: start,
+                earliest_end: end,
             })
         }
         TimeValue::DateTime(time) => zoned_window(time, policy),
@@ -240,6 +280,8 @@ fn zoned_window(
             return Ok(Window {
                 definite: Some((start, end)),
                 possible: (start, end),
+                latest_start: start,
+                earliest_end: end,
             });
         }
         Zone::Floating => {
@@ -251,6 +293,8 @@ fn zoned_window(
                     center - widen,
                     (local + width).and_utc().timestamp() + widen,
                 ),
+                latest_start: center + widen,
+                earliest_end: (local + width).and_utc().timestamp() - widen,
             });
         }
         Zone::Iana(name) => {
@@ -273,10 +317,20 @@ fn zoned_window(
         ))),
     };
     let start = resolve(start_local)?;
-    let end = resolve(start_local + width)?;
+    // The unit may end on a wall time a forward transition skips (01:59 on a
+    // spring-forward night). It still ends, one width after it began.
+    let end = resolve(start_local + width).unwrap_or_else(|_| {
+        let width = width.num_seconds();
+        (start.0 + width, start.1 + width)
+    });
     let possible = (start.0, end.1);
     let definite = (start.0 == start.1 && end.0 == end.1).then_some((start.0, end.0));
-    Ok(Window { definite, possible })
+    Ok(Window {
+        definite,
+        possible,
+        latest_start: start.1,
+        earliest_end: end.0,
+    })
 }
 
 fn bound_window(bound: &ValidBound, policy: &ProjectionPolicy) -> Result<Window, ProjectionError> {
@@ -301,7 +355,7 @@ fn interval_window(
         }
         Bound::Exclusive(point) => {
             let window = point_window(point, policy)?;
-            (window.definite.map(|range| range.1), window.possible.1)
+            (window.definite.map(|range| range.1), window.earliest_end)
         }
     };
     let end_window = match end {
@@ -312,7 +366,7 @@ fn interval_window(
         }
         Bound::Exclusive(point) => {
             let window = point_window(point, policy)?;
-            (window.definite.map(|range| range.0), window.possible.1)
+            (window.definite.map(|range| range.0), window.latest_start)
         }
     };
     let definite = match (start_window.0, end_window.0) {
@@ -322,6 +376,8 @@ fn interval_window(
     Ok(Window {
         definite,
         possible: (start_window.1, end_window.1),
+        latest_start: start_window.1,
+        earliest_end: end_window.1,
     })
 }
 
@@ -336,6 +392,8 @@ fn coverage(
         ValidTime::Timeless => Window {
             definite: Some((MIN, MAX)),
             possible: (MIN, MAX),
+            latest_start: MIN,
+            earliest_end: MAX,
         },
         ValidTime::FromSourceTime => {
             let point = record.source_time.as_ref().ok_or_else(|| {
@@ -348,6 +406,8 @@ fn coverage(
             Window {
                 definite: start.definite.map(|value| (value.0, MAX)),
                 possible: (start.possible.0, MAX),
+                latest_start: start.possible.0,
+                earliest_end: MAX,
             }
         }
         ValidTime::Explicit(interval) => interval_window(interval.start(), interval.end(), policy)?,
@@ -371,23 +431,94 @@ fn within_tx(recorded: crate::TxStamp, bound: &TxBound) -> bool {
     }
 }
 
+/// Order by the source's revision number, when both claims have one and they
+/// differ.
+fn revision_order(left: &ClaimRecord, right: &ClaimRecord) -> Option<Ordering> {
+    let order = left.source_seq?.cmp(&right.source_seq?);
+    (order != Ordering::Equal).then_some(order)
+}
+
+/// Order by revision number, then by source time. `windows` holds the source
+/// times that resolve; a claim without one is not ordered by time.
 fn source_order(
     left: &ClaimRecord,
     right: &ClaimRecord,
-    policy: &ProjectionPolicy,
-) -> Result<Ordering, ProjectionError> {
-    if let (Some(left), Some(right)) = (left.source_seq, right.source_seq) {
-        let order = left.cmp(&right);
-        if order != Ordering::Equal {
-            return Ok(order);
+    windows: &BTreeMap<ClaimId, (i64, i64)>,
+) -> Ordering {
+    revision_order(left, right).unwrap_or_else(|| {
+        match (windows.get(&left.claim.id), windows.get(&right.claim.id)) {
+            (Some(left), Some(right)) => left.cmp(right),
+            _ => Ordering::Equal,
+        }
+    })
+}
+
+/// The claims a dominance relation removes. `beaten_by` maps a claim to the
+/// claims that beat it directly. Claims that beat one another around a cycle
+/// cannot be ordered, so they stand or fall together: a cycle is removed only
+/// when a claim outside it beats one of its members. The relation therefore
+/// never removes every claim.
+fn outranked(beaten_by: &BTreeMap<ClaimId, BTreeSet<ClaimId>>) -> BTreeSet<ClaimId> {
+    let mut beats: BTreeMap<ClaimId, Vec<ClaimId>> = BTreeMap::new();
+    for (&loser, winners) in beaten_by {
+        for &winner in winners {
+            beats.entry(winner).or_default().push(loser);
         }
     }
-    if let (Some(left), Some(right)) = (&left.source_time, &right.source_time) {
-        let left = point_window(left, policy)?.possible;
-        let right = point_window(right, policy)?.possible;
-        return Ok(left.cmp(&right));
+    // Strongly connected components (Kosaraju): first the finishing order of
+    // a depth-first walk from winners to losers, then walks back from it.
+    let mut seen = BTreeSet::new();
+    let mut finished = Vec::new();
+    for &root in beats.keys() {
+        let mut stack = vec![(root, false)];
+        while let Some((id, done)) = stack.pop() {
+            if done {
+                finished.push(id);
+            } else if seen.insert(id) {
+                stack.push((id, true));
+                let losers = beats.get(&id).into_iter().flatten();
+                stack.extend(losers.map(|&loser| (loser, false)));
+            }
+        }
     }
-    Ok(Ordering::Equal)
+    let mut assigned = BTreeSet::new();
+    let mut removed = BTreeSet::new();
+    for &root in finished.iter().rev() {
+        let mut cycle = BTreeSet::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if assigned.insert(id) {
+                cycle.insert(id);
+                stack.extend(beaten_by.get(&id).into_iter().flatten());
+            }
+        }
+        if cycle.iter().any(|id| {
+            beaten_by
+                .get(id)
+                .is_some_and(|winners| !winners.is_subset(&cycle))
+        }) {
+            removed.extend(cycle);
+        }
+    }
+    removed
+}
+
+/// Drop what `beaten_by` removes from `active`, crediting each removed claim
+/// to the claims that beat it.
+fn supersede(
+    active: &mut Vec<(&ClaimRecord, Certainty)>,
+    superseded: &mut BTreeMap<ClaimId, BTreeSet<ClaimId>>,
+    beaten_by: &BTreeMap<ClaimId, BTreeSet<ClaimId>>,
+) {
+    let removed = outranked(beaten_by);
+    for (&loser, winners) in beaten_by {
+        if removed.contains(&loser) {
+            for &winner in winners {
+                superseded.entry(winner).or_default().insert(loser);
+            }
+        }
+    }
+    active.retain(|(record, _)| !removed.contains(&record.claim.id));
 }
 
 fn candidate(
@@ -424,12 +555,36 @@ pub fn project(
         ));
     }
     let query = bound_window(&as_of.valid, policy)?;
+    let retracted: BTreeSet<ClaimId> = history
+        .retractions()
+        .iter()
+        .filter(|item| within_tx(item.tx, &as_of.knowledge))
+        .map(|item| item.target)
+        .collect();
     let mut grouped: BTreeMap<SlotId, Vec<(&ClaimRecord, Certainty)>> = BTreeMap::new();
+    let mut unresolved: BTreeMap<SlotId, BTreeSet<UnresolvedClaim>> = BTreeMap::new();
     for record in history.claims().values() {
         if !within_tx(record.tx, &as_of.knowledge) {
             continue;
         }
-        let Some(certainty) = coverage(record, query, policy)? else {
+        let covered = match coverage(record, query, policy) {
+            Ok(covered) => covered,
+            // A retracted claim cannot win, so a time of its own that cannot
+            // be resolved does not fail the view.
+            Err(_) if retracted.contains(&record.claim.id) => None,
+            Err(error) => {
+                unresolved
+                    .entry(record.slot_id())
+                    .or_default()
+                    .insert(UnresolvedClaim {
+                        claim_id: record.claim.id,
+                        time: UnresolvedTime::Valid,
+                        reason: error.to_string(),
+                    });
+                None
+            }
+        };
+        let Some(certainty) = covered else {
             grouped.entry(record.slot_id()).or_default();
             continue;
         };
@@ -443,16 +598,11 @@ pub fn project(
             .push((record, certainty));
     }
 
-    let retracted: BTreeSet<ClaimId> = history
-        .retractions()
-        .iter()
-        .filter(|item| within_tx(item.tx, &as_of.knowledge))
-        .map(|item| item.target)
-        .collect();
     let mut slots = Vec::new();
     let mut proposals = BTreeSet::new();
     for (slot, all) in grouped {
         let had_candidates = !all.is_empty();
+        let mut unresolved = unresolved.remove(&slot).unwrap_or_default();
         let mut active: Vec<(&ClaimRecord, Certainty)> = all
             .into_iter()
             .filter(|(record, _)| !retracted.contains(&record.claim.id))
@@ -465,13 +615,14 @@ pub fn project(
                 } else {
                     SlotState::Absent
                 },
+                unresolved: unresolved.into_iter().collect(),
             });
             continue;
         }
 
         let active_ids: BTreeSet<ClaimId> = active.iter().map(|(r, _)| r.claim.id).collect();
         let mut superseded: BTreeMap<ClaimId, BTreeSet<ClaimId>> = BTreeMap::new();
-        let mut removed = BTreeSet::new();
+        let mut beaten_by: BTreeMap<ClaimId, BTreeSet<ClaimId>> = BTreeMap::new();
         for relation in history.relations().iter().filter(|relation| {
             within_tx(relation.tx, &as_of.knowledge)
                 && relation.relation.kind() == RelationKind::Supersedes
@@ -487,11 +638,10 @@ pub fn project(
                 continue;
             };
             if relation.authority >= target.authority {
-                removed.insert(to);
-                superseded.entry(from).or_default().insert(to);
+                beaten_by.entry(to).or_default().insert(from);
             }
         }
-        active.retain(|(record, _)| !removed.contains(&record.claim.id));
+        supersede(&mut active, &mut superseded, &beaten_by);
 
         let user_supplier_conflict = active
             .iter()
@@ -517,19 +667,44 @@ pub fn project(
                 .first()
                 .is_some_and(|(record, _)| record.supersession == SupersessionRule::BySourceOrder)
             {
-                let mut dominated = BTreeSet::new();
+                let mut windows = BTreeMap::new();
+                for (record, _) in &active {
+                    let Some(point) = &record.source_time else {
+                        continue;
+                    };
+                    match point_window(point, policy) {
+                        Ok(window) => {
+                            windows.insert(record.claim.id, window.possible);
+                        }
+                        Err(error)
+                            if active.iter().any(|(other, _)| {
+                                other.claim.id != record.claim.id
+                                    && other.source_time.is_some()
+                                    && revision_order(record, other).is_none()
+                            }) =>
+                        {
+                            unresolved.insert(UnresolvedClaim {
+                                claim_id: record.claim.id,
+                                time: UnresolvedTime::Source,
+                                reason: error.to_string(),
+                            });
+                        }
+                        // Revision numbers alone decide; the time is unused.
+                        Err(_) => {}
+                    }
+                }
+                let mut beaten_by: BTreeMap<ClaimId, BTreeSet<ClaimId>> = BTreeMap::new();
                 for (left, _) in &active {
                     for (right, _) in &active {
-                        if source_order(right, left, policy)? == Ordering::Greater {
-                            dominated.insert(left.claim.id);
-                            superseded
-                                .entry(right.claim.id)
+                        if source_order(right, left, &windows) == Ordering::Greater {
+                            beaten_by
+                                .entry(left.claim.id)
                                 .or_default()
-                                .insert(left.claim.id);
+                                .insert(right.claim.id);
                         }
                     }
                 }
-                active.retain(|(record, _)| !dominated.contains(&record.claim.id));
+                supersede(&mut active, &mut superseded, &beaten_by);
             }
         }
 
@@ -564,7 +739,11 @@ pub fn project(
             }
             SlotState::Conflicted(candidates)
         };
-        slots.push(SlotView { slot, state });
+        slots.push(SlotView {
+            slot,
+            state,
+            unresolved: unresolved.into_iter().collect(),
+        });
     }
     slots.sort_by(|left, right| left.slot.cmp(&right.slot));
     let conflict_proposals: Vec<_> = proposals.into_iter().collect();
