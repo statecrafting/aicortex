@@ -603,6 +603,12 @@ which are deployment configuration.
   trace. The check now covers every table a scope erasure empties whose rows
   can arrive without a memory. An erasure of a scope that is still empty is
   replayed as before. No requirement changes: B-9 already covers the scope.
+- **D-18 (2026-12-22, build, defect).** A cascading erasure applied B-8's
+  marking, and 052 B-12's treatment of claims, to the memory it was asked for
+  and not to the derived memories it erased with it. A claim citing a derived
+  memory kept its content, and a memory derived from one was not marked. Both
+  now cover every memory the operation erases. The cascade itself still
+  reaches direct derivatives only, as before.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
