@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: complete
+implementation: in-progress
 risk: high
 wave: 1
 depends_on:
@@ -277,7 +277,8 @@ language over the graph, which no consumer needs.
   item 128).** B-11 is added and FR-006 extended: erasing a memory removes the
   names and values only it stated (constitution XIII). The spec was silent on
   them. The row stays for the reason 014 D-1 keeps a memory's tombstone. The
-  build follows in its own pull request, with AC-3.
+  build follows in its own pull request, with AC-3, so this spec is
+  `in-progress` until then.
 
 ## Verification
 
