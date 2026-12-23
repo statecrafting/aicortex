@@ -6,7 +6,7 @@ kind: "feature"
 domain: "ingest"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: medium
 wave: 4
 depends_on:
@@ -149,6 +149,19 @@ which would create two authorities.
 - **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The first build
   streams to the caller only. Object storage would put a readable export
   beside encrypted backups and needs its own design.
+- **D-7 (2026-12-22, build).** The dependency check 048 D-2 asks for, made
+  before 041 is complete. 042's only declared dependency is 041, and it is
+  ordering-only: 041 adds the `/api/v1/status` route and tests, and otherwise
+  freezes files others own, and no behavior, requirement, or criterion here
+  names a route, type, table, or report that 041 adds. What 041 asks of B-6, a declared host that fails at boot (its
+  B-3), is already on the default branch, in the registration check of
+  `crates/aicortex-ingest/src/registry.rs`. Through 041 this spec reaches 040
+  and 035, which are also not built. Nothing here names evaluation,
+  curation, or work claims; two rules reach it from outside, 035 B-9 (no
+  claim, token, or grant in an archive) and 041 B-11 (no captured query in
+  one), and both are exclusions that an export naming the tables it reads
+  meets before those tables exist. This spec stays `in-progress` until 041
+  completes and AC-2 has its evidence.
 
 ## Verification
 
