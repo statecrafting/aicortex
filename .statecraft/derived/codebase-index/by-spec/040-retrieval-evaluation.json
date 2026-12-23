@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/Cargo.toml' does not exist",
-        "path": "crates/aicortex-eval/Cargo.toml"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/lib.rs' does not exist",
-        "path": "crates/aicortex-eval/src/lib.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/corpus.rs' does not exist",
         "path": "crates/aicortex-eval/src/corpus.rs"
       },
@@ -132,6 +122,18 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-eval",
+        "source": "manifest-metadata"
+      },
+      {
+        "path": "crates/aicortex-eval/Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-recall/src/lib.rs",
         "source": "spec-edge"
       },
@@ -150,7 +152,11 @@
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/Cargo.toml"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -195,7 +201,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/lib.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
