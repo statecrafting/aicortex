@@ -193,18 +193,18 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "b3e7969d96fbcea3f996cbb9911389b2350e71710fd4991e25ed936eb08e397a",
+      "051-claim-admission-and-authority": "5dc2bf652413a333c1b368ec39bc42a973d16494ec7208d66302529973841c05",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
-      "3-1-three-layers": "b30a15bc6d0d3d930fa07498cbcb382440739e9edc18af97ddd8845b975405d3",
+      "3-1-three-layers": "d056fe87afae8da022b85838c50adddb028c16a635f39a72398d503d543d459f",
       "3-2-evidence-and-authority": "2851cd3a0169a335508507111be10573c2fe540a908a1d2b23d30dd42ad4918f",
       "3-3-the-gate-and-the-record": "81252e43a53676072616e7d3df365277f7a5ef7b8313bb8591245a0090001262",
-      "3-behavior": "3ed933f58035a88db238daf51ab671031bc1db6ed9061b2be342511d743c512c",
+      "3-behavior": "c9cc140eea44b6d443909cd4c4c43935f89eeef79f295a0f9f1cb565b877bc24",
       "4-functional-requirements": "0e422575ef86342d24789cf835c1951c0d840f189ae134faeb5435492641d4f4",
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
-      "7-resolved-decisions": "15231921358227a644d2a12ee5f4815065dfa81587d111a473d2ab05c828fcc8",
-      "8-open-questions": "b612391935e6103dbd1a242a76e954d203e9dc0c8243ccde28add94632bed280",
+      "7-resolved-decisions": "075678d154fccb97f64748d3f774afd16bdb4eefebe02f86f9ef33781ddf37dc",
+      "8-open-questions": "a0641f27aa4cc87bcc7b3bf5fb9babf64c2e3cb4c3dc2fa79f4c890126e4afda",
       "9-obligations": "18d380622e4416db12fbd7c78afcd3315b98123a1f10ada9670715817d3b751e",
       "verification": "40d387ea3407aad9b4ee03a33f1062e817c8e957188914dff15ecb01c826077d"
     },
@@ -229,6 +229,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "3cbb14dc8794908d3c666cd2f6396e49eafb99ad076905610d2dafbc435c60a2",
+  "shardHash": "5e125859dc8e286bc30ea6698ce00d032f0922db302b45fa7628cb5f44e44052",
   "specVersion": "1.11.0"
 }

@@ -95,7 +95,10 @@ admitted claim is appended, is 052's.
   evidence: Vec<Evidence>, proposed_at }` is a claim some actor suggests.
   Proposals are appended to `claim_proposal` and are never visible to
   052's projection. A proposal whose source observation is quarantined or
-  erased cannot be admitted.
+  erased cannot be admitted. Erasing an observation removes, in the same
+  transaction, the claim and evidence held by every proposal that cites it,
+  and the evidence held by an admission made from one; only ids, times and
+  the verdict stay. An admitted claim follows 052 B-12 (D-10).
 - **B-3 (admitted claim).** An admitted claim is a proposal the gate
   accepted. Only an `AdmittedClaim` value can be appended to claim history
   (052), and only `ClaimVerdict::Admit` produces one, by the same
@@ -384,6 +387,12 @@ supersession ordering, and projection (052).
     same transaction.
   - *Migration.* Version 5 creates `claim_proposal`, `claim_admission`
     and `admission_policy`; 014's unmerged branch renumbers above it.
+- **D-10 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** B-2 is extended: erasing an observation removes the content of
+  the proposals that cite it, because a proposal holds values extracted from
+  it (constitution XIII). The spec was silent on them. The build follows in
+  its own pull request, and proposals of an earlier erasure are brought in
+  line by the repair of 014.
 
 ## 8. Open questions
 
@@ -391,7 +400,8 @@ Q-1 to Q-3 were resolved by D-4 to D-6, and Q-6 by D-7.
 
 - **Q-4 (proposal retention).** Are proposals kept forever, or erased on a
   retention schedule once admitted or refused? They hold extracted values,
-  which are content under constitution XIII.
+  which are content under constitution XIII. D-10 answers it for erasure; a
+  schedule for proposals whose observation is still held stays open.
 - **Q-5 (quarantine for claims).** 013 stores a quarantined memory with a
   status. This draft holds a claim as a proposal instead of storing a
   quarantined claim. Is a quarantined-claim status needed for recall?
