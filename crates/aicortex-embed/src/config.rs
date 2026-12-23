@@ -17,8 +17,12 @@
 //! | `AICORTEX_EMBED_TOKENIZER_FILE`, `_URL`, `_SHA256` | the pinned tokenizer |
 //! | `AICORTEX_EMBED_MAX_TOKENS` | token budget per text, default 512 |
 //! | `AICORTEX_EMBED_ENDPOINT` | the remote `https` endpoint |
+//! | `AICORTEX_EMBED_BYTES_PER_TOKEN` | how the remote provider's tokens are estimated |
+//! | `AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS` | the remote price, in micro-units |
+//! | `AICORTEX_EMBED_PRICE_CURRENCY` | the price's currency, required with a price |
 
 use std::fmt;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use rahi_kernel::{CapabilityKind, Egress, Governed, Manifest, ServiceName};
@@ -58,6 +62,12 @@ pub const ENV_TOKENIZER_SHA256: &str = "AICORTEX_EMBED_TOKENIZER_SHA256";
 pub const ENV_MAX_TOKENS: &str = "AICORTEX_EMBED_MAX_TOKENS";
 /// Remote endpoint.
 pub const ENV_ENDPOINT: &str = "AICORTEX_EMBED_ENDPOINT";
+/// UTF-8 bytes per input token of the remote provider (spec 049 B-2).
+pub const ENV_BYTES_PER_TOKEN: &str = "AICORTEX_EMBED_BYTES_PER_TOKEN";
+/// Remote price in micro-units of the currency per million input tokens.
+pub const ENV_PRICE: &str = "AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS";
+/// Three-letter code of the currency the price is declared in.
+pub const ENV_PRICE_CURRENCY: &str = "AICORTEX_EMBED_PRICE_CURRENCY";
 
 /// The identity every vector from one provider carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +102,38 @@ pub struct RemoteConfig {
     pub shape: ModelShape,
     /// The `https` endpoint; its host must be in the manifest ceiling.
     pub endpoint: String,
+    /// Declared token counting: bytes per token, rounded up per text.
+    /// Absent means the provider's pricing is unknown (spec 049 B-2).
+    pub bytes_per_token: Option<NonZeroU32>,
+    /// Declared price. Absent means the provider's pricing is unknown.
+    pub price: Option<DeclaredPrice>,
+}
+
+/// An operator's declared price for remote input tokens (spec 049 B-2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeclaredPrice {
+    /// Millionths of the currency's unit per million input tokens.
+    pub micros_per_million_tokens: u64,
+    /// Three-letter currency code.
+    pub currency: String,
+}
+
+impl DeclaredPrice {
+    /// The cost of `tokens`, rounded up to a whole micro-unit.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] when the cost does not fit the integer range.
+    pub fn cost_micros(&self, tokens: u64) -> Result<u64, Error> {
+        let micros = u128::from(tokens)
+            .saturating_mul(u128::from(self.micros_per_million_tokens))
+            .div_ceil(1_000_000);
+        u64::try_from(micros).map_err(|_| {
+            Error::Config(format!(
+                "the cost of {tokens} tokens at the price in {ENV_PRICE} exceeds the integer range"
+            ))
+        })
+    }
 }
 
 /// The configured provider, before it is booted.
@@ -195,6 +237,16 @@ impl EmbeddingConfig {
             Kind::Remote => Ok(Self::Remote(RemoteConfig {
                 shape,
                 endpoint: required(env, ENV_ENDPOINT)?,
+                bytes_per_token: text(env, ENV_BYTES_PER_TOKEN)
+                    .map(|raw| {
+                        raw.parse().map_err(|_| {
+                            Error::Config(format!(
+                                "{ENV_BYTES_PER_TOKEN} must be a whole number of at least 1"
+                            ))
+                        })
+                    })
+                    .transpose()?,
+                price: declared_price(env)?,
             })),
             Kind::Local => {
                 let models_dir =
@@ -439,6 +491,27 @@ fn text(env: &dyn EnvReader, key: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+fn declared_price(env: &dyn EnvReader) -> Result<Option<DeclaredPrice>, Error> {
+    let Some(raw) = text(env, ENV_PRICE) else {
+        return Ok(None);
+    };
+    let micros_per_million_tokens = raw.parse().map_err(|_| {
+        Error::Config(format!(
+            "{ENV_PRICE} must be a whole, non-negative number of micro-units"
+        ))
+    })?;
+    let currency = required(env, ENV_PRICE_CURRENCY)?;
+    if currency.len() != 3 || !currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+        return Err(Error::Config(format!(
+            "{ENV_PRICE_CURRENCY} must be a three-letter uppercase currency code"
+        )));
+    }
+    Ok(Some(DeclaredPrice {
+        micros_per_million_tokens,
+        currency,
+    }))
+}
+
 fn required(env: &dyn EnvReader, key: &str) -> Result<String, Error> {
     text(env, key).ok_or_else(|| Error::Config(format!("{key} is required and not set")))
 }
@@ -448,7 +521,7 @@ fn required(env: &dyn EnvReader, key: &str) -> Result<String, Error> {
 /// here, so the ceiling never blames a missing egress grant for it;
 /// [`EmbeddingConfig::check`] then verifies the artifact and reports the real
 /// I/O error.
-fn is_absent(artifact: &WeightArtifact) -> bool {
+pub(crate) fn is_absent(artifact: &WeightArtifact) -> bool {
     matches!(
         std::fs::symlink_metadata(&artifact.path),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound

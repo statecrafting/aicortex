@@ -60,10 +60,11 @@ Two adapter modules and one JSON schema inside `aicortex-ingest`.
   `blocker`), actor (human or agent with model), timestamp, body, and
   optional links. It is versioned, additive, and validated on ingest;
   unknown producers are accepted, unknown event kinds are not.
-- **B-2 (push, not scrape).** Producers post to
-  `POST /api/v1/ingest/sessions` with their own OAuth client credentials
-  and the `memory.write` scope. This product reads no other tool's private
-  files.
+- **B-2 (push, not scrape; amended 2026-12-23, D-6).** Producers post to
+  `POST /api/v1/ingest/sessions` with the `memory.write` scope, either with
+  their own OAuth client credentials or with a token the person obtained for
+  the producer by device sign-in, through a native client limited to
+  `memory.write`. This product reads no other tool's private files.
 - **B-3 (trust).** A `decision` produced by a human in a session is an
   `Assertion` by a `Human` actor. Everything produced by an agent is an
   `Assertion` by an `Agent` actor. Nothing from this path is ever
@@ -176,6 +177,16 @@ as a design position.
   schema, route or trust rule changes, and statecraft-cli's side needs a spec
   of its own in that repository. The implementation state is unchanged until a
   real run is recorded.
+- **D-6 (2026-12-23, amendment, by the owner's delegation of 2026-12-23,
+  decisions item 88).** A producer may use the person's own device sign-in,
+  for writing only. A client that uses its own credentials is its own subject,
+  so under B-2 as first written the person whose sessions are recorded could
+  not recall them. Client credentials stay allowed. The manifest will declare
+  a native client for statecraft-cli with `memory.write` and no other product
+  scope, in its own change; it adds nothing to what a self-registered client
+  is granted, because 021 D-14 already includes that scope. The producer can
+  neither read, delete nor promote with that token. What it posts is still an
+  assertion by the actor it names (B-3).
 
 ## Status
 

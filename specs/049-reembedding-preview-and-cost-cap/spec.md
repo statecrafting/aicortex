@@ -6,7 +6,7 @@ kind: "feature"
 domain: "memory"
 created: "2026-10-25"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
@@ -23,6 +23,11 @@ extends:
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/worker.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/config.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/migrations.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-store/src/embedding_memory.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 amends:
   - "015-embedding-pipeline"
 amends_sections:
@@ -197,6 +202,61 @@ operator configuration.
   asked `preflight` for per-scope figures, but 015 D-28 keeps scope keys out
   of `preflight`, and it stands. Per-scope figures are in the operator status
   route only; `preflight` carries totals.
+- **D-4 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 041 is `pending`, under the owner's decision of 2026-12-22
+  (spec 048 D-2, pull request 239). 041 is ordering-only here: 015, the other
+  dependency, is complete, and nothing below uses anything 041 has yet to
+  build. B-8 leaves capture-time embedding to "015 and 041's metering" and so
+  excludes it; B-5 settles from the usage the provider reports, not from a
+  meter of 041; section 1 cites 041 B-6 as a reason only. What a remote pass
+  goes through, the governed `RemoteProvider`
+  (`crates/aicortex-embed/src/remote.rs`) and the ceiling check of
+  `EmbeddingConfig::check`, is 015's and on the default branch. 041's two
+  freezes, on that file and on `apps/aicortex/manifest.toml`, constrain this
+  spec and supply nothing to it. FR-001 to FR-008 name a fake provider or a
+  local one, so no linked transport is needed to test them. This spec stays
+  `in-progress` until 041 completes and its own acceptance holds.
+- **D-5 (2026-12-22, build, declared prices).** B-2 names a declared token
+  counting and a declared price without saying what they are. Both are read
+  with the remote provider's configuration:
+  `AICORTEX_EMBED_BYTES_PER_TOKEN`, a whole number of UTF-8 bytes per input
+  token, applied to each chunk and rounded up; and
+  `AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS` with
+  `AICORTEX_EMBED_PRICE_CURRENCY`, whole millionths of the currency's unit per
+  million input tokens and a three-letter code. Money is integer micro-units
+  and a cost rounds up. An absent price or counting gives `pricing unknown`;
+  a malformed one, or a price with no currency, is a configuration error as
+  every other malformed embedding variable is (015 D-23). A price of zero is
+  accepted as declared. The maximum price and request overhead of B-5 come
+  with admission.
+- **D-6 (2026-12-22, build, the preview's target).** A preview is for the
+  active revision, the only one 015's pass can be staged for. When the
+  configured provider is not the one the active model came from, the counts
+  are reported and the price is `pricing unknown`, because the configuration
+  speaks only for the model it names. Previewing a model before it is
+  activated is not supported: it has no revision until activation records one,
+  and whether B-2's "target revision" is meant to include it is left to the
+  owner.
+- **D-7 (2026-12-22, build, what a preview counts).** The preview walks the
+  scope's live memories in bounded pages and splits each one that has no
+  vector under the target with the worker's own function, so it counts the
+  chunks a pass would send, once each: retries are not estimated. Memories the
+  worker would refuse before a provider call (no text, or above its bounds)
+  are reported as `refused_memories` and add no chunks. A memory whose job is
+  already queued or dead-lettered is still counted as to embed. A dry run
+  covers the whole scope, so one that carries a `cursor` or a `limit` is
+  refused. A local provider's tokens are counted with its pinned tokenizer,
+  and reported as unknown while that artifact is absent; its cost is zero
+  either way.
+
+## Status (2026-12-22, in progress)
+
+Built: B-2 and B-3, with FR-001 and the preview half of FR-005. Not built:
+B-4 to B-7 and what B-1 takes from them, with FR-002 to FR-004 and FR-006 to
+FR-008, including the overrun exposure B-5 asks the preview to state. Until
+they land, a re-embed request that is not a dry run is staged as 015 stages it,
+for a remote provider too; the build links no remote transport (015 D-27), so
+no such pass can call one.
 
 ## Verification
 
