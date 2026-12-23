@@ -1705,7 +1705,7 @@ mod tests {
             .erase(&node.handle(), &node.ledger, &request)
             .await
             .unwrap();
-        assert_decision(&node, &erased.decision, 1, 3).await;
+        assert_decision(&node, &erased.decision, 1, 4).await;
         let recorded = node
             .ledger
             .records()
@@ -2073,7 +2073,7 @@ mod tests {
             )]).await.unwrap();
             assert!(DecisionOutbox::drain(&node.handle(), &node.ledger, now, 100).await.is_err());
             node.handle().txn(vec![Statement::new("DROP TRIGGER fail_outbox_ack")]).await.unwrap();
-            assert_decision(&node, &DecisionId::new(&receipt.decision_id), 1, 3).await;
+            assert_decision(&node, &DecisionId::new(&receipt.decision_id), 1, 4).await;
             node.handle().txn(vec![Statement::with_params(
                 "UPDATE decision_outbox SET state = 'pending', appended = NULL WHERE decision_id = ?1",
                 vec![Value::from(receipt.decision_id.clone())]
@@ -2140,7 +2140,7 @@ mod tests {
                 .await.unwrap();
             assert_eq!(recovered.decision.as_str(), receipt.decision_id);
             assert_eq!(recovered.keys_destroyed, 1);
-            assert_eq!(recovered.removed_derivatives, 3);
+            assert_eq!(recovered.removed_derivatives, 4);
             assert_eq!(original.id, recovered.decision);
             assert!(
                 !node
@@ -2380,8 +2380,8 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(recovered.keys_destroyed, 1);
-            assert_eq!(recovered.removed_derivatives, 3);
-            assert_decision(&node, &recovered.decision, 1, 3).await;
+            assert_eq!(recovered.removed_derivatives, 4);
+            assert_decision(&node, &recovered.decision, 1, 4).await;
             node = node.reopen().await;
             let repeated = Eraser::new()
                 .erase(
@@ -2408,7 +2408,7 @@ mod tests {
             let stats = Counters::stats(&node.handle(), &scope).await.unwrap();
             assert_eq!(stats.total, 1);
             assert_eq!(stats.by_status.get("erased"), Some(&1));
-            assert_decision(&node, &recovered.decision, 1, 3).await;
+            assert_decision(&node, &recovered.decision, 1, 4).await;
             node.shutdown().await;
         }
     }
@@ -2484,7 +2484,7 @@ mod tests {
                         assert_eq!(totals.batches, 1);
                         assert_eq!(totals.memories, count.min(2) as i64);
                         assert_eq!(totals.keys_destroyed, count as i64 + 1);
-                        assert_eq!(totals.derivatives, (count + 2 * count.min(2) + 1) as i64);
+                        assert_eq!(totals.derivatives, (count + 3 * count.min(2) + 1) as i64);
                     }
                     _ => assert_eq!(totals.memories, count as i64),
                 }
@@ -2513,7 +2513,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(result.memories, count as u64);
                 assert_eq!(result.keys_destroyed, count as u64 + 1);
-                assert_eq!(result.removed_derivatives, count as u64 * 3 + 1);
+                assert_eq!(result.removed_derivatives, count as u64 * 4 + 1);
                 assert_eq!(result.batches, if count == 0 { 1 } else { 3 });
                 assert_decision(
                     &node,
@@ -2588,9 +2588,9 @@ mod tests {
                     result.keys_destroyed,
                     result.removed_derivatives
                 ),
-                (1, 1, 1, 3)
+                (1, 1, 1, 4)
             );
-            assert_decision(&node, &result.decision, 1, 3).await;
+            assert_decision(&node, &result.decision, 1, 4).await;
         }
         node.shutdown().await;
     }
