@@ -21,6 +21,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/curation_tables.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/erasure.rs",
         "source": "spec-edge"
       },
@@ -46,6 +50,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/common/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/curation_tables.rs",
         "source": "spec-edge"
       },
       {
@@ -186,6 +194,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/curation_tables.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/curation_tables.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/lib.rs"
           }
         ],
@@ -233,6 +254,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/common/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/curation_tables.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/curation_tables.rs"
         }
       },
       {
@@ -305,5 +339,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "2340bc81195010dbb9e0b8bffca8b33164b931a8e42b66d7b6e7d7585328e4eb"
+  "shardHash": "3e783c031f111ecf24393a5568b1070f10c2c0623e913405f70ba26dfa2798a9"
 }

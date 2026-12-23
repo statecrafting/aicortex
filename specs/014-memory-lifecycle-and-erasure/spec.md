@@ -21,6 +21,8 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "crates/aicortex-store/src/curation_tables.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "crates/aicortex-store/tests/curation_tables.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/common/", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/repo.rs", nature: additive }
@@ -633,6 +635,10 @@ which are deployment configuration.
   is marked at commit time as before. Claims need no guard: the statements
   that erase them select by citation when the transaction runs. An erasure
   that does not cascade is unchanged.
+- **D-22 (2026-12-23, build, defect).** A scope erasure removes every review
+  row of the scope (B-9). It had removed only the rows of the three kinds 034
+  added. A row that arrives after a finished erasure is removed by the next
+  request, as in D-17.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

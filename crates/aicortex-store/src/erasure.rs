@@ -498,6 +498,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM curation_worker WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM review_item WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
 ) LIMIT 1";
@@ -1759,9 +1760,6 @@ mod tests {
         "mention",
         "promotion",
         "provenance",
-        // Holds no content: an id of a memory, of a held run, or of a group
-        // of near-duplicates (034 D-15).
-        "review_item",
         // The scope itself, and its counters.
         "scope",
         "scope_counter",

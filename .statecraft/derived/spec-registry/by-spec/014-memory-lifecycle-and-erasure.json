@@ -76,6 +76,22 @@
       },
       {
         "nature": "additive",
+        "spec": "034-curation-workers",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/curation_tables.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "034-curation-workers",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/curation_tables.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "012-store-schema-and-repositories",
         "unit": {
           "kind": "file",
@@ -148,14 +164,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "014-lifecycle": "7a0a04f63a44f2f03c9a13dbd3c31fc211f232d81c5515a09570550095504788",
+      "014-lifecycle": "a7943e57cf7716584aa742eb0b0f839260b10a6f294bd3c93ca6c9ff6f806494",
       "1-purpose": "e92fd2c2b9dff859293607f2223a4e1e0043857528660d70ebf899ad1e165873",
       "2-territory": "14fa0db0d197eaaad7477946f4313a264e2f9273631c5a4125b8d81851ea1dee",
       "3-behavior": "5f09badbc366fbcecb58bbe592a13405716c5b2cf17d2cc94146ac9fc7c61e01",
       "4-functional-requirements": "592e3b9f27b0475262b28fe74ddebe16058ed27824801e694949f5c501a6845b",
       "5-acceptance-criteria": "cbca38c21ddea4b218f2299146b3e3d93869a27e266d5f71bd3749bfe0a90235",
       "6-out-of-scope": "e63bcaeb07fa3bb0e09b9884e76197a589453fa61648b113130d5858c6015d3f",
-      "7-resolved-decisions": "0cbb43c65ab508f7a2ca0a48fffef46ae0f5bf7aced0ff06f829b06b01834c68",
+      "7-resolved-decisions": "aeceb307df810560638c5ee8a7a9d69d60fffe92aef93505b0d21946dd73d6ac",
       "verification": "f0d11b7350e1951bc6f1d8ce072c5b11ce8bd5e724c2b72143247c2568c91c79"
     },
     "sectionHeadings": [
@@ -174,6 +190,6 @@
     "summary": "A memory store that can only append becomes wrong over time and then confidently recalls the wrong thing. This spec gives a memory the rest of its life: an exact fingerprint that merges a repeated capture instead of duplicating it, supersession that keeps the old row readable but unretrievable, correction that records who said the old value was wrong, expiry for memories that were true until a date, and erasure that removes content, chunks, embeddings, and index entries in one transaction while the ledger records only that it happened.\n",
     "title": "Lifecycle: supersession, correction, expiry, deduplication, and erasure that reaches the vectors"
   },
-  "shardHash": "2340bc81195010dbb9e0b8bffca8b33164b931a8e42b66d7b6e7d7585328e4eb",
+  "shardHash": "3e783c031f111ecf24393a5568b1070f10c2c0623e913405f70ba26dfa2798a9",
   "specVersion": "1.11.0"
 }
