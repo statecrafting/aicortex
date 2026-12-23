@@ -445,7 +445,8 @@ fn revision_order(left: &ClaimRecord, right: &ClaimRecord) -> Option<Ordering> {
 }
 
 /// Order by revision number, then by source time. `windows` holds the source
-/// times that resolve; a claim without one is not ordered by time.
+/// times that resolve; a claim without one is not ordered by time. Nor are two
+/// whose windows overlap: either may be the later one (spec 052 D-22).
 fn source_order(
     left: &ClaimRecord,
     right: &ClaimRecord,
@@ -453,7 +454,8 @@ fn source_order(
 ) -> Ordering {
     revision_order(left, right).unwrap_or_else(|| {
         match (windows.get(&left.claim.id), windows.get(&right.claim.id)) {
-            (Some(left), Some(right)) => left.cmp(right),
+            (Some(left), Some(right)) if left.1 <= right.0 => Ordering::Less,
+            (Some(left), Some(right)) if right.1 <= left.0 => Ordering::Greater,
             _ => Ordering::Equal,
         }
     })
@@ -525,6 +527,65 @@ fn supersede(
         }
     }
     active.retain(|(record, _)| !removed.contains(&record.claim.id));
+}
+
+/// Reduce `active` by authority and then by the predicate's rule (B-8).
+fn reduce(
+    active: &mut Vec<(&ClaimRecord, Certainty)>,
+    superseded: &mut BTreeMap<ClaimId, BTreeSet<ClaimId>>,
+    unresolved: &mut BTreeSet<UnresolvedClaim>,
+    policy: &ProjectionPolicy,
+) {
+    let max_authority = active
+        .iter()
+        .map(|(record, _)| record.authority)
+        .max()
+        .unwrap_or(AuthorityLevel::Inferred);
+    active.retain(|(record, _)| record.authority == max_authority);
+    if active
+        .first()
+        .is_none_or(|(record, _)| record.supersession != SupersessionRule::BySourceOrder)
+    {
+        return;
+    }
+    let mut windows = BTreeMap::new();
+    for (record, _) in active.iter() {
+        let Some(point) = &record.source_time else {
+            continue;
+        };
+        match point_window(point, policy) {
+            Ok(window) => {
+                windows.insert(record.claim.id, window.possible);
+            }
+            Err(error)
+                if active.iter().any(|(other, _)| {
+                    other.claim.id != record.claim.id
+                        && other.source_time.is_some()
+                        && revision_order(record, other).is_none()
+                }) =>
+            {
+                unresolved.insert(UnresolvedClaim {
+                    claim_id: record.claim.id,
+                    time: UnresolvedTime::Source,
+                    reason: error.to_string(),
+                });
+            }
+            // Revision numbers alone decide; the time is unused.
+            Err(_) => {}
+        }
+    }
+    let mut beaten_by: BTreeMap<ClaimId, BTreeSet<ClaimId>> = BTreeMap::new();
+    for (left, _) in active.iter() {
+        for (right, _) in active.iter() {
+            if source_order(right, left, &windows) == Ordering::Greater {
+                beaten_by
+                    .entry(left.claim.id)
+                    .or_default()
+                    .insert(right.claim.id);
+            }
+        }
+    }
+    supersede(active, superseded, &beaten_by);
 }
 
 fn candidate(
@@ -666,56 +727,25 @@ pub fn project(
                 })
             });
 
-        if !user_supplier_conflict {
-            let max_authority = active
-                .iter()
-                .map(|(record, _)| record.authority)
-                .max()
-                .unwrap_or(AuthorityLevel::Inferred);
-            active.retain(|(record, _)| record.authority == max_authority);
-            if active
-                .first()
-                .is_some_and(|(record, _)| record.supersession == SupersessionRule::BySourceOrder)
-            {
-                let mut windows = BTreeMap::new();
-                for (record, _) in &active {
-                    let Some(point) = &record.source_time else {
-                        continue;
-                    };
-                    match point_window(point, policy) {
-                        Ok(window) => {
-                            windows.insert(record.claim.id, window.possible);
-                        }
-                        Err(error)
-                            if active.iter().any(|(other, _)| {
-                                other.claim.id != record.claim.id
-                                    && other.source_time.is_some()
-                                    && revision_order(record, other).is_none()
-                            }) =>
-                        {
-                            unresolved.insert(UnresolvedClaim {
-                                claim_id: record.claim.id,
-                                time: UnresolvedTime::Source,
-                                reason: error.to_string(),
-                            });
-                        }
-                        // Revision numbers alone decide; the time is unused.
-                        Err(_) => {}
-                    }
-                }
-                let mut beaten_by: BTreeMap<ClaimId, BTreeSet<ClaimId>> = BTreeMap::new();
-                for (left, _) in &active {
-                    for (right, _) in &active {
-                        if source_order(right, left, &windows) == Ordering::Greater {
-                            beaten_by
-                                .entry(left.claim.id)
-                                .or_default()
-                                .insert(right.claim.id);
-                        }
-                    }
-                }
-                supersede(&mut active, &mut superseded, &beaten_by);
+        if user_supplier_conflict {
+            // Neither side is ranked against the other. Each is reduced among
+            // its own claims and those of neither side, which must hold
+            // against both (D-17).
+            let mut kept: Vec<BTreeSet<ClaimId>> = Vec::new();
+            for other in [Sourcing::Supplier, Sourcing::User] {
+                let mut side = active.clone();
+                side.retain(|(record, _)| record.admission.sourcing != other);
+                reduce(&mut side, &mut superseded, &mut unresolved, policy);
+                kept.push(side.iter().map(|(record, _)| record.claim.id).collect());
             }
+            active.retain(|(record, _)| match record.admission.sourcing {
+                Sourcing::User | Sourcing::Supplier => {
+                    kept.iter().any(|side| side.contains(&record.claim.id))
+                }
+                _ => kept.iter().all(|side| side.contains(&record.claim.id)),
+            });
+        } else {
+            reduce(&mut active, &mut superseded, &mut unresolved, policy);
         }
 
         active.sort_by_key(|(record, _)| record.claim.id);

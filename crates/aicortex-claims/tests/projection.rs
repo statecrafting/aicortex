@@ -389,7 +389,7 @@ fn policy_versions_change_identity_and_repeated_views_are_byte_identical() {
     );
     assert_eq!(first.digest, second.digest);
     let mut policy = ProjectionPolicy::v1();
-    policy.version = "3".to_owned();
+    policy.version = "4".to_owned();
     policy.floating_window_seconds += 1;
     let changed = project(&history, as_of(), &policy).unwrap();
     assert_ne!(first.digest, changed.digest);
@@ -646,6 +646,109 @@ fn a_source_order_cycle_is_conflicted_never_empty() {
             sorted_winners(&state_at(&history, now())),
             ["a", "b", "c", "d"]
         );
+    }
+}
+
+/// D-22: a later source time wins only when it is later for certain.
+#[test]
+fn source_times_that_may_overlap_do_not_order() {
+    let utc = || Zone::offset(0).unwrap();
+    let now = || minute(10, 3, 12, 0, utc());
+    let said = |id, value: &str, time| {
+        let mut item = departure(id, value, SupersessionRule::BySourceOrder);
+        item.source_time = Some(time);
+        item
+    };
+    for (first, second, expected) in [
+        // Fourteen hours either way: these may be the same moment.
+        (
+            minute(10, 1, 10, 0, Zone::Floating),
+            minute(10, 1, 20, 0, Zone::Floating),
+            vec!["a", "b"],
+        ),
+        (
+            minute(10, 1, 10, 0, utc()),
+            minute(10, 1, 20, 0, Zone::Floating),
+            vec!["a", "b"],
+        ),
+        // Some time in the day that the exact time is in.
+        (day_point(1), minute(10, 1, 20, 0, utc()), vec!["a", "b"]),
+        // Later whatever the zone was.
+        (
+            minute(10, 1, 10, 0, Zone::Floating),
+            minute(10, 3, 10, 0, Zone::Floating),
+            vec!["b"],
+        ),
+        // Ranges that only touch do not overlap.
+        (day_point(1), day_point(2), vec!["b"]),
+        (
+            minute(10, 1, 10, 0, utc()),
+            minute(10, 1, 10, 1, utc()),
+            vec!["b"],
+        ),
+    ] {
+        for (a, b) in [(1, 2), (2, 1)] {
+            let history = history_of([said(a, "a", first.clone()), said(b, "b", second.clone())]);
+            let state = state_at(&history, now());
+            assert_eq!(sorted_winners(&state), expected, "{first:?} {second:?}");
+        }
+    }
+    // A revision number still decides.
+    let mut newer = said(2, "b", minute(10, 1, 9, 0, Zone::Floating));
+    let mut older = said(1, "a", minute(10, 1, 10, 0, Zone::Floating));
+    (newer.source_seq, older.source_seq) = (Some(SourceSeq(2)), Some(SourceSeq(1)));
+    assert_eq!(
+        winners(&state_at(&history_of([older, newer]), now())),
+        ["b"]
+    );
+}
+
+/// B-8, D-17: each side is reduced by its own rules before the two are shown.
+#[test]
+fn a_value_its_own_side_withdrew_is_not_a_side_of_the_conflict() {
+    use aicortex_types::Sourcing::{Supplier, User};
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    let said = |id, value: &str, sourcing, seq, authority| {
+        record(
+            claim(id, "travel:segment.departure@1", "s1", None, value),
+            u64::try_from(id).unwrap(),
+            Some(seq),
+            authority,
+            sourcing,
+            SupersessionRule::BySourceOrder,
+        )
+    };
+    let (verified, corrected) = (AuthorityLevel::Verified, AuthorityLevel::UserCorrected);
+    for [a, b, c] in PERMUTATIONS {
+        let history = history_of([
+            said(a, "10:00", Supplier, 1, verified),
+            said(b, "11:00", Supplier, 2, verified),
+            said(c, "12:00", User, 1, corrected),
+        ]);
+        let state = state_at(&history, now());
+        assert!(matches!(state, SlotState::Conflicted(_)), "{state:?}");
+        assert_eq!(sorted_winners(&state), ["11:00", "12:00"]);
+
+        // The user's own earlier value goes the same way.
+        let history = history_of([
+            said(a, "10:00", Supplier, 5, verified),
+            said(b, "11:00", User, 1, corrected),
+            said(c, "12:00", User, 2, corrected),
+        ]);
+        assert_eq!(
+            sorted_winners(&state_at(&history, now())),
+            ["10:00", "12:00"]
+        );
+
+        // The two sides agree once the supplier has corrected itself.
+        let history = history_of([
+            said(a, "10:00", Supplier, 1, verified),
+            said(b, "12:00", Supplier, 2, verified),
+            said(c, "12:00", User, 1, corrected),
+        ]);
+        let state = state_at(&history, now());
+        assert!(matches!(state, SlotState::Value(_)), "{state:?}");
+        assert_eq!(winners(&state), ["12:00", "12:00"]);
     }
 }
 
