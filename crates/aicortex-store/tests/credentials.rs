@@ -1,4 +1,4 @@
-//! Source credentials at the store (spec 065 FR-001 to FR-005).
+//! Source credentials at the store (spec 065 FR-001 to FR-005, FR-008).
 //!
 //! Every test injects its own key, which is FR-001: nothing here needs the
 //! kernel or a real secret.
@@ -14,7 +14,7 @@ mod common;
 
 use std::path::Path;
 
-use aicortex_store::credential_repo::{MAX_LABEL_BYTES, MAX_SECRET_BYTES};
+use aicortex_store::credential_repo::{MAX_LABEL_BYTES, MAX_RESEAL_BATCH, MAX_SECRET_BYTES};
 use aicortex_store::{
     Authority, CredentialError, CredentialLabel, CredentialRepo, Eraser, Lifecycle, ScopeId,
     SealingKey, SourceSecret,
@@ -443,4 +443,116 @@ async fn fr005_scope_erasure_removes_credentials_in_the_same_transaction() {
     erase(&node, &alice).await.unwrap();
     assert_eq!(CredentialRepo::list(&store, &alice).await.unwrap(), []);
     node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr008_an_interrupted_reseal_resumes_and_the_new_key_opens_every_row() {
+    let mut node = common::node().await;
+    let alice = common::scope("alice");
+    let (previous, current) = (key(1), key(2));
+    for name in ["a", "b", "c", "d", "e"] {
+        put(&node.handle(), &alice, name, name, &previous).await;
+    }
+    let original = stored(&node.handle()).await;
+
+    // The second batch of two fails, as if the cell had stopped there.
+    run(
+        &node.handle(),
+        "CREATE TRIGGER stop_reseal BEFORE UPDATE ON source_credentials
+         WHEN OLD.label = 'd' BEGIN SELECT RAISE(ABORT, 'injected stop'); END",
+    )
+    .await;
+    assert!(
+        CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+            .await
+            .is_err()
+    );
+    node = node.reopen().await;
+    let partial = stored(&node.handle()).await;
+    let moved = |rows: &[Stored]| -> Vec<bool> {
+        rows.iter().map(|row| row.key_id == current.id()).collect()
+    };
+    assert_eq!(moved(&partial), [true, true, false, false, false]);
+    assert_eq!(
+        partial[2..],
+        original[2..],
+        "a failed batch changes nothing"
+    );
+    run(&node.handle(), "DROP TRIGGER stop_reseal").await;
+
+    let report = CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+        .await
+        .unwrap();
+    assert_eq!((report.resealed, report.tampered), (3, 0));
+    let finished = stored(&node.handle()).await;
+    assert_eq!(moved(&finished), [true; 5]);
+    assert_eq!(finished[..2], partial[..2], "a resealed row is not redone");
+
+    // A second boot, without the previous key.
+    node = node.reopen().await;
+    for (row, name) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+        assert_eq!(
+            open(&node.handle(), &alice, name, &current).await.unwrap(),
+            Some(name.as_bytes().to_vec())
+        );
+        assert_eq!(finished[row].credential_id, original[row].credential_id);
+    }
+    let listed = CredentialRepo::list(&node.handle(), &alice).await.unwrap();
+    assert!(listed.iter().all(|row| row.rotated.is_none()));
+    let again = CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+        .await
+        .unwrap();
+    assert_eq!((again.resealed, again.tampered), (0, 0));
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_reseal_steps_over_a_tampered_row_and_a_full_batch_commits() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let (previous, current) = (key(1), key(2));
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    let longest = "s".repeat(MAX_SECRET_BYTES);
+    for index in 0..MAX_RESEAL_BATCH {
+        let name = format!("{index:0>width$}", width = MAX_LABEL_BYTES);
+        put(&store, &alice, &name, &longest, &previous).await;
+    }
+    put(&store, &bob, "bad", PLAINTEXT, &previous).await;
+    put(&store, &bob, "worse", PLAINTEXT, &previous).await;
+    run(
+        &store,
+        "UPDATE source_credentials SET sealed = x'00' WHERE label = 'bad'",
+    )
+    .await;
+
+    for batch in [0, MAX_RESEAL_BATCH + 1] {
+        assert!(
+            CredentialRepo::reseal(&store, &current, &previous, batch)
+                .await
+                .is_err()
+        );
+    }
+    let same = CredentialRepo::reseal(&store, &previous, &previous, 10)
+        .await
+        .unwrap();
+    assert_eq!((same.resealed, same.tampered), (0, 0));
+
+    let report = CredentialRepo::reseal(&store, &current, &previous, MAX_RESEAL_BATCH)
+        .await
+        .unwrap();
+    assert_eq!(
+        (report.resealed, report.tampered),
+        (u64::from(MAX_RESEAL_BATCH) + 1, 1)
+    );
+    assert_eq!(
+        open(&store, &bob, "bad", &current).await.unwrap_err(),
+        CredentialError::KeyMismatch
+    );
+    assert!(
+        open(&store, &bob, "worse", &current)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    fixture.shutdown().await;
 }

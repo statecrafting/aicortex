@@ -43,6 +43,12 @@ pub const MAX_SECRET_BYTES: usize = 4096;
 /// The longest label, in bytes (065 D-13).
 pub const MAX_LABEL_BYTES: usize = 128;
 
+/// The most credentials one reseal transaction rewrites (B-8).
+///
+/// A full batch of the longest secrets stays below the pinned engine's 2 MiB
+/// log entry, the same ceiling [`crate::MAX_ACCOUNTED_ERASURE_BATCH`] keeps.
+pub const MAX_RESEAL_BATCH: u32 = 100;
+
 /// What a [`SourceSecret`] prints, whatever it holds (FR-004).
 const REDACTED: &str = "[redacted source secret]";
 
@@ -340,6 +346,15 @@ pub struct CredentialInfo {
     pub rotated: Option<UnixSeconds>,
 }
 
+/// What a reseal did (B-8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resealed {
+    /// Credentials now sealed under the current key.
+    pub resealed: u64,
+    /// Credentials the previous key could not open, left as they were.
+    pub tampered: u64,
+}
+
 #[derive(Deserialize)]
 struct SealedRow {
     scope_id: String,
@@ -500,6 +515,104 @@ impl CredentialRepo {
             .next()
             .map(|row| row.open(key).map(|(secret, _)| secret))
             .transpose()
+    }
+
+    /// Reseal every credential under `previous` with `current` (B-8).
+    ///
+    /// It crosses scopes, because the key is the deployment's; it returns
+    /// counts only. Each batch is one transaction, and the work left is
+    /// whatever still names the previous key, so an interrupted pass is
+    /// finished by calling this again and a resealed row is not touched
+    /// twice. An update names the nonce it read: a secret its owner replaced
+    /// meanwhile is left alone.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] when `batch` is not between 1 and
+    /// [`MAX_RESEAL_BATCH`], and the store's error. Batches already committed
+    /// stay committed.
+    pub async fn reseal(
+        store: &StoreHandle,
+        current: &SealingKey,
+        previous: &SealingKey,
+        batch: u32,
+    ) -> Result<Resealed, Error> {
+        if batch == 0 || batch > MAX_RESEAL_BATCH {
+            return Err(Error::Validation(format!(
+                "a reseal batch of {batch} is not between 1 and {MAX_RESEAL_BATCH}"
+            )));
+        }
+        let mut report = Resealed::default();
+        if current.id == previous.id {
+            return Ok(report);
+        }
+        // The cursor steps over rows that do not open, which keep their key.
+        let mut after = (String::new(), String::new(), String::new());
+        loop {
+            let rows: Vec<SealedRow> = store
+                .query_consistent(
+                    "SELECT scope_id, source_id, label, nonce, sealed, key_id
+                     FROM source_credentials
+                     WHERE key_id = ?1 AND (scope_id, source_id, label) > (?2, ?3, ?4)
+                     ORDER BY scope_id, source_id, label LIMIT ?5",
+                    vec![
+                        Value::from(previous.id()),
+                        Value::from(after.0.as_str()),
+                        Value::from(after.1.as_str()),
+                        Value::from(after.2.as_str()),
+                        Value::Integer(i64::from(batch)),
+                    ],
+                )
+                .await?;
+            let Some(last) = rows.last() else {
+                return Ok(report);
+            };
+            after = (
+                last.scope_id.clone(),
+                last.source_id.clone(),
+                last.label.clone(),
+            );
+            let mut txn = TxnBuilder::new();
+            for row in rows {
+                let (scope_id, source_id, label) = (
+                    row.scope_id.clone(),
+                    row.source_id.clone(),
+                    row.label.clone(),
+                );
+                let Ok((secret, read_nonce)) = row.open(previous) else {
+                    report.tampered += 1;
+                    continue;
+                };
+                let sealed = current.seal(
+                    &Place {
+                        scope_id: &scope_id,
+                        source_id: &source_id,
+                        label: &label,
+                    },
+                    &secret,
+                )?;
+                txn.push(Statement::with_params(
+                    "UPDATE source_credentials SET nonce = ?1, sealed = ?2, key_id = ?3
+                     WHERE scope_id = ?4 AND source_id = ?5 AND label = ?6
+                     AND key_id = ?7 AND nonce = ?8",
+                    vec![
+                        Value::Blob(sealed.nonce),
+                        Value::Blob(sealed.bytes),
+                        Value::from(current.id()),
+                        Value::from(scope_id),
+                        Value::from(source_id),
+                        Value::from(label),
+                        Value::from(previous.id()),
+                        Value::Blob(read_nonce),
+                    ],
+                ));
+            }
+            if !txn.is_empty() {
+                for result in store.txn(txn.into_statements()).await? {
+                    report.resealed += result.rows_affected;
+                }
+            }
+        }
     }
 }
 

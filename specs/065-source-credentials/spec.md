@@ -331,6 +331,11 @@ consume this spec and belong to the spec that builds mail import (section
   - *Authenticated data.* A version string, then the scope id, source id,
     label and key id, each preceded by its length, so two rows never share an
     encoding.
+  - *Reseal.* A batch is at most 100 rows, which keeps a batch of the longest
+    secrets under the engine's 2 MiB log entry. A row the previous key cannot
+    open is counted, left as it is, and passed over, so one damaged row does
+    not stop the rest. An update names the nonce it read, so a secret replaced
+    during the pass is never overwritten with the older one.
   - *Erasure.* The deletion joins the per-batch transaction of `erase_scope`,
     where 032's keys go. A finished scope erasure is replayed rather than run
     again unless something new arrived, so a credential now counts as
