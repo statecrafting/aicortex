@@ -439,6 +439,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
 ) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
@@ -935,6 +936,7 @@ impl Eraser {
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",

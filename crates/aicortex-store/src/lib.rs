@@ -83,6 +83,7 @@ pub mod decision_outbox;
 pub mod decision_ref;
 pub use decision_outbox::{DecisionOutbox, DrainReport, OutboxStatus};
 pub mod embedding_memory;
+pub mod embedding_spend_table;
 pub mod erasure;
 pub mod fingerprint;
 pub mod graph_tables;
@@ -118,6 +119,10 @@ pub use embedding_memory::{
     embedding_coverage, embedding_memory, embedding_processor, embedding_queue_counts,
     live_memory_total, memories_missing_embedding, reembedding_page, scope_keys_after,
     stage_active_embedding, stage_complete_embedding_coverage_guard, stage_live_memory_guard,
+};
+pub use embedding_spend_table::{
+    Admission, Authorized, BatchDebit, EmbeddingSpendRepo, MAX_SPEND_MICROS, Overrun, Settlement,
+    SpendGrant, SpendStatus,
 };
 pub use erasure::{
     Authority, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE,

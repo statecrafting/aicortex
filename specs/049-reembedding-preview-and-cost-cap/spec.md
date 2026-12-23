@@ -16,6 +16,8 @@ establishes:
   - "crates/aicortex-embed/src/preview.rs"
   - "crates/aicortex-embed/src/spend.rs"
   - "crates/aicortex-embed/tests/preview.rs"
+  - "crates/aicortex-store/src/embedding_spend_table.rs"
+  - "crates/aicortex-store/tests/embedding_spend.rs"
 extends:
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/lib.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/operator.rs", nature: additive }
@@ -28,6 +30,11 @@ extends:
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 amends:
   - "015-embedding-pipeline"
 amends_sections:
@@ -248,10 +255,47 @@ operator configuration.
   refused. A local provider's tokens are counted with its pinned tokenizer,
   and reported as unknown while that artifact is absent; its cost is zero
   either way.
+- **D-8 (2026-12-22, build, where the spend record lives).** The one table of
+  section 2 is `embedding_spend`, in `aicortex-store` beside every other
+  table, and its migration is not additive (046 B-2): an older binary would
+  neither erase the rows with a scope nor read the cap. One row with an empty
+  batch id is the authorization of a `(scope, target revision)`; every other
+  row is the debit of one dispatched batch. The spent amount is not stored:
+  it is the sum of the debits. The cap of B-5 is enforced by the single
+  statement that inserts a debit, so it holds across processes and leaders.
+- **D-9 (2026-12-22, build, what pauses and what resumes).** A refused batch
+  and a settlement that brings the settled total to the cap both set the
+  pause, in the transaction that decided it. Settled total means the settled
+  debits; a debit still in flight counts against admission and does not by
+  itself pause the pass. A paused pass admits no batch, including a smaller
+  one that would fit and including after a later settlement frees room, and
+  only a raise clears the pause.
+- **D-10 (2026-12-22, build, amounts and names).** An authorization has one
+  currency, that of the declared price (D-5); a raise or a ceiling in another
+  one is refused, because the two cannot be added. A cap, a ceiling and a
+  report are each at most 10^15 micro-units, so sums stay inside an integer;
+  a larger report is refused and the debit keeps its ceiling. A batch id
+  names one dispatch and is debited once: a retry is another dispatch. The
+  recorded anomaly of B-5 is the debit row itself, which holds the batch, the
+  ceiling and the report.
+- **D-11 (2026-12-22, build, erasure and spend).** The spec does not say what
+  erasing a scope does to spend that has happened. Scope erasure deletes the
+  authorizations and the debits with every other row of the scope, so no
+  approval outlives the data it was given for; an authorization made
+  afterwards starts from nothing spent. A batch in flight during the erasure
+  finds no debit to settle. The Decisions about the spending stay in the
+  chain, as for any erasure. Keeping the amounts instead would keep data
+  about an erased scope. Confirmed by the owner's delegation (decisions item
+  97), not by the owner in person.
+- **D-12 (2026-12-22, build, no caller yet).** The store operations have no
+  production caller. Nothing authorizes, admits or settles until the worker,
+  the operator route and the Decision of B-4 are built, and no authorization
+  may be exposed without that Decision staged in its transaction.
 
 ## Status (2026-12-22, in progress)
 
-Built: B-2 and B-3, with FR-001 and the preview half of FR-005. Not built:
+Built: B-2 and B-3, with FR-001 and the preview half of FR-005, and the spend
+record with its store operations (D-8), which nothing calls (D-12). Not built:
 B-4 to B-7 and what B-1 takes from them, with FR-002 to FR-004 and FR-006 to
 FR-008, including the overrun exposure B-5 asks the preview to state. Until
 they land, a re-embed request that is not a dry run is staged as 015 stages it,
