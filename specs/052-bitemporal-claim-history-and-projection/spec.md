@@ -365,6 +365,22 @@ to a different log; the two are recorded as overlapping and not merged.
   supersedes another, and they are removed together only when a claim
   outside the cycle supersedes one of them. What survives goes on to B-8's
   next rule and, if values still differ, is `Conflicted`.
+- **D-18 (2026-12-23, fix).** B-14 pages by `tx.seq` and is silent on what a
+  page holds. A page covers up to `limit` transaction sequences that wrote for
+  the subject: each is one claim with the relations appended with it, or one
+  retraction, so relations and retractions are paged in the same cursor space
+  as claims. Only records within the `TxBound` are read, and a relation or
+  retraction is read only when the claims it names are in the read (scope,
+  subject, predicate, bound, not erased), on whichever page they fall.
+  `limit` therefore counts sequences, and a page may hold fewer claims.
+- **D-19 (2026-12-23, fix).** B-7 and B-14 are silent on projecting one page.
+  A relation or retraction on another page can change a winner, so a page that
+  is not the whole read is a partial history, and `project` refuses it.
+  `ClaimHistory::merge` combines consecutive pages of one read; after the last
+  page the result equals what one page holding the whole read gives, so it has
+  the same view digest. Pages that are not consecutive pages of one read are
+  refused. Paging is not a snapshot against erasure: a claim erased between two
+  pages can remain in a history merged from them, or fail the merge.
 
 ## 8. Open questions
 
