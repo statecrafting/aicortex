@@ -28,7 +28,7 @@ summary: >
   The most valuable memories in a software team are the decisions made
   inside driven sessions and then forgotten when the session ends. This spec
   accepts them: a generic session-event ingestion contract that any
-  orchestrator or agent runtime can post to, with claude-observatory as its
+  orchestrator or agent runtime can post to, with statecraft-cli as its
   first producer, and a decision feed that turns sealed session decisions
   into memories. It is deliberately not Claude-specific, and it is
   deliberately a push into a documented schema rather than a reader of any
@@ -85,9 +85,9 @@ Two adapter modules and one JSON schema inside `aicortex-ingest`.
   subject to the gate, cannot be promoted by its producer, and is returned
   under the same envelope as anything else. A driven session recalling its
   own prior decisions is reading untrusted data, and the framing says so.
-- **B-8 (first producer).** claude-observatory is the first producer and
-  its integration is documented in `clients/`. A second producer needs no
-  change here.
+- **B-8 (first producer; amended 2026-12-22, D-5).** The first producer is
+  statecraft-cli, posting plain session events, and the interface it uses is
+  documented in `clients/`. A second producer needs no change here.
 
 ## 4. Functional requirements
 
@@ -105,8 +105,9 @@ Two adapter modules and one JSON schema inside `aicortex-ingest`.
 
 - **AC-1.** `cargo test -p aicortex-ingest --locked --test agent_session`
   passes.
-- **AC-2.** claude-observatory posts the decisions of one real session and
-  they are recallable, recorded in the spec's Status note.
+- **AC-2 (amended 2026-12-22, D-5).** A real producer posts the decisions
+  of one real session and they are recallable, recorded in the spec's Status
+  note with the producer's name and version.
 
 ## 6. Out of scope
 
@@ -164,6 +165,17 @@ as a design position.
   second schema there would need its own claim.
   Text lengths count characters, as the schema's `maxLength` does; the
   identifier types' own byte ceilings are marked `x-maxUtf8Bytes`.
+
+- **D-5 (2026-12-22, amendment, the owner's decision of 2026-12-22).** AC-2
+  asks for a real producer instead of naming claude-observatory, which does
+  not exist (see the Status note). statecraft-cli takes its place in B-8: it
+  posts plain session events under B-1, not receipts. D-2 does not bar
+  that: D-2 holds the wire contract for DecisionBundles and receipts until
+  Statecraft spec 005 is complete, and it still does. This entry replaces only
+  D-2's closing clause that claude-observatory stays the first producer. No
+  schema, route or trust rule changes, and statecraft-cli's side needs a spec
+  of its own in that repository. The implementation state is unchanged until a
+  real run is recorded.
 
 ## Status
 

@@ -1,7 +1,7 @@
 # Session events
 
 Producers push durable decisions, corrections, outcomes and blockers to
-`POST /api/v1/ingest/sessions`. claude-observatory is the first intended producer;
+`POST /api/v1/ingest/sessions`. statecraft-cli is the first intended producer;
 this contract accepts any valid producer identifier without registration. This
 page specifies the interface, not a deployed producer integration.
 
@@ -21,7 +21,7 @@ Example `session-event.json`:
 
 ```json
 {
-  "producer": {"id": "claude-observatory", "version": "1.0"},
+  "producer": {"id": "statecraft-cli", "version": "1.0"},
   "event_id": "decision-37",
   "session_id": "session-12",
   "project": "example-project",
