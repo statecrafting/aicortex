@@ -22,6 +22,7 @@ establishes:
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
+  - "crates/aicortex-ingest/tests/portable/import.rs"
   - "crates/aicortex-store/src/import_tables.rs"
   - "crates/aicortex-store/tests/import_tables.rs"
 extends:
@@ -282,6 +283,59 @@ which would create two authorities.
   marker. A mapping whose memory is erased or gone therefore counts as a
   marker: every import withholds that memory and reports it, so what such an
   erasure costs is that the original id stays in the mapping.
+- **D-22 (2026-12-23, build).** An import runs in four phases: memories, their
+  provenance, supersession, lifecycle references. References resolve only
+  after every memory has its new id, so their order in the archive does not
+  matter. A repeated call goes on after the last commit, a second importer
+  stops with a conflict, and a finished import changes nothing. The graph,
+  typed claims, vectors, and the route are not imported yet.
+- **D-23 (2026-12-23, build).** The gate and the states. The importer is a
+  registered adapter to the gate, as 030 treats an export; a memory the
+  archive calls quarantined is offered as asserted, so that this instance's
+  gate holds it itself, with its own Decision. The archive can neither lift a
+  quarantine nor carry an approval: its admission and promotion are claims.
+  States other than quarantine apply only to a row the import made and the
+  gate admitted. A memory whose content the scope already has is merged (014
+  B-2) and keeps the state it has here. A superseded memory is stored as
+  expired, in the same transaction, until its successor is linked, so it is
+  never recalled as current; one whose successor was not imported, or would
+  close a circle, stays expired and is reported. What the gate holds back
+  brings nothing into a memory that is already here: as in 032 D-6 its title
+  and media are left out and no quarantine Decision is made, and it is
+  reported. An imported record is written field by field as the store writes
+  its own, because a later merge or supersession compares it as text.
+- **D-24 (2026-12-23, build).** Times are kept unless impossible. None but
+  `valid_until` may be after the import, `updated` is not before `created`,
+  and `valid_until` ends with the year 9999. A time that breaks this is moved
+  to the nearest one that does not, the original stays in the claim, and the
+  memory is reported. The time of ingestion of a first capture is the import's.
+- **D-25 (2026-12-23, build).** What the reader does not check. Of two records
+  with one id the first counts. Content on an erased record is not read. A
+  reference to a memory that was not imported, to itself, or to no id is left
+  out, never invented. Provenance may come in any order and with any ordinal;
+  a repeated ordinal is dropped, and later captures take the next free place.
+  A record about an unknown memory is dropped. A record with an unknown state
+  or kind, no text, or an invalid field is not imported. Each is reported by
+  original id, or by file and line when the id is not a UUID, since such an id
+  could be anything. No error or report repeats content. A memory is marked
+  as in 014 B-8 when any memory its origin names was erased here, by
+  derivation or by a span, also when the reference itself is not kept.
+  Open, with 014 D-21: a cascading erasure between two calls of an import
+  does not reach a memory whose provenance is not in yet. Such a memory is
+  marked when it arrives, and not erased.
+- **D-26 (2026-12-23, build).** A memory's row, its claims, its mapping, its
+  outbox work, and any Decision commit together. A transaction takes records
+  until the next would pass 1 MiB of statements. Per memory, 4096 parents and
+  64 KiB of spans are kept, so that an origin fits by itself, and more is
+  reported. The note for memories without provenance is one statement of
+  constant size over the whole import. An extractor or a conversation that is
+  not valid is reported and stays in the claim only.
+  One transaction must fit the engine's log entry, which takes 8388518 bytes.
+  The largest is a merge, which carries the memory's record twice. A test reads
+  its size from the engine's log: 1302133 bytes for a record with an origin at
+  every limit, and 2164567 bytes for the largest record there can be, because
+  the store takes no value above 1 MiB. The test asserts that it stays under a
+  third of the limit.
 
 ## Verification
 
