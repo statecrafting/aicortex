@@ -614,7 +614,8 @@ which are deployment configuration.
   therefore erases at most 500 memories, the one asked for included, and a
   larger one is refused before anything is staged. The refusal opens with the
   code `cascade_too_large`, says that nothing was erased, and names the first
-  derived memories to erase on their own.
+  derived memories to erase on their own. The read that finds them stops one
+  past the bound.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
