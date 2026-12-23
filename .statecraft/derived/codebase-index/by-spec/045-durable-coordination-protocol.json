@@ -61,11 +61,6 @@
         "code": "W-001",
         "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/tests/coordination_portable.rs' does not exist",
         "path": "crates/aicortex-ingest/tests/coordination_portable.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/src/portable/import.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/import.rs"
       }
     ]
   },
@@ -105,6 +100,10 @@
       },
       {
         "path": "crates/aicortex-ingest/src/portable/format.md",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/import.rs",
         "source": "spec-edge"
       },
       {
@@ -376,7 +375,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/import.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "extends",
         "unit": {

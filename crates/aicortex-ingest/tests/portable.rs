@@ -1,5 +1,5 @@
-//! The portable archive's writer and reader (spec 042 B-1 to B-3, FR-002,
-//! FR-003, FR-006).
+//! The portable archive's writer, reader, and importer (spec 042 B-1 to B-5,
+//! B-8, FR-001 to FR-003, FR-005, FR-006).
 
 #![allow(
     clippy::unwrap_used,
@@ -9,6 +9,8 @@
 )]
 
 mod common;
+#[path = "portable/import.rs"]
+mod importing;
 #[path = "portable/read.rs"]
 mod reading;
 

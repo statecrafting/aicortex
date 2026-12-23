@@ -69,21 +69,21 @@ pub fn round_trips(bytes: &[u8], written: &Manifest) {
     }
 }
 
-type Files = Vec<(String, Vec<u8>)>;
+pub type Files = Vec<(String, Vec<u8>)>;
 
 fn memory(id: &str) -> Json {
     json!({"schema_version": 1, "id": id, "kind": "fact", "status": "active", "created": 1,
         "updated": 1, "origin_erased": false, "history_truncated": false, "text": "SECRET"})
 }
 
-fn ndjson(records: &[Json]) -> Vec<u8> {
+pub fn ndjson(records: &[Json]) -> Vec<u8> {
     records
         .iter()
         .flat_map(|record| format!("{record}\n").into_bytes())
         .collect()
 }
 
-fn file(path: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
+pub fn file(path: &str, bytes: Vec<u8>) -> (String, Vec<u8>) {
     (path.to_owned(), bytes)
 }
 
@@ -160,7 +160,7 @@ fn archive_of(files: &Files, manifest: &Json) -> Vec<u8> {
     out
 }
 
-fn good(files: &Files) -> Vec<u8> {
+pub fn good(files: &Files) -> Vec<u8> {
     archive_of(files, &manifest(files))
 }
 

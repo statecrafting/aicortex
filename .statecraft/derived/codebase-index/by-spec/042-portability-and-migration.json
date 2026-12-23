@@ -4,11 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/portable/import.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/import.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/sources/openbrain.rs' does not exist",
         "path": "crates/aicortex-ingest/src/sources/openbrain.rs"
       }
@@ -56,6 +51,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/portable/import.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/portable/mod.rs",
         "source": "spec-edge"
       },
@@ -73,6 +72,10 @@
       },
       {
         "path": "crates/aicortex-ingest/tests/portable.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/portable/import.rs",
         "source": "spec-edge"
       },
       {
@@ -157,7 +160,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/import.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -224,6 +231,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/portable.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/portable/import.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable/import.rs"
         }
       },
       {
@@ -452,5 +472,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "93b86f235c2f830f99c4c2d69e5c6acbfc13adc57202587ec4acaf1752c81a61"
+  "shardHash": "3d1823b7fb0908495492f4cd912901fb972ac2025021a2944f33d13b74092b10"
 }
