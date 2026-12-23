@@ -26,12 +26,21 @@ a single line feed. A kind of record is split over as many numbered files as
 it needs, starting at `000001`. A kind with no records has no file. Read the
 files of a kind in number order.
 
+A number has six digits, padded with zeros, and more only when it needs them.
+Directory and extension names, those of later kinds included, are lowercase
+ASCII letters, digits, and `_`. A reader may bound what it accepts; the one
+this software ships refuses a line over 16 MiB, a file over 64 MiB, a manifest
+over 16 MiB, more than 65536 files, and more than 1 MiB of zeros after the
+manifest.
+
 ## Versions
 
 `format_version` is `major.minor`. Within a major version, changes only add:
 new fields, new record kinds, new values of open vocabularies. A reader
 ignores fields and file kinds it does not know, and refuses a major version it
 does not know. Every record also carries `schema_version`, an integer, now 1.
+A change that does not only add is a new major version, so a reader reads a
+record with a higher `schema_version` as it reads one of version 1.
 
 An optional field that has no value is absent, never `null`, except inside the
 claim objects this document marks as open. Times are whole seconds since
@@ -85,7 +94,8 @@ that references resolve and a reader can say what is missing.
 
 One record per capture. A memory that is not erased has one with `ordinal` 0;
 each later capture of the same content adds one with the next ordinal and only
-the first seven fields.
+`schema_version`, `memory_id`, `ordinal`, `source`, `captured_at`,
+`ingested_at`, and `extractor`.
 
 | Field | Meaning |
 |---|---|

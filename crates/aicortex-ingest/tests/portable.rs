@@ -1,4 +1,5 @@
-//! The portable archive's writer (spec 042 B-1 to B-3, FR-002, FR-006).
+//! The portable archive's writer and reader (spec 042 B-1 to B-3, FR-002,
+//! FR-003, FR-006).
 
 #![allow(
     clippy::unwrap_used,
@@ -8,6 +9,8 @@
 )]
 
 mod common;
+#[path = "portable/read.rs"]
+mod reading;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
@@ -247,6 +250,7 @@ async fn bytes_of(node: &Node, scope: &Scope, options: ExportOptions) -> Vec<u8>
     let written: Manifest =
         serde_json::from_slice(&Archive::read(&out).files["manifest.json"]).unwrap();
     assert_eq!(manifest, written);
+    reading::round_trips(&out, &manifest);
     out
 }
 

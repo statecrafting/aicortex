@@ -16,10 +16,12 @@ establishes:
   - "crates/aicortex-ingest/src/portable/export.rs"
   - "crates/aicortex-ingest/src/portable/claims.rs"
   - "crates/aicortex-ingest/src/portable/vectors.rs"
+  - "crates/aicortex-ingest/src/portable/read.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
+  - "crates/aicortex-ingest/tests/portable/read.rs"
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -213,6 +215,24 @@ which would create two authorities.
   `crates/aicortex-ingest/src/portable/format.md`, is a hashed input in
   `spec-spine.toml`, since an edit to it changes a contract others implement.
   The entry lands ahead of the file (spec 044 section 3.3).
+- **D-14 (2026-12-23, build).** Reading is two passes. The manifest is last,
+  so the first pass reads the whole stream and yields no record; only its
+  success gives the value that reads records. The second pass needs a
+  seekable copy, reads one kind in file number and line order, checks each
+  file against its verified digest before using it, and resumes from a file
+  number and line. A position holds for archives of one `content_digest`.
+  The reader takes the tar form; an unpacked directory is not read.
+- **D-15 (2026-12-23, build).** What the reader refuses where `format.md` is
+  silent or says "should". Entries are read without long-name or PAX
+  processing, so those headers are refused as not plain files. A path is the
+  manifest or `<directory>/<number>.<extension>`; a file of an unknown
+  directory or extension is a later kind, verified against the manifest and
+  otherwise ignored, and any other path is refused. Only zeros may follow the
+  manifest. Line, file, manifest, file count, and trailer are bounded, as
+  `format.md` now states.
+- **D-16 (2026-12-23, build).** A record with a `schema_version` above 1 in a
+  known major is read as one of version 1, unknown fields ignored, because B-2
+  makes a major additive. A record without a version from 1 on is refused.
 
 ## Verification
 

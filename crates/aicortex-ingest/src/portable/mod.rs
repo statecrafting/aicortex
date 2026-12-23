@@ -1,4 +1,5 @@
-//! The portable archive (spec 042): the format, its records, and its writer.
+//! The portable archive (spec 042): the format, its records, its writer, and
+//! its reader.
 //!
 //! `format.md` beside this file is the specification, and the types here are
 //! its Rust spelling. They are the archive's own: none is a store row or a
@@ -10,6 +11,7 @@
 
 mod claims;
 pub mod export;
+pub mod read;
 mod vectors;
 
 use std::collections::BTreeMap;
