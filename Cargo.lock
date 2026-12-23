@@ -276,6 +276,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aicortex-eval"
+version = "0.1.0"
+dependencies = [
+ "aicortex-types",
+ "serde",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
 name = "aicortex-external-host-fixture"
 version = "0.0.0"
 dependencies = [

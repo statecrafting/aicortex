@@ -4,26 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/Cargo.toml' does not exist",
-        "path": "crates/aicortex-eval/Cargo.toml"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/lib.rs' does not exist",
-        "path": "crates/aicortex-eval/src/lib.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/corpus.rs' does not exist",
-        "path": "crates/aicortex-eval/src/corpus.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/metrics.rs' does not exist",
-        "path": "crates/aicortex-eval/src/metrics.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/runner.rs' does not exist",
         "path": "crates/aicortex-eval/src/runner.rs"
       },
@@ -36,11 +16,6 @@
         "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/main.rs' does not exist",
         "path": "crates/aicortex-eval/src/main.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/tests/metrics.rs' does not exist",
-        "path": "crates/aicortex-eval/tests/metrics.rs"
       },
       {
         "code": "W-001",
@@ -132,6 +107,34 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-eval",
+        "source": "manifest-metadata"
+      },
+      {
+        "path": "crates/aicortex-eval/Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/corpus.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/metrics.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/tests/corpus.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/tests/metrics.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-recall/src/lib.rs",
         "source": "spec-edge"
       },
@@ -150,7 +153,11 @@
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/Cargo.toml"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -168,7 +175,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/corpus.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -195,7 +206,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/lib.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -213,7 +228,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/metrics.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -258,6 +277,19 @@
         }
       },
       {
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/tests/corpus.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-eval/tests/corpus.rs"
+        }
+      },
+      {
         "locations": [],
         "ownership": true,
         "sourceField": "establishes",
@@ -267,7 +299,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/tests/metrics.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -469,5 +505,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "4bcd7c2a60869a560035159e5f5bf869ef8b9456368dad0aa95b963b6f888e82"
+  "shardHash": "bf1b32dd0162c2933b0e64bad4c6aa849a4a06c024d6750c1aca4febbed6c544"
 }
