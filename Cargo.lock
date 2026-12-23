@@ -279,8 +279,17 @@ dependencies = [
 name = "aicortex-eval"
 version = "0.1.0"
 dependencies = [
+ "aicortex-embed",
+ "aicortex-gate",
+ "aicortex-graph",
+ "aicortex-recall",
+ "aicortex-store",
  "aicortex-types",
+ "rahi-store",
+ "rahi-types",
  "serde",
+ "tempfile",
+ "tokio",
  "toml 1.1.6+spec-1.1.0",
 ]
 
