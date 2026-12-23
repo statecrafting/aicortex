@@ -10,7 +10,7 @@ use aicortex_store::{
     NotedRecord, ScopeId,
 };
 use aicortex_types::{MemoryId, Scope, Status};
-use rahi_store::{TxnBuilder, Value};
+use rahi_store::{Statement, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 
 const NOW: UnixSeconds = UnixSeconds::new(1_700_000_100);
@@ -142,6 +142,58 @@ async fn erasure_replaces_a_mapping_by_a_marker_no_id_can_be_read_from() {
     let claimed = "SELECT COUNT(*) AS count FROM memory_source WHERE claimed IS NOT NULL";
     assert_eq!(common::count(&node, claimed, vec![]).await, 1);
     assert!(!bobs.seen(&store, &original(2)).await.unwrap().erased_here);
+    node.shutdown().await;
+}
+
+/// A binary from before migration 24 erases a memory and leaves its mapping,
+/// and no marker. The memory's row is then a tombstone. Foreign keys keep a
+/// row from being removed, so a mapping to no row at all is made here by hand.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mapping_whose_memory_is_gone_counts_as_erased() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let repo = ImportRepo::new(&alice, "sha256:one");
+    repo.open(&store, &alice.owner, NOW).await.unwrap();
+    let other = ImportRepo::new(&alice, "sha256:two");
+    let erased = import(&node, &repo, &alice, 1).await;
+    let removed = import(&node, &repo, &alice, 2).await;
+    import(&node, &repo, &alice, 3).await;
+    // What the older binary knows of: the row and its source log.
+    store
+        .txn(vec![
+            Statement::with_params(
+                "UPDATE memory SET status = 'erased', record = '{}' WHERE id = ?1",
+                vec![Value::from(erased.to_string())],
+            ),
+            Statement::with_params(
+                "DELETE FROM memory_source WHERE memory_id = ?1",
+                vec![Value::from(erased.to_string())],
+            ),
+            Statement::with_params(
+                "UPDATE import_map SET local_id = ?1 WHERE local_id = ?2",
+                vec![
+                    Value::from(MemoryId::now_v7().to_string()),
+                    Value::from(removed.to_string()),
+                ],
+            ),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(rows(&node, &alice).await[3], 0, "no marker was left");
+    for number in [1, 2] {
+        // The archive that brought it, and any later one with that id.
+        for repo in [&repo, &other] {
+            let seen = repo.seen(&store, &original(number)).await.unwrap();
+            assert!(seen.erased_here, "{number}");
+            let guard = repo.guard_erased(&[original(number)]).unwrap();
+            assert!(store.txn(vec![guard]).await.is_err(), "{number}");
+        }
+    }
+    let seen = other.seen(&store, &original(3)).await.unwrap();
+    assert!(!seen.before && !seen.erased_here, "{seen:?}");
+    let guard = other.guard_erased(&[original(3)]).unwrap();
+    store.txn(vec![guard]).await.unwrap();
     node.shutdown().await;
 }
 

@@ -76,6 +76,7 @@ pub fn migration() -> Migration {
             PRIMARY KEY (scope_id, archive, kind, original_id)
         );
         CREATE INDEX import_map_local ON import_map (scope_id, kind, local_id);
+        CREATE INDEX import_map_marker ON import_map (scope_id, marker);
         CREATE INDEX import_map_awaits ON import_map (scope_id, archive, kind, original_id)
             WHERE awaits IS NOT NULL;
         CREATE TABLE import_note (
@@ -402,19 +403,18 @@ impl ImportRepo {
     ///
     /// The store's error.
     pub async fn seen(&self, store: &StoreHandle, original: &str) -> Result<Seen, Error> {
+        let mut params = self.erased_params(std::slice::from_ref(&original.to_owned()))?;
+        params.extend([Value::from(self.archive.as_str()), Value::from(original)]);
         let rows: Vec<SeenRow> = store
             .query_consistent(
-                "SELECT EXISTS (SELECT 1 FROM import_map WHERE scope_id = ?1 AND archive = ?2
-                        AND kind = 'memories' AND original_id = ?3)
-                    OR EXISTS (SELECT 1 FROM import_note WHERE scope_id = ?1 AND archive = ?2
-                        AND kind = 'memories' AND record = ?3) AS before,
-                    EXISTS (SELECT 1 FROM import_erased WHERE scope_id = ?1 AND marker = ?4)
-                    OR EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND id = ?3
-                        AND status = 'erased') AS erased_here",
-                self.params(vec![
-                    Value::from(original),
-                    Value::from(self.marker(original)),
-                ]),
+                format!(
+                    "SELECT EXISTS (SELECT 1 FROM import_map WHERE scope_id = ?1 AND archive = ?4
+                        AND kind = 'memories' AND original_id = ?5)
+                    OR EXISTS (SELECT 1 FROM import_note WHERE scope_id = ?1 AND archive = ?4
+                        AND kind = 'memories' AND record = ?5) AS before,
+                    ({ERASED_HERE}) AS erased_here"
+                ),
+                params,
             )
             .await?;
         Ok(rows.first().map_or_else(Seen::default, |row| Seen {
@@ -891,8 +891,14 @@ impl ImportRepo {
 }
 
 /// Whether one of the original ids whose markers are `?2`, or one of the
-/// memories `?3`, was erased from the scope `?1`.
+/// memories `?3`, was erased from the scope `?1`. A mapping whose memory is
+/// gone says so as well as a marker does: a binary from before these tables
+/// erases the memory and leaves the mapping (D-21).
 const ERASED_HERE: &str = "EXISTS (SELECT 1 FROM import_erased WHERE scope_id = ?1
         AND marker IN (SELECT value FROM json_each(?2)))
+    OR EXISTS (SELECT 1 FROM import_map gone WHERE gone.scope_id = ?1 AND gone.kind = 'memories'
+        AND gone.marker IN (SELECT value FROM json_each(?2))
+        AND NOT EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND id = gone.local_id
+            AND status <> 'erased'))
     OR EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND status = 'erased'
         AND id IN (SELECT value FROM json_each(?3)))";

@@ -257,7 +257,13 @@ which would create two authorities.
   import under way.
 - **D-19 (2026-12-23, build).** An import does not bring back what was erased
   here. Erasure leaves a marker per mapped memory, a digest of the scope and
-  the original id, and holds for every archive with that id. The original id
+  the original id, and holds for every archive with that id. After a whole
+  scope is erased, those markers are all that is left of its imports: no run,
+  mapping, or report line. The digest is plain SHA-256, not keyed, because an
+  erasure destroys the scope's keys and the marker must outlive it. Ids this
+  software makes are UUIDv7, with 74 random bits, and cannot be guessed; ids
+  another tool wrote into an archive are as hard to guess as it made them, and
+  a right guess reveals only that this id was once imported. The original id
   cannot be read out of it, though whoever already has the id can test for
   it; that is needed to refuse it. The tombstone of a local id does the same
   for an archive exported from this scope. Such a memory is
@@ -273,7 +279,9 @@ which would create two authorities.
   claim over 64 KiB is left out and reported.
 - **D-21 (2026-12-23, build).** Migration 24 is not declared additive (046
   B-2): an older binary would erase a memory and leave its mapping, with no
-  marker.
+  marker. A mapping whose memory is erased or gone therefore counts as a
+  marker: every import withholds that memory and reports it, so what such an
+  erasure costs is that the original id stays in the mapping.
 
 ## Verification
 
