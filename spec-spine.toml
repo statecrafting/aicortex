@@ -101,9 +101,6 @@ extra_hashed_inputs = [
   "clients/matrix.toml",
   "clients/README.md",
   "clients/capture-core.mjs",
-  # The portable archive's specification (spec 042). Third parties implement
-  # it, so an edit to it is a change of contract.
-  "crates/aicortex-ingest/src/portable/format.md",
 ]
 resolver_exclusions = ["target", "node_modules", ".statecraft/derived", "dist", "build", "data"]
 

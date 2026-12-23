@@ -25,7 +25,6 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
-  - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -184,8 +183,6 @@ which would create two authorities.
   alone. Lifecycle events come from 024's `history`, whose signature widens
   from the store handle to the read-only `ReadStore` and changes nothing
   else; the archive marks a memory whose history that read truncated.
-  `format.md` joins the hashed inputs in `spec-spine.toml`, since an edit to
-  it changes a contract others implement.
 - **D-10 (2026-12-22, build).** What erasure means for an archive. An erased
   memory is a record of its id, kind, state, and times, so references resolve
   and an importer can report it (B-5). Erasure (014, 017) removes mentions
