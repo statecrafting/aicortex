@@ -28,6 +28,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-embed/tests/preview.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/embedding_spend_table.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/embedding_spend.rs"
       }
     ],
     "extends": [
@@ -118,6 +126,46 @@
           "kind": "file",
           "path": "apps/aicortex/src/cell.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -144,15 +192,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "f2f119dbc514f3541898328c130bf22e6e0820633e0846c37a0f7470b22a1a9b",
+      "049-reembedding-preview-and-cost-cap": "f176284bb665b37998587ee7d1613bcf8e90f33fcb37a8a3eaaee7dcade6e755",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
       "2-territory": "0638ed541ca27ac49f9ae58f7f018f6f7bead9b5d6f037325b7493e64eef483a",
-      "3-behavior": "9f143a777150ec79e357ea67edd4acd88f61b20b0787e461633601ff73c46cad",
+      "3-behavior": "ff31e5fd8cc3b5316f3e5333a0875015abf8783057ca562e47348ddfc2a1d80f",
       "4-functional-requirements": "a2838305a3375d9b9cce8ae215ca986955b35c071654dd86c4fbdefc3b0281b4",
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
-      "7-resolved-decisions": "30b1dc3f4d9a9ea306a305e171d4ee4649554a955b8f2dd16061015b61c0a817",
-      "status-2026-12-22-in-progress": "770941d17b745ed28fbdf762c84e07fe44bc96a451af9b85b510d0ca1da69b18",
+      "7-resolved-decisions": "1101877cd4a3b116b1587dac6f20fc0ca57cec630174ba945e3607a4f730b4da",
+      "status-2026-12-22-in-progress": "cfd2c907e13cf658687988f84ab1a3b599f50188f23367c1b0fc6b0787a9ed17",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -172,6 +220,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "39cca9143100d30c79852a45b3ad911769df17c191e09d3943b9b4471882c151",
+  "shardHash": "a4e3331c5ac98efe446d1b9d4b2c4e0f0150abd669461420c8971794ff3109db",
   "specVersion": "1.11.0"
 }

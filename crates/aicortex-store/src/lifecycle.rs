@@ -220,7 +220,10 @@ impl Lifecycle {
     /// the normalized body and the fingerprints matched.
     ///
     /// Nothing is executed. Everything lands in `txn`, so a capture is one
-    /// transaction whichever way it went (constitution XI).
+    /// transaction whichever way it went (constitution XI). A library host
+    /// captures through this too, so a redelivery merges and the rest of its
+    /// transaction still commits (spec 053 D-13).
+    ///
     /// A concurrent record change aborts that transaction at commit; the
     /// caller must re-read and stage a fresh capture before retrying.
     ///
@@ -249,7 +252,6 @@ impl Lifecycle {
             let provenance = memory.provenance.clone();
             self.repo
                 .insert(txn, admitted, &provenance, &embedding, work)?;
-            stage_source(txn, &scope_id, memory.id, &memory.provenance)?;
             return Ok(Captured::Inserted(memory.id));
         };
 
@@ -778,7 +780,10 @@ fn merge_into(existing: &mut Memory, repeat: &Memory) {
 }
 
 /// Stage one row in the per-capture source log (B-2).
-fn stage_source(
+///
+/// [`MemoryRepo::insert`] stages the original capture's row and a merge the
+/// row of each later one, so no write path stores a capture without its row.
+pub(crate) fn stage_source(
     txn: &mut TxnBuilder,
     scope: &ScopeId,
     memory: MemoryId,

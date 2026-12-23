@@ -9,14 +9,20 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use aicortex_claims::{ClaimHistory, RegistrySnapshot, Retraction, TxBound, TxStamp, ValidTime};
-use aicortex_gate::{AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate};
-use aicortex_store::{ClaimAppend, ClaimRepo, ScopeId};
+use aicortex_claims::{
+    AsOf, ClaimHistory, CurrentView, HistoryError, ProjectionError, ProjectionPolicy,
+    RegistrySnapshot, Retraction, SlotState, TxBound, TxStamp, ValidBound, ValidTime, project,
+};
+use aicortex_gate::{
+    AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate, TargetFacts,
+};
+use aicortex_store::{ClaimAppend, ClaimHistoryPage, ClaimRepo, ScopeId};
 use aicortex_types::{
-    Actor, ActorId, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal, ClaimValue,
-    EpistemicStatus, Evidence, Namespace, PredicateRef, PredicateSet, ProposalId, Provenance,
-    Scope, SourceRef, SourceSystem, Stance, SubjectKey, SubjectKind, SubjectRef, SupersessionRule,
-    ValidTimeMode,
+    Actor, ActorId, AuthorityLevel, CivilDate, Claim, ClaimId, ClaimParts, ClaimProposal,
+    ClaimValue, EpistemicStatus, Evidence, Namespace, PredicateRef, PredicateSet, ProposalId,
+    ProposedRelation, Provenance, RelationKind, Scope, SourceRef, SourceSystem, Sourcing, Stance,
+    SubjectKey, SubjectKind, SubjectRef, SupersessionRule, TimePoint, TimeValue, ValidTimeMode,
+    Zone, ZonedTime,
 };
 use rahi_store::{Envelope, Statement, TxnBuilder, Value};
 use rahi_types::{Revision, Sub, UnixSeconds};
@@ -286,5 +292,307 @@ async fn retraction_appends_and_never_changes_the_claim_row() {
     assert_eq!(before, after);
     assert_eq!(count(&store, "claim_history", &scope()).await, 1);
     assert_eq!(count(&store, "claim_retraction", &scope()).await, 1);
+    fixture.shutdown().await;
+}
+
+/// Append one claim per value in one transaction. `supersedes` pairs name the
+/// claim ids a later or earlier item of the batch replaces.
+async fn append(store: &rahi_store::StoreHandle, items: &[(u128, &str, Option<u128>)]) {
+    let admitted: Vec<AdmittedClaim> = items
+        .iter()
+        .map(|(id, value, supersedes)| {
+            let mut proposal = proposal(*id, value, None);
+            let mut context = ClaimContext {
+                sources: BTreeMap::new(),
+                targets: BTreeMap::new(),
+            };
+            if let Some(target) = supersedes {
+                let target = claim_id(*target);
+                proposal.relations.push(ProposedRelation {
+                    kind: RelationKind::Supersedes,
+                    to: target,
+                });
+                context.targets.insert(
+                    target,
+                    TargetFacts {
+                        scope: scope(),
+                        authority: AuthorityLevel::UserAsserted,
+                        sourcing: Sourcing::User,
+                    },
+                );
+            }
+            match Gate::standard().evaluate_claim(
+                &proposal,
+                &registry(),
+                &AdmissionPolicy::initial(),
+                &context,
+            ) {
+                ClaimVerdict::Admit(value) => *value,
+                other => panic!("claim was not admitted: {other:?}"),
+            }
+        })
+        .collect();
+    let batch: Vec<ClaimAppend<'_>> = admitted
+        .iter()
+        .map(|admitted| ClaimAppend {
+            admitted,
+            valid: ValidTime::Timeless,
+            source_time: None,
+            source_seq: None,
+            valid_time_mode: ValidTimeMode::Timeless,
+            supersession: SupersessionRule::ExplicitOnly,
+            hostile_content: false,
+        })
+        .collect();
+    // Targets appended by earlier transactions are read back first.
+    let existing = read(store, &TxBound::Sequence(1_000), 0, 500).await.history;
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_append(
+        &mut txn,
+        &existing,
+        &batch,
+        &Sub::new("writer"),
+        at(3),
+        &work(admitted[0].claim()),
+    )
+    .unwrap();
+    store.txn(txn.into_statements()).await.unwrap();
+}
+
+async fn retract(store: &rahi_store::StoreHandle, id: u128) {
+    let proposal = proposal(id, "unused", None);
+    let retraction = Retraction {
+        target: proposal.claim.id,
+        reason: "withdrawn".to_owned(),
+        by: Actor::human(ActorId::new("traveler").unwrap()),
+        provenance: proposal.claim.provenance,
+        tx: TxStamp {
+            seq: 0,
+            recorded_at: at(4),
+        },
+    };
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_retraction(&mut txn, &scope(), &retraction).unwrap();
+    store.txn(txn.into_statements()).await.unwrap();
+}
+
+fn claim_id(id: u128) -> ClaimId {
+    ClaimId::from_uuid(uuid::Uuid::from_u128(id))
+}
+
+fn subject() -> SubjectRef {
+    proposal(1, "unused", None).claim.subject
+}
+
+async fn try_read(
+    store: &rahi_store::StoreHandle,
+    bound: &TxBound,
+    after: u64,
+    limit: u32,
+) -> Result<ClaimHistoryPage, rahi_types::Error> {
+    ClaimRepo::history(store, &scope(), &subject(), None, bound, after, limit).await
+}
+
+async fn read(
+    store: &rahi_store::StoreHandle,
+    bound: &TxBound,
+    after: u64,
+    limit: u32,
+) -> ClaimHistoryPage {
+    try_read(store, bound, after, limit).await.unwrap()
+}
+
+/// Every page of one read, combined the way a caller would.
+async fn paged(store: &rahi_store::StoreHandle, bound: &TxBound, limit: u32) -> ClaimHistory {
+    let page = read(store, bound, 0, limit).await;
+    let (mut history, mut next) = (page.history, page.next_after);
+    while let Some(after) = next {
+        let page = read(store, bound, after, limit).await;
+        history = history.merge(page.history).unwrap();
+        next = page.next_after;
+    }
+    history
+}
+
+fn view(history: &ClaimHistory, seq: u64) -> CurrentView {
+    project(
+        history,
+        AsOf {
+            knowledge: TxBound::Sequence(seq),
+            valid: ValidBound::Instant(TimePoint::exact(TimeValue::DateTime(
+                ZonedTime::minute(
+                    CivilDate::ymd(2027, 1, 20).unwrap(),
+                    12,
+                    0,
+                    Zone::offset(0).unwrap(),
+                )
+                .unwrap(),
+            ))),
+        },
+        &ProjectionPolicy::v1(),
+    )
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_supersession_across_pages_survives_paging() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    // Claims 2 and 3 are both corrections, so only the relation between
+    // them decides.
+    append(&store, &[(1, "PNR-FIRST", None)]).await;
+    append(&store, &[(2, "PNR-OLD", Some(1))]).await;
+    append(&store, &[(3, "PNR-NEW", Some(2))]).await;
+    let bound = TxBound::Sequence(3);
+    let history = paged(&store, &bound, 1).await;
+    let view_of_pages = view(&history, 3);
+    let SlotState::Value(winners) = &view_of_pages.slots[0].state else {
+        panic!(
+            "pages lost the supersession: {:?}",
+            view_of_pages.slots[0].state
+        )
+    };
+    assert_eq!(winners[0].claim_id, claim_id(3));
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_retraction_does_not_change_a_past_knowledge_view() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    let bound = TxBound::Sequence(1);
+    let before = view(&read(&store, &bound, 0, 10).await.history, 1);
+    retract(&store, 1).await;
+    let page = read(&store, &bound, 0, 10).await;
+    assert!(
+        page.history.retractions().is_empty(),
+        "a retraction after the bound was returned"
+    );
+    assert_eq!(before, view(&page.history, 1));
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retraction_of_a_claim_outside_the_bound_does_not_fail_the_read() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    append(&store, &[(2, "PNR-TWO", None)]).await;
+    retract(&store, 2).await;
+    let page = try_read(&store, &TxBound::Sequence(1), 0, 10).await;
+    let other = PredicateRef::parse("travel:booking.status@1").unwrap();
+    let filtered = ClaimRepo::history(
+        &store,
+        &scope(),
+        &subject(),
+        Some(&other),
+        &TxBound::Sequence(3),
+        0,
+        10,
+    )
+    .await
+    .map(|page| page.history)
+    .map_err(|error| error.to_string());
+    assert_eq!(filtered, Ok(ClaimHistory::new()));
+    assert_eq!(
+        page.map(|page| page.history.claims().len())
+            .map_err(|error| error.to_string()),
+        Ok(1)
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retraction_of_a_claim_on_another_page_does_not_fail_the_read() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    append(&store, &[(2, "PNR-TWO", None)]).await;
+    retract(&store, 2).await;
+    let page = try_read(&store, &TxBound::Sequence(3), 0, 1).await;
+    assert_eq!(
+        page.map(|page| page.history.claims().len())
+            .map_err(|error| error.to_string()),
+        Ok(1)
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_bounds_retractions_as_well_as_claims() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    for _ in 0..3 {
+        retract(&store, 1).await;
+    }
+    let page = read(&store, &TxBound::Sequence(4), 0, 1).await;
+    let records = page.history.claims().len() + page.history.retractions().len();
+    assert!(records <= 1, "a page of limit 1 returned {records} records");
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn merged_pages_are_the_one_page_history() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    // Claim 1 supersedes claim 2, appended after it in the same transaction,
+    // so the relation is on an earlier page than its target.
+    append(&store, &[(1, "PNR-A", Some(2)), (2, "PNR-B", None)]).await;
+    append(&store, &[(3, "PNR-C", Some(1))]).await;
+    retract(&store, 3).await;
+    append(&store, &[(4, "PNR-D", None)]).await;
+    for seq in 1..=5 {
+        let bound = TxBound::Sequence(seq);
+        let whole = read(&store, &bound, 0, 500).await;
+        assert_eq!(whole.next_after, None);
+        assert!(whole.history.is_complete());
+        for limit in 1..=5 {
+            let history = paged(&store, &bound, limit).await;
+            assert_eq!(history, whole.history, "bound {seq}, limit {limit}");
+            assert_eq!(view(&history, seq), view(&whole.history, seq));
+        }
+    }
+    let recorded = TxBound::RecordedAt(at(3));
+    let history = paged(&store, &recorded, 1).await;
+    assert_eq!(history, read(&store, &recorded, 0, 500).await.history);
+    assert!(history.retractions().is_empty());
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_partial_history_does_not_project_and_only_the_next_page_merges() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    for id in 1..=3 {
+        append(&store, &[(id, "PNR", None)]).await;
+    }
+    let bound = TxBound::Sequence(3);
+    let first = read(&store, &bound, 0, 1).await;
+    let second = read(&store, &bound, 1, 1).await;
+    let third = read(&store, &bound, 2, 1).await;
+    let tail = read(&store, &bound, 2, 10).await;
+    assert_eq!(tail.next_after, None);
+    let as_of = view(&ClaimHistory::new(), 3).as_of;
+    for partial in [&first.history, &second.history, &tail.history] {
+        assert!(!partial.is_complete());
+        assert_eq!(
+            project(partial, as_of.clone(), &ProjectionPolicy::v1()),
+            Err(ProjectionError::PartialHistory)
+        );
+    }
+    let refused = Err(HistoryError::PagesDoNotFollow);
+    // A cursor that does not advance.
+    for next in [1, 2] {
+        let page = ClaimHistory::page(String::new(), 2, Some(next), vec![], vec![], vec![]);
+        assert_eq!(page, refused);
+    }
+    // A gap, a repeat, another bound, and a history that is not a page.
+    assert_eq!(first.history.clone().merge(third.history), refused);
+    assert_eq!(first.history.clone().merge(first.history.clone()), refused);
+    let other = read(&store, &TxBound::Sequence(2), 1, 1).await;
+    assert_eq!(first.history.clone().merge(other.history), refused);
+    assert_eq!(ClaimHistory::new().merge(second.history), refused);
     fixture.shutdown().await;
 }

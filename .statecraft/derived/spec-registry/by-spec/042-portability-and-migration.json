@@ -20,6 +20,18 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-ingest/src/portable/claims.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/src/portable/vectors.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/src/portable/read.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-ingest/src/portable/import.rs"
       },
       {
@@ -33,6 +45,18 @@
       {
         "kind": "file",
         "path": "crates/aicortex-ingest/tests/portable.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/tests/portable/read.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/import_tables.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/import_tables.rs"
       }
     ],
     "extends": [
@@ -67,6 +91,86 @@
           "kind": "file",
           "path": "crates/aicortex-ingest/Cargo.toml"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/audit.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-agentic-harness",
+        "unit": {
+          "kind": "file",
+          "path": "spec-spine.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/drive.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -77,14 +181,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "042-portability": "acf1039cfd4944f4d8458aa744f1158dc3a18927870d22720f6961cca65e82a8",
+      "042-portability": "54a3d0171848df0bb5b1117223d93d1be1f1898ee1cb178c861a1998c430f7aa",
       "1-purpose": "f71210b54e29ae978dc1a247cd56dbe3f3941bc1ce980365c04a1727fc1c71e5",
       "2-territory": "4198a05fb30eedcdc57b840db0e1bb10550c347799e63f489cce131fc03a8435",
       "3-behavior": "9342f301ecdb23a144dc0878233f1e0db8668628d0cdf04fbadb860d8a95a7af",
       "4-functional-requirements": "5fec73e5d1e118b7813eb2f5ee706df35346b122b3b0ef40b060cbb9d35a4344",
       "5-acceptance-criteria": "b37fbd5d538abcfeac42246d9023a7ba03ad924fe13d30bad19cbd0f557cafe9",
       "6-out-of-scope": "b263730dd9e9caa25da3f62e1ca32aa4a1a5c48b9c1cd24079999877031a4fc5",
-      "7-resolved-decisions": "9f9c467a3c0cd74db0b0dc1b315d2812372ea259206cbd51ba22f9358caac8e9",
+      "7-resolved-decisions": "0f2d3b35e60bfeec36f2cc457741280814185f5a7726dbbe0b1504fc30788a95",
       "verification": "694d060796ec52a53dff49281b10070a55687c215d5e73607f03c54d8e495e31"
     },
     "sectionHeadings": [
@@ -103,6 +207,6 @@
     "summary": "A memory store that cannot be left is a hostage situation, and a product whose pitch is ownership has to prove it. Export writes a documented, self-describing archive of a scope: memories, provenance, entities, edges, lifecycle history, and optionally embeddings, in a format specified here and readable without this software. Import reads it back. The same machinery carries the migration path off the system this product replaces, as an ordinary source adapter reading a user's own data at their request.\n",
     "title": "Portability: a documented export anyone can read, and an import path off the system this replaces"
   },
-  "shardHash": "f673fd2cf3f3402daa7af74e686c4373ea818f46655b860221ff837f5b494634",
+  "shardHash": "ae4f03926e8ba4e00f1db239df026f3e3981833f077cef11d3cb5340416eb023",
   "specVersion": "1.11.0"
 }

@@ -28,9 +28,10 @@ use common::backup_bytes;
 
 use aicortex_gate::{Candidate, DigestRef, Gate, KIND_QUARANTINE, Origin, Verdict};
 use aicortex_store::{
-    Authority, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased, Eraser, Erasure,
-    KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH, MAX_ERASURE_BATCH,
-    MemoryFilter, MemoryRepo, PLANNED, ScopeId, StatusFilter, erasure_lease_key, fingerprint,
+    Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
+    Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
+    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId,
+    StatusFilter, erasure_lease_key, fingerprint,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, Scope, Status};
 use rahi_ledger::SignedRecord;
@@ -328,6 +329,22 @@ async fn host_prepares_and_stages_erasure_without_owning_the_commit() {
             .status,
         Status::Erased
     );
+
+    // 053 B-12: the host runs the outbox drain and nothing else. The
+    // committed erasure's Decision reaches the chain, with its totals, without
+    // a second call to the eraser.
+    let id = format!("{KIND_ERASE}-{}", memory.id);
+    let found: Vec<_> = records(&node)
+        .await
+        .into_iter()
+        .map(|record| record.decision().expect("a record decodes"))
+        .filter(|decision| decision.id.as_str() == id)
+        .collect();
+    assert_eq!(found.len(), 1, "records of decision {id}");
+    let payload = found[0].payload.as_value();
+    assert!(payload["derivatives_removed"].is_u64(), "{payload}");
+    assert_eq!(payload["derivatives_marked"], 0);
+    assert!(!payload.to_string().contains("host-owned erasure"));
     node.shutdown().await;
 }
 
@@ -1489,7 +1506,7 @@ async fn fr005_a_scope_erasure_of_five_thousand_memories_is_bounded_and_resumabl
         .expect("the resumed erasure completes");
     assert!(erased.batches >= 1, "{erased:?}");
     assert_eq!(erased.memories, total as u64);
-    assert_eq!(erased.removed_derivatives, 2 * total as u64 + 6);
+    assert_eq!(erased.removed_derivatives, 3 * total as u64 + 6);
     assert_eq!(erased.keys_destroyed, 0);
 
     // Nothing is left un-erased.
@@ -1887,6 +1904,11 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "'s', 'e', 'm', 'd', 1, $1",
         ),
         (
+            "import_run",
+            "archive, started_by, started, touched, phase, part, line, scope_id",
+            "'a', 'alice', 1, 1, 0, 0, 0, $1",
+        ),
+        (
             "entity",
             "entity_id, kind, canonical, first_seen, last_seen, scope_id",
             "'e', 'person', 'Dana', 1, 1, $1",
@@ -1920,6 +1942,12 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
              scope_id",
             "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
         ),
+        (
+            "embedding_spend",
+            "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
+             scope_id",
+            "1, '', 1, 'USD', 0, 1, 1, $1",
+        ),
     ] {
         let id = || vec![Value::from(&ScopeId::of(&alice))];
         if !columns.is_empty() {
@@ -1939,5 +1967,245 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
         last = again;
     }
     assert_eq!(erase().await.decision, last, "an empty scope is replayed");
+    node.shutdown().await;
+}
+
+async fn seed_derived(node: &common::Node, scope: &Scope, origin: MemoryId, total: usize) {
+    let embedding = EmbeddingTarget::observe(&node.handle()).await.unwrap();
+    let mut left = total;
+    while left > 0 {
+        let page = left.min(100);
+        let mut txn = TxnBuilder::new();
+        for index in 0..page {
+            let memory = common::derived_memory(
+                scope,
+                &format!("derived note {} of {origin}", left - index),
+                1_700_000_100,
+                MemoryKind::Observation,
+                vec![origin],
+            );
+            MemoryRepo::new()
+                .insert(
+                    &mut txn,
+                    &common::admit(&memory),
+                    &memory.provenance.clone(),
+                    &embedding,
+                    &common::work(&memory),
+                )
+                .expect("the row stages");
+        }
+        node.handle().txn(txn.into_statements()).await.unwrap();
+        left -= page;
+    }
+}
+
+/// D-19: a cascade at the bound commits, and one past it is refused before
+/// anything is staged, with its code and what to do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_cascade_is_bounded() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let most = MAX_CASCADE_MEMORIES - 1;
+
+    let full = common::memory(&alice, "an origin at the bound", 1_700_000_000);
+    capture(&node, &full).await;
+    seed_derived(&node, &alice, full.id, most).await;
+    let erased = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, full.id, &authority(), now).cascading(),
+        )
+        .await
+        .expect("a cascade at the bound commits");
+    assert_eq!(erased.cascaded.len(), most);
+
+    let over = common::memory(&alice, "an origin past the bound", 1_700_000_000);
+    capture(&node, &over).await;
+    seed_derived(&node, &alice, over.id, most + 1).await;
+    let refused = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, over.id, &authority(), now).cascading(),
+        )
+        .await
+        .expect_err("a cascade past the bound is refused");
+    assert!(
+        matches!(&refused, rahi_types::Error::Validation(detail)
+            if detail.starts_with(CASCADE_TOO_LARGE) && detail.contains("nothing was erased")),
+        "{refused:?}"
+    );
+    let live = "SELECT COUNT(*) AS count FROM memory WHERE status <> 'erased'";
+    assert_eq!(
+        common::count(&node, live, Vec::new()).await,
+        MAX_CASCADE_MEMORIES as u64 + 1,
+        "nothing was erased"
+    );
+
+    let origin = MemoryRepo::new()
+        .get(&node.handle(), &alice, over.id)
+        .await
+        .unwrap()
+        .expect("the origin is untouched");
+    assert_eq!(origin.status, Status::Active);
+    node.shutdown().await;
+}
+
+async fn status_of(node: &common::Node, scope: &Scope, id: MemoryId) -> Status {
+    MemoryRepo::new()
+        .get(&node.handle(), scope, id)
+        .await
+        .expect("the read succeeds")
+        .expect("the row is retained")
+        .status
+}
+
+/// B-8, D-20: a memory derived from the target after a host prepared its
+/// cascade is not left behind. The host's commit conflicts, and nothing of its
+/// transaction lands; preparing again reaches both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_host_cascade_conflicts_when_a_derived_memory_arrived_after_preparing() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let origin = common::memory(&alice, "the origin of a slow cascade", 1_700_000_000);
+    capture(&node, &origin).await;
+    let derive = |text: &str| {
+        common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            vec![origin.id],
+        )
+    };
+    let early = derive("derived before preparing");
+    capture(&node, &early).await;
+
+    let eraser = Eraser::new();
+    let authority = authority();
+    let handle = node.handle();
+    let prepare = || eraser.prepare_erase(&handle, &alice, origin.id, true, &authority, now);
+    let prepared = prepare().await.expect("the cascade prepares");
+    let late = derive("derived between preparing and committing");
+    capture(&node, &late).await;
+
+    let mut txn = TxnBuilder::new();
+    Eraser::stage_erase(&mut txn, prepared).unwrap();
+    let outcome = handle.txn(txn.into_statements()).await;
+    assert!(
+        matches!(&outcome, Err(error @ rahi_types::Error::Conflict(_))
+            if Eraser::must_prepare_again(error)),
+        "the commit did not conflict: ok {}, late memory {:?}",
+        outcome.is_ok(),
+        status_of(&node, &alice, late.id).await
+    );
+    for id in [origin.id, early.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Active);
+    }
+
+    let mut txn = TxnBuilder::new();
+    let staged = Eraser::stage_erase(&mut txn, prepare().await.unwrap()).unwrap();
+    assert_eq!(staged.cascaded.len(), 2);
+    handle.txn(txn.into_statements()).await.unwrap();
+    for id in [origin.id, early.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Erased);
+    }
+    node.shutdown().await;
+}
+
+/// B-8, D-20: the standalone erase has the same window. A trigger derives a
+/// live memory from the target inside every attempt, after its list was read,
+/// so each attempt meets one it did not list and the retry must end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let origin = common::memory(&alice, "an origin that keeps growing", 1_700_000_000);
+    capture(&node, &origin).await;
+    let late = common::memory(&alice, "becomes derived in the window", 1_700_000_100);
+    capture(&node, &late).await;
+    node.handle()
+        .txn(vec![Statement::new(format!(
+            "CREATE TRIGGER derive_late AFTER INSERT ON erasure_receipt BEGIN
+                 INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+                 VALUES ('{}', '{}', 0, NEW.scope_id);
+             END",
+            late.id, origin.id
+        ))])
+        .await
+        .unwrap();
+    let authority = authority();
+    let cascade = Erasure::new(&alice, origin.id, &authority, now).cascading();
+    let outcome = Eraser::new()
+        .erase(&node.handle(), &node.ledger, &cascade)
+        .await;
+    assert!(
+        matches!(&outcome, Err(rahi_types::Error::Conflict(detail))
+            if detail.contains("nothing was erased")),
+        "{outcome:?}, late memory {:?}",
+        status_of(&node, &alice, late.id).await
+    );
+    for id in [origin.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Active);
+    }
+
+    // Without cascading the same arrival is only marked, as B-8 says.
+    let erased = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, origin.id, &authority, now),
+        )
+        .await
+        .expect("an erasure that does not cascade does not conflict");
+    assert_eq!(erased.marked, 1);
+    assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+    node.shutdown().await;
+}
+
+/// B-8, D-21: a memory derived from one that is already erased is marked when
+/// it is stored, as it would have been had it come first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_memory_derived_from_an_erased_one_is_stored_marked() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let erased = common::memory(&alice, "erased before it is summarized", 1_700_000_000);
+    let kept = common::memory(&alice, "kept, and summarized too", 1_700_000_000);
+    capture(&node, &erased).await;
+    capture(&node, &kept).await;
+    let authority = authority();
+    Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, erased.id, &authority, now),
+        )
+        .await
+        .expect("the erasure succeeds");
+    for (text, parents, marked) in [
+        ("a summary of both", vec![kept.id, erased.id], 1),
+        ("a summary of the kept one", vec![kept.id], 0),
+    ] {
+        let late = common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            parents,
+        );
+        capture(&node, &late).await;
+        assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+        let count = common::count(
+            &node,
+            "SELECT origin_erased AS count FROM memory WHERE id = ?1",
+            vec![Value::from(late.id.to_string())],
+        );
+        assert_eq!(count.await, marked, "{text}");
+    }
     node.shutdown().await;
 }

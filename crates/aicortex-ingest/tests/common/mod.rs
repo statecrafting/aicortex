@@ -348,6 +348,9 @@ pub struct Faults {
     pub stuck_at: Option<usize>,
     /// Park forever instead of waiting to be let go.
     pub park_forever: bool,
+    /// The external id of the item whose mapping panics, which ends the run's
+    /// task the way a dying process does, part way through a page.
+    pub die_at_item: Option<String>,
     /// From this page index on, return no items and a new cursor, forever.
     pub empty_from: Option<usize>,
 }
@@ -479,6 +482,8 @@ impl SourceAdapter for Stub {
     }
 
     fn map(&self, item: &RawItem) -> AdapterResult<Candidate> {
+        let dies = self.faults.lock().unwrap().die_at_item.clone();
+        assert!(dies.as_ref() != Some(&item.external_id), "the process dies");
         let text = item
             .payload
             .get("text")

@@ -56,7 +56,11 @@
 //! A library host installs [`migration_set`] together with the Rahi
 //! coordination and receipt sets that it requires. Calling [`migrations`]
 //! directly is the standalone cell compatibility path; it is not the host
-//! composition contract. Erasure and embedding work use the required Rahi
+//! composition contract. Before it migrates, a host runs
+//! [`host_schema_preflight`], which refuses a store where the host already
+//! uses one of the [`reserved_schema_names`]. A host whose source can deliver
+//! the same content twice captures through [`Lifecycle::capture`], which
+//! stages into the host's builder like every other call here. Erasure and embedding work use the required Rahi
 //! receipt tables in the same transaction as Aicortex state.
 //!
 //! # Reading
@@ -83,10 +87,13 @@ pub mod decision_outbox;
 pub mod decision_ref;
 pub use decision_outbox::{DecisionOutbox, DrainReport, OutboxStatus};
 pub mod embedding_memory;
+pub mod embedding_spend_table;
 pub mod erasure;
 pub mod fingerprint;
 pub mod graph_tables;
 pub mod host;
+pub mod host_preflight;
+pub mod import_tables;
 pub mod ingest_tables;
 pub mod lifecycle;
 pub mod memory_repo;
@@ -118,11 +125,16 @@ pub use embedding_memory::{
     embedding_coverage, embedding_memory, embedding_processor, embedding_queue_counts,
     live_memory_total, memories_missing_embedding, reembedding_page, scope_keys_after,
     stage_active_embedding, stage_complete_embedding_coverage_guard, stage_live_memory_guard,
+    stage_quarantined_memory_guard,
+};
+pub use embedding_spend_table::{
+    Admission, Authorized, BatchDebit, EmbeddingSpendRepo, MAX_SPEND_MICROS, Overrun, Settlement,
+    SpendGrant, SpendStatus,
 };
 pub use erasure::{
-    Authority, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE,
-    MAX_ACCOUNTED_ERASURE_BATCH, MAX_ERASURE_BATCH, PLANNED, PreparedErasure, ScopeErased,
-    erasure_lease_key,
+    Authority, CASCADE_TOO_LARGE, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE,
+    KIND_ERASE_SCOPE, MAX_ACCOUNTED_ERASURE_BATCH, MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH,
+    PLANNED, PreparedErasure, ScopeErased, erasure_lease_key,
 };
 pub use graph_tables::{
     EXTRACTION_PROCESSOR, GRAPH_VERSION, ORIGIN_ERASED, extraction_key, extraction_processor,
@@ -132,6 +144,11 @@ pub use host::{
     AICORTEX_MIGRATION_SET_NAME, AuthorizedPredicateRegistration, OperatorPredicateConfig,
     PredicateRegistrationGrant, PredicateRegistrationIdentity, PredicateRegistrationPlan,
     PredicateRegistrationRefusal, migration_set,
+};
+pub use host_preflight::{host_schema_preflight, reserved_schema_names};
+pub use import_tables::{
+    ClaimedCapture, ImportPosition, ImportRepo, ImportTotals, MAX_NOTED_ROWS, Mapped, NotedRecord,
+    Seen,
 };
 pub use ingest_tables::{INGEST_VERSION, ingest_migration};
 pub use lifecycle::{Captured, Expired, Lifecycle, MAX_EXPIRY_BATCH, lifecycle_lease_key};

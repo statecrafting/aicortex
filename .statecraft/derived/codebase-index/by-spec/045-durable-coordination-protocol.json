@@ -64,18 +64,8 @@
       },
       {
         "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/src/portable/export.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/export.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/src/portable/import.rs' does not exist",
         "path": "crates/aicortex-ingest/src/portable/import.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/src/portable/format.md' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/format.md"
       }
     ]
   },
@@ -107,6 +97,14 @@
       },
       {
         "path": "crates/aicortex-ingest/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/export.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/format.md",
         "source": "spec-edge"
       },
       {
@@ -352,7 +350,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/export.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "extends",
         "unit": {
@@ -361,7 +363,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/format.md"
+          }
+        ],
         "ownership": true,
         "sourceField": "extends",
         "unit": {

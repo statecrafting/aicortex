@@ -498,6 +498,20 @@ async fn the_transport_refuses_redirects_and_oversized_bodies() {
         .expect_err("a body over the bound is refused");
     assert!(matches!(large, Error::Integrity(_)), "{large:?}");
 
+    // A query can carry a signed-URL token; the worker logs these errors.
+    for (path, bound) in [
+        ("/moved?key=sk-secret", 1 << 20),
+        ("/large?key=sk-secret", 1024),
+    ] {
+        let message = fetcher
+            .fetch(&permit, path, bound)
+            .await
+            .expect_err("refused")
+            .to_string();
+        assert!(!message.contains("sk-secret"), "{message}");
+        assert!(message.contains(&format!("https://{HOST}")), "{message}");
+    }
+
     let small = fetcher
         .fetch(&permit, "/tokenizer.json", 1 << 20)
         .await

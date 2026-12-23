@@ -35,7 +35,7 @@ pub use history::{
 pub use policy::{ProjectionPolicy, SUPPORTED_TZDB_VERSION};
 pub use projection::{
     Certainty, ConflictProposal, CurrentView, ProjectionCandidate, ProjectionError, SlotState,
-    SlotView, project,
+    SlotView, UnresolvedClaim, UnresolvedTime, project,
 };
 pub use registry::{Admission, Change, RegistryError, RegistrySnapshot};
 

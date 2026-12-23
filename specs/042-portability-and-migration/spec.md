@@ -14,15 +14,31 @@ depends_on:
 establishes:
   - "crates/aicortex-ingest/src/portable/mod.rs"
   - "crates/aicortex-ingest/src/portable/export.rs"
+  - "crates/aicortex-ingest/src/portable/claims.rs"
+  - "crates/aicortex-ingest/src/portable/vectors.rs"
+  - "crates/aicortex-ingest/src/portable/read.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
+  - "crates/aicortex-ingest/tests/portable/read.rs"
+  - "crates/aicortex-store/src/import_tables.rs"
+  - "crates/aicortex-store/tests/import_tables.rs"
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
+  - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -171,6 +187,101 @@ which would create two authorities.
   `rahi-ops`, and the importer must read untrusted archives, which is not a
   parser to write by hand. The crate also gains `aicortex-claims`, which it
   sits above, to read stored claim history.
+- **D-9 (2026-12-22, build).** How an archive is laid out. A file header in
+  tar states its length first, so a kind of record is cut into numbered files
+  of about 4 MiB and the writer never holds more than one per kind. Counts
+  and digests are known last, so `manifest.json` is the last entry, and an
+  archive without it is incomplete. The content digest covers the list of
+  file digests. Bytes depend on the store, the options, and the export time
+  alone. Lifecycle events come from 024's `history`, whose signature widens
+  from the store handle to the read-only `ReadStore` and changes nothing
+  else; the archive marks a memory whose history that read truncated.
+- **D-10 (2026-12-22, build).** What erasure means for an archive. An erased
+  memory is a record of its id, kind, state, and times, so references resolve
+  and an importer can report it (B-5). Erasure (014, 017) removes mentions
+  and keeps entity names, aliases, and edge literals, which quote the erased
+  text; the archive writes a name only while a memory that is not erased
+  still says it, and a literal only while its edge has such a source.
+  Memories derived from an erased one stay, marked, as in 014 B-8. Reads go
+  through the leader, and an erasure that commits during an export fails the
+  export before its manifest.
+- **D-11 (2026-12-22, build).** An id that names a memory of another scope is
+  left out of the record that holds it, as 012 B-9 makes it unreachable. A
+  quarantined memory is exported with its state, because B-5 reproduces
+  states and the content is the owner's; `format.md` warns the reader. The
+  archive also leaves out import runs, open reviews, recall traces, webhook
+  settings, and keys.
+- **D-12 (2026-12-22, build).** Claims and vectors in an archive. Typed claim
+  history is claims, relations, and retractions (D-5); proposals and
+  admission evidence stay behind, and a claim keeps the ids of its proposal
+  and policy. An erased claim is a record of its place, and its retraction's
+  reason and actor and its relations' provenance are left out,
+  whether or not the store has cleared them. A relation to something outside the scope is
+  left out whole. Vectors are an option, off by default (B-3), and are those
+  of the active model only, as raw little-endian `f32` files beside the lines
+  that name their model.
+- **D-13 (2026-12-22, build).** The archive's specification,
+  `crates/aicortex-ingest/src/portable/format.md`, is a hashed input in
+  `spec-spine.toml`, since an edit to it changes a contract others implement.
+  The entry lands ahead of the file (spec 044 section 3.3).
+- **D-14 (2026-12-23, build).** Reading is two passes. The manifest is last,
+  so the first pass reads the whole stream and yields no record; only its
+  success gives the value that reads records. The second pass needs a
+  seekable copy, reads one kind in file number and line order, checks each
+  file against its verified digest before using it, and resumes from a file
+  number and line. A position holds for archives of one `content_digest`.
+  The reader takes the tar form; an unpacked directory is not read.
+- **D-15 (2026-12-23, build).** What the reader refuses where `format.md` is
+  silent or says "should". Entries are read without long-name or PAX
+  processing, so those headers are refused as not plain files. A path is the
+  manifest or `<directory>/<number>.<extension>`; a file of an unknown
+  directory or extension is a later kind, verified against the manifest and
+  otherwise ignored, and any other path is refused. Only zeros may follow the
+  manifest. Line, file, manifest, file count, and trailer are bounded, and
+  the bounds are part of the format. The writer splits files far below them.
+  A record over the bound for a line is still written, because an export must
+  never be withheld, and the manifest's `over_bounds` names it, so a person
+  learns at export time that the archive will not import.
+- **D-16 (2026-12-23, build).** A record with a `schema_version` above 1 in a
+  known major is read as one of version 1, unknown fields ignored, because B-2
+  makes a major additive. A record without a version from 1 on is refused.
+- **D-17 (2026-12-23, build).** An import is known by its scope and the
+  archive's `content_digest`. Its position, its mapping, and its report are
+  tables, and every transaction checks that the recorded position is the one
+  it started from. The mapping goes from archive, record kind, and original id
+  to local id, and says whether the import made the row or found it here. The
+  kind lets the graph and typed claims, which are imported later, use it.
+- **D-18 (2026-12-23, build).** The mapping is content-bearing for erasure: an
+  original id names what was erased. Erasing a memory removes its mapping and
+  its report lines; erasing a scope removes those and the runs, which stops an
+  import under way.
+- **D-19 (2026-12-23, build).** An import does not bring back what was erased
+  here. Erasure leaves a marker per mapped memory, a digest of the scope and
+  the original id, and holds for every archive with that id. After a whole
+  scope is erased, those markers are all that is left of its imports: no run,
+  mapping, or report line. The digest is plain SHA-256, not keyed, because an
+  erasure destroys the scope's keys and the marker must outlive it. Ids this
+  software makes are UUIDv7, with 74 random bits, and cannot be guessed; ids
+  another tool wrote into an archive are as hard to guess as it made them, and
+  a right guess reveals only that this id was once imported. The original id
+  cannot be read out of it, though whoever already has the id can test for
+  it; that is needed to refuse it. The tombstone of a local id does the same
+  for an archive exported from this scope. Such a memory is
+  withheld and reported, also after the erasure of the whole scope, and there
+  is no override. The same archive can be imported into another scope. A
+  memory derived from one that was erased here is marked as in 014 B-8.
+- **D-20 (2026-12-23, build).** Where claims live. The live source is
+  `aicortex-archive`, with the original id and the archive's digest. What the
+  archive says of actor, trust, source, times, and admission is JSON in
+  `memory_source.claimed`, on the capture it belongs to, which erasure already
+  removes. 011's provenance type is unchanged. An export writes it as the
+  optional field `claimed`, so the original actor survives a second move. A
+  claim over 64 KiB is left out and reported.
+- **D-21 (2026-12-23, build).** Migration 24 is not declared additive (046
+  B-2): an older binary would erase a memory and leave its mapping, with no
+  marker. A mapping whose memory is erased or gone therefore counts as a
+  marker: every import withholds that memory and reports it, so what such an
+  erasure costs is that the original id stays in the mapping.
 
 ## Verification
 

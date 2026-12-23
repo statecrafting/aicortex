@@ -518,6 +518,30 @@ configuration with a pinned digest rather than a spec-level commitment.
   the worker takes the same path on every outcome: no test is added, changed
   or removed, and the existing suites are the evidence. The rewrites pass
   clippy under 1.96.0 as well. No requirement changes.
+- **D-37 (2026-12-22, fix).** A configured endpoint can carry a credential
+  in its userinfo, path, query, or fragment, so no error or debug output
+  repeats the configured text. A configuration error, a
+  `CapabilityFailure` under an `.endpoint` check, and the `Debug` form of the
+  configuration show the scheme, host, and port only, and `[redacted]` where
+  those cannot be told apart from a credential with certainty. A failed
+  model fetch names the origin it asked and drops the client's copy of the
+  URL. No requirement or acceptance criterion changes.
+- **D-38 (2026-12-22, fix).** The worker reads a memory's status before it
+  records a quarantined job as dead, and an admission can commit in between:
+  its staging and requeue both leave a claimed job alone. The transaction
+  that records the dead letter therefore also requires the memory to still be
+  quarantined. When it is not, the worker returns the same processing
+  identity to pending under the quarantine class, so the raced attempt does
+  not count against the provider budget (D-15). No requirement or acceptance
+  criterion changes.
+- **D-39 (2026-12-22, fix).** A dead letter reports a memory that could not
+  be embedded (B-3). A dead embedding row of a replaced revision whose memory
+  has a vector under the active revision no longer describes one, so queue
+  health counts it neither as dead nor as quarantined. The row stays. It
+  still counts while the memory has no active vector, and a dead row of the
+  active revision counts as before. This narrows D-18's "across every model
+  revision" for dead rows only; unfinished work of every revision is still
+  counted (D-10).
 
 ## Status (2026-10-10, complete)
 

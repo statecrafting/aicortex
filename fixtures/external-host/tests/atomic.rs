@@ -417,6 +417,7 @@ async fn assert_atomic_counts(store: &StoreHandle, expected: i64) {
     for (label, sql) in [
         ("receipt", "SELECT count(*) AS count FROM rahi_receipt"),
         ("memory", "SELECT count(*) AS count FROM memory"),
+        ("source log", "SELECT count(*) AS count FROM memory_source"),
         (
             "embedding work",
             "SELECT count(*) AS count FROM rahi_processing WHERE namespace = 'aicortex.memory'",
@@ -453,6 +454,9 @@ async fn assert_atomic_counts(store: &StoreHandle, expected: i64) {
 async fn migrate(store: &StoreHandle) {
     let app = <ExternalHost as Cell>::migrations();
     let sets = <ExternalHost as Cell>::migration_sets();
+    aicortex_store::host_schema_preflight(store)
+        .await
+        .expect("no host table has a name the library creates");
     let expected = app.len() + sets.iter().map(|set| set.migrations.len()).sum::<usize>();
     let report = store
         .migrate_sets(app, &sets)
@@ -487,7 +491,7 @@ async fn register_once(store: &StoreHandle) {
     let mut txn = TxnBuilder::new();
     assert!(matches!(
         PredicateRegistryRepo::stage_registration(&mut txn, plan, at(1)),
-        Ok(Registration::Registered(_))
+        Ok(Registration::Registered { .. })
     ));
     store
         .txn(txn.into_statements())
