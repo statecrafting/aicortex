@@ -121,6 +121,11 @@ blake3 = { version = "1", default-features = false, features = ["std"] }
 # of B-4 is computed in fixed-point integers (D-4).
 unicode-normalization = "0.1"
 
+# The portable archive's container (spec 042 B-1). The chassis already locks
+# this version through rahi-ops, so it adds no tree; the extended-attribute
+# support is off because an archive entry is a plain file.
+tar = { version = "0.4", default-features = false }
+
 # Tests only: spec 026's FR-006 installs a capturing subscriber under the
 # fully assembled router, so it can show that asking for entity pointers adds
 # no occurrence of the query to any log line or span. The crate is already in
