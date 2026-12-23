@@ -1,13 +1,16 @@
 //! Append-only, scope- and subject-bounded claim history repository.
 
+use std::collections::BTreeSet;
+
 use aicortex_claims::{
     AdmissionRef, ClaimHistory, ClaimRecord, HistoryRelation, Retraction, SourceSeq, TxBound,
     TxStamp, ValidTime,
 };
 use aicortex_gate::AdmittedClaim;
 use aicortex_types::{
-    AuthorityLevel, Claim, ClaimId, ClaimRelation, Namespace, PredicateName, PredicateRef,
-    RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint, ValidTimeMode,
+    AuthorityLevel, Claim, ClaimId, ClaimRelation, Evidence, Namespace, PredicateName,
+    PredicateRef, RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint,
+    ValidTimeMode,
 };
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
@@ -33,11 +36,21 @@ const INSERT_RELATION: &str = "INSERT INTO claim_relation
      authority, document)
     SELECT ?1, ?2, ?3, ?4, ?5, seq, ?6, ?7, ?8
     FROM claim_tx_counter WHERE scope_id = ?1";
+// `source_memory_id` is NOT NULL: a cited memory the scope does not hold when
+// this runs, or has erased, fails the whole transaction. A memory captured by
+// an earlier statement of the same transaction is held.
 const INSERT_SOURCE: &str = "INSERT INTO claim_source
-    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, ?3)";
+    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, (
+        SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
+    ))";
+// `document` is NOT NULL: with no live claim to retract the row has none, and
+// the whole transaction fails.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
-    SELECT ?1, ?2, seq, ?3, ?4 FROM claim_tx_counter WHERE scope_id = ?1";
+    SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
+        SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
+    ) THEN ?4 END
+    FROM claim_tx_counter WHERE scope_id = ?1";
 
 /// Inputs around one gate-admitted claim.
 pub struct ClaimAppend<'a> {
@@ -203,7 +216,9 @@ impl ClaimRepo {
     }
 
     /// Stage erasure of one claim while retaining a non-attributable
-    /// tombstone and resolvable relation columns. This method never commits.
+    /// tombstone and resolvable relation columns. Nothing changes unless the
+    /// scope holds that claim, unerased, under that subject. This method never
+    /// commits.
     pub fn stage_erase(txn: &mut TxnBuilder, scope: &Scope, subject: &SubjectRef, id: ClaimId) {
         let scope_id = ScopeId::of(scope);
         let identity = vec![
@@ -213,27 +228,39 @@ impl ClaimRepo {
             Value::from(subject.key.as_str()),
             Value::from(id.to_string()),
         ];
-        txn.push(Statement::with_params(
+        // Each statement matches the live claim under the subject given, so a
+        // wrong subject changes nothing. The claim row goes last: blanking its
+        // key is what stops the others matching.
+        for statement in [
+            "UPDATE claim_relation SET document = NULL
+             WHERE scope_id = ?1 AND from_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
+             WHERE scope_id = ?1 AND claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            // The column is NOT NULL: JSON `null` is the erased retraction.
+            "UPDATE claim_retraction SET document = 'null'
+             WHERE scope_id = ?1 AND target_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
             "UPDATE claim_history SET subject_key = '', slot_key = NULL, claim = NULL,
              hostile_content = 0, origin_erased = 1, erased = 1
              WHERE scope_id = ?1 AND subject_namespace = ?2 AND subject_kind = ?3
              AND subject_key = ?4 AND claim_id = ?5 AND erased = 0",
-            identity,
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_relation SET document = NULL
-             WHERE scope_id = ?1 AND from_claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
-             WHERE scope_id = ?1 AND claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
+        ] {
+            txn.push(Statement::with_params(statement, identity.clone()));
+        }
     }
 
     /// Stage claims, relations, admissions, counters, and outbox work in the
     /// caller's transaction. This method never commits.
+    ///
+    /// The committing transaction fails when a memory a claim cites, in
+    /// `derived_from` or by an evidence span, is not an unerased memory of the
+    /// claim's scope, so a source captured in the same transaction must be
+    /// staged first.
     ///
     /// # Errors
     ///
@@ -351,7 +378,22 @@ impl ClaimRepo {
                     Value::from(json("claim", claim)?),
                 ],
             ));
-            for source in &claim.provenance.derived_from {
+            // Every stored source the claim cites, so erasure reaches it
+            // through any of them. The gate already holds provenance spans
+            // inside `derived_from`; evidence spans are not.
+            let sources: BTreeSet<_> = claim
+                .provenance
+                .derived_from
+                .iter()
+                .chain(
+                    item.admitted
+                        .evidence()
+                        .iter()
+                        .filter_map(Evidence::span)
+                        .map(|span| &span.source),
+                )
+                .collect();
+            for source in sources {
                 txn.push(Statement::with_params(
                     INSERT_SOURCE,
                     vec![
@@ -386,7 +428,8 @@ impl ClaimRepo {
         Ok(decisions)
     }
 
-    /// Stage a retraction in the caller's transaction.
+    /// Stage a retraction in the caller's transaction. The transaction fails
+    /// when the scope holds no live claim with the target's id.
     ///
     /// # Errors
     ///
@@ -548,7 +591,12 @@ impl ClaimRepo {
                 let Some(document) = row.document else {
                     continue;
                 };
-                let mut retraction: Retraction = parse("claim retraction", &document)?;
+                // An erased claim's retraction holds `null` and is not one.
+                let Some(mut retraction) =
+                    parse::<Option<Retraction>>("claim retraction", &document)?
+                else {
+                    continue;
+                };
                 retraction.tx = row_tx(row.tx_seq, row.recorded_at)?;
                 history
                     .append_retraction(retraction)

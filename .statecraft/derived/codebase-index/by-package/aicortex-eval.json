@@ -1,6 +1,6 @@
 {
   "package": {
-    "kind": "rust-lib",
+    "kind": "rust-lib-bin",
     "name": "aicortex-eval",
     "path": "crates/aicortex-eval",
     "specRef": "040-retrieval-evaluation",

@@ -125,9 +125,9 @@ pub use embedding_spend_table::{
     SpendGrant, SpendStatus,
 };
 pub use erasure::{
-    Authority, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE,
-    MAX_ACCOUNTED_ERASURE_BATCH, MAX_ERASURE_BATCH, PLANNED, PreparedErasure, ScopeErased,
-    erasure_lease_key,
+    Authority, CASCADE_TOO_LARGE, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE,
+    KIND_ERASE_SCOPE, MAX_ACCOUNTED_ERASURE_BATCH, MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH,
+    PLANNED, PreparedErasure, ScopeErased, erasure_lease_key,
 };
 pub use graph_tables::{
     EXTRACTION_PROCESSOR, GRAPH_VERSION, ORIGIN_ERASED, extraction_key, extraction_processor,

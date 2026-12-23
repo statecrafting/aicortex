@@ -313,12 +313,36 @@ to a different log; the two are recorded as overlapping and not merged.
   memory an erasure was asked for and not the derived memories a cascade
   erased with it, so claims citing those kept their content. It now covers
   every memory the operation erases (014 D-18, which holds the statements).
+- **D-10 (2026-12-22, build, defect).** A retraction's document (its reason,
+  actor and provenance) outlived the erasure of its claim. Erasing a claim,
+  directly or by cascade from a source, now overwrites it with JSON `null`,
+  which history reads skip; the row and its transaction time stay (B-4
+  permits erasure). A retraction whose target is not a live claim of the scope
+  now fails its transaction, and a repeated scope erasure counts retraction
+  rows as work (014 D-17), so one left against a tombstone is deleted.
+- **D-11 (2026-12-22, build, defect).** Whether a claim's source was available
+  was judged only by the gate, from what the caller read, so an append could
+  commit after the source was erased and keep its content beyond B-12's reach.
+  The append transaction now fails unless every memory in `derived_from` is an
+  unerased memory of the claim's scope when it commits. A memory captured by an
+  earlier statement of the same transaction satisfies this (B-13).
+- **D-12 (2026-12-22, build, defect).** A memory named only by an evidence
+  span was not recorded as a source of the claim, so erasing it neither marked
+  nor erased the claim and left the span's digest. "A claim citing it" (B-12)
+  covers evidence spans: they are recorded with `derived_from`, and D-11's
+  check applies to them. A provenance span needs nothing: the gate refuses one
+  outside `derived_from` (050).
+- **D-13 (2026-12-22, build, defect).** Direct claim erasure matched the
+  subject on the claim row only, so a call naming the wrong subject left the
+  claim live and stripped its relations, admission evidence and retractions.
+  Every statement of it now requires the matching unerased claim.
 - **D-17 (2026-12-22, amendment of B-8).** B-5 lets a
   supplier's later claim supersede its earlier one. B-8, read literally,
   suspends that whenever a user's claim differs, so a value the supplier has
   withdrawn returns as a candidate. Example: a supplier states 10:00 and later
-  11:00, and the user states 12:00. Before this amendment the slot was `Conflicted` with
-  10:00, 11:00 and 12:00; B-8 now requires 11:00 and 12:00. The projection
+  11:00, and the user states 12:00. Before this amendment the slot was
+  `Conflicted` with 10:00, 11:00 and 12:00; B-8 now requires 11:00 and 12:00.
+  The projection
   still follows the earlier rule until its own change lands. The user's own
   earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never

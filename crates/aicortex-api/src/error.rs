@@ -10,6 +10,7 @@
 //! scope, a spent rate budget) before a request reaches this crate, with its
 //! own body and the challenge headers of RFC 6750; nothing here restates them.
 
+use aicortex_store::CASCADE_TOO_LARGE;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rahi_types::Error;
@@ -146,7 +147,13 @@ impl From<Error> for ApiError {
     /// a fixed sentence rather than echoed to a client.
     fn from(error: Error) -> Self {
         match error {
-            Error::Validation(detail) => Self::invalid(detail),
+            Error::Validation(detail) => match detail
+                .strip_prefix(CASCADE_TOO_LARGE)
+                .and_then(|rest| rest.strip_prefix(": "))
+            {
+                Some(rest) => Self::new(StatusCode::UNPROCESSABLE_ENTITY, CASCADE_TOO_LARGE, rest),
+                None => Self::invalid(detail),
+            },
             Error::NotFound(_) => Self::not_found(),
             Error::Conflict(detail) => Self::new(StatusCode::CONFLICT, "conflict", detail),
             Error::Denied(detail) => Self::new(StatusCode::FORBIDDEN, "denied", detail),
@@ -170,3 +177,21 @@ impl From<Error> for ApiError {
 
 /// What a handler returns.
 pub type ApiResult<T> = Result<T, ApiError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 014 D-19: the refusal has its own code, and its text says what to do.
+    #[test]
+    fn a_cascade_over_the_bound_has_its_own_code() {
+        let error = ApiError::from(Error::Validation(format!(
+            "{CASCADE_TOO_LARGE}: erase some derived memories first"
+        )));
+        assert_eq!(error.code(), "cascade_too_large");
+        assert_eq!(error.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error.detail, "erase some derived memories first");
+        let other = ApiError::from(Error::Validation("a bad field".to_owned()));
+        assert_eq!(other.code(), "invalid_request");
+    }
+}

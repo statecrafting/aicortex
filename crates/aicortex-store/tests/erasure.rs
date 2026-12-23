@@ -28,9 +28,10 @@ use common::backup_bytes;
 
 use aicortex_gate::{Candidate, DigestRef, Gate, KIND_QUARANTINE, Origin, Verdict};
 use aicortex_store::{
-    Authority, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased, Eraser, Erasure,
-    KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH, MAX_ERASURE_BATCH,
-    MemoryFilter, MemoryRepo, PLANNED, ScopeId, StatusFilter, erasure_lease_key, fingerprint,
+    Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
+    Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
+    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId,
+    StatusFilter, erasure_lease_key, fingerprint,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, Scope, Status};
 use rahi_ledger::SignedRecord;
@@ -1945,5 +1946,88 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
         last = again;
     }
     assert_eq!(erase().await.decision, last, "an empty scope is replayed");
+    node.shutdown().await;
+}
+
+async fn seed_derived(node: &common::Node, scope: &Scope, origin: MemoryId, total: usize) {
+    let embedding = EmbeddingTarget::observe(&node.handle()).await.unwrap();
+    let mut left = total;
+    while left > 0 {
+        let page = left.min(100);
+        let mut txn = TxnBuilder::new();
+        for index in 0..page {
+            let memory = common::derived_memory(
+                scope,
+                &format!("derived note {} of {origin}", left - index),
+                1_700_000_100,
+                MemoryKind::Observation,
+                vec![origin],
+            );
+            MemoryRepo::new()
+                .insert(
+                    &mut txn,
+                    &common::admit(&memory),
+                    &memory.provenance.clone(),
+                    &embedding,
+                    &common::work(&memory),
+                )
+                .expect("the row stages");
+        }
+        node.handle().txn(txn.into_statements()).await.unwrap();
+        left -= page;
+    }
+}
+
+/// D-19: a cascade at the bound commits, and one past it is refused before
+/// anything is staged, with its code and what to do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_cascade_is_bounded() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let most = MAX_CASCADE_MEMORIES - 1;
+
+    let full = common::memory(&alice, "an origin at the bound", 1_700_000_000);
+    capture(&node, &full).await;
+    seed_derived(&node, &alice, full.id, most).await;
+    let erased = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, full.id, &authority(), now).cascading(),
+        )
+        .await
+        .expect("a cascade at the bound commits");
+    assert_eq!(erased.cascaded.len(), most);
+
+    let over = common::memory(&alice, "an origin past the bound", 1_700_000_000);
+    capture(&node, &over).await;
+    seed_derived(&node, &alice, over.id, most + 1).await;
+    let refused = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, over.id, &authority(), now).cascading(),
+        )
+        .await
+        .expect_err("a cascade past the bound is refused");
+    assert!(
+        matches!(&refused, rahi_types::Error::Validation(detail)
+            if detail.starts_with(CASCADE_TOO_LARGE) && detail.contains("nothing was erased")),
+        "{refused:?}"
+    );
+    let live = "SELECT COUNT(*) AS count FROM memory WHERE status <> 'erased'";
+    assert_eq!(
+        common::count(&node, live, Vec::new()).await,
+        MAX_CASCADE_MEMORIES as u64 + 1,
+        "nothing was erased"
+    );
+
+    let origin = MemoryRepo::new()
+        .get(&node.handle(), &alice, over.id)
+        .await
+        .unwrap()
+        .expect("the origin is untouched");
+    assert_eq!(origin.status, Status::Active);
     node.shutdown().await;
 }
