@@ -1102,21 +1102,7 @@ impl Eraser {
         if receipt.ready != 1 {
             return Err(Error::Conflict("erasure is still draining".into()));
         }
-        let mut value: serde_json::Value =
-            serde_json::from_str(&receipt.decision).map_err(json_error)?;
-        let payload = value
-            .get_mut("payload")
-            .and_then(serde_json::Value::as_object_mut)
-            .ok_or_else(|| Error::Integrity("erasure receipt payload is not an object".into()))?;
-        payload.insert("derivatives_removed".into(), totals.derivatives.into());
-        payload.insert("keys_destroyed".into(), totals.keys_destroyed.into());
-        if target.is_empty() {
-            payload.insert("memories".into(), totals.memories.into());
-            payload.insert("batches".into(), totals.batches.into());
-        } else {
-            payload.insert("derivatives_marked".into(), totals.marked.into());
-        }
-        let decision: Decision = serde_json::from_value(value).map_err(json_error)?;
+        let decision = final_decision(target, receipt, totals)?;
         if receipt.delivered == 0 {
             store
                 .txn(vec![
@@ -1275,13 +1261,20 @@ fn stage_embedding_queue_erasure(
 }
 
 /// Hand at most `limit` finished but undelivered receipts to the outbox, and
-/// return how many could not be handed over.
+/// return how many were damaged.
 ///
 /// A receipt commits with the destruction it records. A host that commits a
 /// staged erasure, or a process that stops before its own hand-off, leaves it
 /// ready and undelivered, and the outbox drain is what recovers it (053 B-12).
 /// Like the drain this crosses scopes; every write names the receipt's own.
-/// One receipt that fails does not hold back the others or the outbox.
+///
+/// A damaged receipt becomes a dead outbox row, as an undecodable Decision
+/// does: health counts it, `last_error` names the cause, and it is not read
+/// again, so it cannot hold back the receipts after it.
+///
+/// # Errors
+///
+/// Store failures, which end the pass and leave the rest for the next one.
 pub(crate) async fn hand_off_ready(
     store: &StoreHandle,
     now: UnixSeconds,
@@ -1289,33 +1282,63 @@ pub(crate) async fn hand_off_ready(
 ) -> Result<u64, Error> {
     let rows: Vec<Undelivered> = store
         .query_consistent(
-            "SELECT scope_id, target, decision_id, decision FROM erasure_receipt
-             WHERE ready = 1 AND delivered = 0 ORDER BY scope_id, target LIMIT ?1",
+            "SELECT scope_id, target, decision_id, decision FROM erasure_receipt AS receipt
+             WHERE ready = 1 AND delivered = 0 AND NOT EXISTS (
+                 SELECT 1 FROM decision_outbox
+                 WHERE decision_outbox.scope_id = receipt.scope_id
+                   AND decision_outbox.decision_id = receipt.decision_id)
+             ORDER BY scope_id, target LIMIT ?1",
             vec![Value::Integer(i64::from(limit))],
         )
         .await?;
     let eraser = Eraser::new();
-    let mut failed = 0;
+    let mut damaged = 0;
     for row in rows {
         let scope = ScopeId::stored(row.scope_id);
+        let totals = eraser.journal(store, &scope, &row.decision_id).await?;
         let receipt = Receipt {
             decision_id: row.decision_id,
             decision: row.decision,
             ready: 1,
             delivered: 0,
         };
-        let handed = match eraser.journal(store, &scope, &receipt.decision_id).await {
-            Ok(totals) => eraser
+        if final_decision(&row.target, &receipt, &totals).is_ok() {
+            eraser
                 .deliver(store, &scope, &row.target, &receipt, &totals, now)
-                .await
-                .map(drop),
-            Err(error) => Err(error),
-        };
-        if handed.is_err() {
-            failed += 1;
+                .await?;
+            continue;
         }
+        store
+            .txn(vec![DecisionOutbox::stage_dead(
+                &scope,
+                &receipt.decision_id,
+                &receipt.decision,
+                "erasure_receipt_undecodable",
+                now,
+            )])
+            .await?;
+        damaged += 1;
     }
-    Ok(failed)
+    Ok(damaged)
+}
+
+/// The Decision a finished receipt records, with its journal totals.
+fn final_decision(target: &str, receipt: &Receipt, totals: &JournalRow) -> Result<Decision, Error> {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&receipt.decision).map_err(json_error)?;
+    let payload = value
+        .get_mut("payload")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| Error::Integrity("erasure receipt payload is not an object".into()))?;
+    payload.insert("derivatives_removed".into(), totals.derivatives.into());
+    payload.insert("keys_destroyed".into(), totals.keys_destroyed.into());
+    if target.is_empty() {
+        payload.insert("memories".into(), totals.memories.into());
+        payload.insert("batches".into(), totals.batches.into());
+    } else {
+        payload.insert("derivatives_marked".into(), totals.marked.into());
+    }
+    serde_json::from_value(value).map_err(json_error)
 }
 
 /// Ranges refer to the original destructive transaction, before accounting
@@ -1675,6 +1698,62 @@ mod tests {
             .find(|d| d.id == erased.decision)
             .unwrap();
         assert_eq!(recorded.payload.as_value()["reason_code"], "legacy_reason");
+        node.shutdown().await;
+    }
+
+    /// 053 B-12: a receipt that cannot be read back is reported as dead with
+    /// its cause, once, and does not hold back the receipt after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_damaged_receipt_is_reported_and_holds_back_no_other() {
+        let node = common::node().await;
+        let scope = common::scope("alice");
+        let who = Authority::of(scope.owner.clone());
+        let now = UnixSeconds::new(1_700_100_000);
+        for number in 0..2 {
+            let memory = seed(&node, &scope, number, false).await;
+            Eraser {
+                fault: Some(Fault::AfterCommit),
+                ..Eraser::new()
+            }
+            .erase(
+                &node.handle(),
+                &node.ledger,
+                &Erasure::new(&scope, memory.id, &who, now),
+            )
+            .await
+            .expect_err("stops after its commit");
+        }
+        node.handle()
+            .txn(vec![Statement::new(
+                "UPDATE erasure_receipt SET decision = '{}'
+                 WHERE target = (SELECT MIN(target) FROM erasure_receipt)",
+            )])
+            .await
+            .unwrap();
+
+        // One receipt a pass, and the damaged one is first in line.
+        let mut reports = Vec::new();
+        for _ in 0..3 {
+            reports.push(
+                DecisionOutbox::drain(&node.handle(), &node.ledger, now, 1)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let sum = |field: fn(&crate::DrainReport) -> u64| reports.iter().map(field).sum::<u64>();
+        assert_eq!(
+            (
+                sum(|report| report.appended),
+                sum(|report| report.retried),
+                sum(|report| report.dead)
+            ),
+            (1, 0, 1)
+        );
+        let status = DecisionOutbox::status(&node.handle()).await.unwrap();
+        assert_eq!((status.pending, status.dead), (0, 1));
+        let named = "SELECT COUNT(*) AS count FROM decision_outbox
+            WHERE state = 'dead' AND last_error = 'erasure_receipt_undecodable'";
+        assert_eq!(common::count(&node, named, vec![]).await, 1);
         node.shutdown().await;
     }
 
