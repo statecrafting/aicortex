@@ -1904,6 +1904,11 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "'s', 'e', 'm', 'd', 1, $1",
         ),
         (
+            "import_run",
+            "archive, started_by, started, touched, phase, part, line, scope_id",
+            "'a', 'alice', 1, 1, 0, 0, 0, $1",
+        ),
+        (
             "entity",
             "entity_id, kind, canonical, first_seen, last_seen, scope_id",
             "'e', 'person', 'Dana', 1, 1, $1",

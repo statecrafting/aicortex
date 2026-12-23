@@ -22,6 +22,8 @@ establishes:
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
+  - "crates/aicortex-store/src/import_tables.rs"
+  - "crates/aicortex-store/tests/import_tables.rs"
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -30,6 +32,13 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
   - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -236,6 +245,43 @@ which would create two authorities.
 - **D-16 (2026-12-23, build).** A record with a `schema_version` above 1 in a
   known major is read as one of version 1, unknown fields ignored, because B-2
   makes a major additive. A record without a version from 1 on is refused.
+- **D-17 (2026-12-23, build).** An import is known by its scope and the
+  archive's `content_digest`. Its position, its mapping, and its report are
+  tables, and every transaction checks that the recorded position is the one
+  it started from. The mapping goes from archive, record kind, and original id
+  to local id, and says whether the import made the row or found it here. The
+  kind lets the graph and typed claims, which are imported later, use it.
+- **D-18 (2026-12-23, build).** The mapping is content-bearing for erasure: an
+  original id names what was erased. Erasing a memory removes its mapping and
+  its report lines; erasing a scope removes those and the runs, which stops an
+  import under way.
+- **D-19 (2026-12-23, build).** An import does not bring back what was erased
+  here. Erasure leaves a marker per mapped memory, a digest of the scope and
+  the original id, and holds for every archive with that id. After a whole
+  scope is erased, those markers are all that is left of its imports: no run,
+  mapping, or report line. The digest is plain SHA-256, not keyed, because an
+  erasure destroys the scope's keys and the marker must outlive it. Ids this
+  software makes are UUIDv7, with 74 random bits, and cannot be guessed; ids
+  another tool wrote into an archive are as hard to guess as it made them, and
+  a right guess reveals only that this id was once imported. The original id
+  cannot be read out of it, though whoever already has the id can test for
+  it; that is needed to refuse it. The tombstone of a local id does the same
+  for an archive exported from this scope. Such a memory is
+  withheld and reported, also after the erasure of the whole scope, and there
+  is no override. The same archive can be imported into another scope. A
+  memory derived from one that was erased here is marked as in 014 B-8.
+- **D-20 (2026-12-23, build).** Where claims live. The live source is
+  `aicortex-archive`, with the original id and the archive's digest. What the
+  archive says of actor, trust, source, times, and admission is JSON in
+  `memory_source.claimed`, on the capture it belongs to, which erasure already
+  removes. 011's provenance type is unchanged. An export writes it as the
+  optional field `claimed`, so the original actor survives a second move. A
+  claim over 64 KiB is left out and reported.
+- **D-21 (2026-12-23, build).** Migration 24 is not declared additive (046
+  B-2): an older binary would erase a memory and leave its mapping, with no
+  marker. A mapping whose memory is erased or gone therefore counts as a
+  marker: every import withholds that memory and reports it, so what such an
+  erasure costs is that the original id stays in the mapping.
 
 ## Verification
 

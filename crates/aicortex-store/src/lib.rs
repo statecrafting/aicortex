@@ -93,6 +93,7 @@ pub mod fingerprint;
 pub mod graph_tables;
 pub mod host;
 pub mod host_preflight;
+pub mod import_tables;
 pub mod ingest_tables;
 pub mod lifecycle;
 pub mod memory_repo;
@@ -145,6 +146,10 @@ pub use host::{
     PredicateRegistrationRefusal, migration_set,
 };
 pub use host_preflight::{host_schema_preflight, reserved_schema_names};
+pub use import_tables::{
+    ClaimedCapture, ImportPosition, ImportRepo, ImportTotals, MAX_NOTED_ROWS, Mapped, NotedRecord,
+    Seen,
+};
 pub use ingest_tables::{INGEST_VERSION, ingest_migration};
 pub use lifecycle::{Captured, Expired, Lifecycle, MAX_EXPIRY_BATCH, lifecycle_lease_key};
 pub use memory_repo::{

@@ -493,6 +493,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM ingest_run WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM ingest_cursor WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM ingest_item WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM import_run WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM entity WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_worker WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
@@ -678,6 +679,8 @@ impl Eraser {
         // which costs a statement per memory per table.
         let ids: Vec<String> = shells.iter().map(|shell| shell.id.to_string()).collect();
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
+        // Spec 042 D-18: what an import mapped to these memories, likewise.
+        crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
         let erased = serde_json::to_string(&ids).map_err(json_error)?;
         let mark_at = txn.len();
         txn.push(Statement::with_params(
@@ -1087,6 +1090,7 @@ impl Eraser {
         crate::graph_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::recall_trace_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::ingest_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::import_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
@@ -1743,6 +1747,12 @@ mod tests {
         "extraction",
         // Deleted with the digest key it references.
         "gate_override",
+        // Holds no content and no id: digests that keep an erased memory from
+        // being imported again (042 D-19).
+        "import_erased",
+        // Exist only beside an import run.
+        "import_map",
+        "import_note",
         // Exist only beside a live memory.
         "memory_derivation",
         "memory_source",
