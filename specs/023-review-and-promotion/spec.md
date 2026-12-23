@@ -85,7 +85,7 @@ to the API router.
 - **B-4 (contradiction resolution).** The resolver picks the surviving
   edge, supersedes the other, or marks both as historically valid with
   disjoint validity ranges. A Decision records the choice and the reason
-  text.
+  code, and the item keeps the reason text (amended 2026-12-23, D-13).
 - **B-5 (promotion).** `POST /promote/{id}` requires the `memory.promote`
   scope and an interactive principal (`rahi://025` B-4 refuses a
   client-credentials token). It appends a rahi Decision, receives the
@@ -191,8 +191,8 @@ concern; the routes and the queue count are the surface for now.
   to a lost race). Kinds: `memory.promote`, `memory.demote`,
   `memory.promotion_lapsed`, `review.admit`, `review.contradiction`,
   `review.decline`, `review.acknowledge`; a rejection is 014's own
-  `memory.erase`. Payloads name ids, the resolution label, and a reviewer's
-  bounded reason (1 to 500 characters), and never content. A lapse has no
+  `memory.erase`. Payloads name ids, the resolution label, and the reason
+  code (amended 2026-12-23, D-13), and never content. A lapse has no
   person acting, and every Decision names an actor, so the lapse names the
   subject whose promotion it ends. The Decision references beyond these (024)
   are not built here.
@@ -205,7 +205,7 @@ concern; the routes and the queue count are the surface for now.
   never a token, so it cannot be handed an automated credential. A reviewer's
   reason text is not returned by the listing, because it is free text a
   person typed and the listing is what a client puts in front of a model
-  (019 B-6); the ledger and the item keep it.
+  (019 B-6); the item keeps it (amended 2026-12-23, D-13).
 - **D-7 (2026-11-26, build, contradiction resolution and 019 FR-005).** B-4's
   three choices are two resolutions: `keep_edge` (the named edge stays active,
   the other becomes `superseded` with `valid_until` set to the later of its
@@ -273,6 +273,10 @@ concern; the routes and the queue count are the surface for now.
   opens a review item, which the queue already surfaces. 034's curation
   workers may take the service over; until then the cell owns it.
   Rejected: a sweep per scope on each request, which ties expiry to traffic.
+- **D-13 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** The Decision of a resolution carries the reason code only. The
+  reviewer's text, 1 to 500 characters and still required for a contradiction,
+  is kept on the review item. This changes B-4, D-5 and D-6.
 
 ## Status
 
