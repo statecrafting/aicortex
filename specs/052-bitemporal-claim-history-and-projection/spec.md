@@ -165,7 +165,8 @@ additive extension of 014's erasure so erasure reaches claims.
   claim (051 B-8) are both candidates with different values, neither
   authority nor source order decides between them, but each side is first
   reduced by the rules above among its own claims, so a value that side has
-  itself superseded is not shown (D-17). If the two still differ, the slot
+  itself superseded is not shown (D-17). If the two sides then agree, they
+  are one value with corroborating claims. If they still differ, the slot
   is `Conflicted` with both, so a traveler's correction and a carrier's value
   are shown side by side rather than one hiding the other (051 D-7).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
