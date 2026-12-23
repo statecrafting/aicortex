@@ -23,6 +23,9 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
+  - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -171,6 +174,33 @@ which would create two authorities.
   `rahi-ops`, and the importer must read untrusted archives, which is not a
   parser to write by hand. The crate also gains `aicortex-claims`, which it
   sits above, to read stored claim history.
+
+- **D-9 (2026-12-22, build).** How an archive is laid out. A file header in
+  tar states its length first, so a kind of record is cut into numbered files
+  of about 4 MiB and the writer never holds more than one per kind. Counts
+  and digests are known last, so `manifest.json` is the last entry, and an
+  archive without it is incomplete. The content digest covers the list of
+  file digests. Bytes depend on the store, the options, and the export time
+  alone. Lifecycle events come from 024's `history`, whose signature widens
+  from the store handle to the read-only `ReadStore` and changes nothing
+  else; the archive marks a memory whose history that read truncated.
+  `format.md` joins the hashed inputs in `spec-spine.toml`, since an edit to
+  it changes a contract others implement.
+- **D-10 (2026-12-22, build).** What erasure means for an archive. An erased
+  memory is a record of its id, kind, state, and times, so references resolve
+  and an importer can report it (B-5). Erasure (014, 017) removes mentions
+  and keeps entity names, aliases, and edge literals, which quote the erased
+  text; the archive writes a name only while a memory that is not erased
+  still says it, and a literal only while its edge has such a source.
+  Memories derived from an erased one stay, marked, as in 014 B-8. Reads go
+  through the leader, and an erasure that commits during an export fails the
+  export before its manifest.
+- **D-11 (2026-12-22, build).** An id that names a memory of another scope is
+  left out of the record that holds it, as 012 B-9 makes it unreachable. A
+  quarantined memory is exported with its state, because B-5 reproduces
+  states and the content is the owner's; `format.md` warns the reader. The
+  archive also leaves out import runs, open reviews, recall traces, webhook
+  settings, and keys.
 
 ## Verification
 

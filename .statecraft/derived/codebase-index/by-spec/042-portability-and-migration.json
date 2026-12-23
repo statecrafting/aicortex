@@ -4,33 +4,13 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/portable/mod.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/mod.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/portable/export.rs' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/export.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/portable/import.rs' does not exist",
         "path": "crates/aicortex-ingest/src/portable/import.rs"
       },
       {
         "code": "W-001",
-        "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/portable/format.md' does not exist",
-        "path": "crates/aicortex-ingest/src/portable/format.md"
-      },
-      {
-        "code": "W-001",
         "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/src/sources/openbrain.rs' does not exist",
         "path": "crates/aicortex-ingest/src/sources/openbrain.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '042-portability-and-migration' file unit 'crates/aicortex-ingest/tests/portable.rs' does not exist",
-        "path": "crates/aicortex-ingest/tests/portable.rs"
       }
     ]
   },
@@ -52,13 +32,45 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/export.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/format.md",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/mod.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/registry.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/portable.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/audit.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "spec-spine.toml",
         "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/export.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -67,7 +79,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/format.md"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -85,7 +101,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/mod.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -103,7 +123,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/portable.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -153,6 +177,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/src/registry.rs"
           }
         ],
@@ -162,11 +199,37 @@
           "kind": "file",
           "path": "crates/aicortex-ingest/src/registry.rs"
         }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/audit.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/audit.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "spec-spine.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "spec-spine.toml"
+        }
       }
     ],
     "specId": "042-portability-and-migration",
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "f673fd2cf3f3402daa7af74e686c4373ea818f46655b860221ff837f5b494634"
+  "shardHash": "d39fc00c6ff9fe7b60134ab219bc694d731537dd12f90d79f8d1e56931f6ca10"
 }

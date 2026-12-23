@@ -67,6 +67,30 @@
           "kind": "file",
           "path": "crates/aicortex-ingest/Cargo.toml"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/audit.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "001-agentic-harness",
+        "unit": {
+          "kind": "file",
+          "path": "spec-spine.toml"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -77,14 +101,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "042-portability": "acf1039cfd4944f4d8458aa744f1158dc3a18927870d22720f6961cca65e82a8",
+      "042-portability": "f28bf32cf18e4500368d734d8f2eced2511e148e844a7d4f2c5559135c6d9474",
       "1-purpose": "f71210b54e29ae978dc1a247cd56dbe3f3941bc1ce980365c04a1727fc1c71e5",
       "2-territory": "4198a05fb30eedcdc57b840db0e1bb10550c347799e63f489cce131fc03a8435",
       "3-behavior": "9342f301ecdb23a144dc0878233f1e0db8668628d0cdf04fbadb860d8a95a7af",
       "4-functional-requirements": "5fec73e5d1e118b7813eb2f5ee706df35346b122b3b0ef40b060cbb9d35a4344",
       "5-acceptance-criteria": "b37fbd5d538abcfeac42246d9023a7ba03ad924fe13d30bad19cbd0f557cafe9",
       "6-out-of-scope": "b263730dd9e9caa25da3f62e1ca32aa4a1a5c48b9c1cd24079999877031a4fc5",
-      "7-resolved-decisions": "9f9c467a3c0cd74db0b0dc1b315d2812372ea259206cbd51ba22f9358caac8e9",
+      "7-resolved-decisions": "910043acae0db1c69c60d3185751f22abdba9e1d22623352f3ff203e4ef42465",
       "verification": "694d060796ec52a53dff49281b10070a55687c215d5e73607f03c54d8e495e31"
     },
     "sectionHeadings": [
@@ -103,6 +127,6 @@
     "summary": "A memory store that cannot be left is a hostage situation, and a product whose pitch is ownership has to prove it. Export writes a documented, self-describing archive of a scope: memories, provenance, entities, edges, lifecycle history, and optionally embeddings, in a format specified here and readable without this software. Import reads it back. The same machinery carries the migration path off the system this product replaces, as an ordinary source adapter reading a user's own data at their request.\n",
     "title": "Portability: a documented export anyone can read, and an import path off the system this replaces"
   },
-  "shardHash": "f673fd2cf3f3402daa7af74e686c4373ea818f46655b860221ff837f5b494634",
+  "shardHash": "d39fc00c6ff9fe7b60134ab219bc694d731537dd12f90d79f8d1e56931f6ca10",
   "specVersion": "1.11.0"
 }
