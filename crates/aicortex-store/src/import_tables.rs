@@ -371,6 +371,8 @@ impl ImportRepo {
         ))
     }
 
+    /// The lists are JSON for `json_each`, so an empty one is `[]` and finds
+    /// nothing.
     fn erased_params(&self, originals: &[String]) -> Result<Vec<Value>, Error> {
         let markers: Vec<String> = originals.iter().map(|id| self.marker(id)).collect();
         Ok(vec![

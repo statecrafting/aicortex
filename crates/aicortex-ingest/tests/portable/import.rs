@@ -479,6 +479,93 @@ async fn a_transaction_is_bounded_whatever_the_memories_hold() {
     node.shutdown().await;
 }
 
+/// The largest entry in the engine's log, and the largest one it takes. Both
+/// are read from its files: a header of 72 bytes, then each entry with 16
+/// bytes before it and one after.
+fn log_entries(node: &Node) -> (usize, usize) {
+    let mut folders = vec![node.dir.path().to_path_buf()];
+    let (mut largest, mut limit) = (0, usize::MAX);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|name| name == "wal") {
+                let log = std::fs::read(&path).unwrap();
+                assert_eq!(&log[..8], b"HQL_WAL\x02", "the layout read here");
+                let number = |at: usize| u32::from_be_bytes(log[at..at + 4].try_into().unwrap());
+                limit = limit.min(log.len() - 72 - 18);
+                let mut at = 72;
+                while at + 16 < log.len() && number(at + 12) > 0 {
+                    let length = number(at + 12) as usize;
+                    largest = largest.max(length);
+                    at += 16 + length + 1;
+                }
+            }
+        }
+    }
+    (largest, limit)
+}
+
+/// D-26: the largest transaction is a merge, which carries the record twice.
+/// The store takes no value above 1 MiB, so no record is larger than that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_largest_merge_fits_the_engines_log_entry() {
+    for full in [false, true] {
+        let node = node().await;
+        let bob = scope("bob");
+        // Text that is six times as long once it is stored.
+        let text = format!("a{}", "\u{1}".repeat(65_000));
+        take(&node, &bob, &archive(&[record(1, &text)], &[], &[])).await;
+
+        // The origin at every limit, and in the second round media as well.
+        let mut here = node.memories(&bob).await.remove(0);
+        here.provenance.derived_from = (0..4096).map(|_| MemoryId::now_v7()).collect();
+        let span: SourceSpan = serde_json::from_value(span_of(1)).unwrap();
+        let spans = 64 * 1024 / serde_json::to_string(&span).unwrap().len();
+        here.provenance.spans = vec![span; spans];
+        let kind = format!("image/{}", "x".repeat(122));
+        let mut size = serde_json::to_string(&here).unwrap().len();
+        for n in 0u32.. {
+            let digest = MediaDigest::parse(format!("sha256:{n:064x}")).unwrap();
+            let media = MediaRef::new(digest, &kind).unwrap();
+            size += serde_json::to_string(&media).unwrap().len() + 1;
+            if !full || size > rahi_store::MAX_VALUE_BYTES - 1024 {
+                break;
+            }
+            here.body.media.push(media);
+        }
+        let seeded = rahi_store::Statement::with_params(
+            "UPDATE memory SET record = ?2 WHERE scope_id = ?1",
+            vec![
+                Value::from(&ScopeId::of(&bob)),
+                Value::from(serde_json::to_string(&here).unwrap()),
+            ],
+        );
+        node.handle().txn(vec![seeded]).await.unwrap();
+
+        // The largest claim that is kept comes with the merge.
+        let actor = json!({"kind": "human", "id": "x".repeat(65_000)});
+        let again = with(
+            record(2, &text),
+            json!({"actor": actor, "title": "t".repeat(500)}),
+        );
+        let report = take(&node, &bob, &archive(&[again], &[origin_of(2, 0)], &[])).await;
+        assert_eq!((report.stored, report.merged), (0, 1));
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
+
+        let (largest, limit) = log_entries(&node);
+        println!("full {full}: largest entry {largest}, limit {limit}");
+        let record = serde_json::to_string(&here).unwrap().len();
+        assert!(
+            largest > 2 * record + 65_000,
+            "{largest}: the merge is read"
+        );
+        assert!(largest < limit / 3, "{largest} of {limit}");
+        node.shutdown().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_gate_judges_an_imported_memory_and_the_archive_cannot_answer_for_it() {
     let node = node().await;

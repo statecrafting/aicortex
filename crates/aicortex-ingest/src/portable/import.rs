@@ -323,15 +323,16 @@ struct Batch {
     stores: Vec<String>,
 }
 
-/// About what a statement adds to the log.
+/// What a statement adds to the log.
 fn bytes(statement: &Statement) -> usize {
+    // Four for the kind of a value, and eight for a number or a length.
     let params = statement.params.iter().map(|value| match value {
-        Value::Text(text) => text.len(),
-        Value::Blob(blob) => blob.len(),
-        Value::Null | Value::Integer(_) | Value::Real(_) => 0,
+        Value::Text(text) => 12 + text.len(),
+        Value::Blob(blob) => 12 + blob.len(),
+        Value::Integer(_) | Value::Real(_) => 12,
+        Value::Null => 4,
     });
-    // Eight for a number, or for the length of what is longer.
-    statement.sql.len() + 8 * (statement.params.len() + 1) + params.sum::<usize>()
+    16 + statement.sql.len() + params.sum::<usize>()
 }
 
 struct Run<'a> {

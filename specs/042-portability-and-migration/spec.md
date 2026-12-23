@@ -330,6 +330,12 @@ which would create two authorities.
   reported. The note for memories without provenance is one statement of
   constant size over the whole import. An extractor or a conversation that is
   not valid is reported and stays in the claim only.
+  One transaction must fit the engine's log entry, which takes 8388518 bytes.
+  The largest is a merge, which carries the memory's record twice. A test reads
+  its size from the engine's log: 1302133 bytes for a record with an origin at
+  every limit, and 2164567 bytes for the largest record there can be, because
+  the store takes no value above 1 MiB. The test asserts that it stays under a
+  third of the limit.
 
 ## Verification
 
