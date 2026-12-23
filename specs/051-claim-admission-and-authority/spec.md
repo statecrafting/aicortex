@@ -96,9 +96,11 @@ admitted claim is appended, is 052's.
   Proposals are appended to `claim_proposal` and are never visible to
   052's projection. A proposal whose source observation is quarantined or
   erased cannot be admitted. Erasing an observation removes, in the same
-  transaction, the claim and evidence held by every proposal that cites it,
-  and the evidence held by an admission made from one; only ids, times and
-  the verdict stay. An admitted claim follows 052 B-12 (D-10).
+  transaction, the claim and evidence held by every proposal that cites it;
+  the proposal's ids, proposer, predicate and time stay. An admission made
+  from one holds no claim value of its own (B-11); its evidence and relations
+  are removed, and its ids, policy, authority, verdict and time stay. The
+  admitted claim itself follows 052 B-12 (D-10).
 - **B-3 (admitted claim).** An admitted claim is a proposal the gate
   accepted. Only an `AdmittedClaim` value can be appended to claim history
   (052), and only `ClaimVerdict::Admit` produces one, by the same

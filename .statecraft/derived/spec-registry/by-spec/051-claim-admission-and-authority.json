@@ -193,13 +193,13 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "b86ce30a4dfd7d3844c1a08fc253233750f725f35aca618eb03b20323b4b961c",
+      "051-claim-admission-and-authority": "1b1e80821965ec5066c580eec3907e50576755a90eb5bce1a980c460f0a81832",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
-      "3-1-three-layers": "d056fe87afae8da022b85838c50adddb028c16a635f39a72398d503d543d459f",
+      "3-1-three-layers": "dd77fc5bde28328b5c16d268aadffcb1f190f5c5fff3a51820eed3bd1d4f0718",
       "3-2-evidence-and-authority": "2851cd3a0169a335508507111be10573c2fe540a908a1d2b23d30dd42ad4918f",
       "3-3-the-gate-and-the-record": "81252e43a53676072616e7d3df365277f7a5ef7b8313bb8591245a0090001262",
-      "3-behavior": "c9cc140eea44b6d443909cd4c4c43935f89eeef79f295a0f9f1cb565b877bc24",
+      "3-behavior": "52eed61165ee2ed7be55d1d564acf537527e66b2be455ddd7dd746fbab34fd8b",
       "4-functional-requirements": "0e422575ef86342d24789cf835c1951c0d840f189ae134faeb5435492641d4f4",
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
@@ -229,6 +229,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "997088eee3eb2b81238613025a90d779802ecd5c27572795cda4ebc7e9425332",
+  "shardHash": "fa57e89a2ff8f0f32e69acc834277de78a18f2f76474566ee6ad06d9aeaedfcf",
   "specVersion": "1.11.0"
 }
