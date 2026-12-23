@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 3
 depends_on:
@@ -197,6 +197,15 @@ isolation (012 B-9).
   defaults are guesses to be measured, not tuned values. The amendment adds
   behavior to an approved spec that no human has reviewed, so this spec
   returns to `status: draft` (constitution V).
+
+- **D-4 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 033 is `in-progress`, under the owner's decision of 2026-12-22.
+  033's code is on the default branch (`agent_session.rs`, `decision_feed.rs`
+  and the event schema in `aicortex-ingest`, AC-1 passing) and only its AC-2, a
+  real producer's run, is missing. Nothing here uses it: no behavior,
+  requirement or criterion of this spec names a session event, and the one
+  intake reference, B-12's empty listing, is 030's, which is complete. This
+  spec stays `in-progress` until 033 completes.
 
 ## Verification
 
