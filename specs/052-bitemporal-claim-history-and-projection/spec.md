@@ -128,7 +128,8 @@ additive extension of 014's erasure so erasure reaches claims.
   explicit `Supersedes` relation across slots is refused at append. Within
   a slot, the predicate's registered rule (050 B-8) is one of:
   `BySourceOrder` (a claim with a later `(source_seq, source_time)`
-  supersedes an earlier one in the overlap of their valid times),
+  supersedes an earlier one in the overlap of their valid times; two source
+  times whose ranges overlap are not ordered, amended 2026-12-23, D-22),
   `ExplicitOnly` (only a `Supersedes` relation supersedes), or `Accumulate`
   (values coexist; cardinality `many` without replacement). A supersession
   affects the superseded claim over the overlap only: a change effective
@@ -163,9 +164,12 @@ additive extension of 014's erasure so erasure reaches claims.
   proposed for review (017 B-10's rule: surfaced, not resolved). One rule
   precedes all of these: when a user-sourced claim and a supplier-sourced
   claim (051 B-8) are both candidates with different values, neither
-  authority nor source order decides. The slot is `Conflicted` with both,
-  so a traveler's correction and a carrier's value are shown side by side
-  rather than one hiding the other (051 D-7).
+  authority nor source order decides between them, but each side is first
+  reduced by the rules above among its own claims, so a value that side has
+  itself superseded is not shown (D-17). If the two sides then agree, they
+  are one value with corroborating claims. If they still differ, the slot
+  is `Conflicted` with both, so a traveler's correction and a carrier's value
+  are shown side by side rather than one hiding the other (051 D-7).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
   precision covers its whole civil day in its zone; a bound with
   uncertainty covers its window; a `Floating` time widens by the policy's
@@ -365,6 +369,16 @@ to a different log; the two are recorded as overlapping and not merged.
   supersedes another, and they are removed together only when a claim
   outside the cycle supersedes one of them. What survives goes on to B-8's
   next rule and, if values still differ, is `Conflicted`.
+- **D-17 (2026-12-23, amendment of B-8, the owner's decision of 2026-12-23,
+  decisions item 128).** Drafted 2026-12-22. B-5 lets a supplier's later claim
+  supersede its earlier one. B-8, read literally, suspends that whenever a
+  user's claim differs, so a value the supplier has withdrawn returns as a
+  candidate. Example: a supplier states 10:00 and later 11:00, and the user
+  states 12:00. Before this amendment the slot was `Conflicted` with 10:00,
+  11:00 and 12:00; B-8 now requires 11:00 and 12:00 (built with D-23). The
+  user's own earlier values are reduced the same way. If the two sides then
+  agree, the slot is one value with corroborating claims. The two sides are still never
+  ranked against each other (051 D-7), and no claim leaves history.
 - **D-18 (2026-12-23, fix).** B-14 pages by `tx.seq` and is silent on what a
   page holds. A page covers up to `limit` transaction sequences that wrote for
   the subject: each is one claim with the relations appended with it, or one
@@ -400,6 +414,21 @@ to a different log; the two are recorded as overlapping and not merged.
   transaction in the same cases, whether the memory is cited by derivation or
   by a span. A claim whose own source was erased can still be retracted: the
   retraction cites what it rests on, or no memory at all.
+- **D-22 (2026-12-23, amendment of B-5, the owner's decision of 2026-12-23,
+  decisions item 128).** A source time that has no zone, is known to the day,
+  or has an uncertainty is a range (B-9). When the ranges of two source times
+  overlap, neither is later, and they are tied: with different values the slot
+  is `Conflicted` with both. Before, the range that began first was taken as
+  the earlier time. A range that ends where the other begins does not overlap
+  it, and a source's revision number still decides first. Rejected: ordering
+  by the wall time as written, which would pick a winner that may be the older
+  one. The cost is more conflicts from suppliers that send no zone.
+- **D-23 (2026-12-23, build).** The projection follows D-17 and D-22, so the
+  policy version becomes `3`. B-8 does not say what a seed-sourced claim (051
+  B-14) does in a conflict between the user and the supplier. It is of neither
+  side, so it takes no part in reducing one, and it is not shown: 051 B-5 has
+  any statement by the scope's owner outrank a seed. Without this a seed could
+  hide a supplier's claim of lower authority, and then be hidden itself.
 
 ## 8. Open questions
 
