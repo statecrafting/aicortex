@@ -115,7 +115,19 @@ each on its own branch from the latest default branch (spec 048). Specs `000`, `
    pending` whose `status` is `approved` and whose `depends_on` are all
    `implementation: complete` or `n-a`. Use `/next`, or `spec-spine
    registry show <id> --json`; never guess. A `draft` spec is never picked:
-   approval is a human act. If the spec's Territory section names an
+   approval is a human act.
+
+   A spec may also start while a dependency is not yet `complete`, in two
+   cases (spec 048 D-2): the dependency's code is on the default branch and
+   only outside evidence is missing (a live run, a person's sign-in, a
+   sibling's producer), or the dependency is ordering-only, meaning this spec
+   uses nothing the dependency has yet to build. Check either case against
+   both specs' text and the code, and record the check as a dated `D-n` entry
+   in the starting spec before writing code. Such a spec stays
+   `in-progress` until every dependency is `complete` or `n-a` and its own
+   acceptance holds on real evidence.
+
+   If the spec's Territory section names an
    operator prerequisite (a rauthy binary, an S3 bucket, a
    published rahi version, an embedding model) that is missing, stop and
    report exactly what is needed instead of mocking around it.

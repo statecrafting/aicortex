@@ -96,6 +96,15 @@ reader follows `AGENTS.md`, which the skills defer to for project facts.
   becomes "one spec per pull request; a session may land several specs in
   build order". The owner's approval of this decision is the approval of
   this spec.
+- **D-2 (the owner's decision of 2026-12-22).** `AGENTS.md` "Working the
+  backlog" step 1 lets a spec start when its dependencies' code is on the
+  default branch and only outside evidence is missing, and when a dependency
+  is ordering-only, once that is checked against the specs' text and code and
+  the check is recorded. The spec stays `in-progress` until its dependencies
+  complete, and a completion flip still needs real evidence. The reason: a
+  few specs wait on a person or a sibling repository, and every later spec
+  waited behind them although nothing it builds on was missing. B-2 already
+  defers to that step, so no requirement here changes.
 
 ## Verification
 
