@@ -521,6 +521,42 @@ async fn a_dry_run_writes_nothing_and_reports_what_the_real_run_then_does() {
     node.shutdown().await;
 }
 
+/// 032 D-6, D-14: an item the gate holds back, whose text a memory here has
+/// already, is a merge. It brings no title and makes no quarantine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_item_that_repeats_a_memory_changes_nothing_in_it() {
+    let node = node().await;
+    let runtime = node.runtime();
+    let alice = scope("alice");
+    let mine = Stub::new("notes", SourceKind::Authenticated, fixture(1));
+    let mut item = fixture(1).remove(0);
+    item.payload["title"] = "from outside".into();
+    let outside = Stub::new("pages", SourceKind::Public, vec![item]);
+    let runner = runner(&[mine, outside], IngestPolicy::default());
+    runner
+        .run(&runtime, request(&alice, "notes"))
+        .await
+        .unwrap();
+    let report = runner
+        .run(&runtime, request(&alice, "pages"))
+        .await
+        .unwrap();
+    assert_eq!(report.counts.merged, 1, "{report:?}");
+
+    let memories = node.memories(&alice).await;
+    assert_eq!(memories.len(), 1);
+    assert_eq!(memories[0].status, aicortex_types::Status::Active);
+    assert_eq!(memories[0].body.title, None);
+    assert_eq!(node.decisions(KIND_QUARANTINE).await, 0);
+    for sql in [
+        "SELECT COUNT(*) AS count FROM decision_ref",
+        "SELECT COUNT(*) AS count FROM decision_key",
+    ] {
+        assert_eq!(node.count(sql, vec![]).await, 0, "{sql}");
+    }
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_public_source_lands_quarantined_unless_the_deployment_says_otherwise() {
     // FR-005, B-7.
