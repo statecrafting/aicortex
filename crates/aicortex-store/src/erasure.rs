@@ -84,6 +84,18 @@ pub const MAX_ERASURE_BATCH: u32 = 500;
 /// lease timing assumption.
 pub const MAX_ACCOUNTED_ERASURE_BATCH: u32 = 200;
 
+/// The most memories one [`Eraser::erase`] removes, the one asked for
+/// included.
+///
+/// A cascade is one transaction, and a transaction must fit one engine log
+/// entry. A memory adds a fixed set of statements that name it by id, so what
+/// it costs does not depend on what its body holds.
+pub const MAX_CASCADE_MEMORIES: usize = 500;
+
+/// The code that opens the refusal of a cascade over
+/// [`MAX_CASCADE_MEMORIES`].
+pub const CASCADE_TOO_LARGE: &str = "cascade_too_large";
+
 /// The source system a tombstone's stripped provenance names.
 const ERASED: &str = "erased";
 
@@ -447,7 +459,7 @@ const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
         origin_erased = 1, erased = 1 WHERE scope_id = ?1 AND erased = 0";
 
 const DERIVED_SQL: &str = "SELECT memory_id AS id FROM memory_derivation
-    WHERE scope_id = $1 AND parent_id = $2";
+    WHERE scope_id = ?1 AND parent_id = ?2 ORDER BY memory_id LIMIT ?3";
 
 const SHELL_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND id = $2 AND status <> 'erased'";
@@ -569,6 +581,17 @@ impl Eraser {
         } else {
             Vec::new()
         };
+        if cascaded.len() >= MAX_CASCADE_MEMORIES {
+            let first: Vec<String> = cascaded.iter().take(10).map(ToString::to_string).collect();
+            return Err(Error::Validation(format!(
+                "{CASCADE_TOO_LARGE}: a cascade erases at most {MAX_CASCADE_MEMORIES} memories, \
+                 the one asked for included, and memory {id} has more than {} derived ones; \
+                 nothing was erased. Erase some derived memories on their own, then repeat \
+                 this. The first are {}",
+                MAX_CASCADE_MEMORIES - 1,
+                first.join(", ")
+            )));
+        }
         let mut shells = vec![shell];
         for derived in &cascaded {
             if let Some(shell) = self.shell(store, &scope_id, *derived).await? {
@@ -1183,7 +1206,8 @@ impl Eraser {
         rows.into_iter().next().map(Shell::try_from).transpose()
     }
 
-    /// The memories derived from `id`, in this scope (B-8).
+    /// The memories derived from `id`, in this scope (B-8), and at most one
+    /// more than a cascade may erase (D-19).
     async fn derived_of(
         &self,
         store: &StoreHandle,
@@ -1193,7 +1217,11 @@ impl Eraser {
         let rows: Vec<IdRow> = store
             .query_consistent(
                 DERIVED_SQL,
-                vec![Value::from(scope), Value::from(id.to_string())],
+                vec![
+                    Value::from(scope),
+                    Value::from(id.to_string()),
+                    Value::Integer(MAX_CASCADE_MEMORIES as i64),
+                ],
             )
             .await?;
         rows.into_iter()
