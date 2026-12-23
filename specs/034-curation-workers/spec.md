@@ -23,6 +23,7 @@ establishes:
 extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/Cargo.toml", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
