@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-24"
 authors: ["Bartek Kus"]
-implementation: complete
+implementation: in-progress
 risk: critical
 wave: 5
 depends_on:
@@ -375,7 +375,8 @@ to a different log; the two are recorded as overlapping and not merged.
   candidate. Example: a supplier states 10:00 and later 11:00, and the user
   states 12:00. Before this amendment the slot was `Conflicted` with 10:00,
   11:00 and 12:00; B-8 now requires 11:00 and 12:00. The projection still
-  follows the earlier rule until its own change lands. The user's own
+  follows the earlier rule until its own change lands, and this spec is
+  `in-progress` until then. The user's own
   earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
