@@ -696,7 +696,9 @@ fn masked(line: &str) -> String {
 }
 
 /// The lines the product and its edge wrote, not the store's own background
-/// chatter, which has nothing to do with a request.
+/// chatter, which has nothing to do with a request, nor the connection pool of
+/// the client this test sends with, which writes a line some time after the
+/// response and so in either run.
 fn product_lines(lines: &[String]) -> Vec<String> {
     let mut kept: Vec<String> = lines
         .iter()
@@ -714,6 +716,7 @@ fn product_lines(lines: &[String]) -> Vec<String> {
             ]
             .iter()
             .any(|prefix| target.starts_with(prefix))
+                && !target.starts_with("hyper_util::client")
         })
         .map(|line| masked(line))
         .collect();
