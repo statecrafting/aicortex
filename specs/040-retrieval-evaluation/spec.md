@@ -285,6 +285,9 @@ outside the gate, through governed egress, under 041.
   `Auto` evidence units side by side, with tokens delivered per query,
   before any change to 025 B-3's default is proposed (formerly 025 AC-4;
   D-5).
+- **AC-5.** After a full curation cycle (034) over the corpus's memories, the
+  corpus shows recall at 5, 10, and 20 no worse than before the cycle
+  (formerly the recall half of 034 AC-2; D-6).
 
 ## 6. Out of scope
 
@@ -364,6 +367,13 @@ contradiction the probe finds, which is review (023) or curation (034).
   added for the same reason, since AC-4 measures 025's units. 018 and 025
   each drop the criterion in their own amendment. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
 
+- **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The
+  recall half of 034 AC-2 moves here as AC-5, for D-5's reason: it needs this
+  spec's corpus, and this spec depends on 034 through 035, so it could not be
+  met where it was written. 034 keeps the budget half on its 50000-memory
+  fixture and drops this half in the same change (034 D-9). The measure here is
+  over the judged corpus, because a generated scale fixture has no judgments
+  (B-2).
 - **D-7 (2026-12-22, amendment, the owner's decision of 2026-12-22).** FR-005 is a
   scoring rule only. Recall has no relevance floor, so an unrelated query in a
   scope that holds anything returns results, and the metric records that as

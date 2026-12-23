@@ -165,14 +165,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "dab98e9599cb51b732d5ea1f251ce24f74b5ba34e11b1271097a1a319205bf15",
+      "034-curation": "9d338a865551aaff99ac0d5e51dd4dc42636bd3557503f3c9e7d7aa4dda74193",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
-      "3-behavior": "9693cb700169943d4a1a42464633be46c82d7120ec9f215f34a5568ee58d874f",
-      "4-functional-requirements": "5cd6bc1e5cc5e4bff548574798b3457d1ed63d57457bfd837b13b8d5e293c362",
-      "5-acceptance-criteria": "7e99e70d1551ca9f2b93bdd6743700b9bb4dec1fc4917ce989d0e217e2bdafdd",
+      "3-behavior": "1b067f3f6ef6aca54f08be7bd8368a87898f06aa253d9fb360b518a695a55b6f",
+      "4-functional-requirements": "e8e5f67e419fb8919668a6cec6ccde1bc68034def88e7bae99ca70e748ab4a32",
+      "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "a02e56df0925bbcb184c37f2beb71e8179b7842f5eb5f7caaadf6a097cb79a40",
+      "7-resolved-decisions": "ad66f0cbe6b28beb574b610af95028553a8545b9f5464424a7e4e76d46d7147a",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -191,6 +191,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "1e47142e83d06a3c394ce9c966d5e6b41a2a82dc86d15ebeb7ec05935f37d8d7",
+  "shardHash": "e1a8b29a704c621cd8c522d32caca0fdb1df406262407e07da4852a9efa9f5c7",
   "specVersion": "1.11.0"
 }
