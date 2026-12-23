@@ -178,6 +178,17 @@ impl Default for MemoryRepo {
     }
 }
 
+/// Mark a memory just stored when one of its parents is already erased (spec
+/// 014 D-21). It runs in the storing transaction, after the derivation rows, so
+/// no erasure can fall between the two.
+const MARK_ORIGIN_ERASED_SQL: &str = "UPDATE memory SET origin_erased = 1
+    WHERE scope_id = ?1 AND id = ?2 AND EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN memory AS parent ON parent.scope_id = memory_derivation.scope_id
+            AND parent.id = memory_derivation.parent_id
+        WHERE memory_derivation.scope_id = ?1 AND memory_derivation.memory_id = ?2
+            AND parent.status = 'erased')";
+
 const INSERT_SQL: &str = "INSERT INTO memory (
         id, scope_id, status, superseded_by, kind, trust, fingerprint,
         schema_version, body_bytes, created, updated, record
@@ -323,6 +334,12 @@ impl MemoryRepo {
             ],
         ));
         ProvenanceRepo::stage(txn, &scope_id, memory.id, provenance)?;
+        if !provenance.derived_from.is_empty() {
+            txn.push(Statement::with_params(
+                MARK_ORIGIN_ERASED_SQL,
+                vec![Value::from(&scope_id), Value::from(memory.id.to_string())],
+            ));
+        }
         stage_source(txn, &scope_id, memory.id, provenance)?;
         Counters::increment(txn, &scope_id, memory.kind, &memory.status);
         embedding.stage(txn, scope_id.as_str(), memory.id, memory.updated)?;
