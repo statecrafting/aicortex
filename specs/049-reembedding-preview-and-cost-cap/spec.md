@@ -84,8 +84,9 @@ Additive extensions of 015's operator routes (a dry-run form and a cap
 parameter on the re-embed verb, a status field), its activation path (a
 remote revision enqueues no billable work without a cap), its worker
 (admission before each remote batch), its configuration (declared prices),
-and its migrations (one table for authorizations and debits). 015's own
-behavior for the local provider is unchanged.
+and its migrations (one table for authorizations and debits, and one that
+marks which pending work belongs to a pass; amended 2026-12-23, D-13). 015's
+own behavior for the local provider is unchanged.
 
 ## 3. Behavior
 
@@ -156,6 +157,13 @@ behavior for the local provider is unchanged.
 - **B-8 (ordinary capture is unchanged).** Embedding a newly captured
   memory under the active revision is not a re-embed pass and is not
   governed here; it remains under 015 and 041's metering.
+  The worker tells the two apart by a marker, one row per scope, model
+  revision and memory (amended 2026-12-23, D-13). The re-embed pass writes it
+  in the transaction that stages the work, and only when no queue row exists
+  yet for that memory and revision. The marker is removed in the transaction
+  that completes the work or ends it as dead, by erasure of the memory or
+  the scope, and by a capture that merges into the memory (D-14). Work without
+  a marker is ordinary and is never held at a cap.
 
 ## 4. Functional requirements
 
@@ -301,6 +309,22 @@ FR-008, including the overrun exposure B-5 asks the preview to state. Until
 they land, a re-embed request that is not a dry run is staged as 015 stages it,
 for a remote provider too; the build links no remote transport (015 D-27), so
 no such pass can call one.
+
+- **D-13 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** Drafted 2026-12-22 and approved with D-14. B-8 exempts a new capture from the cap,
+  but capture work and re-embed work are staged by one function, under one
+  key, with nothing that records the origin, and section 2 allowed one table
+  only. Section 2 now allows a second table, the marker of B-8. Rejected:
+  treating any memory older than the revision as pass work, which needs no
+  table but would hold a merge or a review approval of an old memory at the
+  cap, against B-8. A marker must not outlive its work, or it would later
+  charge the wrong thing. The build proves both directions: a capture made
+  while a pass is at its cap is embedded, and work of the pass is held.
+- **D-14 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** The marker table of D-13 is approved, and a merge releases: a
+  capture that repeats a memory whose pass work is pending removes the marker
+  in its own transaction. The memory is then embedded as a new capture is, and
+  its cost is outside the cap.
 
 ## Verification
 
