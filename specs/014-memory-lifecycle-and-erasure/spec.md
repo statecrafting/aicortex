@@ -609,6 +609,12 @@ which are deployment configuration.
   memory kept its content, and a memory derived from one was not marked. Both
   now cover every memory the operation erases. The cascade itself still
   reaches direct derivatives only, as before.
+- **D-19 (2026-12-22, build, the size of a cascade).** A cascade is one
+  transaction, and one transaction must fit the engine's log entry. A cascade
+  therefore erases at most 500 memories, the one asked for included, and a
+  larger one is refused before anything is staged. The refusal opens with the
+  code `cascade_too_large`, says that nothing was erased, and names the first
+  derived memories to erase on their own.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

@@ -84,6 +84,18 @@ pub const MAX_ERASURE_BATCH: u32 = 500;
 /// lease timing assumption.
 pub const MAX_ACCOUNTED_ERASURE_BATCH: u32 = 200;
 
+/// The most memories one [`Eraser::erase`] removes, the one asked for
+/// included.
+///
+/// A cascade is one transaction, and a transaction must fit one engine log
+/// entry. A memory adds a fixed set of statements that name it by id, so what
+/// it costs does not depend on what its body holds.
+pub const MAX_CASCADE_MEMORIES: usize = 500;
+
+/// The code that opens the refusal of a cascade over
+/// [`MAX_CASCADE_MEMORIES`].
+pub const CASCADE_TOO_LARGE: &str = "cascade_too_large";
+
 /// The source system a tombstone's stripped provenance names.
 const ERASED: &str = "erased";
 
@@ -561,6 +573,17 @@ impl Eraser {
         } else {
             Vec::new()
         };
+        if cascaded.len() >= MAX_CASCADE_MEMORIES {
+            let first: Vec<String> = cascaded.iter().take(10).map(ToString::to_string).collect();
+            return Err(Error::Validation(format!(
+                "{CASCADE_TOO_LARGE}: memory {id} has {} derived memories and a cascade erases \
+                 at most {}; nothing was erased. Erase some derived memories on their own, then \
+                 repeat this. The first are {}",
+                cascaded.len(),
+                MAX_CASCADE_MEMORIES - 1,
+                first.join(", ")
+            )));
+        }
         let mut shells = vec![shell];
         for derived in &cascaded {
             if let Some(shell) = self.shell(store, &scope_id, *derived).await? {
