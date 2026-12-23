@@ -165,7 +165,8 @@ additive extension of 014's erasure so erasure reaches claims.
   claim (051 B-8) are both candidates with different values, neither
   authority nor source order decides between them, but each side is first
   reduced by the rules above among its own claims, so a value that side has
-  itself superseded is not shown (D-17). The slot is `Conflicted` with both,
+  itself superseded is not shown (D-17). If the two still differ, the slot
+  is `Conflicted` with both,
   so a traveler's correction and a carrier's value are shown side by side
   rather than one hiding the other (051 D-7).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
@@ -336,15 +337,45 @@ to a different log; the two are recorded as overlapping and not merged.
   subject on the claim row only, so a call naming the wrong subject left the
   claim live and stripped its relations, admission evidence and retractions.
   Every statement of it now requires the matching unerased claim.
+- **D-14 (2026-12-22, fix).** An exclusive end at a point stops possible
+  coverage at the latest instant that point's unit may begin, not at the
+  unit's end, so `[x, y)` never covers an exact `y` (B-1, B-9). In the same
+  way, an exclusive start begins possible coverage at the earliest instant
+  that unit may end, not the latest. Views
+  computed before this fix can differ, and B-11 requires one history, as-of,
+  and policy version to yield one digest, so the shipped first policy
+  (`ProjectionPolicy::v1`) now names version `2`. Its inputs are unchanged.
+  The other corrections of 2026-12-22 (D-15 and D-16) ship under the same
+  version.
+- **D-15 (2026-12-22, fix).** Two cases B-9 and B-10 are silent on. A precision unit
+  whose closing wall time a forward transition skips ends one unit width
+  after it began, rather than failing the view. A claim retracted within the
+  knowledge bound whose own time cannot be resolved counts as not covering
+  the valid bound, so it neither fails the view nor marks the slot
+  `Retracted`. A claim that is not retracted and whose own time cannot be
+  resolved does not fail the view either, and is never dropped in silence.
+  Its slot's state comes from the slot's other claims, and the slot names the
+  claim, which time it was, and the reason (an addition to B-10's contents).
+  A claim whose valid time names no instant is not a candidate. One whose
+  source time, used for ordering, names none stays a candidate and is not
+  ranked by that time. An as-of
+  that cannot be resolved still fails, since no view could answer it.
+- **D-16 (2026-12-22, fix).** `Supersedes` relations (which can be appended
+  in both directions) and `(source_seq, source_time)` order (where a claim
+  without a revision number compares by time alone) can each form a cycle.
+  B-5 and B-8 name no winner for one, and removing every claim in it left a
+  `Value` with no candidates. Claims in a cycle are tied: none of them
+  supersedes another, and they are removed together only when a claim
+  outside the cycle supersedes one of them. What survives goes on to B-8's
+  next rule and, if values still differ, is `Conflicted`.
 - **D-17 (2026-12-22, amendment of B-8).** B-5 lets a
   supplier's later claim supersede its earlier one. B-8, read literally,
   suspends that whenever a user's claim differs, so a value the supplier has
   withdrawn returns as a candidate. Example: a supplier states 10:00 and later
   11:00, and the user states 12:00. Before this amendment the slot was
   `Conflicted` with 10:00, 11:00 and 12:00; B-8 now requires 11:00 and 12:00.
-  The projection
-  still follows the earlier rule until its own change lands. The user's own
-  earlier values are reduced the same way. If the two sides then agree, the
+  The projection still follows the earlier rule until its own change lands.
+  The user's own earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
 
