@@ -178,7 +178,7 @@ const TABLES: [&str; 6] = [
     "review_item",
 ];
 
-/// One row in every curation table, and a review item of each new kind.
+/// One row in every curation table, and a review item of each kind.
 fn rows_of(scope_id: &ScopeId) -> Vec<Statement> {
     [
         "INSERT INTO curation_worker VALUES (?1, 'enrich', 1, 100, 86400, 20, 25, '{}', 'who', 1)",
@@ -198,6 +198,10 @@ fn rows_of(scope_id: &ScopeId) -> Vec<Statement> {
          VALUES ('n-' || ?1, ?1, 'near_duplicate', 's', 1, 'open')",
         "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
          VALUES ('s-' || ?1, ?1, 'stale_memory', 's', 1, 'open')",
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         VALUES ('c-' || ?1, ?1, 'contradiction', 's', 1, 'open')",
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         VALUES ('p-' || ?1, ?1, 'promotion_request', 's', 1, 'open')",
     ]
     .into_iter()
     .map(|sql| Statement::with_params(sql, vec![Value::from(scope_id)]))

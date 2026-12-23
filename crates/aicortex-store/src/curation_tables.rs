@@ -156,8 +156,8 @@ pub fn curation_migration() -> Migration {
     Migration::new(CURATION_VERSION, "aicortex curation runs", CURATION_TABLES)
 }
 
-/// Remove a scope's curation rows and the review items they raised (scope
-/// erasure, 014 B-8). With the configuration gone every worker is off, so a
+/// Remove a scope's curation rows and every review item of it (scope erasure,
+/// 014 B-9). With the configuration gone every worker is off, so a
 /// worker still running can start, spend and record nothing more.
 pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
     for table in [
@@ -173,8 +173,7 @@ pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
         ));
     }
     txn.push(Statement::with_params(
-        "DELETE FROM review_item WHERE scope_id = ?1
-         AND kind IN ('near_duplicate', 'stale_memory', 'held_run')",
+        "DELETE FROM review_item WHERE scope_id = ?1",
         vec![Value::from(scope_id)],
     ));
 }

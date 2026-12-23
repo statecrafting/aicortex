@@ -1943,6 +1943,11 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
         ),
         (
+            "review_item",
+            "item_id, kind, subject, created, state, scope_id",
+            "'i', 'contradiction', 's', 1, 'open', $1",
+        ),
+        (
             "embedding_spend",
             "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
              scope_id",
