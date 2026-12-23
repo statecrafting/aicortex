@@ -367,7 +367,8 @@ to a different log; the two are recorded as overlapping and not merged.
   supersedes another, and they are removed together only when a claim
   outside the cycle supersedes one of them. What survives goes on to B-8's
   next rule and, if values still differ, is `Conflicted`.
-- **D-17 (2026-12-22, amendment of B-8).** B-5 lets a supplier's later claim
+- **D-17 (2026-12-23, amendment of B-8, the owner's decision of 2026-12-23,
+  decisions item 128).** Drafted 2026-12-22. B-5 lets a supplier's later claim
   supersede its earlier one. B-8, read literally, suspends that whenever a
   user's claim differs, so a value the supplier has withdrawn returns as a
   candidate. Example: a supplier states 10:00 and later 11:00, and the user
@@ -377,7 +378,6 @@ to a different log; the two are recorded as overlapping and not merged.
   earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
-  Confirmed by the owner's decision of 2026-12-23 (decisions item 128).
 - **D-18 (2026-12-23, fix).** B-14 pages by `tx.seq` and is silent on what a
   page holds. A page covers up to `limit` transaction sequences that wrote for
   the subject: each is one claim with the relations appended with it, or one
