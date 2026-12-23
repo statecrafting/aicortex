@@ -40,7 +40,15 @@
     ],
     "implementingPaths": [
       {
+        "path": "Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/router.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/Cargo.toml",
         "source": "spec-edge"
       },
       {
@@ -106,6 +114,19 @@
       {
         "locations": [
           {
+            "file": "Cargo.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/router.rs"
           }
         ],
@@ -114,6 +135,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/Cargo.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/Cargo.toml"
         }
       },
       {
@@ -134,5 +168,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "61cec9c0031d8b75d2c0c183fdd0a889bee8fe8870c4fd979bac770fc1b46143"
+  "shardHash": "f673fd2cf3f3402daa7af74e686c4373ea818f46655b860221ff837f5b494634"
 }

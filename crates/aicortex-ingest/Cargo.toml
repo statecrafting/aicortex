@@ -23,6 +23,7 @@ spec = "030-source-adapter-framework"
 # egress facade (B-6).
 [dependencies]
 aicortex-api = { workspace = true }
+aicortex-claims = { workspace = true }
 aicortex-gate = { workspace = true }
 aicortex-graph = { workspace = true }
 aicortex-store = { workspace = true }
@@ -36,6 +37,7 @@ axum = { workspace = true }
 blake3 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tar = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
 uuid = { workspace = true }
 
