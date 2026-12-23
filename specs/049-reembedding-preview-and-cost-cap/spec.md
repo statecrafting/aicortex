@@ -136,9 +136,11 @@ behavior for the local provider is unchanged.
   does not exceed the current authorized total is refused, naming the
   authorized and spent amounts, and records no Decision. Spent amounts survive restarts
   and leader changes because they live in the store.
-- **B-7 (visible).** `GET /operator/embedding/status` and `preflight`
-  report, per scope with a remote pass, the authorized total, the spent
-  amount, the remaining amount, and whether the pass is paused at its cap.
+- **B-7 (visible; amended 2026-12-22, D-3).** `GET
+  /operator/embedding/status` reports, per scope with a remote pass, the
+  authorized total, the spent amount, the remaining amount, and whether the
+  pass is paused at its cap. `preflight` reports deployment-wide totals of
+  the same amounts and the number of paused passes, and names no scope.
 - **B-8 (ordinary capture is unchanged).** Embedding a newly captured
   memory under the active revision is not a re-embed pass and is not
   governed here; it remains under 015 and 041's metering.
@@ -191,6 +193,10 @@ operator configuration.
 - **D-2 (2026-10-25, this spec).** Admission debits a conservative ceiling
   before each batch rather than the preview's estimate. The preview is an
   estimate and can be low; the cap is a promise and must not be.
+- **D-3 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-7
+  asked `preflight` for per-scope figures, but 015 D-28 keeps scope keys out
+  of `preflight`, and it stands. Per-scope figures are in the operator status
+  route only; `preflight` carries totals.
 
 ## Verification
 
