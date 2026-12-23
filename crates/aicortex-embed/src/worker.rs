@@ -11,7 +11,7 @@ use aicortex_store::{
     ReadStore, embedding_memory, embedding_queue_counts, memories_missing_embedding,
     stage_live_memory_guard,
 };
-use aicortex_types::{MemoryId, Status};
+use aicortex_types::{Memory, MemoryId, Status};
 use rahi_store::{
     Claim, FailureDetail, ProcessingKey, ReceiptKey, RetryPolicy, Statement, StoreHandle,
     TxnBuilder, Value, Work,
@@ -24,7 +24,7 @@ pub use aicortex_store::{
     stage_active_embedding,
 };
 
-use crate::chunk::Chunker;
+use crate::chunk::{Chunk, Chunker};
 use crate::provider::{EmbeddingProvider, validate_batch};
 use crate::registry::{Coverage, ModelRegistry, ModelRevision, seconds_to_sql};
 
@@ -560,28 +560,8 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                 claim,
             )
         })?;
-        let chunks = self
-            .chunker
-            .split(&memory.body.text)
+        let chunks = embeddable_chunks(&self.chunker, self.model.dims, &memory)
             .map_err(|error| ProcessError::item(error, claim))?;
-        if chunks.is_empty() {
-            return Err(ProcessError::item(
-                Error::Validation(format!("memory {} has no text to embed", memory.id)),
-                claim,
-            ));
-        }
-        let vector_bytes = chunks
-            .len()
-            .checked_mul(usize::from(self.model.dims))
-            .and_then(|values| values.checked_mul(size_of::<f32>()));
-        if vector_bytes.is_none_or(|bytes| bytes > MAX_DERIVATIVE_VECTOR_BYTES) {
-            return Err(ProcessError::item(
-                Error::Validation(format!(
-                    "embedding derivative payload exceeds the {MAX_DERIVATIVE_VECTOR_BYTES}-byte worker limit"
-                )),
-                claim,
-            ));
-        }
         let text = chunks
             .iter()
             .map(|chunk| chunk.text.as_str())
@@ -919,6 +899,35 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         store.txn(txn.into_statements()).await?;
         Ok(())
     }
+}
+
+/// The chunks of `memory` the worker sends to its provider, or why it refuses
+/// the memory before any provider call.
+///
+/// The re-embedding preview counts with this same function (spec 049 B-2), so
+/// what it reports is what a pass sends.
+pub(crate) fn embeddable_chunks(
+    chunker: &Chunker,
+    dims: u16,
+    memory: &Memory,
+) -> Result<Vec<Chunk>, Error> {
+    let chunks = chunker.split(&memory.body.text)?;
+    if chunks.is_empty() {
+        return Err(Error::Validation(format!(
+            "memory {} has no text to embed",
+            memory.id
+        )));
+    }
+    let vector_bytes = chunks
+        .len()
+        .checked_mul(usize::from(dims))
+        .and_then(|values| values.checked_mul(size_of::<f32>()));
+    if vector_bytes.is_none_or(|bytes| bytes > MAX_DERIVATIVE_VECTOR_BYTES) {
+        return Err(Error::Validation(format!(
+            "embedding derivative payload exceeds the {MAX_DERIVATIVE_VECTOR_BYTES}-byte worker limit"
+        )));
+    }
+    Ok(chunks)
 }
 
 fn stage_derivative_commit_guards(

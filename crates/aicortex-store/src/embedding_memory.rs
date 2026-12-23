@@ -421,6 +421,89 @@ pub async fn memories_missing_embedding(
         .collect()
 }
 
+/// One live memory as a re-embedding preview sees it (spec 049 B-2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReembeddingCandidate {
+    /// The memory.
+    pub memory_id: MemoryId,
+    /// Chunks holding a vector under the revision asked about.
+    pub embedded_chunks: u64,
+    /// The record, only when the memory has no vector under that revision:
+    /// a pass selects exactly these ([`memories_missing_embedding`]).
+    pub unembedded: Option<Memory>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReembeddingRow {
+    id: String,
+    embedded_chunks: i64,
+    record: Option<String>,
+}
+
+/// Read a bounded page of a scope's live memories with their embedding state
+/// under one model revision, in id order after `after`.
+///
+/// One statement answers both questions, so a memory is never counted as
+/// embedded and as missing at once. An empty page ends the walk.
+///
+/// # Errors
+///
+/// Store errors or a corrupt stored record, identifier, or count.
+pub async fn reembedding_page(
+    store: &impl ReadStore,
+    scope_id: &str,
+    revision: u32,
+    after: Option<MemoryId>,
+    limit: u32,
+) -> Result<Vec<ReembeddingCandidate>, Error> {
+    let rows: Vec<ReembeddingRow> = store
+        .query_consistent(
+            "SELECT id, embedded_chunks,
+                    CASE WHEN embedded_chunks = 0 THEN record END AS record
+             FROM (
+               SELECT memory.id AS id, memory.record AS record,
+                      (SELECT COUNT(*) FROM embedding
+                       WHERE embedding.scope_id = ?1
+                         AND embedding.memory_id = memory.id
+                         AND embedding.model_revision = ?3) AS embedded_chunks
+               FROM memory
+               WHERE memory.scope_id = ?1
+                 AND memory.status NOT IN ('erased', 'quarantined')
+                 AND memory.id > ?2
+               ORDER BY memory.id LIMIT ?4
+             ) ORDER BY id",
+            vec![
+                Value::from(scope_id),
+                Value::from(after.map_or_else(String::new, |id| id.to_string())),
+                Value::Integer(i64::from(revision)),
+                Value::Integer(i64::from(limit)),
+            ],
+        )
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            let memory_id = row.id.parse::<MemoryId>().map_err(|error| {
+                Error::Integrity(format!("stored memory id is invalid: {error}"))
+            })?;
+            Ok(ReembeddingCandidate {
+                memory_id,
+                embedded_chunks: u64::try_from(row.embedded_chunks)
+                    .map_err(|_| Error::Integrity("embedded chunk count is negative".to_owned()))?,
+                unembedded: row
+                    .record
+                    .map(|record| {
+                        serde_json::from_str(&record).map_err(|error| {
+                            Error::Integrity(format!(
+                                "memory {memory_id} cannot be decoded for embedding: {error}"
+                            ))
+                        })
+                    })
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
 /// Count live memories from the maintained scope counters.
 ///
 /// # Errors
