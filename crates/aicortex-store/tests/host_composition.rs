@@ -227,6 +227,25 @@ async fn the_reserved_names_are_what_the_library_creates() {
         reserved_schema_names().len(),
         created.len() + transient.len()
     );
+    // The preflight compares with names folded to lower case, so a reserved
+    // name in another case, or with its quotes, would never match.
+    for name in reserved_schema_names() {
+        assert!(
+            name.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+            "{name} is not a plain lowercase name"
+        );
+    }
+    // Tables, views, and indexes share one namespace, compared above. A
+    // trigger has its own, which the preflight does not read.
+    let triggers: Vec<NameRow> = store
+        .query_consistent(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'",
+            Vec::new(),
+        )
+        .await
+        .expect("the triggers read");
+    assert!(triggers.is_empty(), "{triggers:?}");
     fixture.shutdown().await;
 }
 
