@@ -25,6 +25,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
+  - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -173,7 +174,6 @@ which would create two authorities.
   `rahi-ops`, and the importer must read untrusted archives, which is not a
   parser to write by hand. The crate also gains `aicortex-claims`, which it
   sits above, to read stored claim history.
-
 - **D-9 (2026-12-22, build).** How an archive is laid out. A file header in
   tar states its length first, so a kind of record is cut into numbered files
   of about 4 MiB and the writer never holds more than one per kind. Counts
@@ -198,6 +198,10 @@ which would create two authorities.
   states and the content is the owner's; `format.md` warns the reader. The
   archive also leaves out import runs, open reviews, recall traces, webhook
   settings, and keys.
+- **D-13 (2026-12-22, build).** The archive's specification,
+  `crates/aicortex-ingest/src/portable/format.md`, is a hashed input in
+  `spec-spine.toml`, since an edit to it changes a contract others implement.
+  The entry lands ahead of the file (spec 044 section 3.3).
 
 ## Verification
 

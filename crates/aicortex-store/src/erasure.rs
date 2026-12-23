@@ -377,29 +377,35 @@ const INCREMENT_ERASED_SQL: &str = "INSERT INTO scope_counter (scope_id, kind, s
 const MARK_DERIVED_SQL: &str = "UPDATE memory SET origin_erased = 1
     WHERE scope_id = ?1 AND origin_erased = 0 AND status <> 'erased' AND id IN (
         SELECT memory_id FROM memory_derivation
-        WHERE scope_id = ?1 AND parent_id = ?2
+        WHERE scope_id = ?1 AND parent_id IN (SELECT value FROM json_each(?2))
     )";
 
+// The claims citing any memory of an erasure, the cascaded ones included
+// (052 B-12): `?2` is the list of their ids.
 const MARK_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history SET origin_erased = 1
     WHERE scope_id = ?1 AND erased = 0 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const ERASE_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1
     WHERE scope_id = ?1 AND erased = 0 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const SCRUB_SOURCE_RELATIONS_SQL: &str = "UPDATE claim_relation SET document = NULL
     WHERE scope_id = ?1 AND from_claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const SCRUB_SOURCE_ADMISSIONS_SQL: &str = "UPDATE claim_admission
     SET evidence = '[]', relations = '[]' WHERE scope_id = ?1 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 /// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
@@ -425,6 +431,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
 ) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
@@ -575,10 +582,11 @@ impl Eraser {
         // which costs a statement per memory per table.
         let ids: Vec<String> = shells.iter().map(|shell| shell.id.to_string()).collect();
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
+        let erased = serde_json::to_string(&ids).map_err(json_error)?;
         let mark_at = txn.len();
         txn.push(Statement::with_params(
             MARK_DERIVED_SQL,
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
+            vec![Value::from(&scope_id), Value::from(erased.clone())],
         ));
         txn.push(Statement::with_params(
             if cascade {
@@ -586,13 +594,13 @@ impl Eraser {
             } else {
                 MARK_SOURCE_CLAIMS_SQL
             },
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
+            vec![Value::from(&scope_id), Value::from(erased.clone())],
         ));
         if cascade {
             for statement in [SCRUB_SOURCE_RELATIONS_SQL, SCRUB_SOURCE_ADMISSIONS_SQL] {
                 txn.push(Statement::with_params(
                     statement,
-                    vec![Value::from(&scope_id), Value::from(id.to_string())],
+                    vec![Value::from(&scope_id), Value::from(erased.clone())],
                 ));
             }
         }
@@ -916,6 +924,7 @@ impl Eraser {
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",

@@ -307,6 +307,10 @@ to a different log; the two are recorded as overlapping and not merged.
   retains provenance and hostile-content classification. The fourteen-hour
   floating window and the time-zone database identity are both versioned
   policy inputs.
+- **D-9 (2026-12-22, build, defect).** B-12's treatment of claims reached the
+  memory an erasure was asked for and not the derived memories a cascade
+  erased with it, so claims citing those kept their content. It now covers
+  every memory the operation erases (014 D-18, which holds the statements).
 
 ## 8. Open questions
 

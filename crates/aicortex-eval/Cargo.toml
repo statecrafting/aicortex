@@ -13,11 +13,22 @@ publish = false
 spec = "040-retrieval-evaluation"
 
 # The corpus and the metrics (spec 040 B-1, B-3) need the record's own types
-# and a reader for the committed files. The root manifest already globs
+# and a reader for the committed files. The runner (B-4) additionally boots a
+# rahi store in a temporary directory and drives the gate, the capture path,
+# both workers and recall over it. The root manifest already globs
 # `crates/*`, so this directory is a member without an edit there.
 [dependencies]
+aicortex-embed = { workspace = true }
+aicortex-gate = { workspace = true }
+aicortex-graph = { workspace = true }
+aicortex-recall = { workspace = true }
+aicortex-store = { workspace = true }
 aicortex-types = { workspace = true }
+rahi-store = { workspace = true }
+rahi-types = { workspace = true }
 serde = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
 toml = { workspace = true }
 
 [lints]

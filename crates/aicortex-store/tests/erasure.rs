@@ -1920,6 +1920,12 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
              scope_id",
             "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
         ),
+        (
+            "embedding_spend",
+            "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
+             scope_id",
+            "1, '', 1, 'USD', 0, 1, 1, $1",
+        ),
     ] {
         let id = || vec![Value::from(&ScopeId::of(&alice))];
         if !columns.is_empty() {
