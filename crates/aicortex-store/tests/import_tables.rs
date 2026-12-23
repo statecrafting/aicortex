@@ -1,0 +1,224 @@
+//! The import tables (spec 042 D-17 to D-21): what an erasure does to them,
+//! that a transaction holds only at its own position, and that a link never
+//! closes a circle.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+mod common;
+
+use aicortex_store::{
+    Authority, Counters, Eraser, Erasure, ImportPosition, ImportRepo, Lifecycle, MemoryRepo,
+    NotedRecord, ScopeId,
+};
+use aicortex_types::{MemoryId, Scope, Status};
+use rahi_store::{TxnBuilder, Value};
+use rahi_types::{Error, UnixSeconds};
+
+const NOW: UnixSeconds = UnixSeconds::new(1_700_000_100);
+
+fn original(number: u32) -> String {
+    format!("00000000-0000-7000-8000-{number:012}")
+}
+
+/// Store a memory as an import does: with its mapping, a claim, and a note.
+async fn import(node: &common::Node, repo: &ImportRepo, scope: &Scope, number: u32) -> MemoryId {
+    let memory = common::memory(scope, &format!("Imported {number}."), 1_700_000_000);
+    let id = memory.id;
+    let mut txn = TxnBuilder::new();
+    Lifecycle::new()
+        .capture(
+            &node.handle(),
+            &mut txn,
+            &common::admit(&memory),
+            &common::work(&memory),
+        )
+        .await
+        .unwrap();
+    repo.stage_map(&mut txn, &original(number), id, true, None);
+    repo.stage_claim(&mut txn, id, r#"{"ordinal":0,"actor":"PRIVATE"}"#);
+    repo.stage_note(&mut txn, "memories", &original(number), "time_adjusted");
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    id
+}
+
+async fn rows(node: &common::Node, scope: &Scope) -> [u64; 4] {
+    let scope = || vec![Value::from(&ScopeId::of(scope))];
+    [
+        common::count(
+            node,
+            "SELECT COUNT(*) AS count FROM import_run WHERE scope_id = ?1",
+            scope(),
+        )
+        .await,
+        common::count(
+            node,
+            "SELECT COUNT(*) AS count FROM import_map WHERE scope_id = ?1",
+            scope(),
+        )
+        .await,
+        common::count(
+            node,
+            "SELECT COUNT(*) AS count FROM import_note WHERE scope_id = ?1",
+            scope(),
+        )
+        .await,
+        common::count(
+            node,
+            "SELECT COUNT(*) AS count FROM import_erased WHERE scope_id = ?1",
+            scope(),
+        )
+        .await,
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasure_replaces_a_mapping_by_a_marker_no_id_can_be_read_from() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    let (one, two) = (
+        ImportRepo::new(&alice, "sha256:one"),
+        ImportRepo::new(&alice, "sha256:two"),
+    );
+    let bobs = ImportRepo::new(&bob, "sha256:one");
+    for (repo, scope) in [(&one, &alice), (&two, &alice), (&bobs, &bob)] {
+        repo.open(&store, &scope.owner, NOW).await.unwrap();
+    }
+    let first = import(&node, &one, &alice, 1).await;
+    import(&node, &one, &alice, 2).await;
+    import(&node, &bobs, &bob, 1).await;
+    // A second archive has the same memory.
+    let mut txn = TxnBuilder::new();
+    two.stage_map(&mut txn, &original(1), first, false, None);
+    store.txn(txn.into_statements()).await.unwrap();
+    assert_eq!(rows(&node, &alice).await, [2, 3, 2, 0]);
+    assert!(one.seen(&store, &original(1)).await.unwrap().before);
+
+    let authority = Authority::of(alice.owner.clone());
+    Eraser::new()
+        .erase(
+            &store,
+            &node.ledger,
+            &Erasure {
+                scope: &alice,
+                memory: first,
+                authority: &authority,
+                cascade: false,
+                at: NOW,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows(&node, &alice).await, [2, 1, 1, 1]);
+    let seen = one.seen(&store, &original(1)).await.unwrap();
+    assert_eq!((seen.before, seen.erased_here), (false, true));
+    let other = ImportRepo::new(&alice, "sha256:three");
+    assert!(other.seen(&store, &original(1)).await.unwrap().erased_here);
+    let guard = other.guard_erased(&[original(1)]).unwrap();
+    assert!(store.txn(vec![guard]).await.is_err());
+    let known = one.known(&store, &[original(1), original(3)]).await;
+    assert_eq!(
+        known.unwrap().into_iter().collect::<Vec<_>>(),
+        [original(1)]
+    );
+    // A late note does not bring the id back.
+    let mut txn = TxnBuilder::new();
+    one.stage_note_known(&mut txn, &original(1), "decision");
+    store.txn(txn.into_statements()).await.unwrap();
+    for sql in [
+        "SELECT COUNT(*) AS count FROM import_erased WHERE instr(marker, ?1) > 0",
+        "SELECT COUNT(*) AS count FROM import_note WHERE record = ?1 AND scope_id <> ?2",
+    ] {
+        let params = vec![Value::from(original(1)), Value::from(&ScopeId::of(&bob))];
+        let params = params.into_iter().take(sql.matches('?').count()).collect();
+        assert_eq!(common::count(&node, sql, params).await, 0, "{sql}");
+    }
+
+    Eraser::new()
+        .erase_scope(&store, &node.ledger, &alice, &authority, 100, NOW)
+        .await
+        .unwrap();
+    assert_eq!(rows(&node, &alice).await, [0, 0, 0, 2]);
+    assert_eq!(rows(&node, &bob).await, [1, 1, 1, 0]);
+    let claimed = "SELECT COUNT(*) AS count FROM memory_source WHERE claimed IS NOT NULL";
+    assert_eq!(common::count(&node, claimed, vec![]).await, 1);
+    assert!(!bobs.seen(&store, &original(2)).await.unwrap().erased_here);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transaction_holds_only_at_the_position_it_started_from() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let repo = ImportRepo::new(&alice, "sha256:one");
+    assert!(repo.position(&store).await.unwrap().is_none());
+    let start = repo.open(&store, &alice.owner, NOW).await.unwrap();
+    assert_eq!(start, ImportPosition::default());
+    let next = ImportPosition {
+        phase: 0,
+        part: 1,
+        line: 7,
+    };
+    let step = |from| vec![repo.guard(from), repo.advance(next, false, NOW)];
+    store.txn(step(start)).await.unwrap();
+    assert!(store.txn(step(start)).await.is_err(), "it moved on");
+    // Opening it again goes on from there.
+    let again = repo.open(&store, &alice.owner, NOW).await.unwrap();
+    assert_eq!(again, next);
+
+    let mut txn = TxnBuilder::new();
+    for number in [1, 1, 2] {
+        repo.stage_note(&mut txn, "memories", &original(number), "decision");
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    let totals = repo.totals(&store).await.unwrap();
+    assert_eq!(totals.notes["decision"], (2, 3));
+    let page = repo.noted(&store, "decision", None, 1).await.unwrap();
+    let expected = |number, count| NotedRecord {
+        kind: "memories".to_owned(),
+        record: original(number),
+        count,
+    };
+    assert_eq!(page, [expected(1, 2)]);
+    let page = repo.noted(&store, "decision", page.first(), 1).await;
+    assert_eq!(page.unwrap(), [expected(2, 1)]);
+    let none = repo.noted(&store, "decision", None, 0).await;
+    assert!(matches!(none, Err(Error::Validation(_))));
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_supersedes_unless_it_would_close_a_circle() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let repo = ImportRepo::new(&alice, "sha256:one");
+    repo.open(&store, &alice.owner, NOW).await.unwrap();
+    let old = import(&node, &repo, &alice, 1).await;
+    let new = import(&node, &repo, &alice, 2).await;
+    let mut txn = TxnBuilder::new();
+    for id in [old, new] {
+        Lifecycle::set_valid_until(&mut txn, &alice, id, Some(NOW));
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    let due = Lifecycle::new().expire_due(&store, &alice, NOW, 10).await;
+    assert_eq!(due.unwrap().memories, 2);
+
+    let mut txn = TxnBuilder::new();
+    repo.stage_link(&mut txn, &original(1), old, Some(new), "unresolved");
+    repo.stage_link(&mut txn, &original(2), new, Some(old), "unresolved");
+    store.txn(txn.into_statements()).await.unwrap();
+    let state = async |id| {
+        let found = MemoryRepo::new().get(&store, &alice, id).await.unwrap();
+        found.unwrap().status
+    };
+    assert_eq!(state(old).await, Status::Superseded(new));
+    assert_eq!(state(new).await, Status::Expired);
+    let noted = repo.noted(&store, "unresolved", None, 10).await.unwrap();
+    assert_eq!(noted.len(), 1);
+    assert_eq!(noted[0].record, original(2));
+    let stats = Counters::stats(&store, &alice).await.unwrap();
+    assert_eq!(stats.by_status["superseded"], 1);
+    assert_eq!(stats.by_status["expired"], 1);
+    node.shutdown().await;
+}

@@ -88,6 +88,7 @@ pub mod erasure;
 pub mod fingerprint;
 pub mod graph_tables;
 pub mod host;
+pub mod import_tables;
 pub mod ingest_tables;
 pub mod lifecycle;
 pub mod memory_repo;
@@ -138,6 +139,10 @@ pub use host::{
     AICORTEX_MIGRATION_SET_NAME, AuthorizedPredicateRegistration, OperatorPredicateConfig,
     PredicateRegistrationGrant, PredicateRegistrationIdentity, PredicateRegistrationPlan,
     PredicateRegistrationRefusal, migration_set,
+};
+pub use import_tables::{
+    ClaimedCapture, ImportPosition, ImportRepo, ImportTotals, MAX_NOTED_ROWS, Mapped, NotedRecord,
+    Seen,
 };
 pub use ingest_tables::{INGEST_VERSION, ingest_migration};
 pub use lifecycle::{Captured, Expired, Lifecycle, MAX_EXPIRY_BATCH, lifecycle_lease_key};

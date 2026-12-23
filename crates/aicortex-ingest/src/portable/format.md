@@ -111,7 +111,7 @@ that references resolve and a reader can say what is missing.
 One record per capture. A memory that is not erased has one with `ordinal` 0;
 each later capture of the same content adds one with the next ordinal and only
 `schema_version`, `memory_id`, `ordinal`, `source`, `captured_at`,
-`ingested_at`, and `extractor`.
+`ingested_at`, `extractor`, and `claimed`.
 
 | Field | Meaning |
 |---|---|
@@ -123,6 +123,7 @@ each later capture of the same content adds one with the next ordinal and only
 | `spans` | array: `source` (a memory id), `part` (`kind` of `body`, `mime` with `path`, or `attachment` with `name`), `range` (`unit` of `bytes` or `chars`, `start`, `end`), `digest` (`algorithm`, `key_id`, `digest`). The digest is keyed and the key stays in the source, so nobody else can check it |
 | `conversation` | object: `id`, `turn` (from 1) |
 | `admission` | present when a person overrode the gate: `reason_code`, `by`, `decision` |
+| `claimed` | present when the capture was itself imported from an archive: an open object with what that archive said. `ordinal`, `actor`, `trust`, `created`, `updated`, `valid_until`, `last_used` are as in its records, and `provenance` has the fields of this record from `source` on, `claimed` included. `omitted` is true when it was too large to keep |
 
 ## lifecycle
 

@@ -36,7 +36,7 @@ use aicortex_types::{
 use common::{Node, node, scope};
 use rahi_store::{Envelope, TxnBuilder, Value};
 use rahi_types::{Error, Revision, Sub, UnixSeconds};
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 
 const T0: u64 = 1_700_000_000;
 
@@ -1030,5 +1030,39 @@ async fn vectors_are_left_out_until_asked_for_and_name_their_model() {
             (ids[2].to_string(), vec![2.0, 2.0])
         ]
     );
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_an_earlier_archive_claimed_of_a_capture_is_exported_with_it() {
+    let node = node().await;
+    let alice = scope("alice");
+    let id = capture(&node, parts(&alice, "Said before.")).await;
+    let mut again = parts(&alice, "Said before.");
+    again.id = MemoryId::now_v7();
+    capture(&node, again).await;
+    let claim =
+        |ordinal: u32| json!({"ordinal": ordinal, "actor": {"kind": "human", "id": "dana"}});
+    for ordinal in 0..2_u32 {
+        node.exec(
+            "UPDATE memory_source SET claimed = ?1 WHERE scope_id = ?2 AND ordinal = ?3",
+            vec![
+                Value::from(claim(ordinal).to_string()),
+                Value::from(&ScopeId::of(&alice)),
+                Value::from(ordinal),
+            ],
+        )
+        .await;
+    }
+    let bytes = bytes_of(&node, &alice, ExportOptions::default()).await;
+    let archive = Archive::read(&bytes);
+    only_documented(&archive);
+    let records = archive.records("provenance");
+    assert_eq!(records.len(), 2);
+    for record in records {
+        assert_eq!(record["memory_id"], id.to_string());
+        let ordinal = u32::try_from(record["ordinal"].as_u64().unwrap()).unwrap();
+        assert_eq!(record["claimed"], claim(ordinal));
+    }
     node.shutdown().await;
 }

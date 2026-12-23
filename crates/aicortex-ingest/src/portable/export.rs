@@ -392,6 +392,7 @@ struct CaptureRow {
     ingested_at: u64,
     extractor_name: Option<String>,
     extractor_version: Option<String>,
+    claimed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -400,6 +401,7 @@ struct MemoryRow {
     record: String,
     valid_until: Option<u64>,
     origin_erased: i64,
+    claimed: Option<String>,
 }
 
 const ERASED_SQL: &str = "SELECT
@@ -458,12 +460,14 @@ const ENTITIES_SQL: &str = "SELECT e.entity_id AS id, e.kind AS kind, e.canonica
     FROM entity e WHERE e.scope_id = ?1 AND e.entity_id > ?3 ORDER BY e.entity_id LIMIT ?2";
 
 const CAPTURES_SQL: &str = "SELECT memory_id, ordinal, source_system, source_external_id,
-        source_locator, captured_at, ingested_at, extractor_name, extractor_version
+        source_locator, captured_at, ingested_at, extractor_name, extractor_version, claimed
     FROM memory_source WHERE scope_id = ?1 AND ordinal > 0 AND (memory_id, ordinal) > (?3, ?4)
     ORDER BY memory_id, ordinal LIMIT ?2";
 
-const MEMORIES_SQL: &str = "SELECT id, record, valid_until, origin_erased FROM memory
-    WHERE scope_id = ?1 AND id > ?3 ORDER BY id LIMIT ?2";
+const MEMORIES_SQL: &str = "SELECT id, record, valid_until, origin_erased,
+        (SELECT s.claimed FROM memory_source s WHERE s.scope_id = memory.scope_id
+            AND s.memory_id = memory.id AND s.ordinal = 0) AS claimed
+    FROM memory WHERE scope_id = ?1 AND id > ?3 ORDER BY id LIMIT ?2";
 
 pub(super) fn text(value: &str) -> Value {
     Value::from(value)
@@ -608,7 +612,7 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
             CAPTURES_SQL,
             vec![text(""), int(0)],
             |row: &CaptureRow| vec![text(&row.memory_id), int(row.ordinal.into())],
-            |row| Ok(capture(row)),
+            capture,
         )
         .await
     }
@@ -640,7 +644,10 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
                         schema_version: RECORD_VERSION,
                         memory_id: memory.id.to_string(),
                         ordinal: 0,
-                        origin: origin(&memory.provenance, &known)?,
+                        origin: Origin {
+                            claimed: claimed(row.claimed.as_deref())?,
+                            ..origin(&memory.provenance, &known)?
+                        },
                     };
                     self.out.record(Kind::Provenance, &record).await?;
                 }
@@ -713,11 +720,12 @@ pub(super) fn origin(provenance: &Provenance, known: &Known) -> Result<Origin, E
             by: by.by.as_str().to_owned(),
             decision: by.decision.as_str().to_owned(),
         }),
+        claimed: None,
     })
 }
 
-fn capture(row: CaptureRow) -> ProvenanceRecord {
-    ProvenanceRecord {
+fn capture(row: CaptureRow) -> Result<ProvenanceRecord, Error> {
+    Ok(ProvenanceRecord {
         schema_version: RECORD_VERSION,
         memory_id: row.memory_id,
         ordinal: row.ordinal,
@@ -733,9 +741,17 @@ fn capture(row: CaptureRow) -> ProvenanceRecord {
                 .extractor_name
                 .zip(row.extractor_version)
                 .map(|(name, version)| ExtractorRecord { name, version }),
+            claimed: claimed(row.claimed.as_deref())?,
             ..Default::default()
         },
-    }
+    })
+}
+
+/// What the archive a capture was imported from said of it (D-20).
+fn claimed(document: Option<&str>) -> Result<Option<Json>, Error> {
+    document
+        .map(|text| parse("claimed origin", text))
+        .transpose()
 }
 
 pub(super) fn actor(by: Actor) -> ActorRecord {
