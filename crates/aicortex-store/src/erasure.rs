@@ -1498,7 +1498,8 @@ mod tests {
         "mention",
         "promotion",
         "provenance",
-        // Names a memory, or a held run.
+        // Holds no content: an id of a memory, of a held run, or of a group
+        // of near-duplicates (034 D-15).
         "review_item",
         // The scope itself, and its counters.
         "scope",
