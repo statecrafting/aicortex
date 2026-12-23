@@ -144,15 +144,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "819c906c7221d4ee6c8602982991348f52f3c219fd3d464e82bd00e3cb219833",
+      "049-reembedding-preview-and-cost-cap": "f2f119dbc514f3541898328c130bf22e6e0820633e0846c37a0f7470b22a1a9b",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
-      "2-territory": "e0293d61437b3acd45c73d407529e681a8cb5c2f5c329ef8576943b1e8ff86bb",
-      "3-behavior": "c93c604b6bdfc6f2d82321233b0d1ce29f32c5edfc730c8753b8647069c641e1",
+      "2-territory": "0638ed541ca27ac49f9ae58f7f018f6f7bead9b5d6f037325b7493e64eef483a",
+      "3-behavior": "9f143a777150ec79e357ea67edd4acd88f61b20b0787e461633601ff73c46cad",
       "4-functional-requirements": "a2838305a3375d9b9cce8ae215ca986955b35c071654dd86c4fbdefc3b0281b4",
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
       "7-resolved-decisions": "30b1dc3f4d9a9ea306a305e171d4ee4649554a955b8f2dd16061015b61c0a817",
-      "status-2026-12-22-in-progress": "4486cd15fb510f304e06adadc67cd6a87fa1cd721fd2529d5291fa601c416050",
+      "status-2026-12-22-in-progress": "770941d17b745ed28fbdf762c84e07fe44bc96a451af9b85b510d0ca1da69b18",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -172,6 +172,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "1cc5c5fe90f58a9c8b569809d7d80759a3dab286bf49dd8a18ac442dc2d123d5",
+  "shardHash": "39cca9143100d30c79852a45b3ad911769df17c191e09d3943b9b4471882c151",
   "specVersion": "1.11.0"
 }
