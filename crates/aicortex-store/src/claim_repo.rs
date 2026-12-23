@@ -44,7 +44,9 @@ const INSERT_SOURCE: &str = "INSERT INTO claim_source
     ))";
 // `document` is NOT NULL: with no live claim to retract, or when it cites a
 // memory the scope does not hold or has erased, the row has none, and the whole
-// transaction fails.
+// transaction fails. Every span has a `source`: `?4` is a serialized
+// `Retraction`, whose `SourceSpan::source` is a `MemoryId`, not an option. A
+// citation without an id would be refused here, which is the safe side.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
     SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (

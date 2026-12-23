@@ -1041,3 +1041,28 @@ async fn a_retraction_citing_an_erased_memory_is_refused_in_the_transaction() {
     assert_eq!(retraction_documents(&node, &scope).await.len(), 2);
     node.shutdown().await;
 }
+
+/// 052 D-21 reads the cited ids out of the stored document. No span can lack
+/// its source there: such a retraction does not exist as a value.
+#[test]
+fn a_retraction_with_a_span_without_a_source_cannot_be_built() {
+    let mut provenance = Provenance::captured(
+        SourceRef::new(SourceSystem::new("mail").unwrap()),
+        at(0),
+        at(1),
+    );
+    provenance.spans.push(span(MemoryId::now_v7()));
+    let whole = serde_json::to_value(&provenance).unwrap();
+    assert!(serde_json::from_value::<Provenance>(whole.clone()).is_ok());
+    let mut missing = whole.clone();
+    missing["spans"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("source")
+        .unwrap();
+    let mut null = whole;
+    null["spans"][0]["source"] = serde_json::Value::Null;
+    for document in [missing, null] {
+        assert!(serde_json::from_value::<Provenance>(document).is_err());
+    }
+}
