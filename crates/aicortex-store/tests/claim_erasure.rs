@@ -18,9 +18,10 @@ use aicortex_store::{
 };
 use aicortex_types::{
     Actor, ActorId, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal, ClaimValue,
-    EpistemicStatus, Evidence, ExtractorVersion, MemoryId, Namespace, PredicateRef, PredicateSet,
-    ProposalId, Provenance, Scope, SourceRef, SourceSystem, Stance, SubjectKey, SubjectKind,
-    SubjectRef, SupersessionRule, ValidTimeMode,
+    ContentDigest, EpistemicStatus, Evidence, ExtractorVersion, Hex, MemoryId, Namespace,
+    PartLocator, PredicateRef, PredicateSet, ProposalId, Provenance, Scope, SourceRef, SourceSpan,
+    SourceSystem, SpanRange, SpanUnit, Stance, SubjectKey, SubjectKind, SubjectRef,
+    SupersessionRule, ValidTimeMode,
 };
 use rahi_store::{Envelope, Statement, TxnBuilder, Value};
 use rahi_types::{Revision, Sub, UnixSeconds};
@@ -680,5 +681,121 @@ async fn an_append_may_cite_a_memory_captured_in_the_same_transaction() {
     .unwrap();
     node.handle().txn(txn.into_statements()).await.unwrap();
     assert_eq!(claim_rows(&node, &scope).await.len(), 1);
+    node.shutdown().await;
+}
+
+fn span(source: MemoryId) -> SourceSpan {
+    SourceSpan {
+        source,
+        part: PartLocator::Body,
+        range: SpanRange::new(SpanUnit::Chars, 0, 6).unwrap(),
+        digest: ContentDigest {
+            algorithm: "HMAC-SHA-256".to_owned(),
+            key_id: Hex::new("0f".repeat(16)).unwrap(),
+            digest: Hex::new("ab".repeat(32)).unwrap(),
+        },
+    }
+}
+
+/// A claim derived from `source` whose evidence also points into `other`.
+fn cites_by_evidence(
+    id: u128,
+    source: MemoryId,
+    other: MemoryId,
+) -> (ClaimProposal, AdmittedClaim) {
+    let mut proposal = proposal(id, source, "booking-sixteen");
+    proposal
+        .evidence
+        .push(Evidence::SourceSpan { span: span(other) });
+    let context = ClaimContext {
+        sources: BTreeMap::from([
+            (source, SourceState::Available),
+            (other, SourceState::Available),
+        ]),
+        targets: BTreeMap::new(),
+    };
+    let admitted = match Gate::standard().evaluate_claim(
+        &proposal,
+        &registry(),
+        &AdmissionPolicy::initial(),
+        &context,
+    ) {
+        ClaimVerdict::Admit(value) => *value,
+        other => panic!("claim was not admitted: {other:?}"),
+    };
+    (proposal, admitted)
+}
+
+#[derive(serde::Deserialize)]
+struct Reached {
+    erased: i64,
+    origin_erased: i64,
+    evidence: String,
+}
+
+async fn reached(node: &common::Node, scope: &Scope, id: ClaimId) -> Reached {
+    let rows: Vec<Reached> = node
+        .handle()
+        .query_consistent(
+            "SELECT h.erased, h.origin_erased, a.evidence
+             FROM claim_history h JOIN claim_admission a
+               ON a.scope_id = h.scope_id AND a.claim_id = h.claim_id
+             WHERE h.scope_id = ?1 AND h.claim_id = ?2",
+            vec![
+                Value::from(&ScopeId::of(scope)),
+                Value::from(id.to_string()),
+            ],
+        )
+        .await
+        .unwrap();
+    rows.into_iter().next().unwrap()
+}
+
+/// 052 B-12: a source named by an evidence span alone is a source cited.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasure_reaches_a_source_cited_only_by_an_evidence_span() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    for (id, cascade) in [(116, false), (117, true)] {
+        let source = capture(&node, &scope, &format!("booking email {id}")).await;
+        let other = capture(&node, &scope, &format!("seat email {id}")).await;
+        let (proposal, admitted) = cites_by_evidence(id, source, other);
+        try_append(&node, &admitted, &proposal.claim).await.unwrap();
+        let authority = authority();
+        let mut erasure = Erasure::new(&scope, other, &authority, at(10));
+        erasure.cascade = cascade;
+        Eraser::new()
+            .erase(&node.handle(), &node.ledger, &erasure)
+            .await
+            .unwrap();
+        let row = reached(&node, &scope, proposal.claim.id).await;
+        assert_eq!(row.origin_erased, 1, "cascade {cascade}");
+        assert_eq!(row.erased, i64::from(cascade), "cascade {cascade}");
+        if cascade {
+            assert_eq!(row.evidence, "[]");
+        }
+    }
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_append_whose_evidence_source_was_erased_fails() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let other = capture(&node, &scope, "seat email").await;
+    let (proposal, admitted) = cites_by_evidence(118, source, other);
+    Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&scope, other, &authority(), at(10)),
+        )
+        .await
+        .unwrap();
+    assert!(
+        try_append(&node, &admitted, &proposal.claim).await.is_err(),
+        "a claim with an erased evidence source committed"
+    );
     node.shutdown().await;
 }

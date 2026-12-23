@@ -324,6 +324,12 @@ to a different log; the two are recorded as overlapping and not merged.
   The append transaction now fails unless every memory in `derived_from` is an
   unerased memory of the claim's scope when it commits. A memory captured by an
   earlier statement of the same transaction satisfies this (B-13).
+- **D-12 (2026-12-22, build, defect).** A memory named only by an evidence
+  span was not recorded as a source of the claim, so erasing it neither marked
+  nor erased the claim and left the span's digest. "A claim citing it" (B-12)
+  covers evidence spans: they are recorded with `derived_from`, and D-11's
+  check applies to them. A provenance span needs nothing: the gate refuses one
+  outside `derived_from` (050).
 
 ## 8. Open questions
 

@@ -1,13 +1,16 @@
 //! Append-only, scope- and subject-bounded claim history repository.
 
+use std::collections::BTreeSet;
+
 use aicortex_claims::{
     AdmissionRef, ClaimHistory, ClaimRecord, HistoryRelation, Retraction, SourceSeq, TxBound,
     TxStamp, ValidTime,
 };
 use aicortex_gate::AdmittedClaim;
 use aicortex_types::{
-    AuthorityLevel, Claim, ClaimId, ClaimRelation, Namespace, PredicateName, PredicateRef,
-    RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint, ValidTimeMode,
+    AuthorityLevel, Claim, ClaimId, ClaimRelation, Evidence, Namespace, PredicateName,
+    PredicateRef, RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint,
+    ValidTimeMode,
 };
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
@@ -251,9 +254,10 @@ impl ClaimRepo {
     /// Stage claims, relations, admissions, counters, and outbox work in the
     /// caller's transaction. This method never commits.
     ///
-    /// The committing transaction fails when a memory in a claim's
-    /// `derived_from` is not an unerased memory of the claim's scope, so a
-    /// source captured in the same transaction must be staged first.
+    /// The committing transaction fails when a memory a claim cites, in
+    /// `derived_from` or by an evidence span, is not an unerased memory of the
+    /// claim's scope, so a source captured in the same transaction must be
+    /// staged first.
     ///
     /// # Errors
     ///
@@ -371,7 +375,22 @@ impl ClaimRepo {
                     Value::from(json("claim", claim)?),
                 ],
             ));
-            for source in &claim.provenance.derived_from {
+            // Every stored source the claim cites, so erasure reaches it
+            // through any of them. The gate already holds provenance spans
+            // inside `derived_from`; evidence spans are not.
+            let sources: BTreeSet<_> = claim
+                .provenance
+                .derived_from
+                .iter()
+                .chain(
+                    item.admitted
+                        .evidence()
+                        .iter()
+                        .filter_map(Evidence::span)
+                        .map(|span| &span.source),
+                )
+                .collect();
+            for source in sources {
                 txn.push(Statement::with_params(
                     INSERT_SOURCE,
                     vec![
