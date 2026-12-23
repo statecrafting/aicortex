@@ -34,11 +34,11 @@ use std::fmt;
 use std::io::{Read, Seek};
 
 use aicortex_gate::{
-    Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
+    Admitted, Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
 };
 use aicortex_store::{
-    ClaimedCapture, Counters, DecisionOutbox, ImportPosition, ImportRepo, Lifecycle, MemoryRepo,
-    ScopeId, fingerprint,
+    Captured, ClaimedCapture, Counters, DecisionOutbox, ImportPosition, ImportRepo, Lifecycle,
+    MemoryRepo, ScopeId, fingerprint,
 };
 use aicortex_types::{
     Actor, ActorId, ConversationId, ConversationRef, ExtractorVersion, Importance, MediaDigest,
@@ -47,6 +47,7 @@ use aicortex_types::{
 };
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
+use serde::Serialize;
 use serde_json::{Value as Json, json};
 
 use super::read::{Position, ReadError, Verified};
@@ -57,15 +58,18 @@ use crate::drive::{MAX_BATCH_BYTES, PendingDecision, decision, stage_gate_decisi
 /// claim (D-20).
 pub const SOURCE_SYSTEM: &str = "aicortex-archive";
 
-/// The most bytes of statements one transaction carries, counted exactly. It
-/// is half the bound of a source's run, which counts generously.
-const BATCH_BYTES: usize = MAX_BATCH_BYTES / 2;
+/// The most bytes of statements a transaction takes on, less what each opens
+/// and closes with. It is half the bound of a source's run.
+const BATCH_BYTES: usize = MAX_BATCH_BYTES / 2 - 4096;
+
+/// About what an item adds to the check for erased memories.
+const GUARD_BYTES: usize = 128;
 
 /// The largest claim kept for one capture, and the largest list of spans.
 const MAX_CLAIM_BYTES: usize = 64 * 1024;
 
 /// The most memories one memory may be derived from.
-const MAX_PARENTS: usize = 8192;
+const MAX_PARENTS: usize = 4096;
 
 /// The last second of the year 9999: no later time is one.
 const LAST_SECOND: u64 = 253_402_300_799;
@@ -107,6 +111,9 @@ notes! {
     Refused => "refused",
     /// Held back by this instance's gate, and not by the source's (B-5).
     Quarantined => "quarantined",
+    /// Held back by the gate, and its text was here already. Its title and
+    /// media are left out, and the memory here stays as it was.
+    HeldMerged => "held_merged",
     /// Refers to a decision in the source's ledger (B-5).
     Decision => "decision",
     /// Its history was cut short at the source (B-5).
@@ -118,6 +125,9 @@ notes! {
     TimeAdjusted => "time_adjusted",
     /// What the archive claims of its origin was too large to keep.
     ClaimOmitted => "claim_omitted",
+    /// Names an extractor or a conversation that is not valid. It is kept as
+    /// a claim only.
+    OriginInvalid => "origin_invalid",
     /// Has no provenance in the archive.
     NoProvenance => "no_provenance",
     /// A second record of the same thing. The first counts.
@@ -244,7 +254,15 @@ pub async fn import<S: Read + Seek + Send>(
         run.enter(PHASE_LIFECYCLE).await?;
     }
     if run.at.phase == PHASE_LIFECYCLE {
-        let mut records = archive.records::<LifecycleRecord, _>(&mut *source, run.resume());
+        // Of a record only this is kept: it can be as long as a line may be.
+        let mut records = archive
+            .records::<LifecycleRecord, _>(&mut *source, run.resume())
+            .map(|item| {
+                item.map(|(at, record)| {
+                    let id = canonical(&record.memory_id);
+                    (at, id, record.decision.is_some())
+                })
+            });
         loop {
             let step: Vec<_> = records
                 .by_ref()
@@ -397,7 +415,7 @@ impl Run<'_> {
         item: TxnBuilder,
         keys: Vec<String>,
     ) -> Result<(), ImportError> {
-        let size: usize = item.statements().iter().map(bytes).sum();
+        let size = GUARD_BYTES + item.statements().iter().map(bytes).sum::<usize>();
         if !self.batch.statements.is_empty() && self.batch.bytes + size > BATCH_BYTES {
             self.flush().await?;
         }
@@ -460,7 +478,7 @@ impl Run<'_> {
             self.note(&mut item, KIND, &id, note);
             return self.stage(at, item, keys).await;
         }
-        let Some((candidate, times)) = self.candidate(&id, &record) else {
+        let Some((mut candidate, times)) = self.candidate(&id, &record) else {
             self.note(&mut item, KIND, &id, Note::Malformed);
             return self.stage(at, item, keys).await;
         };
@@ -483,14 +501,24 @@ impl Run<'_> {
         keys.extend(holder);
         self.settle(&keys).await?;
 
-        let captured = Lifecycle::new()
-            .capture(
-                self.store,
-                &mut item,
-                admitted,
-                &work(self.scope, admitted.memory().id),
-            )
-            .await?;
+        let (mut captured, mut staged) = self.capture(admitted).await?;
+        if held.is_some() && captured.is_merge() {
+            // What is held back brings nothing into a memory that is here
+            // (032 D-6), so it is merged again without a title and media.
+            candidate.parts.body.title = None;
+            candidate.parts.body.media.clear();
+            let Verdict::Quarantine(bare, _) = self.gate.evaluate(&candidate) else {
+                return Err(Error::Integrity(
+                    "the gate judged a memory it held back differently without its title"
+                        .to_owned(),
+                )
+                .into());
+            };
+            (captured, staged) = self.capture(&bare).await?;
+        }
+        for statement in staged.into_statements() {
+            item.push(statement);
+        }
         let local = captured.id();
         let superseded = record.status == "superseded" && held.is_none();
         let successor = record.superseded_by.as_deref().and_then(canonical);
@@ -541,7 +569,9 @@ impl Run<'_> {
                 self.note(&mut item, KIND, &id, Note::Unresolved);
             }
         }
-        if let Some(reason) = held {
+        if held.is_some() && !created {
+            self.note(&mut item, KIND, &id, Note::HeldMerged);
+        } else if let Some(reason) = held {
             self.decide(
                 &mut item,
                 &candidate,
@@ -555,6 +585,15 @@ impl Run<'_> {
         self.stage(at, item, keys).await?;
         self.batch.stores.push(id);
         Ok(())
+    }
+
+    async fn capture(&self, admitted: &Admitted) -> Result<(Captured, TxnBuilder), Error> {
+        let mut staged = TxnBuilder::new();
+        let work = work(self.scope, admitted.memory().id);
+        let captured = Lifecycle::new()
+            .capture(self.store, &mut staged, admitted, &work)
+            .await?;
+        Ok((captured, staged))
     }
 
     /// The Decision of a verdict that is not to admit (013 B-9).
@@ -669,20 +708,23 @@ impl Run<'_> {
         let mut parents: Vec<String> = Vec::new();
         let mut named = BTreeSet::new();
         let mut unresolved = 0_u32;
+        // Named, but not kept as a reference.
+        let mut dropped: Vec<String> = Vec::new();
         for parent in origin.derived_from.take().unwrap_or_default() {
             match canonical(&parent) {
+                Some(parent) if named.contains(&parent) => {}
                 Some(parent) if parents.len() < MAX_PARENTS => {
-                    if named.insert(parent.clone()) {
-                        parents.push(parent);
-                    }
+                    named.insert(parent.clone());
+                    parents.push(parent);
                 }
-                _ => unresolved += 1,
+                Some(parent) => dropped.push(parent),
+                None => unresolved += 1,
             }
         }
         let mut spans = origin.spans.take().unwrap_or_default();
         let oversized = spans.iter().map(|span| text(span).len()).sum::<usize>() > MAX_CLAIM_BYTES;
         if oversized {
-            spans.clear();
+            dropped.extend(spans.drain(..).filter_map(|span| span_source(&span)));
         }
         let mut wanted: BTreeSet<String> = spans.iter().filter_map(span_source).collect();
         wanted.extend(parents.iter().cloned());
@@ -763,8 +805,11 @@ impl Run<'_> {
                 }
             }
             for mut span in spans {
-                let source = span_source(&span);
-                let source = source.and_then(|source| found.get(&source));
+                let named = span_source(&span);
+                let source = named.as_ref().and_then(|source| found.get(source));
+                if let (Some(named), None) = (named.as_ref(), source) {
+                    missing.push(named.clone());
+                }
                 let placed = source.and_then(|source| {
                     span.as_object_mut()?
                         .insert("source".to_owned(), source.local.to_string().into());
@@ -775,28 +820,29 @@ impl Run<'_> {
                     None => unresolved += 1,
                 }
             }
-            if unresolved > 0 || !missing.is_empty() {
+            if unresolved > 0 || !missing.is_empty() || !dropped.is_empty() {
                 self.repo
                     .stage_note_known(&mut item, &id, Note::Unresolved.label());
             }
+            let told = (origin.extractor.is_some(), origin.conversation.is_some());
             live.extractor = origin
                 .extractor
                 .and_then(|by| ExtractorVersion::new(by.name, by.version).ok());
             live.conversation = origin.conversation.and_then(|turn| {
                 ConversationRef::new(ConversationId::new(turn.id).ok()?, turn.turn).ok()
             });
-            let mut patch = serde_json::to_value(&live).map_err(unserialized)?;
-            if let Json::Object(fields) = &mut patch {
-                // The source and the time of the import are already right.
-                fields.remove("source");
-                fields.remove("ingested_at");
+            if told != (live.extractor.is_some(), live.conversation.is_some()) {
+                self.repo
+                    .stage_note_known(&mut item, &id, Note::OriginInvalid.label());
             }
+            let origin_erased = self.repo.any_erased(self.store, &dropped).await?;
             self.repo.stage_provenance(
                 &mut item,
                 local,
                 &live,
-                &text(&json!({"provenance": patch})),
+                &patch(&live)?,
                 &missing,
+                origin_erased,
             )?;
         }
         self.stage(at, item, keys).await
@@ -833,23 +879,20 @@ impl Run<'_> {
 
     async fn lifecycle(
         &mut self,
-        step: Vec<(Position, LifecycleRecord)>,
+        step: Vec<(Position, Option<String>, bool)>,
     ) -> Result<(), ImportError> {
         const KIND: Kind = Kind::Lifecycle;
-        let ids: BTreeSet<String> = step
-            .iter()
-            .filter_map(|(_, record)| canonical(&record.memory_id))
-            .collect();
+        let ids: BTreeSet<String> = step.iter().filter_map(|(_, id, _)| id.clone()).collect();
         let ids: Vec<String> = ids.into_iter().collect();
         let known = self.repo.known(self.store, &ids).await?;
-        for (at, record) in step {
+        for (at, id, decided) in step {
             let mut item = TxnBuilder::new();
-            match canonical(&record.memory_id) {
+            match id {
                 None => self.note(&mut item, KIND, &place(at), Note::Malformed),
                 Some(id) if !known.contains(&id) => {
                     self.note(&mut item, KIND, &place(at), Note::UnknownMemory);
                 }
-                Some(id) if record.decision.is_some() => {
+                Some(id) if decided => {
                     self.repo
                         .stage_note_known(&mut item, &id, Note::Decision.label());
                 }
@@ -865,6 +908,36 @@ fn span_source(span: &Json) -> Option<String> {
     span.get("source")?.as_str().and_then(canonical)
 }
 
+/// What `live` adds to the record of a memory, for `json_patch`. The source
+/// and the time of the import are already right. The fields are in the order
+/// of [`Provenance`], and the store appends them in this order: a record is
+/// compared as text when it is merged or superseded.
+fn patch(live: &Provenance) -> Result<String, Error> {
+    #[derive(Serialize)]
+    struct Added<'a> {
+        captured_at: UnixSeconds,
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        derived_from: &'a [MemoryId],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extractor: Option<&'a ExtractorVersion>,
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        spans: &'a [SourceSpan],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        conversation: Option<&'a ConversationRef>,
+    }
+    let added = serde_json::to_string(&Added {
+        captured_at: live.captured_at,
+        derived_from: &live.derived_from,
+        extractor: live.extractor.as_ref(),
+        spans: &live.spans,
+        conversation: live.conversation.as_ref(),
+    });
+    Ok(format!(
+        "{{\"provenance\":{}}}",
+        added.map_err(unserialized)?
+    ))
+}
+
 fn unserialized(error: serde_json::Error) -> Error {
     Error::Integrity(format!("a claimed origin does not serialize: {error}"))
 }
@@ -876,4 +949,46 @@ struct Times {
     valid_until: Option<u64>,
     /// What the archive said, when that is not what is stored.
     moved: Option<serde_json::Map<String, Json>>,
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// D-26: the largest origin that is kept fits one transaction by itself.
+    #[test]
+    fn an_origin_at_every_limit_is_within_the_bound() {
+        let at = UnixSeconds::new(1);
+        let mut live = Provenance::captured(
+            SourceRef::new(SourceSystem::new(SOURCE_SYSTEM).unwrap()),
+            at,
+            at,
+        );
+        live.derived_from = (0..MAX_PARENTS).map(|_| MemoryId::now_v7()).collect();
+        // As many spans as fit their limit, all of a memory that is not here.
+        let id = MemoryId::now_v7().to_string();
+        let spans = MAX_CLAIM_BYTES / text(&json!({"source": id})).len();
+        let missing = vec![id.clone(); spans];
+        let scope = Scope::personal(Sub::new("owner"));
+        let repo = ImportRepo::new(&scope, &"a".repeat(64));
+        let mut item = TxnBuilder::new();
+        let claimed = "x".repeat(MAX_CLAIM_BYTES);
+        repo.stage_first_capture(
+            &mut item,
+            &ClaimedCapture {
+                local: MemoryId::now_v7(),
+                system: SOURCE_SYSTEM,
+                original: &id,
+                times: (at, at),
+                claimed: &claimed,
+            },
+        );
+        let patch = patch(&live).unwrap();
+        repo.stage_provenance(&mut item, MemoryId::now_v7(), &live, &patch, &missing, true)
+            .unwrap();
+        let size: usize = item.statements().iter().map(bytes).sum();
+        assert!(size > BATCH_BYTES / 2, "{size}: the limits are reached");
+        assert!(size + GUARD_BYTES <= BATCH_BYTES, "{size}");
+    }
 }

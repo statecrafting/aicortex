@@ -185,14 +185,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "042-portability": "0e0da7f64dc200247a76dea2d36a477ecbb704d3939faae519dd9496007e604b",
+      "042-portability": "7b41f287af169d4debd778665ff2609fa14708770af53a756026a5054dbefbb3",
       "1-purpose": "f71210b54e29ae978dc1a247cd56dbe3f3941bc1ce980365c04a1727fc1c71e5",
       "2-territory": "4198a05fb30eedcdc57b840db0e1bb10550c347799e63f489cce131fc03a8435",
       "3-behavior": "9342f301ecdb23a144dc0878233f1e0db8668628d0cdf04fbadb860d8a95a7af",
       "4-functional-requirements": "5fec73e5d1e118b7813eb2f5ee706df35346b122b3b0ef40b060cbb9d35a4344",
       "5-acceptance-criteria": "b37fbd5d538abcfeac42246d9023a7ba03ad924fe13d30bad19cbd0f557cafe9",
       "6-out-of-scope": "b263730dd9e9caa25da3f62e1ca32aa4a1a5c48b9c1cd24079999877031a4fc5",
-      "7-resolved-decisions": "1742d5ce8cdb8f756d5dcaabf69731d6e574f8183517047ca3f68291709a1909",
+      "7-resolved-decisions": "e7dfb50131d52685c4ca2d7507f41bec0a35807253ce530c248f98ad2db7418d",
       "verification": "694d060796ec52a53dff49281b10070a55687c215d5e73607f03c54d8e495e31"
     },
     "sectionHeadings": [
@@ -211,6 +211,6 @@
     "summary": "A memory store that cannot be left is a hostage situation, and a product whose pitch is ownership has to prove it. Export writes a documented, self-describing archive of a scope: memories, provenance, entities, edges, lifecycle history, and optionally embeddings, in a format specified here and readable without this software. Import reads it back. The same machinery carries the migration path off the system this product replaces, as an ordinary source adapter reading a user's own data at their request.\n",
     "title": "Portability: a documented export anyone can read, and an import path off the system this replaces"
   },
-  "shardHash": "1e541923ed15c4dcbf75c7f142a60657fb5f7e72587b44c9cf142c9e1d6f1c8d",
+  "shardHash": "2a56ac412d28763f10e75d1fef294c59c60375fe4085d4a3e6331bfcb9eb4314",
   "specVersion": "1.11.0"
 }

@@ -459,6 +459,30 @@ impl ImportRepo {
             .collect())
     }
 
+    /// Whether a memory of `originals`, of any number, was erased here.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn any_erased(
+        &self,
+        store: &StoreHandle,
+        originals: &[String],
+    ) -> Result<bool, Error> {
+        for some in originals.chunks(1000) {
+            let rows: Vec<Ids> = store
+                .query_consistent(
+                    format!("SELECT '' AS id WHERE {ERASED_HERE}"),
+                    self.erased_params(some)?,
+                )
+                .await?;
+            if !rows.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// What each of `originals` became. One that is not here has no mapping.
     ///
     /// # Errors
@@ -652,8 +676,9 @@ impl ImportRepo {
 
     /// Write the live provenance of a memory the import stored: `patch` merged
     /// into the record, and the columns and derivation rows that project it
-    /// (012 D-3). `missing` are the parents that did not resolve. The memory
-    /// is marked when one of its parents was erased here (014 B-8).
+    /// (012 D-3). `missing` are the memories it names that did not resolve.
+    /// The memory is marked when one of these or of its parents was erased
+    /// here (014 B-8), or when the caller found that and says `origin_erased`.
     ///
     /// # Errors
     ///
@@ -665,6 +690,7 @@ impl ImportRepo {
         live: &aicortex_types::Provenance,
         patch: &str,
         missing: &[String],
+        origin_erased: bool,
     ) -> Result<(), Error> {
         let parents: Vec<String> = live.derived_from.iter().map(ToString::to_string).collect();
         let ids = |more: Vec<Value>| {
@@ -701,13 +727,15 @@ impl ImportRepo {
         }
         let mut erased = missing.to_vec();
         erased.extend(parents);
-        if !erased.is_empty() {
+        if origin_erased || !erased.is_empty() {
             let mut params = self.erased_params(&erased)?;
             params.push(Value::from(local.to_string()));
+            params.push(Value::Integer(i64::from(origin_erased)));
             txn.push(Statement::with_params(
                 format!(
                     "UPDATE memory SET origin_erased = 1
-                     WHERE scope_id = ?1 AND id = ?4 AND status <> 'erased' AND ({ERASED_HERE})"
+                     WHERE scope_id = ?1 AND id = ?4 AND status <> 'erased'
+                        AND (?5 = 1 OR {ERASED_HERE})"
                 ),
                 params,
             ));
