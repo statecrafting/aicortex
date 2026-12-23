@@ -40,7 +40,7 @@ pub const DEFAULT_MEDIA_TOP_LEVELS: &[&str] =
 /// The ceilings, as one value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// The largest normalized body, in bytes.
+    /// The largest normalized body, its title included, in bytes.
     pub max_body_bytes: usize,
     /// The most media references one memory may carry.
     pub max_media_refs: usize,
