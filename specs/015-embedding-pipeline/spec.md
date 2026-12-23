@@ -526,6 +526,14 @@ configuration with a pinned digest rather than a spec-level commitment.
   those cannot be told apart from a credential with certainty. A failed
   model fetch names the origin it asked and drops the client's copy of the
   URL. No requirement or acceptance criterion changes.
+- **D-38 (2026-12-22, fix).** The worker reads a memory's status before it
+  records a quarantined job as dead, and an admission can commit in between:
+  its staging and requeue both leave a claimed job alone. The transaction
+  that records the dead letter therefore also requires the memory to still be
+  quarantined. When it is not, the worker returns the same processing
+  identity to pending under the quarantine class, so the raced attempt does
+  not count against the provider budget (D-15). No requirement or acceptance
+  criterion changes.
 
 ## Status (2026-10-10, complete)
 

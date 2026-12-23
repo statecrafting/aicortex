@@ -379,6 +379,19 @@ pub fn stage_live_memory_guard(txn: &mut TxnBuilder, scope_id: &str, memory_id: 
     ));
 }
 
+/// Abort a caller's transaction unless the scoped memory is still quarantined.
+pub fn stage_quarantined_memory_guard(txn: &mut TxnBuilder, scope_id: &str, memory_id: MemoryId) {
+    txn.push(Statement::with_params(
+        "INSERT INTO chunk (chunk_id)
+         SELECT NULL
+         WHERE NOT EXISTS (
+             SELECT 1 FROM memory
+             WHERE scope_id = ?1 AND id = ?2 AND status = 'quarantined'
+         )",
+        vec![Value::from(scope_id), Value::from(memory_id.to_string())],
+    ));
+}
+
 /// Select a bounded page of live memories lacking one model revision.
 ///
 /// # Errors
