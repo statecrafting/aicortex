@@ -13,7 +13,7 @@ use rahi_types::{Error, Sub};
 use ring::digest::{Context, SHA256, digest};
 
 use crate::provider::{EmbeddingProvider, ModelId, Vector, validate_batch};
-use crate::remote::parse_https_endpoint;
+use crate::remote::{parse_https_endpoint, redacted_endpoint};
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -22,7 +22,7 @@ pub const MAX_WEIGHT_BYTES: usize = 1024 * 1024 * 1024;
 
 /// The configured model artifact, supplied by the image or fetched once by
 /// `serve` (015 D-32).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WeightArtifact {
     /// Destination under the deployment's `models/` directory.
     pub path: PathBuf,
@@ -30,6 +30,18 @@ pub struct WeightArtifact {
     pub url: String,
     /// Lowercase SHA-256 of the expected bytes.
     pub sha256: String,
+}
+
+/// The URL is redacted: it can carry a credential.
+impl fmt::Debug for WeightArtifact {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("WeightArtifact")
+            .field("path", &self.path)
+            .field("url", &redacted_endpoint(&self.url))
+            .field("sha256", &self.sha256)
+            .finish()
+    }
 }
 
 impl WeightArtifact {

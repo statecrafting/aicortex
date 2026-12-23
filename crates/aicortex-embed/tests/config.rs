@@ -219,10 +219,79 @@ fn a_remote_endpoint_that_is_not_https_is_a_configuration_error() {
         .check_ceiling(&granted_manifest("models.example"))
         .expect_err("a malformed endpoint is refused");
     assert_eq!(failure.check, "embedding.remote.endpoint");
-    assert_eq!(failure.host, "http://models.example/embed");
+    assert_eq!(failure.host, "http://models.example");
     let text = failure.to_string();
     assert!(text.contains("not a supported https endpoint"), "{text}");
     assert!(!text.contains("add the host"), "{text}");
+}
+
+/// Endpoint text reaches configuration errors, preflight output, and debug
+/// formatting; a credential written into it must not.
+#[test]
+fn endpoint_credentials_never_reach_an_error_or_debug_output() {
+    let manifest = granted_manifest("models.example");
+    for (endpoint, shown) in [
+        (
+            "https://user:sk-secret@models.example/v1",
+            "https://models.example",
+        ),
+        (
+            "http://models.example/v1?key=sk-secret",
+            "http://models.example",
+        ),
+        (
+            "https://models.example:8443/v1?key=sk-secret",
+            "https://models.example:8443",
+        ),
+        ("https://Models.Example/sk-secret", "https://Models.Example"),
+        (
+            "https://models.example//v1#sk-secret",
+            "https://models.example",
+        ),
+        ("https://user:sk-secret/more@models.example/v1", "https://"),
+        ("https://user:sk-secret", "https://"),
+        ("sk-secret@models.example/v1", "models.example"),
+    ] {
+        let config = EmbeddingConfig::from_env(&remote_env(endpoint)).expect("the shape parses");
+        let error = config.check(&manifest).expect_err(endpoint).to_string();
+        assert!(!error.contains("sk-secret"), "{error}");
+        assert!(error.contains(shown), "{error}");
+        let failure = config.check_ceiling(&manifest).expect_err(endpoint);
+        assert!(!failure.host.contains("sk-secret"), "{}", failure.host);
+        let text = failure.to_string();
+        assert!(!text.contains("sk-secret"), "{text}");
+        assert!(!format!("{failure:?}").contains("sk-secret"), "{failure:?}");
+        assert!(!format!("{config:?}").contains("sk-secret"), "{config:?}");
+    }
+    let admitted =
+        EmbeddingConfig::from_env(&remote_env("https://models.example/v1?key=sk-secret"))
+            .expect("the shape parses");
+    admitted
+        .check(&manifest)
+        .expect("the endpoint is supported");
+    let debug = format!("{admitted:?}");
+    assert!(!debug.contains("sk-secret"), "{debug}");
+    assert!(debug.contains("https://models.example"), "{debug}");
+}
+
+/// The local provider's fetch URLs are endpoints too.
+#[test]
+fn artifact_url_credentials_never_reach_an_error_or_debug_output() {
+    let root = tempfile::tempdir().expect("temporary root");
+    let models = root.path().join("models");
+    let mut env = local_env(&models, &sha(b"weights"), &sha(b"tokenizer"));
+    env.insert(
+        "AICORTEX_EMBED_WEIGHTS_URL".to_owned(),
+        "https://user:sk-secret@models.example/model.safetensors".to_owned(),
+    );
+    let config = EmbeddingConfig::from_env(&env).expect("the shape parses");
+    let error = config
+        .check(&granted_manifest("models.example"))
+        .expect_err("userinfo is not a supported host")
+        .to_string();
+    assert!(!error.contains("sk-secret"), "{error}");
+    assert!(error.contains("https://models.example"), "{error}");
+    assert!(!format!("{config:?}").contains("sk-secret"), "{config:?}");
 }
 
 #[test]
