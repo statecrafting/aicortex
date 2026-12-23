@@ -19,11 +19,12 @@
 //! and the id of a related memory.
 
 use aicortex_types::{MemoryId, Scope};
-use rahi_store::{StoreHandle, Value};
+use rahi_store::Value;
 use rahi_types::{Error, UnixSeconds};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::decision_ref::RefKind;
+use crate::embedding_memory::ReadStore;
 use crate::scope_repo::ScopeId;
 
 /// The most events one history returns.
@@ -184,7 +185,7 @@ struct EventRow {
 /// [`Error::Integrity`] for a row that names an event this build does not
 /// know or a negative time.
 pub async fn history(
-    store: &StoreHandle,
+    store: &impl ReadStore,
     scope: &Scope,
     memory: MemoryId,
 ) -> Result<History, Error> {
