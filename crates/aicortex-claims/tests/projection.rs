@@ -7,13 +7,14 @@
 
 use aicortex_claims::{
     AdmissionRef, AsOf, Certainty, ClaimHistory, ClaimRecord, HistoryRelation, ProjectionPolicy,
-    Retraction, SlotState, SourceSeq, TxBound, TxStamp, ValidBound, ValidTime, project,
+    Retraction, SlotState, SourceSeq, TxBound, TxStamp, UnresolvedTime, ValidBound, ValidTime,
+    project,
 };
 use aicortex_types::{
     Actor, ActorId, AuthorityLevel, Bound, CivilDate, Claim, ClaimId, ClaimParts, ClaimRelation,
     ClaimValue, EpistemicStatus, Interval, Namespace, PredicateRef, ProposalId, Provenance,
     RelationKind, RelationTarget, Scope, SlotKey, SourceRef, SourceSystem, Stance, SubjectKey,
-    SubjectKind, SubjectRef, SupersessionRule, TimePoint, TimeValue, ValidTimeMode, Zone,
+    SubjectKind, SubjectRef, SupersessionRule, TimePoint, TimeValue, TzName, ValidTimeMode, Zone,
     ZonedTime,
 };
 use rahi_types::{Sub, UnixSeconds};
@@ -388,7 +389,7 @@ fn policy_versions_change_identity_and_repeated_views_are_byte_identical() {
     );
     assert_eq!(first.digest, second.digest);
     let mut policy = ProjectionPolicy::v1();
-    policy.version = "2".to_owned();
+    policy.version = "3".to_owned();
     policy.floating_window_seconds += 1;
     let changed = project(&history, as_of(), &policy).unwrap();
     assert_ne!(first.digest, changed.digest);
@@ -413,4 +414,379 @@ fn valid_time_mode_validation_refuses_missing_explicit_or_source_time() {
             .validate_time(ValidTimeMode::FromSourceTime)
             .is_err()
     );
+}
+
+fn minute(month: u8, day: u8, hour: u8, minute: u8, zone: Zone) -> TimePoint {
+    TimePoint::exact(TimeValue::DateTime(
+        ZonedTime::minute(
+            CivilDate::ymd(2026, month, day).unwrap(),
+            hour,
+            minute,
+            zone,
+        )
+        .unwrap(),
+    ))
+}
+
+fn day_point(day: u8) -> TimePoint {
+    TimePoint::exact(TimeValue::Date(CivilDate::ymd(2026, 10, day).unwrap()))
+}
+
+fn departure(id: u128, value: &str, rule: SupersessionRule) -> ClaimRecord {
+    record(
+        claim(id, "travel:segment.departure@1", "s1", None, value),
+        u64::try_from(id).unwrap(),
+        None,
+        AuthorityLevel::Verified,
+        aicortex_types::Sourcing::Supplier,
+        rule,
+    )
+}
+
+fn between(start: Bound, end: Bound) -> ValidTime {
+    ValidTime::Explicit(Box::new(Interval::new(start, end).unwrap()))
+}
+
+fn history_of(records: impl IntoIterator<Item = ClaimRecord>) -> ClaimHistory {
+    let mut history = ClaimHistory::new();
+    for record in records {
+        history.append_claim(record).unwrap();
+    }
+    history
+}
+
+fn state_at(history: &ClaimHistory, point: TimePoint) -> SlotState {
+    let as_of = AsOf {
+        knowledge: TxBound::Sequence(u64::MAX),
+        valid: ValidBound::Instant(point),
+    };
+    let view = project(history, as_of, &ProjectionPolicy::v1()).unwrap();
+    view.slots[0].state.clone()
+}
+
+fn winners(state: &SlotState) -> Vec<&str> {
+    let (SlotState::Value(items) | SlotState::Conflicted(items)) = state else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|item| match &item.value {
+            ClaimValue::Text(value) => value.as_str(),
+            _ => panic!("not text"),
+        })
+        .collect()
+}
+
+fn iana(name: &str) -> Zone {
+    Zone::Iana(TzName::new(name).unwrap())
+}
+
+#[test]
+fn an_exclusive_end_does_not_cover_the_excluded_day() {
+    let mut old = departure(1, "old", SupersessionRule::ExplicitOnly);
+    old.valid = between(
+        Bound::Inclusive(day_point(1)),
+        Bound::Exclusive(day_point(5)),
+    );
+    let mut new = departure(2, "new", SupersessionRule::ExplicitOnly);
+    new.valid = between(Bound::Inclusive(day_point(5)), Bound::Open);
+
+    let alone = history_of([old.clone()]);
+    assert_eq!(winners(&state_at(&alone, day_point(4))), ["old"]);
+    assert_eq!(state_at(&alone, day_point(5)), SlotState::Absent);
+    let noon = minute(10, 5, 12, 0, Zone::offset(0).unwrap());
+    assert_eq!(state_at(&alone, noon.clone()), SlotState::Absent);
+
+    let pair = history_of([old, new]);
+    for point in [day_point(5), noon] {
+        let state = state_at(&pair, point);
+        assert!(matches!(state, SlotState::Value(_)), "{state:?}");
+        assert_eq!(winners(&state), ["new"]);
+    }
+}
+
+#[test]
+fn an_exclusive_end_does_not_cover_the_excluded_minute() {
+    let utc = || Zone::offset(0).unwrap();
+    for zone in [utc(), iana("Europe/Warsaw")] {
+        let at = |m| minute(10, 3, 10, m, zone.clone());
+        let mut bounded = departure(1, "old", SupersessionRule::ExplicitOnly);
+        bounded.valid = between(Bound::Inclusive(at(0)), Bound::Exclusive(at(30)));
+        let history = history_of([bounded]);
+        assert_eq!(winners(&state_at(&history, at(29))), ["old"]);
+        assert_eq!(state_at(&history, at(30)), SlotState::Absent);
+
+        let mut empty = departure(1, "empty", SupersessionRule::ExplicitOnly);
+        empty.valid = between(Bound::Inclusive(at(0)), Bound::Exclusive(at(0)));
+        assert_eq!(state_at(&history_of([empty]), at(0)), SlotState::Absent);
+    }
+}
+
+#[test]
+fn a_wall_time_just_before_a_spring_forward_gap_projects() {
+    let new_york = || iana("America/New_York");
+    let last = || minute(3, 8, 1, 59, new_york());
+    let mut valid = departure(1, "valid", SupersessionRule::ExplicitOnly);
+    valid.valid = between(Bound::Inclusive(last()), Bound::Open);
+    assert_eq!(winners(&state_at(&history_of([valid]), last())), ["valid"]);
+
+    let mut sourced = departure(1, "sourced", SupersessionRule::ExplicitOnly);
+    sourced.valid = ValidTime::FromSourceTime;
+    sourced.source_time = Some(last());
+    assert_eq!(
+        winners(&state_at(&history_of([sourced]), last())),
+        ["sourced"]
+    );
+
+    let hour = TimePoint::exact(TimeValue::DateTime(
+        ZonedTime::hour(CivilDate::ymd(2026, 3, 8).unwrap(), 1, new_york()).unwrap(),
+    ));
+    let mut hourly = departure(1, "hourly", SupersessionRule::ExplicitOnly);
+    hourly.valid = between(Bound::Inclusive(hour), Bound::Open);
+    assert_eq!(
+        winners(&state_at(&history_of([hourly]), last())),
+        ["hourly"]
+    );
+}
+
+#[test]
+fn a_retracted_claim_with_an_unresolvable_time_does_not_fail_the_view() {
+    for zone in ["America/New_York", "Mars/Olympus"] {
+        // 02:30 does not exist in New York on this date; Mars is no zone.
+        let mut broken = departure(1, "broken", SupersessionRule::ExplicitOnly);
+        broken.valid = between(
+            Bound::Inclusive(minute(3, 8, 2, 30, iana(zone))),
+            Bound::Open,
+        );
+        let sound = departure(2, "sound", SupersessionRule::ExplicitOnly);
+        let provenance = broken.claim.provenance.clone();
+        let target = broken.claim.id;
+        let mut history = history_of([broken, sound]);
+        history
+            .append_retraction(Retraction {
+                target,
+                reason: "unreadable time".to_owned(),
+                by: Actor::human(ActorId::new("traveler").unwrap()),
+                provenance,
+                tx: TxStamp {
+                    seq: 3,
+                    recorded_at: at(103),
+                },
+            })
+            .unwrap();
+        let noon = minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+        assert_eq!(winners(&state_at(&history, noon)), ["sound"]);
+    }
+}
+
+/// Every assignment of claim ids 1..=3 to three records.
+const PERMUTATIONS: [[u128; 3]; 6] = [
+    [1, 2, 3],
+    [1, 3, 2],
+    [2, 1, 3],
+    [2, 3, 1],
+    [3, 1, 2],
+    [3, 2, 1],
+];
+
+fn ordered(id: u128, value: &str, seq: Option<u64>, hour: u8) -> ClaimRecord {
+    let mut item = departure(id, value, SupersessionRule::BySourceOrder);
+    item.source_seq = seq.map(SourceSeq);
+    item.source_time = Some(point(1, hour, Zone::offset(0).unwrap()));
+    item
+}
+
+fn supersedes(history: &mut ClaimHistory, from: u128, to: u128, seq: u64) {
+    let id = |value| ClaimId::from_uuid(uuid::Uuid::from_u128(value));
+    let provenance = history.claims()[&id(from)].claim.provenance.clone();
+    history
+        .append_relation(HistoryRelation {
+            relation: ClaimRelation::new(
+                id(from),
+                RelationKind::Supersedes,
+                RelationTarget::Claim(id(to)),
+                provenance,
+            )
+            .unwrap(),
+            authority: AuthorityLevel::Verified,
+            tx: TxStamp {
+                seq,
+                recorded_at: at(100 + seq),
+            },
+        })
+        .unwrap();
+}
+
+fn sorted_winners(state: &SlotState) -> Vec<&str> {
+    let mut values = winners(state);
+    values.sort_unstable();
+    values
+}
+
+#[test]
+fn a_source_order_cycle_is_conflicted_never_empty() {
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    for [a, b, c] in PERMUTATIONS {
+        // a beats b on revision; b beats c, and c beats a, on source time.
+        let history = history_of([
+            ordered(a, "a", Some(2), 1),
+            ordered(b, "b", Some(1), 3),
+            ordered(c, "c", None, 2),
+        ]);
+        let state = state_at(&history, now());
+        assert!(matches!(state, SlotState::Conflicted(_)), "{state:?}");
+        assert_eq!(sorted_winners(&state), ["a", "b", "c"]);
+
+        // A claim outside the cycle that nothing orders does not win it.
+        let mut unordered = departure(4, "d", SupersessionRule::BySourceOrder);
+        unordered.source_time = None;
+        let mut history = history;
+        history.append_claim(unordered).unwrap();
+        assert_eq!(
+            sorted_winners(&state_at(&history, now())),
+            ["a", "b", "c", "d"]
+        );
+    }
+}
+
+#[test]
+fn a_claim_above_a_source_order_cycle_still_wins_it() {
+    let history = history_of([
+        ordered(1, "a", Some(2), 1),
+        ordered(2, "b", Some(1), 3),
+        ordered(3, "c", None, 2),
+        ordered(4, "d", Some(3), 4),
+    ]);
+    let state = state_at(&history, minute(10, 3, 12, 0, Zone::offset(0).unwrap()));
+    assert!(matches!(state, SlotState::Value(_)), "{state:?}");
+    assert_eq!(winners(&state), ["d"]);
+}
+
+#[test]
+fn a_supersedes_cycle_is_conflicted_never_empty() {
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    let mut history = history_of([
+        departure(1, "a", SupersessionRule::ExplicitOnly),
+        departure(2, "b", SupersessionRule::ExplicitOnly),
+    ]);
+    supersedes(&mut history, 1, 2, 3);
+    supersedes(&mut history, 2, 1, 4);
+    let state = state_at(&history, now());
+    assert!(matches!(state, SlotState::Conflicted(_)), "{state:?}");
+    assert_eq!(winners(&state), ["a", "b"]);
+    let SlotState::Conflicted(items) = state else {
+        unreachable!()
+    };
+    assert!(items.iter().all(|item| item.superseded.is_empty()));
+}
+
+#[test]
+fn an_exclusive_start_covers_what_may_follow_the_excluded_point() {
+    let utc = || Zone::offset(0).unwrap();
+    let excluded = minute(10, 3, 10, 0, Zone::Floating);
+    let mut floating = departure(1, "floating", SupersessionRule::ExplicitOnly);
+    floating.valid = between(Bound::Exclusive(excluded), Bound::Open);
+    let history = history_of([floating]);
+    // Floating 10:00 may be as early as 20:00 UTC the day before.
+    assert_eq!(
+        winners(&state_at(&history, minute(10, 3, 0, 0, utc()))),
+        ["floating"]
+    );
+    assert_eq!(
+        state_at(&history, minute(10, 2, 19, 59, utc())),
+        SlotState::Absent
+    );
+
+    let mut exact = departure(1, "exact", SupersessionRule::ExplicitOnly);
+    exact.valid = between(Bound::Exclusive(minute(10, 3, 10, 0, utc())), Bound::Open);
+    let history = history_of([exact]);
+    assert_eq!(
+        state_at(&history, minute(10, 3, 10, 0, utc())),
+        SlotState::Absent
+    );
+    assert_eq!(
+        winners(&state_at(&history, minute(10, 3, 10, 1, utc()))),
+        ["exact"]
+    );
+}
+
+#[test]
+fn a_claim_with_an_unresolvable_time_is_named_and_hides_nothing_else() {
+    for zone in ["America/New_York", "Mars/Olympus"] {
+        let skipped = || minute(3, 8, 2, 30, iana(zone));
+        let mut broken = departure(1, "broken", SupersessionRule::ExplicitOnly);
+        broken.valid = between(Bound::Inclusive(skipped()), Bound::Open);
+        let mut sourced = departure(2, "sourced", SupersessionRule::ExplicitOnly);
+        sourced.valid = ValidTime::FromSourceTime;
+        sourced.source_time = Some(skipped());
+        let sound = departure(3, "sound", SupersessionRule::ExplicitOnly);
+        let other = record(
+            claim(4, "travel:segment.departure@1", "s2", None, "elsewhere"),
+            4,
+            None,
+            AuthorityLevel::Verified,
+            aicortex_types::Sourcing::Supplier,
+            SupersessionRule::ExplicitOnly,
+        );
+        let mut alone = broken.clone();
+        alone.claim = claim(5, "travel:segment.departure@1", "s3", None, "alone");
+        alone.tx.seq = 5;
+        let ids = [broken.claim.id, sourced.claim.id];
+        let view = projected(&history_of([broken, sourced, sound, other, alone]));
+
+        assert_eq!(view.slots.len(), 3);
+        let named = |index: usize| -> Vec<_> {
+            view.slots[index]
+                .unresolved
+                .iter()
+                .map(|item| (item.claim_id, item.time))
+                .collect()
+        };
+        assert_eq!(winners(&view.slots[0].state), ["sound"]);
+        assert_eq!(
+            named(0),
+            [
+                (ids[0], UnresolvedTime::Valid),
+                (ids[1], UnresolvedTime::Valid)
+            ]
+        );
+        assert!(!view.slots[0].unresolved[0].reason.is_empty());
+        assert_eq!(winners(&view.slots[1].state), ["elsewhere"]);
+        assert!(named(1).is_empty());
+        assert_eq!(view.slots[2].state, SlotState::Absent);
+        assert_eq!(named(2).len(), 1);
+    }
+}
+
+#[test]
+fn an_unresolvable_source_time_leaves_a_claim_unranked_not_hidden() {
+    let skipped = || minute(3, 8, 2, 30, iana("America/New_York"));
+    let build = |numbered: bool| {
+        let mut broken = departure(1, "broken", SupersessionRule::BySourceOrder);
+        broken.source_time = Some(skipped());
+        let mut sound = departure(2, "sound", SupersessionRule::BySourceOrder);
+        sound.source_time = Some(minute(3, 9, 12, 0, Zone::offset(0).unwrap()));
+        broken.source_seq = numbered.then_some(SourceSeq(1));
+        sound.source_seq = numbered.then_some(SourceSeq(2));
+        projected(&history_of([broken, sound]))
+    };
+    // By time alone the two cannot be ordered, so both are shown.
+    let view = build(false);
+    assert_eq!(winners(&view.slots[0].state), ["broken", "sound"]);
+    assert_eq!(view.slots[0].unresolved.len(), 1);
+    assert_eq!(view.slots[0].unresolved[0].time, UnresolvedTime::Source);
+    // Revision numbers decide without the time.
+    let view = build(true);
+    assert_eq!(winners(&view.slots[0].state), ["sound"]);
+    assert!(view.slots[0].unresolved.is_empty());
+}
+
+#[test]
+fn an_unresolvable_as_of_still_fails() {
+    let history = history_of([departure(1, "sound", SupersessionRule::ExplicitOnly)]);
+    let as_of = AsOf {
+        knowledge: TxBound::Sequence(u64::MAX),
+        valid: ValidBound::Instant(minute(3, 8, 2, 30, iana("America/New_York"))),
+    };
+    assert!(project(&history, as_of, &ProjectionPolicy::v1()).is_err());
 }
