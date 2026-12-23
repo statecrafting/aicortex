@@ -163,7 +163,9 @@ additive extension of 014's erasure so erasure reaches claims.
   proposed for review (017 B-10's rule: surfaced, not resolved). One rule
   precedes all of these: when a user-sourced claim and a supplier-sourced
   claim (051 B-8) are both candidates with different values, neither
-  authority nor source order decides. The slot is `Conflicted` with both,
+  authority nor source order decides between them, but each side is first
+  reduced by the rules above among its own claims, so a value that side has
+  itself superseded is not shown (D-17). The slot is `Conflicted` with both,
   so a traveler's correction and a carrier's value are shown side by side
   rather than one hiding the other (051 D-7).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
@@ -311,6 +313,15 @@ to a different log; the two are recorded as overlapping and not merged.
   memory an erasure was asked for and not the derived memories a cascade
   erased with it, so claims citing those kept their content. It now covers
   every memory the operation erases (014 D-18, which holds the statements).
+- **D-17 (2026-12-22, proposed amendment of B-8, not built).** B-5 lets a
+  supplier's later claim supersede its earlier one. B-8, read literally,
+  suspends that whenever a user's claim differs, so a value the supplier has
+  withdrawn returns as a candidate. Example: a supplier states 10:00 and later
+  11:00, and the user states 12:00. Today the slot is `Conflicted` with 10:00,
+  11:00 and 12:00; under this amendment, with 11:00 and 12:00. The user's own
+  earlier values are reduced the same way. If the two sides then agree, the
+  slot is one value with corroborating claims. The two sides are still never
+  ranked against each other (051 D-7), and no claim leaves history.
 
 ## 8. Open questions
 
