@@ -227,6 +227,8 @@ dependencies = [
  "aicortex-api",
  "aicortex-embed",
  "aicortex-gate",
+ "aicortex-graph",
+ "aicortex-index",
  "aicortex-mcp",
  "aicortex-recall",
  "aicortex-store",
@@ -246,6 +248,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "trybuild",
  "uuid",
 ]
 

@@ -73,6 +73,14 @@
         "spec": "023-review-and-promotion",
         "unit": {
           "kind": "file",
+          "path": "crates/aicortex-curate/Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
           "path": "crates/aicortex-curate/src/review.rs"
         }
       },
@@ -183,6 +191,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "2f136f9066ff093bb6f4e57d95f8f3b3779e0db25cc6bc3dc78e5727b851eb2c",
+  "shardHash": "1e47142e83d06a3c394ce9c966d5e6b41a2a82dc86d15ebeb7ec05935f37d8d7",
   "specVersion": "1.11.0"
 }
