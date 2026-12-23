@@ -34,6 +34,7 @@ pub mod cursor;
 mod drive;
 pub mod mapping;
 pub mod migrations;
+pub mod portable;
 pub mod preflight;
 pub mod registry;
 pub mod routes;
