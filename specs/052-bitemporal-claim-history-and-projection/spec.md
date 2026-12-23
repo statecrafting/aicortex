@@ -166,9 +166,8 @@ additive extension of 014's erasure so erasure reaches claims.
   authority nor source order decides between them, but each side is first
   reduced by the rules above among its own claims, so a value that side has
   itself superseded is not shown (D-17). If the two still differ, the slot
-  is `Conflicted` with both,
-  so a traveler's correction and a carrier's value are shown side by side
-  rather than one hiding the other (051 D-7).
+  is `Conflicted` with both, so a traveler's correction and a carrier's value
+  are shown side by side rather than one hiding the other (051 D-7).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
   precision covers its whole civil day in its zone; a bound with
   uncertainty covers its window; a `Floating` time widens by the policy's
@@ -368,14 +367,14 @@ to a different log; the two are recorded as overlapping and not merged.
   supersedes another, and they are removed together only when a claim
   outside the cycle supersedes one of them. What survives goes on to B-8's
   next rule and, if values still differ, is `Conflicted`.
-- **D-17 (2026-12-22, amendment of B-8).** B-5 lets a
-  supplier's later claim supersede its earlier one. B-8, read literally,
-  suspends that whenever a user's claim differs, so a value the supplier has
-  withdrawn returns as a candidate. Example: a supplier states 10:00 and later
-  11:00, and the user states 12:00. Before this amendment the slot was
-  `Conflicted` with 10:00, 11:00 and 12:00; B-8 now requires 11:00 and 12:00.
-  The projection still follows the earlier rule until its own change lands.
-  The user's own earlier values are reduced the same way. If the two sides then agree, the
+- **D-17 (2026-12-22, amendment of B-8).** B-5 lets a supplier's later claim
+  supersede its earlier one. B-8, read literally, suspends that whenever a
+  user's claim differs, so a value the supplier has withdrawn returns as a
+  candidate. Example: a supplier states 10:00 and later 11:00, and the user
+  states 12:00. Before this amendment the slot was `Conflicted` with 10:00,
+  11:00 and 12:00; B-8 now requires 11:00 and 12:00. The projection still
+  follows the earlier rule until its own change lands. The user's own
+  earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
 
