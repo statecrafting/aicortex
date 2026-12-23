@@ -14,7 +14,8 @@ use aicortex_gate::{
     AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate, SourceState,
 };
 use aicortex_store::{
-    Authority, ClaimAppend, ClaimRepo, Eraser, Erasure, Lifecycle, ScopeId, StoredClaim,
+    Authority, ClaimAppend, ClaimProposalRepo, ClaimRepo, Eraser, Erasure, Lifecycle, ScopeId,
+    StoredClaim,
 };
 use aicortex_types::{
     Actor, ActorId, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal, ClaimValue,
@@ -1065,4 +1066,102 @@ fn a_retraction_with_a_span_without_a_source_cannot_be_built() {
     for document in [missing, null] {
         assert!(serde_json::from_value::<Provenance>(document).is_err());
     }
+}
+
+async fn try_propose(
+    node: &common::Node,
+    proposal: &ClaimProposal,
+) -> Result<(), rahi_types::Error> {
+    let mut txn = TxnBuilder::new();
+    ClaimProposalRepo::stage_append(&mut txn, proposal).unwrap();
+    node.handle().txn(txn.into_statements()).await.map(|_| ())
+}
+
+/// How many proposals of the scope hold the value every claim here states.
+async fn values_held(node: &common::Node, scope: &Scope) -> u64 {
+    common::count(
+        node,
+        "SELECT COUNT(*) AS count FROM claim_proposal
+         WHERE scope_id = ?1 AND document LIKE '%PNR-SENSITIVE%'",
+        vec![Value::from(&ScopeId::of(scope))],
+    )
+    .await
+}
+
+/// 051 B-2, D-10: a proposal's content goes with the memory it cites, by
+/// derivation or by a span, whether or not the erasure cascades.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasing_a_source_removes_the_content_of_its_proposals() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    for (id, cascade) in [(130, false), (140, true)] {
+        let source = capture(&node, &scope, &format!("booking email {id}")).await;
+        let other = capture(&node, &scope, &format!("seat email {id}")).await;
+        let summary = format!("a summary {id}");
+        let derived = capture_from(&node, &scope, &summary, vec![other]).await;
+        let (by_span, admitted) = cites_by_evidence(id, source, other);
+        let by_derivation = proposal(id + 1, other, "booking-other");
+        let of_derived = proposal(id + 2, derived, "booking-derived");
+        let unrelated = proposal(id + 3, source, "booking-unrelated");
+        for proposal in [&by_span, &by_derivation, &of_derived, &unrelated] {
+            try_propose(&node, proposal).await.unwrap();
+        }
+        try_append(&node, &admitted, &by_span.claim).await.unwrap();
+
+        let authority = authority();
+        let mut erasure = Erasure::new(&scope, other, &authority, at(10));
+        erasure.cascade = cascade;
+        Eraser::new()
+            .erase(&node.handle(), &node.ledger, &erasure)
+            .await
+            .unwrap();
+        let held = async |proposal: &ClaimProposal| {
+            ClaimProposalRepo::get(&node.handle(), &scope, proposal.id)
+                .await
+                .unwrap()
+        };
+        assert_eq!(held(&by_span).await, None, "cascade {cascade}");
+        assert_eq!(held(&by_derivation).await, None, "cascade {cascade}");
+        // The derived memory goes only when the erasure cascades.
+        assert_eq!(held(&of_derived).await.is_none(), cascade);
+        assert_eq!(held(&unrelated).await, Some(unrelated.clone()));
+        let row = reached(&node, &scope, by_span.claim.id).await;
+        assert_eq!(row.evidence, "[]", "cascade {cascade}");
+        let rows = "SELECT COUNT(*) AS count FROM claim_proposal WHERE scope_id = ?1
+            AND proposal_id = ?2 AND claim_id = ?3 AND predicate = 'travel:booking.locator@1'";
+        let kept = vec![
+            Value::from(&ScopeId::of(&scope)),
+            Value::from(by_span.id.to_string()),
+            Value::from(by_span.claim.id.to_string()),
+        ];
+        assert_eq!(common::count(&node, rows, kept).await, 1);
+
+        // None arrives after the erasure.
+        let late = proposal(id + 4, other, "booking-late");
+        assert!(try_propose(&node, &late).await.is_err());
+    }
+    // Two unrelated ones, and the one whose derived source stands.
+    assert_eq!(values_held(&node, &scope).await, 3);
+    node.shutdown().await;
+}
+
+/// 051 D-10: erasing a claim removes the content of the proposal it came from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasing_a_claim_removes_the_content_of_its_proposal() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(150, source, "booking-direct");
+    let admitted = admit(&proposal, source);
+    try_propose(&node, &proposal).await.unwrap();
+    append(&node, &proposal, &admitted).await;
+    let mut wrong = proposal.claim.subject.clone();
+    wrong.key = SubjectKey::new("another").unwrap();
+    for (subject, left) in [(&wrong, 1), (&proposal.claim.subject, 0)] {
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_erase(&mut txn, &scope, subject, proposal.claim.id);
+        node.handle().txn(txn.into_statements()).await.unwrap();
+        assert_eq!(values_held(&node, &scope).await, left);
+    }
+    node.shutdown().await;
 }
