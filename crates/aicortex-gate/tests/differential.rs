@@ -84,7 +84,8 @@ mod oracle {
         if body.text.trim().is_empty() {
             return Some(Reason::EmptyAfterNormalization);
         }
-        let bytes = body.text.len();
+        let title = body.title.as_ref().map_or(0, String::len);
+        let bytes = body.text.len().saturating_add(title);
         let ceiling = rules.limits.max_body_bytes;
         if bytes > ceiling {
             return Some(Reason::TooLarge { bytes, ceiling });

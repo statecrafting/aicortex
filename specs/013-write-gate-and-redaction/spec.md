@@ -419,6 +419,11 @@ the chassis's (`rahi://020`, `rahi://025`). Promotion out of quarantine
   or activates anything, which 019 B-4 already guarantees. This entry
   records a choice the spec was silent on; it changes no requirement, so
   the spec stays approved and complete.
+- **D-15 (2026-12-22, build, titles).** B-6 names the text and is silent on
+  the title, which had no limit. The normalized title counts toward the same
+  ceiling, so the two together are at most 64 KiB by default. The refusal is
+  `too_large`, as for the text.
+
 ## Verification
 
 ```verify:cli

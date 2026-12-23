@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
@@ -25,6 +25,8 @@ establishes:
   - "crates/aicortex-eval/src/report.rs"
   - "crates/aicortex-eval/src/main.rs"
   - "crates/aicortex-eval/tests/metrics.rs"
+  - "crates/aicortex-eval/tests/corpus.rs"
+  - "crates/aicortex-eval/tests/runner.rs"
   - "eval/README.md"
   - "eval/golden/"
   - "eval/baselines/"
@@ -45,6 +47,10 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
+amends:
+  - "010-chassis-adoption-and-workspace"
+amends_sections:
+  - "3-behavior"
 references:
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
   - { unit: { kind: file, path: "specs/041-privacy-and-egress-boundary/spec.md" }, role: constraint }
@@ -111,8 +117,7 @@ enforces.
   Definitions are the standard ones and are stated in `metrics.rs` with
   their formulas.
 - **B-4 (the runner).** `aicortex-eval run --corpus <name> --config
-  <profile>` boots a temporary instance through rahi's harness, imports
-  the corpus, waits for embedding to drain, executes every query, and
+  <profile>` boots a temporary instance in process (D-8), imports the corpus, waits for embedding to drain, executes every query, and
   writes a report. It is hermetic: no network, the local provider, a fixed
   seed, and an injected clock.
 - **B-5 (baselines).** `eval/baselines/<profile>.toml` records the last
@@ -127,8 +132,11 @@ enforces.
   human decision visible in review.
 - **B-7 (reports are diffable).** The report is deterministic text and
   includes per-query deltas against the baseline, so a reviewer sees which
-  queries got worse rather than only that the mean moved.
+  queries got worse rather than only that the mean moved. Latency is written
+  to a separate report, which is not compared byte for byte (D-9).
 - **B-8 (the corpus is honest).** Judgments record who made them and when.
+  Agents may draft the memories, queries, and judgments; the owner reviews
+  the judgments before a baseline rests on them (D-11).
   A query added because it failed is marked as such, so the corpus does
   not silently become a set of things that already pass.
 
@@ -224,7 +232,9 @@ outside the gate, through governed egress, under 041.
   nothing to the memory store. Every judgment records the judge model and
   version, the prompt version, and the time (B-8). The memory text sent to
   the judge is framed with 019's envelope, and the call goes through the
-  kernel's governed egress facade, off by default (041).
+  kernel's governed egress facade, off by default (041). In the first build
+  the judge sees only the temporary instance and the judged corpus, never a
+  user's scope or captured queries (D-12).
 - **B-13 (the probe complements 052).** 052 gives typed claims an explicit
   history, so a superseded value is known to be superseded. Prose memories
   outside 050 to 052 carry no such structure, and nothing tells the
@@ -236,15 +246,15 @@ outside the gate, through governed egress, under 041.
 ## 4. Functional requirements
 
 - **FR-001.** `aicortex-eval run` on the committed corpus is deterministic:
-  two runs produce identical reports.
+  two runs produce identical quality reports (B-7).
 - **FR-002.** `check` fails when fusion weights are perturbed enough to
   move recall at 10 below tolerance, and passes when they are unchanged.
 - **FR-003.** Metric implementations match hand-computed values on a small
   fixture, asserted in `tests/metrics.rs`.
 - **FR-004.** The runner completes the judged corpus within its time
   budget on CI hardware and reports latency percentiles.
-- **FR-005.** The no-answer query returns an empty result, and returning
-  anything scores zero for it.
+- **FR-005.** A no-answer query scores zero when anything is returned for it.
+  Recall is not required to abstain (amended 2026-12-22, D-7).
 - **FR-006.** The external adapter refuses a dataset whose digest does not
   match the pinned one, and over a committed miniature synthetic fixture in
   the LongMemEval layout (written by hand for this repository, copying no
@@ -364,6 +374,120 @@ contradiction the probe finds, which is review (023) or curation (034).
   fixture and drops this half in the same change (034 D-9). The measure here is
   over the judged corpus, because a generated scale fixture has no judgments
   (B-2).
+- **D-7 (2026-12-22, amendment, the owner's decision of 2026-12-22).** FR-005 is a
+  scoring rule only. Recall has no relevance floor, so an unrelated query in a
+  scope that holds anything returns results, and the metric records that as
+  zero. A relevance floor changes recall and gets its own later spec.
+- **D-8 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The runner boots
+  its instance in process with a fixed clock (B-4). Rahi's harness spawns the
+  built binary and cannot inject a clock.
+- **D-9 (2026-12-22, amendment, the owner's decision of 2026-12-22).** Latency goes in a
+  report of its own. It differs on every run, so it could not sit in a report
+  FR-001 requires to be identical.
+- **D-10 (2026-12-22, amendment of 010 B-1, the owner's decision of 2026-12-22).** Where
+  010 B-1 allows `float_arithmetic` only in `aicortex-index` and
+  `aicortex-recall`, it is also allowed in `aicortex-eval`, through the same
+  one documented `allow` at the crate root. The metrics of B-3 and B-12 need
+  it.
+- **D-11 (2026-12-22, the owner's decision of 2026-12-22).** Agents draft the judged
+  corpus and the owner reviews the judgments. Each judgment says which.
+- **D-12 (2026-12-22, the owner's decision of 2026-12-22).** In the first build the
+  judge model sees only the temporary instance and the judged corpus.
+  Sampling captured queries (B-12) waits for a setting that lets a scope's
+  owner enable it (041 B-10).
+
+- **D-13 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 035 is `pending`, under the owner's decision of 2026-12-22.
+  Every other direct dependency (012, 014, 018, 020, 025) is `complete`.
+  - **035 is ordering-only.** No behavior, requirement or criterion here names
+    an agent listing, a work claim or a working scope; "claim" in B-12 and B-13
+    is 052's typed claim. None of 035's files exists yet, and nothing here
+    calls one. If 035 lands first, B-11 must say whether a working scope may
+    enable capture.
+  - **034, reached through 035, is ordering-only today.** B-6 only looks up
+    who owns a file, and B-13 names 034 as a remedy. If the recall half of 034
+    AC-2 moves here, the part that measures it waits until 034's workers are
+    on the default branch.
+  - **033, 023 and 022, reached through 034,** have their code on the default
+    branch and lack outside evidence or an item nothing here uses.
+
+  This spec stays `in-progress` until 035 completes.
+
+- **D-14 (2026-12-22, build, the corpus format of B-1).** A corpus is a
+  directory of `memories.toml`, `queries.toml` and `judgments.toml`, documented
+  in `corpus.rs`. TOML, because a person reviews the judgments. Memory ids are
+  fixed UUIDv7 values, so two imports hold the same ids.
+  - **Judgments.** One per query, no-answer queries included, with who made it
+    (`agent` or `owner`, and a name), the day, the day the owner reviewed it if
+    they have, a note, and the grades. A query's `origin` is `authored` or
+    `failure` (B-8).
+  - **Grades** are 3, 2, 1 and 0. Grade 0 records a memory that looks relevant
+    and is not; it scores exactly as an unjudged one.
+  - **Refused:** unknown keys, dangling or repeated ids, two memories with the
+    same text (014 B-2 would merge them, and one id would never exist), a
+    relevant memory that is superseded (018 B-7 never returns it), and a query
+    whose judgment does not fit its category.
+  - **Reported, not refused:** categories no query covers, and judgments the
+    owner has not reviewed, so that drafts and fixtures load. The parts that
+    commit the golden corpus and its baseline must require both lists empty.
+- **D-15 (2026-12-22, build, the metric definitions B-3 leaves open).**
+  - A metric with nothing to divide by is undefined and leaves the mean, never
+    zero. A query with no relevant memory therefore counts only in the
+    no-answer rate, and precision at 5 leaves it out too.
+  - Precision divides by 5 even when fewer results came back.
+  - nDCG uses the gain `2^grade - 1` and the discount `log2(position + 1)`.
+  - MRR has no cutoff of its own, so a report states how many results it asked
+    for.
+  - Means are over queries, each weighing the same, added in query id order.
+  - The truncation rate is the share of all queries whose result set recall
+    marked truncated (018 B-9).
+  - Latency percentiles are nearest-rank, so each is a measured value.
+
+- **D-16 (2026-12-22, build, what the runner of B-4 depends on).** The crate
+  takes the crates it drives (the gate, the store, embedding, the graph and
+  recall), rahi's store and types, and `tempfile` and `tokio` for a temporary
+  instance. Each was already a workspace dependency; none is a new third-party
+  package.
+- **D-17 (2026-12-22, build, the temporary instance of B-4).** A single-voter
+  rahi node in a temporary directory, on loopback, with the migration sets the
+  cell declares. The clock stands one day after the corpus's newest memory, so
+  it needs no field in the corpus. Nothing in a run is random, so there is no
+  seed to fix.
+  - **Import** is the write gate and then 014's capture, the two steps of
+    `POST /capture`, oldest memory first. A superseding memory supersedes in
+    the same transaction and names the older one in `derived_from`.
+  - **Both workers are drained,** embedding and then 017's extraction with the
+    pattern extractor alone. The wiki-link extractor of 031 reads imported
+    vault notes, which the corpus does not hold.
+  - **A run stops** on a memory the gate does not admit, a merge, a failed or
+    quarantined job, or a skipped channel. Each would measure less than the
+    corpus without the metrics saying so.
+- **D-18 (2026-12-22, build, the profile of B-4).** One built-in profile,
+  `default`: recall as it ships, 20 results per query, a channel budget of
+  600 seconds so that machine speed cannot truncate a result, and a time
+  budget of 300 seconds for a run (FR-004). The time budget is a guess until
+  the judged corpus has run on CI hardware.
+- **D-19 (2026-12-22, build, per-channel latency of B-3).** 018's trace holds
+  no time per channel, so a channel's latency is the wall time of a recall
+  restricted to it. It includes the work every recall does around the channel.
+- **D-20 (2026-12-22, build, the reports and baseline of B-5 and B-7).** TOML,
+  holding ids and numbers, never a body or a query's text. The quality report
+  is followed by the comparison when there is a baseline.
+  - **A baseline** records the commit, date, corpus, profile, `k`, model, the
+    means, each query's values, and a tolerance for every mean. A new one
+    starts at 0.01 for recall, precision, MRR and nDCG and 0 for the no-answer
+    and truncation rates; these are guesses.
+  - **The truncation rate** is the one metric that is worse when it rises.
+  - **A mean that stops being defined** is a regression.
+  - **Not comparable, so an error:** another corpus, profile or `k`, another
+    set of queries, or a mean the baseline does not have. Another model or
+    other weights are what a comparison measures, and are compared.
+- **D-21 (2026-12-22, build, the command line).** `run`, `check` and
+  `baseline`. `baseline` prints a new baseline and writes no file, so
+  accepting one stays a person's edit. `check` and `baseline` refuse a corpus
+  with an uncovered category or an unreviewed judgment (D-14). The model is
+  the local provider the `AICORTEX_EMBED_*` variables configure. Exit codes: 0
+  pass, 1 a regression or an overrun time budget, 3 nothing was measured.
 
 ## Verification
 

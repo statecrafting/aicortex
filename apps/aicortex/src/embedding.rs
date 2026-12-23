@@ -8,7 +8,8 @@
 //! - `GET  /embedding/status?scope_id=` the preflight report for one scope.
 //! - `POST /embedding/activate` check the manifest ceiling, resolve the
 //!   configured provider, and make its model the active revision.
-//! - `POST /embedding/reembed` stage one bounded re-embedding pass.
+//! - `POST /embedding/reembed` stage one bounded re-embedding pass, or with
+//!   `dry_run: true` preview the whole scope's (spec 049 B-2).
 //! - `POST /embedding/drop` drop an inactive revision once coverage is full.
 //!
 //! The worker is not started here. `embedding_service` mounts it as a managed
@@ -21,7 +22,8 @@
 use std::sync::Arc;
 
 use aicortex_embed::{
-    EMBEDDING_SERVICE, EmbeddingConfig, EmbeddingPreflight, NoTransport, operator, unix_now,
+    CostEstimate, EMBEDDING_SERVICE, EmbeddingConfig, EmbeddingPreflight, NoTransport,
+    ReembeddingPreview, default_chunker, operator, unix_now,
 };
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -80,6 +82,8 @@ struct ReembedRequest {
     scope_id: String,
     cursor: Option<String>,
     limit: Option<u32>,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -167,6 +171,22 @@ async fn reembed(
     State(embedding): State<Embedding>,
     Json(request): Json<ReembedRequest>,
 ) -> EdgeResult<Json<Value>> {
+    if request.dry_run {
+        if request.cursor.is_some() || request.limit.is_some() {
+            return Err(EdgeError(Error::Validation(
+                "a dry run previews the whole scope and takes no cursor or limit".to_owned(),
+            )));
+        }
+        // The chunker is the one the worker is mounted with.
+        let preview = operator::preview_scope(
+            embedding.app.store(),
+            embedding.config()?,
+            &default_chunker()?,
+            &request.scope_id,
+        )
+        .await?;
+        return Ok(Json(preview_body(&preview)));
+    }
     let batch = operator::reembed_scope(
         embedding.app.store(),
         &request.scope_id,
@@ -180,6 +200,35 @@ async fn reembed(
         "cursor": batch.cursor.map(|id| id.to_string()),
         "more": batch.more,
     })))
+}
+
+/// The dry-run response: counts, and the estimate or `pricing unknown`.
+fn preview_body(preview: &ReembeddingPreview) -> Value {
+    let (pricing, micros, currency, reason) = match &preview.cost {
+        CostEstimate::Local => ("local", Some(0), None, None),
+        CostEstimate::Declared { micros, currency } => {
+            ("declared", Some(*micros), Some(currency), None)
+        }
+        CostEstimate::Unknown { reason } => ("pricing unknown", None, None, Some(reason)),
+    };
+    json!({
+        "dry_run": true,
+        "scope_id": preview.scope_id,
+        "target": {
+            "model_id": preview.target.model_id.as_str(),
+            "revision": preview.target.revision,
+        },
+        "memories": preview.memories,
+        "refused_memories": preview.refused_memories,
+        "chunks": preview.chunks,
+        "embedded_chunks": preview.embedded_chunks,
+        "chunks_to_embed": preview.chunks_to_embed,
+        "estimated_input_tokens": preview.input_tokens,
+        "pricing": pricing,
+        "pricing_unknown_reason": reason,
+        "estimated_cost_micros": micros,
+        "currency": currency,
+    })
 }
 
 async fn drop_revision(

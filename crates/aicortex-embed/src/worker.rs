@@ -9,9 +9,9 @@ use aicortex_index::tokenize::TokenizerConfig;
 use aicortex_store::text_postings;
 use aicortex_store::{
     ReadStore, embedding_memory, embedding_queue_counts, memories_missing_embedding,
-    stage_live_memory_guard,
+    stage_live_memory_guard, stage_quarantined_memory_guard,
 };
-use aicortex_types::{MemoryId, Status};
+use aicortex_types::{Memory, MemoryId, Status};
 use rahi_store::{
     Claim, FailureDetail, ProcessingKey, ReceiptKey, RetryPolicy, Statement, StoreHandle,
     TxnBuilder, Value, Work,
@@ -24,7 +24,7 @@ pub use aicortex_store::{
     stage_active_embedding,
 };
 
-use crate::chunk::Chunker;
+use crate::chunk::{Chunk, Chunker};
 use crate::provider::{EmbeddingProvider, validate_batch};
 use crate::registry::{Coverage, ModelRegistry, ModelRevision, seconds_to_sql};
 
@@ -458,11 +458,13 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                             .record_quarantine(store, &quarantined_claim, elapsed_now(now, started))
                             .await
                         {
-                            Ok(()) => {}
-                            Err(Error::Conflict(_)) => continue,
+                            Ok(true) => {
+                                report.quarantined = report.quarantined.saturating_add(1);
+                            }
+                            // Admitted meanwhile: the job is pending again.
+                            Ok(false) | Err(Error::Conflict(_)) => continue,
                             Err(error) => return Err(error),
                         }
-                        report.quarantined = report.quarantined.saturating_add(1);
                     }
                     Err(ProcessError::Item { error, claim }) => {
                         let dead = match self
@@ -560,28 +562,8 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                 claim,
             )
         })?;
-        let chunks = self
-            .chunker
-            .split(&memory.body.text)
+        let chunks = embeddable_chunks(&self.chunker, self.model.dims, &memory)
             .map_err(|error| ProcessError::item(error, claim))?;
-        if chunks.is_empty() {
-            return Err(ProcessError::item(
-                Error::Validation(format!("memory {} has no text to embed", memory.id)),
-                claim,
-            ));
-        }
-        let vector_bytes = chunks
-            .len()
-            .checked_mul(usize::from(self.model.dims))
-            .and_then(|values| values.checked_mul(size_of::<f32>()));
-        if vector_bytes.is_none_or(|bytes| bytes > MAX_DERIVATIVE_VECTOR_BYTES) {
-            return Err(ProcessError::item(
-                Error::Validation(format!(
-                    "embedding derivative payload exceeds the {MAX_DERIVATIVE_VECTOR_BYTES}-byte worker limit"
-                )),
-                claim,
-            ));
-        }
         let text = chunks
             .iter()
             .map(|chunk| chunk.text.as_str())
@@ -895,30 +877,76 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         })
     }
 
+    /// Hold a quarantined memory's job in the dead letter, or release it when
+    /// the memory is no longer quarantined at commit. Returns whether it was
+    /// held.
+    ///
+    /// Admission requeues only a dead job, so a job recorded dead after its
+    /// memory was admitted would never run. The release is recorded under the
+    /// quarantine class, so it does not count against the provider budget.
     async fn record_quarantine(
         &self,
         store: &StoreHandle,
         claim: &Claim,
         now: UnixSeconds,
-    ) -> Result<(), Error> {
-        let mut txn = TxnBuilder::new();
+    ) -> Result<bool, Error> {
+        let memory_id = claim.key.receipt.key.parse::<MemoryId>().map_err(|error| {
+            Error::Integrity(format!("embedding work memory id is invalid: {error}"))
+        })?;
         let terminal = RetryPolicy {
             max_attempts: claim.attempt,
             ..self.config.retry
         };
-        Work::fail(
-            &mut txn,
-            claim,
-            &FailureDetail {
-                class: "quarantined".to_owned(),
-                detail: None,
-            },
-            &terminal,
-            now,
-        )?;
-        store.txn(txn.into_statements()).await?;
-        Ok(())
+        let failure = FailureDetail {
+            class: "quarantined".to_owned(),
+            detail: None,
+        };
+        let mut txn = TxnBuilder::new();
+        stage_quarantined_memory_guard(&mut txn, claim.key.receipt.tenant.as_str(), memory_id);
+        Work::fail(&mut txn, claim, &failure, &terminal, now)?;
+        match store.txn(txn.into_statements()).await {
+            Ok(_) => Ok(true),
+            Err(Error::Conflict(_)) => {
+                // The claim fence still applies: a superseded claim conflicts
+                // here too and changes nothing.
+                let mut txn = TxnBuilder::new();
+                Work::fail(&mut txn, claim, &failure, &terminal, now)?;
+                Work::requeue(&mut txn, &claim.key, now);
+                store.txn(txn.into_statements()).await?;
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
     }
+}
+
+/// The chunks of `memory` the worker sends to its provider, or why it refuses
+/// the memory before any provider call.
+///
+/// The re-embedding preview counts with this same function (spec 049 B-2), so
+/// what it reports is what a pass sends.
+pub(crate) fn embeddable_chunks(
+    chunker: &Chunker,
+    dims: u16,
+    memory: &Memory,
+) -> Result<Vec<Chunk>, Error> {
+    let chunks = chunker.split(&memory.body.text)?;
+    if chunks.is_empty() {
+        return Err(Error::Validation(format!(
+            "memory {} has no text to embed",
+            memory.id
+        )));
+    }
+    let vector_bytes = chunks
+        .len()
+        .checked_mul(usize::from(dims))
+        .and_then(|values| values.checked_mul(size_of::<f32>()));
+    if vector_bytes.is_none_or(|bytes| bytes > MAX_DERIVATIVE_VECTOR_BYTES) {
+        return Err(Error::Validation(format!(
+            "embedding derivative payload exceeds the {MAX_DERIVATIVE_VECTOR_BYTES}-byte worker limit"
+        )));
+    }
+    Ok(chunks)
 }
 
 fn stage_derivative_commit_guards(
@@ -1188,4 +1216,249 @@ fn chunk_id(scope_id: &str, memory_id: MemoryId, revision: u32, ordinal: u32) ->
 
 fn usize_to_sql(value: usize) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Validation(format!("byte offset {value} exceeds i64")))
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+mod tests {
+    use std::net::{SocketAddr, TcpListener};
+    use std::path::PathBuf;
+
+    use aicortex_types::{
+        Actor, ActorId, Importance, MemoryBody, MemoryKind, MemoryParts, Provenance, Scope,
+        SourceRef, SourceSystem, TrustClass,
+    };
+    use rahi_store::{
+        EncKey, EncKeys, Store, StoreConfig, StoreSecrets, coordination_set, receipt_set,
+    };
+    use rahi_types::Sub;
+
+    use super::*;
+    use crate::migrations::migration;
+    use crate::provider::{ModelId, Vector};
+
+    #[derive(Debug)]
+    struct Provider;
+
+    impl EmbeddingProvider for Provider {
+        fn id(&self) -> ModelId {
+            ModelId::new("test-model").expect("model id")
+        }
+
+        fn dims(&self) -> u16 {
+            2
+        }
+
+        fn normalized(&self) -> bool {
+            true
+        }
+
+        async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error> {
+            batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
+        }
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct StateRow {
+        state: String,
+    }
+
+    fn free_addr() -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("free loopback port");
+        listener.local_addr().expect("bound address")
+    }
+
+    fn store_config(data_dir: PathBuf) -> StoreConfig {
+        StoreConfig {
+            node_id: 1,
+            nodes: Vec::new(),
+            data_dir,
+            raft_addr: free_addr(),
+            api_addr: free_addr(),
+            secrets: StoreSecrets {
+                secret_raft: "raft-secret-for-worker-tests".to_owned(),
+                secret_api: "api-secret-for-worker-tests".to_owned(),
+                enc_keys: EncKeys {
+                    active: "test".to_owned(),
+                    keys: vec![EncKey {
+                        id: "test".to_owned(),
+                        key: vec![23_u8; 32],
+                    }],
+                },
+            },
+            backup_keep_days: 1,
+            s3: None,
+        }
+    }
+
+    async fn schema(store: &StoreHandle) -> Result<(), Error> {
+        store
+            .migrate_sets(&[], &[coordination_set(), receipt_set()])
+            .await?;
+        let text_index = aicortex_store::text_index_migration();
+        let memory = "CREATE TABLE memory (scope_id TEXT NOT NULL, id TEXT NOT NULL,
+             status TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (scope_id, id))";
+        for statement in std::iter::once(memory)
+            .chain(migration().sql.split(';'))
+            .chain(text_index.sql.split(';'))
+            .map(str::trim)
+            .filter(|statement| !statement.is_empty())
+        {
+            store.execute(statement.to_owned(), vec![]).await?;
+        }
+        Ok(())
+    }
+
+    /// A migrated single-voter store, retried on the two setup races of
+    /// spec 015 D-34.
+    async fn migrated() -> (Store, tempfile::TempDir) {
+        let mut last = None;
+        for _ in 0..5 {
+            let directory = tempfile::tempdir().expect("temporary store directory");
+            let store = match Store::open(&store_config(directory.path().join("hiqlite"))).await {
+                Ok(store) => store,
+                Err(error) if error.message().contains("Address already in use") => {
+                    last = Some(error);
+                    continue;
+                }
+                Err(error) => panic!("single-voter store opens: {error}"),
+            };
+            match schema(&store.handle()).await {
+                Ok(()) => return (store, directory),
+                Err(error) if error.message().contains("request timed out") => {
+                    let _ = store.shutdown().await;
+                    last = Some(error);
+                }
+                Err(error) => panic!("the fixture schema applies: {error}"),
+            }
+        }
+        panic!("the fixture store is ready: {last:?}")
+    }
+
+    /// An admission that commits after the worker read `quarantined` and
+    /// before it records that must not leave the job dead.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_admission_racing_the_quarantine_record_keeps_the_work() {
+        let (node, _directory) = migrated().await;
+        let store = node.handle();
+        let model = ModelRevision {
+            model_id: ModelId::new("test-model").expect("model id"),
+            revision: 1,
+            dims: 2,
+            normalized: true,
+            first_seen: UnixSeconds::new(1),
+            active: true,
+        };
+        let at = UnixSeconds::new(2);
+        let memory = Memory::new(MemoryParts {
+            id: MemoryId::now_v7(),
+            scope: Scope::personal(Sub::new("alice")),
+            kind: MemoryKind::Observation,
+            body: MemoryBody::text("Admitted while the worker was looking."),
+            actor: Actor::human(ActorId::new("tester").expect("actor id")),
+            provenance: Provenance::captured(
+                SourceRef::new(SourceSystem::new("test").expect("source system")),
+                at,
+                at,
+            ),
+            trust: TrustClass::Assertion,
+            importance: Importance::at(at).expect("importance"),
+            created: at,
+        });
+        let mut txn = TxnBuilder::new();
+        ModelRegistry::activate(&mut txn, &model).expect("active model accepted");
+        txn.push(Statement::with_params(
+            "INSERT INTO memory (scope_id, id, status, record) VALUES ('scope-a', ?1, ?2, ?3)",
+            vec![
+                Value::from(memory.id.to_string()),
+                Value::from(Status::Quarantined.label()),
+                Value::from(serde_json::to_string(&memory).expect("memory serializes")),
+            ],
+        ));
+        stage_embedding(&mut txn, "scope-a", memory.id, &model, at).expect("work stages");
+        store.txn(txn.into_statements()).await.expect("capture");
+
+        let worker = EmbeddingWorker::new(
+            Provider,
+            model.clone(),
+            Chunker::new(crate::chunk::ChunkConfig {
+                threshold_bytes: 256,
+                target_bytes: 128,
+                overlap_bytes: 16,
+                max_chunks_per_memory: 8,
+            })
+            .expect("chunk config"),
+            WorkerConfig {
+                batch_size: 4,
+                hold_for: Duration::from_secs(5),
+                retry: RetryPolicy {
+                    max_attempts: 1,
+                    base: Duration::from_secs(1),
+                    cap: Duration::from_secs(2),
+                },
+            },
+            "racing-worker",
+        )
+        .expect("worker");
+        let claim = Work::next(
+            &store,
+            EMBEDDING_NAMESPACE,
+            &embedding_processor(1),
+            "racing-worker",
+            Duration::from_secs(5),
+            UnixSeconds::new(3),
+            1,
+        )
+        .await
+        .expect("claim reads")
+        .pop()
+        .expect("one job is claimed");
+
+        // The admission, as review performs it, while the job is claimed.
+        let mut txn = TxnBuilder::new();
+        txn.push(Statement::with_params(
+            "UPDATE memory SET status = ?2 WHERE scope_id = 'scope-a' AND id = ?1",
+            vec![
+                Value::from(memory.id.to_string()),
+                Value::from(Status::Active.label()),
+            ],
+        ));
+        stage_embedding(&mut txn, "scope-a", memory.id, &model, UnixSeconds::new(3))
+            .expect("admission stages");
+        Work::requeue(
+            &mut txn,
+            &embedding_work_key("scope-a", memory.id, &model).expect("work key"),
+            UnixSeconds::new(3),
+        );
+        store.txn(txn.into_statements()).await.expect("admission");
+
+        // The worker's record of the status it read before the admission. A
+        // refusal is as good as a release; the queue state is what matters.
+        let _ = worker
+            .record_quarantine(&store, &claim, UnixSeconds::new(3))
+            .await;
+        let rows: Vec<StateRow> = store
+            .query_consistent("SELECT state FROM rahi_processing", vec![])
+            .await
+            .expect("queue reads");
+        assert_ne!(rows[0].state, "dead", "the admitted memory's job is dead");
+
+        // One attempt is the whole budget here, so the raced attempt must not
+        // have counted against it.
+        worker
+            .drain(&store, UnixSeconds::new(4))
+            .await
+            .expect("admitted memory drains");
+        let rows: Vec<StateRow> = store
+            .query_consistent("SELECT 'vector' AS state FROM embedding", vec![])
+            .await
+            .expect("embedding reads");
+        assert_eq!(rows.len(), 1);
+        node.shutdown().await.expect("test store stops");
+    }
 }

@@ -461,9 +461,11 @@ fn empty(capture: &Capture) -> Judged<Reason> {
     }
 }
 
-/// The text ceiling (B-6), before any scan.
+/// The text ceiling (B-6), before any scan. The title counts toward it
+/// (D-15): it is stored, scanned and returned like the text.
 fn too_large(capture: &Capture) -> Judged<Reason> {
-    let bytes = capture.body.text.len();
+    let title = capture.body.title.as_deref().map_or(0, str::len);
+    let bytes = capture.body.text.len().saturating_add(title);
     let ceiling = capture.rules.limits.max_body_bytes;
     if bytes > ceiling {
         Judged::Fault(Reason::TooLarge { bytes, ceiling })

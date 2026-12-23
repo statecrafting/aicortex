@@ -16,6 +16,7 @@ pub mod deployment;
 pub mod local;
 pub mod migrations;
 pub mod operator;
+pub mod preview;
 pub mod provider;
 pub mod registry;
 pub mod remote;
@@ -27,12 +28,13 @@ pub mod worker;
 pub use activation::{Activation, activate_provider};
 pub use chunk::{Chunk, ChunkConfig, Chunker};
 pub use config::{
-    CapabilityFailure, ConfiguredProvider, EMBEDDING_SERVICE, EmbeddingConfig, LocalConfig,
-    ModelShape, NoTransport, RemoteConfig,
+    CapabilityFailure, ConfiguredProvider, DeclaredPrice, EMBEDDING_SERVICE, EmbeddingConfig,
+    LocalConfig, ModelShape, NoTransport, RemoteConfig,
 };
 pub use deployment::DeploymentHealth;
 pub use local::{LocalEngine, LocalProvider, WeightArtifact, WeightFetcher};
 pub use migrations::{EMBEDDING_MIGRATION_VERSION, migration};
+pub use preview::{CostEstimate, ReembeddingPreview, preview_reembedding};
 pub use provider::{EmbeddingProvider, ModelId, Vector};
 pub use registry::{Coverage, ModelRegistry, ModelRevision, StoredVector};
 pub use remote::{EmbeddingTransport, RemoteProvider};

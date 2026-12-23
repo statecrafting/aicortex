@@ -1,0 +1,233 @@
+//! The curation tables (spec 034 D-10): the upgrade from version 20, and scope erasure.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod common;
+
+use aicortex_store::{Authority, CURATION_VERSION, Eraser, RefKind, ScopeId};
+use rahi_store::{Statement, StoreHandle, Value};
+use rahi_types::UnixSeconds;
+use serde::Deserialize;
+
+const NOW: UnixSeconds = UnixSeconds::new(1_800_000_000);
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct Item {
+    item_id: String,
+    kind: String,
+    subject: String,
+    created: i64,
+    state: String,
+    requested_by: Option<String>,
+    resolved_by: Option<String>,
+    resolved_at: Option<i64>,
+    resolution: Option<String>,
+    reason: Option<String>,
+    decision_id: Option<String>,
+}
+
+async fn items(store: &StoreHandle) -> Vec<Item> {
+    store
+        .query_consistent(
+            "SELECT item_id, kind, subject, created, state, requested_by, resolved_by,
+                    resolved_at, resolution, reason, decision_id
+             FROM review_item WHERE scope_id = 'scope' ORDER BY item_id",
+            vec![],
+        )
+        .await
+        .unwrap()
+}
+
+fn item(id: &str, kind: &str) -> Statement {
+    Statement::with_params(
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state, requested_by)
+         VALUES (?1, 'scope', ?2, 'same-subject', 5, 'open', 'sub-alice')",
+        vec![Value::from(id), Value::from(kind)],
+    )
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct Reference {
+    position: i64,
+    memory_id: String,
+    decision_id: String,
+    kind: String,
+    created: i64,
+}
+
+async fn refs(store: &StoreHandle) -> Vec<Reference> {
+    store
+        .query_consistent(
+            "SELECT rowid AS position, memory_id, decision_id, kind, created
+             FROM decision_ref WHERE scope_id = 'scope' ORDER BY rowid",
+            vec![],
+        )
+        .await
+        .unwrap()
+}
+
+fn reference(decision: &str, kind: &str) -> Statement {
+    Statement::with_params(
+        "INSERT INTO decision_ref (scope_id, memory_id, decision_id, kind, created)
+         VALUES ('scope', 'm-1', ?1, ?2, 5)",
+        vec![Value::from(decision), Value::from(kind)],
+    )
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct Attached {
+    name: String,
+    tbl_name: String,
+    sql: Option<String>,
+}
+
+/// The indexes and triggers of the two rebuilt tables, as declared.
+async fn attached(store: &StoreHandle) -> Vec<Attached> {
+    store
+        .query_consistent(
+            "SELECT name, tbl_name, sql FROM sqlite_master
+             WHERE type IN ('index', 'trigger') AND tbl_name IN ('review_item', 'decision_ref')
+             ORDER BY name",
+            vec![],
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d10_the_upgrade_from_version_twenty_keeps_items_references_and_indexes() {
+    let fixture = common::open().await;
+    let store = fixture.handle();
+    let migrations = aicortex_store::migrations();
+    let cut = migrations
+        .iter()
+        .position(|migration| migration.version == CURATION_VERSION)
+        .unwrap();
+    assert_eq!(migrations[cut - 1].version, 20);
+    assert!(!migrations[cut].additive);
+    store.migrate(&migrations[..cut]).await.unwrap();
+    store
+        .txn(vec![
+            item("a-open", "quarantine"),
+            item("b-open", "contradiction"),
+            item("c-override", "gate_override"),
+            Statement::new(
+                "INSERT INTO review_item VALUES ('d-done', 'scope', 'promotion_request', 'm-1', 6,
+                 'resolved', 'sub-alice', 'sub-bob', 9, 'decline', 'not yet', 'dec-1')",
+            ),
+            Statement::new(
+                "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state,
+                 resolved_at) VALUES ('e-gone', 'scope', 'quarantine', 'm-2', 7, 'withdrawn', 8)",
+            ),
+        ])
+        .await
+        .unwrap();
+    let before = items(&store).await;
+    assert_eq!(before.len(), 5);
+    // Insertion order runs against key order, and a gap is left in the rowids,
+    // so a copy that renumbered or resorted them would show.
+    let kinds = RefKind::ALL.iter().filter(|kind| **kind != RefKind::Curate);
+    let old: Vec<Statement> = kinds
+        .enumerate()
+        .map(|(index, kind)| reference(&format!("dec-{}", 9 - index), kind.label()))
+        .collect();
+    assert_eq!(old.len(), 8);
+    store.txn(old).await.unwrap();
+    let gap = "DELETE FROM decision_ref WHERE scope_id = 'scope' AND decision_id = 'dec-7'";
+    store.txn(vec![Statement::new(gap)]).await.unwrap();
+    let references = refs(&store).await;
+    assert_eq!(references.len(), 7);
+    assert!(store.txn(vec![reference("early", "curate")]).await.is_err());
+    let schema = attached(&store).await;
+    assert_eq!(schema.len(), 4, "{schema:?}");
+    let new_kinds = ["near_duplicate", "stale_memory", "held_run"];
+    for kind in new_kinds {
+        assert!(store.txn(vec![item("early", kind)]).await.is_err());
+    }
+
+    let report = store.migrate(migrations).await.unwrap();
+    assert_eq!(report.previous, 20);
+    assert_eq!(items(&store).await, before);
+    assert_eq!(refs(&store).await, references);
+    assert_eq!(attached(&store).await, schema);
+
+    for kind in new_kinds {
+        store.txn(vec![item(kind, kind)]).await.unwrap();
+    }
+    // The rebuilt table keeps its closed set and its one-open-item index.
+    assert!(store.txn(vec![item("x", "unheard_of")]).await.is_err());
+    assert!(store.txn(vec![item("y", "quarantine")]).await.is_err());
+    assert_eq!(items(&store).await.len(), 8);
+    store.txn(vec![reference("new", "curate")]).await.unwrap();
+    assert!(store.txn(vec![reference("x", "unheard_of")]).await.is_err());
+    assert!(store.txn(vec![reference("dec-9", "erase")]).await.is_err());
+    assert_eq!(refs(&store).await.len(), 8);
+    fixture.shutdown().await;
+}
+
+const TABLES: [&str; 6] = [
+    "curation_worker",
+    "curation_budget",
+    "curation_run",
+    "curation_action",
+    "curation_held_plan",
+    "review_item",
+];
+
+/// One row in every curation table, and a review item of each new kind.
+fn rows_of(scope_id: &ScopeId) -> Vec<Statement> {
+    [
+        "INSERT INTO curation_worker VALUES (?1, 'enrich', 1, 100, 86400, 20, 25, '{}', 'who', 1)",
+        "INSERT INTO curation_budget VALUES (?1, 10, 86400, 1, 1)",
+        "INSERT INTO curation_run (run_id, scope_id, worker, state, hold_reason, plan_digest,
+             partial, planned_retirements, planned_creations, window_used, valve_limit,
+             live_outputs, started, finished)
+         VALUES ('r-' || ?1, ?1, 'enrich', 'held', 'empty_result', 'd', 0, 1, 0, 0, 25, 0, 1, 1)",
+        "INSERT INTO curation_action (run_id, scope_id, worker, action, subject_kind, subject,
+             prior_status, new_status, retires, at)
+         VALUES ('r-' || ?1, ?1, 'enrich', 'expire', 'memory', 'm', 'active', 'expired', 1, 1)",
+        "INSERT INTO curation_held_plan (run_id, scope_id, worker, plan_digest, state, held)
+         VALUES ('r-' || ?1, ?1, 'enrich', 'd', 'open', 1)",
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         VALUES ('h-' || ?1, ?1, 'held_run', 's', 1, 'open')",
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         VALUES ('n-' || ?1, ?1, 'near_duplicate', 's', 1, 'open')",
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         VALUES ('s-' || ?1, ?1, 'stale_memory', 's', 1, 'open')",
+    ]
+    .into_iter()
+    .map(|sql| Statement::with_params(sql, vec![Value::from(scope_id)]))
+    .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn scope_erasure_clears_the_curation_rows_of_that_scope_only() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    for scope in [&alice, &bob] {
+        store.txn(rows_of(&ScopeId::of(scope))).await.unwrap();
+    }
+    Eraser::new()
+        .erase_scope(
+            &store,
+            &node.ledger,
+            &alice,
+            &Authority::of(common::sub("alice")).because("subject_request"),
+            100,
+            NOW,
+        )
+        .await
+        .unwrap();
+    for table in TABLES {
+        let sql = format!("SELECT COUNT(*) AS count FROM {table} WHERE scope_id = ?1");
+        let left = |scope| common::count(&node, &sql, vec![Value::from(&ScopeId::of(scope))]);
+        assert_eq!(left(&alice).await, 0, "{table} kept rows");
+        assert_ne!(left(&bob).await, 0, "{table} lost another scope's rows");
+    }
+    node.shutdown().await;
+}

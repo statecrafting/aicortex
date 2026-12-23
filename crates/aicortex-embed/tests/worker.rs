@@ -2159,6 +2159,117 @@ async fn inactive_revision_work_completes_before_active_reembedding() {
     fixture.shutdown().await;
 }
 
+/// Dead work of a replaced revision stops counting once its memory is embedded
+/// under the active one: nothing is left that could not be embedded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replaced_revisions_dead_work_stops_warning_once_the_memory_is_embedded() {
+    for cause in ["failed", "quarantined"] {
+        let fixture = Fixture::migrated().await;
+        let store = fixture.handle();
+        let old_model = test_model(true);
+        activate(&store, &old_model).await;
+        let memory = test_memory("alice", "Embedded again under a new model.", 2);
+        insert_memory(&store, "scope-a", &memory).await;
+        let mut txn = TxnBuilder::new();
+        stage_embedding(
+            &mut txn,
+            "scope-a",
+            memory.id,
+            &old_model,
+            UnixSeconds::new(2),
+        )
+        .expect("old revision work stages");
+        store
+            .txn(txn.into_statements())
+            .await
+            .expect("old revision work commits");
+        let set_status = |status: &'static str| {
+            store.execute(
+                "UPDATE memory SET status = ?3 WHERE scope_id = ?1 AND id = ?2",
+                vec![
+                    Value::from("scope-a"),
+                    Value::from(memory.id.to_string()),
+                    Value::from(status),
+                ],
+            )
+        };
+        if cause == "quarantined" {
+            set_status("quarantined")
+                .await
+                .expect("memory is quarantined");
+        }
+        worker(
+            TestProvider {
+                fail: cause == "failed",
+            },
+            "old-worker",
+            1,
+        )
+        .drain(&store, UnixSeconds::new(3))
+        .await
+        .expect("old revision work dies");
+
+        let new_model = ModelRevision {
+            revision: 2,
+            first_seen: UnixSeconds::new(4),
+            ..test_model(true)
+        };
+        activate(&store, &new_model).await;
+        if cause == "quarantined" {
+            set_status("active")
+                .await
+                .expect("review admits the memory");
+        } else {
+            let health = queue_health(&store, "scope-a", UnixSeconds::new(4))
+                .await
+                .expect("health reads");
+            assert_eq!(health.dead, 1, "no active vector yet: {cause}");
+        }
+        stage_reembedding_batch(&store, "scope-a", &new_model, None, 10, UnixSeconds::new(5))
+            .await
+            .expect("re-embedding stages");
+        let report = worker_for_model(
+            TestProvider { fail: false },
+            new_model.clone(),
+            "new-worker",
+            1,
+        )
+        .drain(&store, UnixSeconds::new(6))
+        .await
+        .expect("active worker drains");
+        assert_eq!(report.completed, 1, "{cause}");
+
+        let preflight = EmbeddingPreflight::read(&store, "scope-a", UnixSeconds::new(7))
+            .await
+            .expect("preflight reads");
+        assert_eq!(preflight.queue.dead, 0, "{cause}");
+        assert_eq!(preflight.queue.quarantined, 0, "{cause}");
+        assert_eq!(preflight.readiness_warning(), None, "{cause}");
+
+        // The extraction queue shares the counting statement; an embedding
+        // vector says nothing about whether extraction ran.
+        store
+            .execute(
+                "UPDATE rahi_processing SET processor = 'extract.r1'
+                 WHERE processor = 'embed.r1'",
+                vec![],
+            )
+            .await
+            .expect("the dead row is relabelled");
+        let extraction = aicortex_store::embedding_queue_counts(
+            &store,
+            "scope-a",
+            aicortex_store::EMBEDDING_NAMESPACE,
+            "extract.r[0-9]*",
+            10,
+        )
+        .await
+        .expect("extraction counts read");
+        assert_eq!(extraction.dead, 1, "{cause}");
+        fixture.shutdown().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stale_reembedding_selection_cannot_restore_erased_work() {
     let fixture = Fixture::migrated().await;

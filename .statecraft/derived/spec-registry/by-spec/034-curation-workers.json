@@ -41,6 +41,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-curate/testdata/curation/"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/curation_tables.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/curation_tables.rs"
       }
     ],
     "extends": [
@@ -58,6 +66,78 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/review.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/audit.rs"
         }
       }
     ],
@@ -85,14 +165,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "9f9941dfe2576f32da463922c458428b6d6b86bd5f2ce5ed18294d9c245104f7",
+      "034-curation": "9d338a865551aaff99ac0d5e51dd4dc42636bd3557503f3c9e7d7aa4dda74193",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "1b067f3f6ef6aca54f08be7bd8368a87898f06aa253d9fb360b518a695a55b6f",
       "4-functional-requirements": "e8e5f67e419fb8919668a6cec6ccde1bc68034def88e7bae99ca70e748ab4a32",
       "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "f2616aec7e42b9c913469fff3da4a213b17fe97b412aaa9cbd7148def82c38b9",
+      "7-resolved-decisions": "ad66f0cbe6b28beb574b610af95028553a8545b9f5464424a7e4e76d46d7147a",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -111,6 +191,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "cc84a013c75666d8b815c0b419061d04c11d4c89aa4fa90cb738f5cf6bd22738",
+  "shardHash": "e1a8b29a704c621cd8c522d32caca0fdb1df406262407e07da4852a9efa9f5c7",
   "specVersion": "1.11.0"
 }

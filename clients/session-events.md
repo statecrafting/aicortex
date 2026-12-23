@@ -5,8 +5,11 @@ Producers push durable decisions, corrections, outcomes and blockers to
 this contract accepts any valid producer identifier without registration. This
 page specifies the interface, not a deployed producer integration.
 
-Use a bearer token with `memory.write`. Client-credentials tokens may capture,
-but cannot promote memories even if they carry `memory.promote`. The actor in an
+Use a bearer token with `memory.write`: either the producer's own client
+credentials, or a token a person obtained for it by device sign-in, limited to
+that scope. With client credentials the producer is its own subject, so events
+posted without a `scope` are not in the person's own memory. Client-credentials
+tokens cannot promote memories even if they carry `memory.promote`. The actor in an
 event is a producer assertion, not authenticated proof of the speaker's identity.
 Both human and agent events enter as `Assertion`, never `Evidence` or instructions.
 
@@ -98,7 +101,7 @@ Success returns HTTP 200 and an array in input order, even for one event:
 ```
 
 States are `admitted`, `merged`, `quarantined`, `refused` or `duplicate`.
-A refused event has `id: null`. Receipts never include body text. All captures
+A refused event has `id: null`. Acknowledgements never include body text. All captures
 pass through the ordinary write gate, including its secret/redaction and
 quarantine policy; this route offers no promotion operation.
 

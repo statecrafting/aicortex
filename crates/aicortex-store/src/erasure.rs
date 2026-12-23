@@ -84,6 +84,27 @@ pub const MAX_ERASURE_BATCH: u32 = 500;
 /// lease timing assumption.
 pub const MAX_ACCOUNTED_ERASURE_BATCH: u32 = 200;
 
+/// The most memories one [`Eraser::erase`] removes, the one asked for
+/// included.
+///
+/// A cascade is one transaction, and a transaction must fit one engine log
+/// entry. A memory adds a fixed set of statements that name it by id, so what
+/// it costs does not depend on what its body holds.
+pub const MAX_CASCADE_MEMORIES: usize = 500;
+
+/// The code that opens the refusal of a cascade over
+/// [`MAX_CASCADE_MEMORIES`].
+pub const CASCADE_TOO_LARGE: &str = "cascade_too_large";
+
+/// How many times one [`Eraser::erase`] prepares a cascade before it gives up
+/// on a memory whose derived set keeps growing (D-20).
+const CASCADE_ATTEMPTS: u32 = 4;
+
+/// The column a stale cascade's last statement refuses to fill. No other
+/// statement of a single-memory erasure can break its constraint, so the
+/// store's error naming it means exactly that.
+const STALE_CASCADE: &str = "erasure_receipt.ready";
+
 /// The source system a tombstone's stripped provenance names.
 const ERASED: &str = "erased";
 
@@ -377,37 +398,116 @@ const INCREMENT_ERASED_SQL: &str = "INSERT INTO scope_counter (scope_id, kind, s
 const MARK_DERIVED_SQL: &str = "UPDATE memory SET origin_erased = 1
     WHERE scope_id = ?1 AND origin_erased = 0 AND status <> 'erased' AND id IN (
         SELECT memory_id FROM memory_derivation
-        WHERE scope_id = ?1 AND parent_id = ?2
+        WHERE scope_id = ?1 AND parent_id IN (SELECT value FROM json_each(?2))
     )";
 
+// The claims citing any memory of an erasure, the cascaded ones included
+// (052 B-12): `?2` is the list of their ids.
 const MARK_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history SET origin_erased = 1
     WHERE scope_id = ?1 AND erased = 0 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const ERASE_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1
     WHERE scope_id = ?1 AND erased = 0 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const SCRUB_SOURCE_RELATIONS_SQL: &str = "UPDATE claim_relation SET document = NULL
     WHERE scope_id = ?1 AND from_claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
 const SCRUB_SOURCE_ADMISSIONS_SQL: &str = "UPDATE claim_admission
     SET evidence = '[]', relations = '[]' WHERE scope_id = ?1 AND claim_id IN (
-        SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
+
+// The column is NOT NULL: JSON `null` is the erased retraction (052 B-12).
+const SCRUB_SOURCE_RETRACTIONS_SQL: &str = "UPDATE claim_retraction SET document = 'null'
+    WHERE scope_id = ?1 AND target_claim_id IN (
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
+    )";
+
+/// Remove the text of a retraction citing an erased memory, by derivation or by
+/// a span, and keep the retraction (052 D-20).
+///
+/// `null` would undo it, because history reads skip `null`. What stays is what
+/// makes it a retraction: its target, who made it, its times, and the ids it
+/// was derived from, which resolve to tombstones. A document that is not JSON
+/// is passed over, so one damaged row cannot stop every cascade of its scope.
+const REDACT_CITING_RETRACTIONS_SQL: &str = "UPDATE claim_retraction
+    SET document = json_set(document, '$.reason', '', '$.provenance', json_object(
+        'source', json_object('system', ?3),
+        'captured_at', json_extract(document, '$.provenance.captured_at'),
+        'ingested_at', json_extract(document, '$.provenance.ingested_at'),
+        'derived_from', json(COALESCE(
+            json_extract(document, '$.provenance.derived_from'), '[]'))))
+    WHERE scope_id = ?1 AND CASE WHEN json_valid(document) THEN
+        EXISTS (SELECT 1 FROM json_each(document, '$.provenance.derived_from') AS parent
+            WHERE parent.value IN (SELECT value FROM json_each(?2)))
+        OR EXISTS (SELECT 1 FROM json_each(document, '$.provenance.spans') AS span
+            WHERE json_extract(span.value, '$.source') IN (SELECT value FROM json_each(?2)))
+    ELSE 0 END";
+
+/// Finish a single-memory erasure that does not cascade.
+const READY_SQL: &str = "UPDATE erasure_receipt SET ready = 1 WHERE scope_id = $1 AND target = $2";
+
+/// Finish a cascade, or abort its transaction when a memory derived from the
+/// target is still live (B-8, D-20).
+///
+/// `ready` is NOT NULL. This runs after the tombstones, so a live derivative
+/// is one the prepared list does not hold: it was stored after the list was
+/// read. It names the target only, so its size does not grow with the cascade.
+const READY_CASCADE_SQL: &str = "UPDATE erasure_receipt SET ready = CASE WHEN EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN memory ON memory.scope_id = memory_derivation.scope_id
+            AND memory.id = memory_derivation.memory_id
+        WHERE memory_derivation.scope_id = ?1 AND memory_derivation.parent_id = ?2
+            AND memory.status <> 'erased'
+    ) THEN NULL ELSE 1 END WHERE scope_id = ?1 AND target = ?2";
+
+/// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
+///
+/// Every table a scope erasure empties whose rows can arrive without a memory
+/// is named here, beside its deletion: one that is left out survives the next
+/// request, which then replays the finished erasure.
+const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
+    SELECT id FROM memory WHERE scope_id = ?1 AND status <> 'erased'
+    UNION ALL SELECT key_id FROM decision_key WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_history WHERE scope_id = ?1 AND erased = 0
+    UNION ALL SELECT scope_id FROM claim_proposal WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_admission WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_retraction WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_binding WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_link WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_attempt WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM recall_trace WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_cursor WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_item WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM import_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM entity WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_worker WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
+) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1 WHERE scope_id = ?1 AND erased = 0";
 
 const DERIVED_SQL: &str = "SELECT memory_id AS id FROM memory_derivation
-    WHERE scope_id = $1 AND parent_id = $2";
+    WHERE scope_id = ?1 AND parent_id = ?2 ORDER BY memory_id LIMIT ?3";
 
 const SHELL_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND id = $2 AND status <> 'erased'";
@@ -421,11 +521,15 @@ const BATCH_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND status <> 'erased' ORDER BY id LIMIT $2";
 
 /// Totals are scoped to one durable operation, including all resumed runs.
+/// A count that is not an integer is reported in `damaged` rather than failing
+/// the read, so an error of this statement is always the store's own.
 const JOURNAL_READ_SQL: &str = "SELECT COUNT(*) AS batches,
-        COALESCE(SUM(memories), 0) AS memories,
-        COALESCE(SUM(derivatives), 0) AS derivatives,
-        COALESCE(SUM(keys_destroyed), 0) AS keys_destroyed,
-        COALESCE(SUM(marked), 0) AS marked
+        CAST(COALESCE(SUM(memories), 0) AS INTEGER) AS memories,
+        CAST(COALESCE(SUM(derivatives), 0) AS INTEGER) AS derivatives,
+        CAST(COALESCE(SUM(keys_destroyed), 0) AS INTEGER) AS keys_destroyed,
+        CAST(COALESCE(SUM(marked), 0) AS INTEGER) AS marked,
+        COALESCE(SUM(typeof(memories) <> 'integer' OR typeof(derivatives) <> 'integer'
+            OR typeof(keys_destroyed) <> 'integer' OR typeof(marked) <> 'integer'), 0) AS damaged
     FROM erasure_journal WHERE scope_id = $1 AND operation = $2";
 
 #[derive(Debug, Deserialize)]
@@ -434,6 +538,14 @@ struct Receipt {
     decision: String,
     ready: i64,
     delivered: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Undelivered {
+    scope_id: String,
+    target: String,
+    decision_id: String,
+    decision: String,
 }
 
 #[cfg(test)]
@@ -464,6 +576,7 @@ struct JournalRow {
     derivatives: i64,
     keys_destroyed: i64,
     marked: i64,
+    damaged: i64,
 }
 
 impl Eraser {
@@ -497,6 +610,11 @@ impl Eraser {
 
     /// Prepare one memory erasure without opening or committing a transaction.
     ///
+    /// A cascade lists the derived memories it erases here. If another one is
+    /// stored before the caller commits, the commit fails with
+    /// [`Error::Conflict`] and changes nothing: see
+    /// [`Self::must_prepare_again`].
+    ///
     /// # Errors
     ///
     /// [`Error::Conflict`] when a durable receipt already owns this target,
@@ -529,6 +647,17 @@ impl Eraser {
         } else {
             Vec::new()
         };
+        if cascaded.len() >= MAX_CASCADE_MEMORIES {
+            let first: Vec<String> = cascaded.iter().take(10).map(ToString::to_string).collect();
+            return Err(Error::Validation(format!(
+                "{CASCADE_TOO_LARGE}: a cascade erases at most {MAX_CASCADE_MEMORIES} memories, \
+                 the one asked for included, and memory {id} has more than {} derived ones; \
+                 nothing was erased. Erase some derived memories on their own, then repeat \
+                 this. The first are {}",
+                MAX_CASCADE_MEMORIES - 1,
+                first.join(", ")
+            )));
+        }
         let mut shells = vec![shell];
         for derived in &cascaded {
             if let Some(shell) = self.shell(store, &scope_id, *derived).await? {
@@ -550,10 +679,13 @@ impl Eraser {
         // which costs a statement per memory per table.
         let ids: Vec<String> = shells.iter().map(|shell| shell.id.to_string()).collect();
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
+        // Spec 042 D-18: what an import mapped to these memories, likewise.
+        crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
+        let erased = serde_json::to_string(&ids).map_err(json_error)?;
         let mark_at = txn.len();
         txn.push(Statement::with_params(
             MARK_DERIVED_SQL,
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
+            vec![Value::from(&scope_id), Value::from(erased.clone())],
         ));
         txn.push(Statement::with_params(
             if cascade {
@@ -561,15 +693,27 @@ impl Eraser {
             } else {
                 MARK_SOURCE_CLAIMS_SQL
             },
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
+            vec![Value::from(&scope_id), Value::from(erased.clone())],
         ));
         if cascade {
-            for statement in [SCRUB_SOURCE_RELATIONS_SQL, SCRUB_SOURCE_ADMISSIONS_SQL] {
+            for statement in [
+                SCRUB_SOURCE_RELATIONS_SQL,
+                SCRUB_SOURCE_ADMISSIONS_SQL,
+                SCRUB_SOURCE_RETRACTIONS_SQL,
+            ] {
                 txn.push(Statement::with_params(
                     statement,
-                    vec![Value::from(&scope_id), Value::from(id.to_string())],
+                    vec![Value::from(&scope_id), Value::from(erased.clone())],
                 ));
             }
+            txn.push(Statement::with_params(
+                REDACT_CITING_RETRACTIONS_SQL,
+                vec![
+                    Value::from(&scope_id),
+                    Value::from(erased),
+                    Value::from(ERASED),
+                ],
+            ));
         }
 
         let decision = Decision::new(
@@ -616,7 +760,11 @@ impl Eraser {
             ));
         }
         statements.push(Statement::with_params(
-            "UPDATE erasure_receipt SET ready = 1 WHERE scope_id = $1 AND target = $2",
+            if cascade {
+                READY_CASCADE_SQL
+            } else {
+                READY_SQL
+            },
             vec![Value::from(&scope_id), Value::from(target.clone())],
         ));
         self.inject_journal_failure(&mut statements);
@@ -639,18 +787,33 @@ impl Eraser {
     /// Consume a prepared erasure into the caller's transaction.
     ///
     /// The returned value identifies the staged operation. Its dynamic row
-    /// counts remain zero until the committed receipt is delivered by the
-    /// standalone recovery path.
+    /// counts remain zero: the committed receipt holds them, and
+    /// [`DecisionOutbox::drain`] hands its Decision to the chain, so a host
+    /// that drains the outbox has nothing further to call.
     ///
     /// # Errors
     ///
     /// This staging operation currently has no fallible conversion, but the
     /// result keeps the host seam forward-compatible with guarded staging.
+    /// The caller's commit can fail with [`Error::Conflict`]:
+    /// [`Self::must_prepare_again`] tells a stale cascade from other causes.
     pub fn stage_erase(txn: &mut TxnBuilder, prepared: PreparedErasure) -> Result<Erased, Error> {
         for statement in prepared.statements {
             txn.push(statement);
         }
         Ok(prepared.staged)
+    }
+
+    /// Whether `error`, from committing a staged erasure, says that a memory
+    /// derived from the target was stored after the cascade was prepared.
+    ///
+    /// Nothing of that transaction committed. Discard it, call
+    /// [`Self::prepare_erase`] again, and stage and commit the new value.
+    /// Staging the same derived memory in the erasing transaction itself
+    /// conflicts every time: commit it first, or leave it out.
+    #[must_use]
+    pub fn must_prepare_again(error: &Error) -> bool {
+        matches!(error, Error::Conflict(detail) if detail.contains(STALE_CASCADE))
     }
 
     /// Erase one memory (B-7, B-8, B-11).
@@ -672,7 +835,9 @@ impl Eraser {
     /// # Errors
     ///
     /// [`Error::Validation`] when the memory is not a row of this scope or is
-    /// a tombstone without a receipt; or the store's error.
+    /// a tombstone without a receipt; [`Error::Conflict`] when a cascade met a
+    /// newly derived memory on every one of a bounded number of attempts, with
+    /// nothing erased; or the store's error.
     pub async fn erase(
         &self,
         store: &StoreHandle,
@@ -696,11 +861,36 @@ impl Eraser {
         let prepared = self
             .prepare_erase(store, scope, id, cascade, authority, now)
             .await?;
-        debug_assert_eq!(prepared.scope_id, scope_id);
-        debug_assert_eq!(prepared.target, target);
-        let mut txn = TxnBuilder::new();
-        let _staged = Self::stage_erase(&mut txn, prepared)?;
-        if let Err(error) = store.txn(txn.into_statements()).await {
+        self.erase_prepared(store, ledger, request, prepared).await
+    }
+
+    /// Commit `prepared` and deliver its Decision, preparing again while a
+    /// newly derived memory makes a cascade stale (D-20).
+    async fn erase_prepared(
+        &self,
+        store: &StoreHandle,
+        ledger: &Ledger,
+        request: &Erasure<'_>,
+        mut prepared: PreparedErasure,
+    ) -> Result<Erased, Error> {
+        let Erasure {
+            scope,
+            memory: id,
+            authority,
+            cascade,
+            at: now,
+        } = *request;
+        let scope_id = ScopeId::of(scope);
+        let target = id.to_string();
+        let mut attempt = 1;
+        loop {
+            debug_assert_eq!(prepared.scope_id, scope_id);
+            debug_assert_eq!(prepared.target, target);
+            let mut txn = TxnBuilder::new();
+            let _staged = Self::stage_erase(&mut txn, prepared)?;
+            let Err(error) = store.txn(txn.into_statements()).await else {
+                break;
+            };
             // A racing request may have committed the same receipt. Only
             // that durable receipt can turn this failure into a safe retry.
             if let Some(receipt) = self.receipt(store, &scope_id, &target).await? {
@@ -708,7 +898,19 @@ impl Eraser {
                     .deliver_memory(store, ledger, &scope_id, &target, receipt, now)
                     .await;
             }
-            return Err(error);
+            if !Self::must_prepare_again(&error) {
+                return Err(error);
+            }
+            if attempt == CASCADE_ATTEMPTS {
+                return Err(Error::Conflict(format!(
+                    "memories derived from {id} kept arriving while its cascade was prepared, \
+                     {CASCADE_ATTEMPTS} times over; nothing was erased. Repeat the erasure"
+                )));
+            }
+            attempt += 1;
+            prepared = self
+                .prepare_erase(store, scope, id, cascade, authority, now)
+                .await?;
         }
         self.after_commit()?;
         let receipt = self.required_receipt(store, &scope_id, &target).await?;
@@ -781,22 +983,13 @@ impl Eraser {
         let scope_id = ScopeId::of(scope);
         let previous = self.receipt(store, &scope_id, "").await?;
         let has_work: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT id FROM memory WHERE scope_id = $1 AND status <> 'erased' LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
+            .query_consistent(SCOPE_HAS_WORK_SQL, vec![Value::from(&scope_id)])
             .await?;
-        let keys: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT key_id AS id FROM decision_key WHERE scope_id = $1 LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
-            .await?;
-        // A completed operation is replayed unless new content or keys arrived.
+        // A completed operation is replayed unless something arrived since.
         // Pending receipt hand-off always wins over starting another operation.
         let start = previous
             .as_ref()
-            .is_none_or(|r| r.delivered == 1 && (!has_work.is_empty() || !keys.is_empty()));
+            .is_none_or(|r| r.delivered == 1 && !has_work.is_empty());
         if start {
             let legacy: Vec<IdRow> = store
                 .query_consistent(
@@ -897,7 +1090,11 @@ impl Eraser {
         crate::graph_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::recall_trace_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::ingest_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::import_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",
@@ -1031,21 +1228,7 @@ impl Eraser {
         if receipt.ready != 1 {
             return Err(Error::Conflict("erasure is still draining".into()));
         }
-        let mut value: serde_json::Value =
-            serde_json::from_str(&receipt.decision).map_err(json_error)?;
-        let payload = value
-            .get_mut("payload")
-            .and_then(serde_json::Value::as_object_mut)
-            .ok_or_else(|| Error::Integrity("erasure receipt payload is not an object".into()))?;
-        payload.insert("derivatives_removed".into(), totals.derivatives.into());
-        payload.insert("keys_destroyed".into(), totals.keys_destroyed.into());
-        if target.is_empty() {
-            payload.insert("memories".into(), totals.memories.into());
-            payload.insert("batches".into(), totals.batches.into());
-        } else {
-            payload.insert("derivatives_marked".into(), totals.marked.into());
-        }
-        let decision: Decision = serde_json::from_value(value).map_err(json_error)?;
+        let decision = final_decision(target, receipt, totals)?;
         if receipt.delivered == 0 {
             store
                 .txn(vec![
@@ -1144,7 +1327,8 @@ impl Eraser {
         rows.into_iter().next().map(Shell::try_from).transpose()
     }
 
-    /// The memories derived from `id`, in this scope (B-8).
+    /// The memories derived from `id`, in this scope (B-8), and at most one
+    /// more than a cascade may erase (D-19).
     async fn derived_of(
         &self,
         store: &StoreHandle,
@@ -1154,7 +1338,11 @@ impl Eraser {
         let rows: Vec<IdRow> = store
             .query_consistent(
                 DERIVED_SQL,
-                vec![Value::from(scope), Value::from(id.to_string())],
+                vec![
+                    Value::from(scope),
+                    Value::from(id.to_string()),
+                    Value::Integer(MAX_CASCADE_MEMORIES as i64),
+                ],
             )
             .await?;
         rows.into_iter()
@@ -1196,6 +1384,90 @@ fn stage_embedding_queue_erasure(
         Receipts::stage_erasure(txn, &EraseScope::Identity(key), now);
     }
     Ok(queue)
+}
+
+/// Hand at most `limit` finished but undelivered receipts to the outbox, and
+/// return how many were damaged.
+///
+/// A receipt commits with the destruction it records. A host that commits a
+/// staged erasure, or a process that stops before its own hand-off, leaves it
+/// ready and undelivered, and the outbox drain is what recovers it (053 B-12).
+/// Like the drain this crosses scopes; every write names the receipt's own.
+///
+/// A receipt that is damaged, or whose totals are, becomes a dead outbox row,
+/// as an undecodable Decision does: health counts it, `last_error` names the cause, and it is not read
+/// again, so it cannot hold back the receipts after it.
+///
+/// # Errors
+///
+/// Store failures, which end the pass and leave the rest for the next one.
+pub(crate) async fn hand_off_ready(
+    store: &StoreHandle,
+    now: UnixSeconds,
+    limit: u32,
+) -> Result<u64, Error> {
+    let rows: Vec<Undelivered> = store
+        .query_consistent(
+            "SELECT scope_id, target, decision_id, decision FROM erasure_receipt AS receipt
+             WHERE ready = 1 AND delivered = 0 AND NOT EXISTS (
+                 SELECT 1 FROM decision_outbox
+                 WHERE decision_outbox.scope_id = receipt.scope_id
+                   AND decision_outbox.decision_id = receipt.decision_id)
+             ORDER BY scope_id, target LIMIT ?1",
+            vec![Value::Integer(i64::from(limit))],
+        )
+        .await?;
+    let eraser = Eraser::new();
+    let mut damaged = 0;
+    for row in rows {
+        let scope = ScopeId::stored(row.scope_id);
+        let totals = eraser.journal(store, &scope, &row.decision_id).await?;
+        let receipt = Receipt {
+            decision_id: row.decision_id,
+            decision: row.decision,
+            ready: 1,
+            delivered: 0,
+        };
+        if final_decision(&row.target, &receipt, &totals).is_ok() {
+            eraser
+                .deliver(store, &scope, &row.target, &receipt, &totals, now)
+                .await?;
+            continue;
+        }
+        store
+            .txn(vec![DecisionOutbox::stage_dead(
+                &scope,
+                &receipt.decision_id,
+                &receipt.decision,
+                "erasure_receipt_undecodable",
+                now,
+            )])
+            .await?;
+        damaged += 1;
+    }
+    Ok(damaged)
+}
+
+/// The Decision a finished receipt records, with its journal totals.
+fn final_decision(target: &str, receipt: &Receipt, totals: &JournalRow) -> Result<Decision, Error> {
+    if totals.damaged > 0 {
+        return Err(Error::Integrity("erasure totals are not integers".into()));
+    }
+    let mut value: serde_json::Value =
+        serde_json::from_str(&receipt.decision).map_err(json_error)?;
+    let payload = value
+        .get_mut("payload")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| Error::Integrity("erasure receipt payload is not an object".into()))?;
+    payload.insert("derivatives_removed".into(), totals.derivatives.into());
+    payload.insert("keys_destroyed".into(), totals.keys_destroyed.into());
+    if target.is_empty() {
+        payload.insert("memories".into(), totals.memories.into());
+        payload.insert("batches".into(), totals.batches.into());
+    } else {
+        payload.insert("derivatives_marked".into(), totals.marked.into());
+    }
+    serde_json::from_value(value).map_err(json_error)
 }
 
 /// Ranges refer to the original destructive transaction, before accounting
@@ -1444,6 +1716,85 @@ mod tests {
     use crate::{Counters, EmbeddingTarget, Lifecycle, MemoryRepo, StatusFilter};
     use test_support as common;
 
+    /// Tables with a `scope_id` that [`SCOPE_HAS_WORK_SQL`] leaves out.
+    const NOT_WORK: &[&str] = &[
+        // Exist only beside a live memory.
+        "chunk",
+        "chunk_token",
+        // Exist only beside a claim.
+        "claim_relation",
+        "claim_source",
+        // A counter.
+        "claim_tx_counter",
+        // Exists only beside an entity.
+        "contradiction",
+        // Exist only beside a curation run.
+        "curation_action",
+        "curation_held_plan",
+        // Holds no content, and is kept until it is delivered.
+        "decision_outbox",
+        // Outlives its memory by design (024): it names the erasure itself.
+        "decision_ref",
+        // Exist only beside a live memory or an entity.
+        "edge",
+        "edge_source",
+        "embedding",
+        "entity_alias",
+        "entity_merge",
+        // The record of the erasure.
+        "erasure_journal",
+        "erasure_receipt",
+        "extraction",
+        // Deleted with the digest key it references.
+        "gate_override",
+        // Holds no content and no id: digests that keep an erased memory from
+        // being imported again (042 D-19).
+        "import_erased",
+        // Exist only beside an import run.
+        "import_map",
+        "import_note",
+        // Exist only beside a live memory.
+        "memory_derivation",
+        "memory_source",
+        "mention",
+        "promotion",
+        "provenance",
+        // Holds no content: an id of a memory, of a held run, or of a group
+        // of near-duplicates (034 D-15).
+        "review_item",
+        // The scope itself, and its counters.
+        "scope",
+        "scope_counter",
+        "token_df",
+        // Written in one transaction with the binding it references.
+        "webhook_key",
+    ];
+
+    /// A table keyed by scope is either looked for before a finished erasure
+    /// is replayed, or is named above with the reason it need not be.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn every_scoped_table_is_looked_for_or_excused() {
+        let node = common::node().await;
+        let tables: Vec<IdRow> = node
+            .handle()
+            .query_consistent(
+                "SELECT m.name AS id FROM sqlite_master m JOIN pragma_table_info(m.name) c
+                 WHERE m.type = 'table' AND c.name = 'scope_id' ORDER BY m.name",
+                vec![],
+            )
+            .await
+            .unwrap();
+        let words: std::collections::BTreeSet<&str> =
+            SCOPE_HAS_WORK_SQL.split_whitespace().collect();
+        let missed: Vec<&str> = tables
+            .iter()
+            .map(|row| row.id.as_str())
+            .filter(|table| !words.contains(table))
+            .collect();
+        assert_eq!(missed, NOT_WORK);
+        node.shutdown().await;
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn legacy_receipt_reaches_the_outbox_without_revalidation() {
         let node = common::node().await;
@@ -1471,7 +1822,7 @@ mod tests {
             .erase(&node.handle(), &node.ledger, &request)
             .await
             .unwrap();
-        assert_decision(&node, &erased.decision, 1, 3).await;
+        assert_decision(&node, &erased.decision, 1, 4).await;
         let recorded = node
             .ledger
             .records()
@@ -1482,6 +1833,69 @@ mod tests {
             .find(|d| d.id == erased.decision)
             .unwrap();
         assert_eq!(recorded.payload.as_value()["reason_code"], "legacy_reason");
+        node.shutdown().await;
+    }
+
+    /// 053 B-12: a receipt that cannot be read back is reported as dead with
+    /// its cause, once, and does not hold back the receipt after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_damaged_receipt_is_reported_and_holds_back_no_other() {
+        let node = common::node().await;
+        let scope = common::scope("alice");
+        let who = Authority::of(scope.owner.clone());
+        let now = UnixSeconds::new(1_700_100_000);
+        for number in 0..3 {
+            let memory = seed(&node, &scope, number, false).await;
+            Eraser {
+                fault: Some(Fault::AfterCommit),
+                ..Eraser::new()
+            }
+            .erase(
+                &node.handle(),
+                &node.ledger,
+                &Erasure::new(&scope, memory.id, &who, now),
+            )
+            .await
+            .expect_err("stops after its commit");
+        }
+        node.handle()
+            .txn(vec![
+                Statement::new(
+                    "UPDATE erasure_receipt SET decision = '{}'
+                     WHERE target = (SELECT MIN(target) FROM erasure_receipt)",
+                ),
+                Statement::new(
+                    "UPDATE erasure_journal SET derivatives = 'x' WHERE operation = (
+                         SELECT decision_id FROM erasure_receipt ORDER BY target LIMIT 1 OFFSET 1)",
+                ),
+            ])
+            .await
+            .unwrap();
+
+        // One receipt a pass, and the damaged ones are first in line: one
+        // Decision that does not decode, and one count that is not a number.
+        let mut reports = Vec::new();
+        for _ in 0..4 {
+            reports.push(
+                DecisionOutbox::drain(&node.handle(), &node.ledger, now, 1)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let sum = |field: fn(&crate::DrainReport) -> u64| reports.iter().map(field).sum::<u64>();
+        assert_eq!(
+            (
+                sum(|report| report.appended),
+                sum(|report| report.retried),
+                sum(|report| report.dead)
+            ),
+            (1, 0, 2)
+        );
+        let status = DecisionOutbox::status(&node.handle()).await.unwrap();
+        assert_eq!((status.pending, status.dead), (0, 2));
+        let named = "SELECT COUNT(*) AS count FROM decision_outbox
+            WHERE state = 'dead' AND last_error = 'erasure_receipt_undecodable'";
+        assert_eq!(common::count(&node, named, vec![]).await, 2);
         node.shutdown().await;
     }
 
@@ -1776,7 +2190,7 @@ mod tests {
             )]).await.unwrap();
             assert!(DecisionOutbox::drain(&node.handle(), &node.ledger, now, 100).await.is_err());
             node.handle().txn(vec![Statement::new("DROP TRIGGER fail_outbox_ack")]).await.unwrap();
-            assert_decision(&node, &DecisionId::new(&receipt.decision_id), 1, 3).await;
+            assert_decision(&node, &DecisionId::new(&receipt.decision_id), 1, 4).await;
             node.handle().txn(vec![Statement::with_params(
                 "UPDATE decision_outbox SET state = 'pending', appended = NULL WHERE decision_id = ?1",
                 vec![Value::from(receipt.decision_id.clone())]
@@ -1843,7 +2257,7 @@ mod tests {
                 .await.unwrap();
             assert_eq!(recovered.decision.as_str(), receipt.decision_id);
             assert_eq!(recovered.keys_destroyed, 1);
-            assert_eq!(recovered.removed_derivatives, 3);
+            assert_eq!(recovered.removed_derivatives, 4);
             assert_eq!(original.id, recovered.decision);
             assert!(
                 !node
@@ -2083,8 +2497,8 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(recovered.keys_destroyed, 1);
-            assert_eq!(recovered.removed_derivatives, 3);
-            assert_decision(&node, &recovered.decision, 1, 3).await;
+            assert_eq!(recovered.removed_derivatives, 4);
+            assert_decision(&node, &recovered.decision, 1, 4).await;
             node = node.reopen().await;
             let repeated = Eraser::new()
                 .erase(
@@ -2111,7 +2525,7 @@ mod tests {
             let stats = Counters::stats(&node.handle(), &scope).await.unwrap();
             assert_eq!(stats.total, 1);
             assert_eq!(stats.by_status.get("erased"), Some(&1));
-            assert_decision(&node, &recovered.decision, 1, 3).await;
+            assert_decision(&node, &recovered.decision, 1, 4).await;
             node.shutdown().await;
         }
     }
@@ -2187,7 +2601,7 @@ mod tests {
                         assert_eq!(totals.batches, 1);
                         assert_eq!(totals.memories, count.min(2) as i64);
                         assert_eq!(totals.keys_destroyed, count as i64 + 1);
-                        assert_eq!(totals.derivatives, (count + 2 * count.min(2) + 1) as i64);
+                        assert_eq!(totals.derivatives, (count + 3 * count.min(2) + 1) as i64);
                     }
                     _ => assert_eq!(totals.memories, count as i64),
                 }
@@ -2216,7 +2630,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(result.memories, count as u64);
                 assert_eq!(result.keys_destroyed, count as u64 + 1);
-                assert_eq!(result.removed_derivatives, count as u64 * 3 + 1);
+                assert_eq!(result.removed_derivatives, count as u64 * 4 + 1);
                 assert_eq!(result.batches, if count == 0 { 1 } else { 3 });
                 assert_decision(
                     &node,
@@ -2291,9 +2705,9 @@ mod tests {
                     result.keys_destroyed,
                     result.removed_derivatives
                 ),
-                (1, 1, 1, 3)
+                (1, 1, 1, 4)
             );
-            assert_decision(&node, &result.decision, 1, 3).await;
+            assert_decision(&node, &result.decision, 1, 4).await;
         }
         node.shutdown().await;
     }
@@ -2331,6 +2745,49 @@ mod tests {
             Some(memory)
         );
         assert_eq!(node.ledger.count().await.unwrap(), 1);
+        node.shutdown().await;
+    }
+
+    /// D-20: the retry of a standalone cascade reaches the memory that made
+    /// its first list stale, and reports one erasure.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stale_cascade_is_prepared_again_and_reaches_the_late_memory() {
+        let node = common::node().await;
+        let scope = common::scope("alice");
+        let origin = seed(&node, &scope, 0, false).await;
+        let late = seed(&node, &scope, 1, false).await;
+        let who = Authority::of(scope.owner.clone());
+        let request = Erasure::new(&scope, origin.id, &who, UnixSeconds::new(2)).cascading();
+        let eraser = Eraser::new();
+        let stale = eraser
+            .prepare_erase(&node.handle(), &scope, origin.id, true, &who, request.at)
+            .await
+            .unwrap();
+        node.handle()
+            .txn(vec![Statement::with_params(
+                "INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+                 VALUES (?1, ?2, 0, ?3)",
+                vec![
+                    Value::from(late.id.to_string()),
+                    Value::from(origin.id.to_string()),
+                    Value::from(&ScopeId::of(&scope)),
+                ],
+            )])
+            .await
+            .unwrap();
+        let erased = eraser
+            .erase_prepared(&node.handle(), &node.ledger, &request, stale)
+            .await
+            .unwrap();
+        assert_eq!(erased.cascaded, vec![late.id]);
+        for id in [origin.id, late.id] {
+            let stored = MemoryRepo::new()
+                .get(&node.handle(), &scope, id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.status, Status::Erased);
+        }
         node.shutdown().await;
     }
 }

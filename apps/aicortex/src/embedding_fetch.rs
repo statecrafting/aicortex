@@ -87,18 +87,21 @@ impl HttpsFetcher {
 impl WeightFetcher for HttpsFetcher {
     async fn fetch(&self, permit: &Permit, path: &str, max_bytes: usize) -> Result<Vec<u8>> {
         let url = format!("https://{}{path}", permit.host());
-        let mut response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|error| Error::Io(format!("cannot fetch {url}: {error}")))?;
+        // Errors name the origin only and drop reqwest's copy of the URL: a
+        // path or query can carry a token, and the worker logs these.
+        let origin = format!("https://{}", permit.host());
+        let mut response = self.client.get(&url).send().await.map_err(|error| {
+            Error::Io(format!("cannot fetch {origin}: {}", error.without_url()))
+        })?;
         let status = response.status();
         if !status.is_success() {
-            return Err(Error::Io(format!("{url} answered {status}")));
+            return Err(Error::Io(format!("{origin} answered {status}")));
         }
-        let too_large =
-            || Error::Integrity(format!("{url} is larger than the {max_bytes}-byte limit"));
+        let too_large = || {
+            Error::Integrity(format!(
+                "{origin} is larger than the {max_bytes}-byte limit"
+            ))
+        };
         if response
             .content_length()
             .is_some_and(|length| length > max_bytes as u64)
@@ -109,7 +112,7 @@ impl WeightFetcher for HttpsFetcher {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|error| Error::Io(format!("cannot read {url}: {error}")))?
+            .map_err(|error| Error::Io(format!("cannot read {origin}: {}", error.without_url())))?
         {
             if body.len().saturating_add(chunk.len()) > max_bytes {
                 return Err(too_large());

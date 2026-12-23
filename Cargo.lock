@@ -227,6 +227,8 @@ dependencies = [
  "aicortex-api",
  "aicortex-embed",
  "aicortex-gate",
+ "aicortex-graph",
+ "aicortex-index",
  "aicortex-mcp",
  "aicortex-recall",
  "aicortex-store",
@@ -246,6 +248,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "trybuild",
  "uuid",
 ]
 
@@ -270,6 +273,24 @@ dependencies = [
  "tokio",
  "unicode-general-category",
  "unicode-normalization",
+]
+
+[[package]]
+name = "aicortex-eval"
+version = "0.1.0"
+dependencies = [
+ "aicortex-embed",
+ "aicortex-gate",
+ "aicortex-graph",
+ "aicortex-recall",
+ "aicortex-store",
+ "aicortex-types",
+ "rahi-store",
+ "rahi-types",
+ "serde",
+ "tempfile",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]
@@ -352,6 +373,7 @@ name = "aicortex-ingest"
 version = "0.1.0"
 dependencies = [
  "aicortex-api",
+ "aicortex-claims",
  "aicortex-embed",
  "aicortex-gate",
  "aicortex-graph",
@@ -371,6 +393,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "tokio",
  "uuid",

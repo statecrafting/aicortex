@@ -28,6 +28,14 @@
       {
         "kind": "file",
         "path": "crates/aicortex-embed/tests/preview.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/embedding_spend_table.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/embedding_spend.rs"
       }
     ],
     "extends": [
@@ -78,13 +86,93 @@
           "kind": "file",
           "path": "crates/aicortex-embed/src/migrations.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/embedding_memory.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/migrations.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
       }
     ],
     "extraFrontmatter": {
       "wave": 4
     },
     "id": "049-reembedding-preview-and-cost-cap",
-    "implementation": "pending",
+    "implementation": "in-progress",
     "kind": "feature",
     "references": [
       {
@@ -104,14 +192,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "18a10d81da48248b4dafe17cafc93880408dd8dc7414654942c1eebdc6bf37aa",
+      "049-reembedding-preview-and-cost-cap": "97a83896042bdec96fc2156ac98b6dbeae2e96f5a079047ca98c84136a19d939",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
       "2-territory": "e0293d61437b3acd45c73d407529e681a8cb5c2f5c329ef8576943b1e8ff86bb",
       "3-behavior": "c93c604b6bdfc6f2d82321233b0d1ce29f32c5edfc730c8753b8647069c641e1",
       "4-functional-requirements": "a2838305a3375d9b9cce8ae215ca986955b35c071654dd86c4fbdefc3b0281b4",
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
-      "7-resolved-decisions": "0062217ffcff5ddc25e1ac6c0c28d1efee62fad7dae48681f0e49cf37b81d014",
+      "7-resolved-decisions": "1101877cd4a3b116b1587dac6f20fc0ca57cec630174ba945e3607a4f730b4da",
+      "status-2026-12-22-in-progress": "b5d829495a9dcd15e48ea107db5691f264731d10265ecf9461a1585c2e9c1f31",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -123,6 +212,7 @@
       "5. Acceptance criteria",
       "6. Out of scope",
       "7. Resolved decisions",
+      "Status (2026-12-22, in progress)",
       "Verification"
     ],
     "specPath": "specs/049-reembedding-preview-and-cost-cap/spec.md",
@@ -130,6 +220,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "135d555f38cb07ce9caa6bd12258ee197d23c0620f84fdc1e0d0cc967c55d9c8",
+  "shardHash": "0497d30d581ca932cfd26a48fc49061603fe66c22138b8a8b5c4a387118c7cd9",
   "specVersion": "1.11.0"
 }

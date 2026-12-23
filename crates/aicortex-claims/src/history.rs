@@ -188,6 +188,8 @@ pub enum HistoryError {
     DuplicateTx(u64),
     /// Valid time does not match the predicate mode.
     InvalidValidTime(ClaimId),
+    /// Two histories are not consecutive pages of one read.
+    PagesDoNotFollow,
 }
 
 impl fmt::Display for HistoryError {
@@ -198,11 +200,24 @@ impl fmt::Display for HistoryError {
             Self::CrossSlotSupersession => f.write_str("supersession cannot cross slots"),
             Self::DuplicateTx(seq) => write!(f, "transaction sequence {seq} is already used"),
             Self::InvalidValidTime(id) => write!(f, "claim {id} has invalid valid time"),
+            Self::PagesDoNotFollow => f.write_str("the pages do not follow on in one read"),
         }
     }
 }
 
 impl core::error::Error for HistoryError {}
+
+/// The part of one paged read a history holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PageSpan {
+    /// Identity of the read: what was asked for, apart from the cursor.
+    read: String,
+    /// Transaction sequence the held records follow.
+    after: u64,
+    /// Cursor of the next page, when another may follow.
+    next_after: Option<u64>,
+}
 
 /// Append-only history for one bounded read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +227,9 @@ pub struct ClaimHistory {
     relations: Vec<HistoryRelation>,
     retractions: Vec<Retraction>,
     used_tx: BTreeMap<String, BTreeSet<u64>>,
+    /// Present while records of the read are missing from this value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    partial: Option<PageSpan>,
 }
 
 impl ClaimHistory {
@@ -223,7 +241,98 @@ impl ClaimHistory {
             relations: Vec::new(),
             retractions: Vec::new(),
             used_tx: BTreeMap::new(),
+            partial: None,
         }
+    }
+
+    /// One page of a paged read: the records with a transaction sequence
+    /// after `after`, up to `next_after` when another page may follow.
+    ///
+    /// A relation or retraction may name a claim on another page, so a page
+    /// that is not the whole read is partial: [`project`](crate::project)
+    /// refuses it until [`merge`](Self::merge) has added the rest. `read`
+    /// names what was asked for, so that only pages of one read combine.
+    ///
+    /// # Errors
+    ///
+    /// [`HistoryError::PagesDoNotFollow`] when `next_after` is not past
+    /// `after`: such pages would never add up to a read. A repeated claim or
+    /// sequence, or, when the page is the whole read, a refusal of [`append_relation`](Self::append_relation) or
+    /// [`append_retraction`](Self::append_retraction).
+    pub fn page(
+        read: String,
+        after: u64,
+        next_after: Option<u64>,
+        claims: Vec<ClaimRecord>,
+        relations: Vec<HistoryRelation>,
+        retractions: Vec<Retraction>,
+    ) -> Result<Self, HistoryError> {
+        if next_after.is_some_and(|next| next <= after) {
+            return Err(HistoryError::PagesDoNotFollow);
+        }
+        let mut history = Self::new();
+        for record in claims {
+            history.append_claim(record)?;
+        }
+        history.relations = relations;
+        history.retractions = retractions;
+        history.partial = Some(PageSpan {
+            read,
+            after,
+            next_after,
+        });
+        history.completed()
+    }
+
+    /// Add the page that follows this one. After the last page the result is
+    /// the history one page holding the whole read would give.
+    ///
+    /// # Errors
+    ///
+    /// [`HistoryError::PagesDoNotFollow`] unless `next` is the page this one
+    /// names, of the same read. A repeated claim or sequence. On the last
+    /// page, an endpoint still missing or a supersession across slots.
+    pub fn merge(mut self, next: Self) -> Result<Self, HistoryError> {
+        let (Some(mut span), Some(following)) = (self.partial.take(), next.partial) else {
+            return Err(HistoryError::PagesDoNotFollow);
+        };
+        if span.next_after != Some(following.after) || span.read != following.read {
+            return Err(HistoryError::PagesDoNotFollow);
+        }
+        for record in next.claims.into_values() {
+            self.append_claim(record)?;
+        }
+        self.relations.extend(next.relations);
+        self.retractions.extend(next.retractions);
+        span.next_after = following.next_after;
+        self.partial = Some(span);
+        self.completed()
+    }
+
+    /// Whether no record of the read is missing. A history built by appends
+    /// is complete.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.partial.is_none()
+    }
+
+    /// Once the pages cover the read, check what was deferred and drop the
+    /// mark.
+    fn completed(mut self) -> Result<Self, HistoryError> {
+        let whole = self
+            .partial
+            .as_ref()
+            .is_some_and(|span| span.after == 0 && span.next_after.is_none());
+        if whole {
+            for relation in &self.relations {
+                self.check_relation(relation)?;
+            }
+            for retraction in &self.retractions {
+                self.check_retraction(retraction)?;
+            }
+            self.partial = None;
+        }
+        Ok(self)
     }
 
     /// Append a claim without rewriting any earlier record.
@@ -249,6 +358,12 @@ impl ClaimHistory {
     ///
     /// An unknown endpoint or a supersession across slots.
     pub fn append_relation(&mut self, relation: HistoryRelation) -> Result<(), HistoryError> {
+        self.check_relation(&relation)?;
+        self.relations.push(relation);
+        Ok(())
+    }
+
+    fn check_relation(&self, relation: &HistoryRelation) -> Result<(), HistoryError> {
         let from = relation.relation.from();
         let Some(source) = self.claims.get(&from) else {
             return Err(HistoryError::UnknownClaim(from));
@@ -263,7 +378,6 @@ impl ClaimHistory {
                 return Err(HistoryError::CrossSlotSupersession);
             }
         }
-        self.relations.push(relation);
         Ok(())
     }
 
@@ -273,10 +387,15 @@ impl ClaimHistory {
     ///
     /// The target is not in this history.
     pub fn append_retraction(&mut self, retraction: Retraction) -> Result<(), HistoryError> {
+        self.check_retraction(&retraction)?;
+        self.retractions.push(retraction);
+        Ok(())
+    }
+
+    fn check_retraction(&self, retraction: &Retraction) -> Result<(), HistoryError> {
         if !self.claims.contains_key(&retraction.target) {
             return Err(HistoryError::UnknownClaim(retraction.target));
         }
-        self.retractions.push(retraction);
         Ok(())
     }
 

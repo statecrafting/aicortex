@@ -307,6 +307,99 @@ to a different log; the two are recorded as overlapping and not merged.
   retains provenance and hostile-content classification. The fourteen-hour
   floating window and the time-zone database identity are both versioned
   policy inputs.
+- **D-9 (2026-12-22, build, defect).** B-12's treatment of claims reached the
+  memory an erasure was asked for and not the derived memories a cascade
+  erased with it, so claims citing those kept their content. It now covers
+  every memory the operation erases (014 D-18, which holds the statements).
+- **D-10 (2026-12-22, build, defect).** A retraction's document (its reason,
+  actor and provenance) outlived the erasure of its claim. Erasing a claim,
+  directly or by cascade from a source, now overwrites it with JSON `null`,
+  which history reads skip; the row and its transaction time stay (B-4
+  permits erasure). A retraction whose target is not a live claim of the scope
+  now fails its transaction, and a repeated scope erasure counts retraction
+  rows as work (014 D-17), so one left against a tombstone is deleted.
+- **D-11 (2026-12-22, build, defect).** Whether a claim's source was available
+  was judged only by the gate, from what the caller read, so an append could
+  commit after the source was erased and keep its content beyond B-12's reach.
+  The append transaction now fails unless every memory in `derived_from` is an
+  unerased memory of the claim's scope when it commits. A memory captured by an
+  earlier statement of the same transaction satisfies this (B-13).
+- **D-12 (2026-12-22, build, defect).** A memory named only by an evidence
+  span was not recorded as a source of the claim, so erasing it neither marked
+  nor erased the claim and left the span's digest. "A claim citing it" (B-12)
+  covers evidence spans: they are recorded with `derived_from`, and D-11's
+  check applies to them. A provenance span needs nothing: the gate refuses one
+  outside `derived_from` (050).
+- **D-13 (2026-12-22, build, defect).** Direct claim erasure matched the
+  subject on the claim row only, so a call naming the wrong subject left the
+  claim live and stripped its relations, admission evidence and retractions.
+  Every statement of it now requires the matching unerased claim.
+- **D-14 (2026-12-22, fix).** An exclusive end at a point stops possible
+  coverage at the latest instant that point's unit may begin, not at the
+  unit's end, so `[x, y)` never covers an exact `y` (B-1, B-9). In the same
+  way, an exclusive start begins possible coverage at the earliest instant
+  that unit may end, not the latest. Views
+  computed before this fix can differ, and B-11 requires one history, as-of,
+  and policy version to yield one digest, so the shipped first policy
+  (`ProjectionPolicy::v1`) now names version `2`. Its inputs are unchanged.
+  The other corrections of 2026-12-22 (D-15 and D-16) ship under the same
+  version.
+- **D-15 (2026-12-22, fix).** Two cases B-9 and B-10 are silent on. A precision unit
+  whose closing wall time a forward transition skips ends one unit width
+  after it began, rather than failing the view. A claim retracted within the
+  knowledge bound whose own time cannot be resolved counts as not covering
+  the valid bound, so it neither fails the view nor marks the slot
+  `Retracted`. A claim that is not retracted and whose own time cannot be
+  resolved does not fail the view either, and is never dropped in silence.
+  Its slot's state comes from the slot's other claims, and the slot names the
+  claim, which time it was, and the reason (an addition to B-10's contents).
+  A claim whose valid time names no instant is not a candidate. One whose
+  source time, used for ordering, names none stays a candidate and is not
+  ranked by that time. An as-of
+  that cannot be resolved still fails, since no view could answer it.
+- **D-16 (2026-12-22, fix).** `Supersedes` relations (which can be appended
+  in both directions) and `(source_seq, source_time)` order (where a claim
+  without a revision number compares by time alone) can each form a cycle.
+  B-5 and B-8 name no winner for one, and removing every claim in it left a
+  `Value` with no candidates. Claims in a cycle are tied: none of them
+  supersedes another, and they are removed together only when a claim
+  outside the cycle supersedes one of them. What survives goes on to B-8's
+  next rule and, if values still differ, is `Conflicted`.
+- **D-18 (2026-12-23, fix).** B-14 pages by `tx.seq` and is silent on what a
+  page holds. A page covers up to `limit` transaction sequences that wrote for
+  the subject: each is one claim with the relations appended with it, or one
+  retraction, so relations and retractions are paged in the same cursor space
+  as claims. Only records within the `TxBound` are read, and a relation or
+  retraction is read only when the claims it names are in the read (scope,
+  subject, predicate, bound, not erased), on whichever page they fall.
+  `limit` therefore counts sequences, and a page may hold fewer claims.
+- **D-19 (2026-12-23, fix).** B-7 and B-14 are silent on projecting one page.
+  A relation or retraction on another page can change a winner, so a page that
+  is not the whole read is a partial history, and `project` refuses it.
+  `ClaimHistory::merge` combines consecutive pages of one read; after the last
+  page the result equals what one page holding the whole read gives, so it has
+  the same view digest. Pages that are not consecutive pages of one read are
+  refused. Paging is not a snapshot against erasure: a claim erased between two
+  pages can remain in a history merged from them, or fail the merge.
+- **D-20 (2026-12-23, build, defect).** A retraction carries its own
+  provenance (B-6), which can cite a memory its claim does not. B-12 is silent
+  on it, and a cascading erasure of that memory left the retraction's reason,
+  source reference and span digests. The JSON `null` of D-10 would clear them
+  but also undo the retraction, because history reads skip it, and the claim
+  would be current again. A cascade now empties the reason and reduces the
+  provenance to its two times, the ids it was derived from, and the source
+  system `erased`. The target, the actor and the transaction time stay, so the
+  claim stays retracted. A memory cited by derivation or by a span counts, as
+  in D-12. An erasure that does not cascade leaves the retraction as it is, as
+  B-12 does for a claim's content; a retraction has no `origin_erased` mark,
+  and none is added.
+- **D-21 (2026-12-23, build, defect).** An append that cites an erased memory,
+  or one its scope does not hold, fails its transaction. A retraction was not
+  held to that, so its text could quote a memory after the memory's erasure,
+  and no later erasure would reach it. `stage_retraction` now fails the
+  transaction in the same cases, whether the memory is cited by derivation or
+  by a span. A claim whose own source was erased can still be retracted: the
+  retraction cites what it rests on, or no memory at all.
 
 ## 8. Open questions
 

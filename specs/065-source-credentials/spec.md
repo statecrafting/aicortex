@@ -6,7 +6,7 @@ kind: kernel
 domain: ingest
 created: "2026-11-30"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 3
 depends_on:
@@ -40,6 +40,8 @@ establishes:
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
@@ -295,6 +297,69 @@ consume this spec and belong to the spec that builds mail import (section
   overwrite may be optimized away, and `unsafe` is forbidden here. It is
   already in the lock file. D-4's "adds no dependency" is about the seal and
   stands. The manifest change lands in its own pull request.
+
+- **D-11 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 023 is `in-progress` and 041 is `pending`, under the owner's
+  decision of 2026-12-22 (048 D-2, pull request 239, not yet merged when this
+  was written). The other six dependencies are `complete`.
+  - **023: its code is on the default branch.** The one thing used is B-4's
+    person-only rule: `require_person` in
+    `crates/aicortex-curate/src/routes.rs` over `Caller::is_service` in
+    `crates/aicortex-api/src/router.rs`. 023's Status of 2026-12-19 names one
+    thing holding it open, its dependency 022, and no clause here names a
+    client adapter.
+  - **041: ordering only.** Its section 2 says it has no files of its own.
+    What this spec takes from it is a rule and not code: the comment form of
+    its B-2 for a manifest widening, which 032 already follows in
+    `apps/aicortex/manifest.toml`. This spec adds no egress host and does not
+    touch `remote.rs`, the two things 041 freezes for egress.
+
+  This spec stays `in-progress` until 023 and 041 are `complete` and its own
+  acceptance holds.
+
+- **D-12 (2026-12-22, build, how the build lands and what the store half
+  leaves out).** The store half lands first: the table, the seal, the
+  repository, the erasure, and their tests, then the reseal of B-8 with
+  FR-008's test. It claims none of
+  the following, which later parts add:
+  - B-7's Decisions. `credential_repo` ledgers nothing. A write or a deletion
+    is staged into the caller's transaction so that its Decision can commit
+    with it, and no production code calls the module until the Decisions
+    exist.
+  - B-5's zeroing. `SourceSecret` overwrites its buffer on drop, but safe Rust
+    cannot promise that the write survives optimization, so B-5's "zeroes its
+    buffer on drop" is not met until the `zeroize` crate is a dependency.
+  - B-5's rule that only the ingest runner opens a secret. The store cannot
+    enforce who calls it, and no runner calls it yet.
+  - Reading `credential_kek` and `credential_kek_previous` (B-3, B-8), the
+    boot step that drives the reseal, the routes (B-4, FR-006, FR-007,
+    FR-003's API half), and preflight (AC-3).
+- **D-13 (2026-12-22, build, choices the spec leaves to the store).**
+  - *Schema.* `source_credentials` is the next free migration, 22, and is not
+    additive: an older binary would erase a scope and leave its credentials
+    (the reason 032's migration gives).
+  - *Opaque id.* Each row carries `credential_id`, 16 random bytes in hex,
+    from the start. By the owner's decision of 2026-12-22 a ledger entry names
+    this id and never the label. A replacement and a reseal keep it; a
+    credential deleted and supplied again gets a new one.
+  - *Bounds.* A secret is 1 to 4096 bytes. A label is 1 to 128 bytes, not
+    padded, with no control character. No refusal quotes either.
+  - *`rotated`.* It is the time the owner last replaced the secret, empty until
+    then, and `created` keeps the first time. A reseal changes neither: it
+    changes the key id, which the listing already shows.
+  - *Authenticated data.* A version string, then the scope id, source id,
+    label and key id, each preceded by its length, so two rows never share an
+    encoding.
+  - *Reseal.* A batch is at most 100 rows, which keeps a batch of the longest
+    secrets under the engine's 2 MiB log entry. A row the previous key cannot
+    open is counted, left as it is, and passed over, so one damaged row does
+    not stop the rest. An update names the nonce it read, so a secret replaced
+    during the pass is never overwritten with the older one.
+  - *Erasure.* The deletion joins the per-batch transaction of `erase_scope`,
+    where 032's keys go. A finished scope erasure is replayed rather than run
+    again unless something new arrived, so a credential now counts as
+    something new; without that, one supplied after an erasure would survive
+    the next. The erasure's row totals do not count credentials.
 
 ## Verification
 

@@ -22,6 +22,10 @@ spec = "023-review-and-promotion"
 [dependencies]
 aicortex-gate = { workspace = true }
 aicortex-api = { workspace = true }
+# The curation workers (spec 034): entities and edges for enrichment, and
+# vector comparison for near-duplicates.
+aicortex-graph = { workspace = true }
+aicortex-index = { workspace = true }
 aicortex-recall = { workspace = true }
 aicortex-store = { workspace = true }
 aicortex-types = { workspace = true }
@@ -47,6 +51,8 @@ reqwest = { workspace = true }
 ring = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["net", "sync", "time"] }
+# 034 FR-007: no curator path can build an Instruction.
+trybuild = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,12 +1,14 @@
 //! Append-only, scope- and subject-bounded claim history repository.
 
+use std::collections::BTreeSet;
+
 use aicortex_claims::{
     AdmissionRef, ClaimHistory, ClaimRecord, HistoryRelation, Retraction, SourceSeq, TxBound,
     TxStamp, ValidTime,
 };
 use aicortex_gate::AdmittedClaim;
 use aicortex_types::{
-    AuthorityLevel, Claim, ClaimId, ClaimRelation, Namespace, PredicateName, PredicateRef,
+    AuthorityLevel, Claim, ClaimId, Evidence, Namespace, PredicateName, PredicateRef,
     RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint, ValidTimeMode,
 };
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
@@ -15,7 +17,7 @@ use serde::Deserialize;
 
 use crate::{AdmissionDecisions, ClaimAdmissionRepo, ScopeId, ScopeRepo};
 
-/// Maximum rows returned by one history page.
+/// Maximum transaction sequences one history page covers.
 pub const MAX_CLAIM_PAGE_ROWS: u32 = 500;
 
 const NEXT_TX: &str = "INSERT INTO claim_tx_counter (scope_id, seq) VALUES (?1, 1)
@@ -33,11 +35,32 @@ const INSERT_RELATION: &str = "INSERT INTO claim_relation
      authority, document)
     SELECT ?1, ?2, ?3, ?4, ?5, seq, ?6, ?7, ?8
     FROM claim_tx_counter WHERE scope_id = ?1";
+// `source_memory_id` is NOT NULL: a cited memory the scope does not hold when
+// this runs, or has erased, fails the whole transaction. A memory captured by
+// an earlier statement of the same transaction is held.
 const INSERT_SOURCE: &str = "INSERT INTO claim_source
-    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, ?3)";
+    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, (
+        SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
+    ))";
+// `document` is NOT NULL: with no live claim to retract, or when it cites a
+// memory the scope does not hold or has erased, the row has none, and the whole
+// transaction fails. Every span has a `source`: `?4` is a serialized
+// `Retraction`, whose `SourceSpan::source` is a `MemoryId`, not an option. A
+// citation without an id would be refused here, which is the safe side.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
-    SELECT ?1, ?2, seq, ?3, ?4 FROM claim_tx_counter WHERE scope_id = ?1";
+    SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
+        SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
+    ) AND NOT EXISTS (
+        SELECT 1 FROM (
+            SELECT value AS id FROM json_each(?4, '$.provenance.derived_from')
+            UNION ALL SELECT json_extract(value, '$.source')
+                FROM json_each(?4, '$.provenance.spans')
+        ) AS cited WHERE NOT EXISTS (
+            SELECT 1 FROM memory
+            WHERE scope_id = ?1 AND id = cited.id AND status <> 'erased')
+    ) THEN ?4 END
+    FROM claim_tx_counter WHERE scope_id = ?1";
 
 /// Inputs around one gate-admitted claim.
 pub struct ClaimAppend<'a> {
@@ -57,12 +80,13 @@ pub struct ClaimAppend<'a> {
     pub hostile_content: bool,
 }
 
-/// One bounded page and its next sequence cursor.
+/// One bounded page and its next sequence cursor. The history is partial
+/// unless this page is the whole read ([`ClaimHistory::is_complete`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaimHistoryPage {
     /// Append-only records in the page.
     pub history: ClaimHistory,
-    /// Last sequence returned when another page may follow.
+    /// Last transaction sequence covered, when another page may follow.
     pub next_after: Option<u64>,
 }
 
@@ -103,6 +127,11 @@ struct ClaimRow {
     predicate_namespace: String,
     predicate_name: String,
     predicate_version: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct SequenceRow {
+    tx_seq: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,7 +232,9 @@ impl ClaimRepo {
     }
 
     /// Stage erasure of one claim while retaining a non-attributable
-    /// tombstone and resolvable relation columns. This method never commits.
+    /// tombstone and resolvable relation columns. Nothing changes unless the
+    /// scope holds that claim, unerased, under that subject. This method never
+    /// commits.
     pub fn stage_erase(txn: &mut TxnBuilder, scope: &Scope, subject: &SubjectRef, id: ClaimId) {
         let scope_id = ScopeId::of(scope);
         let identity = vec![
@@ -213,27 +244,39 @@ impl ClaimRepo {
             Value::from(subject.key.as_str()),
             Value::from(id.to_string()),
         ];
-        txn.push(Statement::with_params(
+        // Each statement matches the live claim under the subject given, so a
+        // wrong subject changes nothing. The claim row goes last: blanking its
+        // key is what stops the others matching.
+        for statement in [
+            "UPDATE claim_relation SET document = NULL
+             WHERE scope_id = ?1 AND from_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
+             WHERE scope_id = ?1 AND claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            // The column is NOT NULL: JSON `null` is the erased retraction.
+            "UPDATE claim_retraction SET document = 'null'
+             WHERE scope_id = ?1 AND target_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
             "UPDATE claim_history SET subject_key = '', slot_key = NULL, claim = NULL,
              hostile_content = 0, origin_erased = 1, erased = 1
              WHERE scope_id = ?1 AND subject_namespace = ?2 AND subject_kind = ?3
              AND subject_key = ?4 AND claim_id = ?5 AND erased = 0",
-            identity,
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_relation SET document = NULL
-             WHERE scope_id = ?1 AND from_claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
-             WHERE scope_id = ?1 AND claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
+        ] {
+            txn.push(Statement::with_params(statement, identity.clone()));
+        }
     }
 
     /// Stage claims, relations, admissions, counters, and outbox work in the
     /// caller's transaction. This method never commits.
+    ///
+    /// The committing transaction fails when a memory a claim cites, in
+    /// `derived_from` or by an evidence span, is not an unerased memory of the
+    /// claim's scope, so a source captured in the same transaction must be
+    /// staged first.
     ///
     /// # Errors
     ///
@@ -351,7 +394,22 @@ impl ClaimRepo {
                     Value::from(json("claim", claim)?),
                 ],
             ));
-            for source in &claim.provenance.derived_from {
+            // Every stored source the claim cites, so erasure reaches it
+            // through any of them. The gate already holds provenance spans
+            // inside `derived_from`; evidence spans are not.
+            let sources: BTreeSet<_> = claim
+                .provenance
+                .derived_from
+                .iter()
+                .chain(
+                    item.admitted
+                        .evidence()
+                        .iter()
+                        .filter_map(Evidence::span)
+                        .map(|span| &span.source),
+                )
+                .collect();
+            for source in sources {
                 txn.push(Statement::with_params(
                     INSERT_SOURCE,
                     vec![
@@ -386,7 +444,9 @@ impl ClaimRepo {
         Ok(decisions)
     }
 
-    /// Stage a retraction in the caller's transaction.
+    /// Stage a retraction in the caller's transaction. The transaction fails
+    /// when the scope holds no live claim with the target's id, or when the
+    /// retraction cites a memory the scope does not hold or has erased.
     ///
     /// # Errors
     ///
@@ -415,6 +475,14 @@ impl ClaimRepo {
 
     /// Read one bounded history page. Scope and subject are mandatory.
     ///
+    /// A page holds what up to `limit` transaction sequences after `after`
+    /// wrote for the subject: each sequence is one claim with the relations
+    /// appended with it, or one retraction. Only records within `bound` are
+    /// read. A relation or retraction can name a claim on another page, so a
+    /// page that is not the whole read is partial and does not project:
+    /// combine the pages in order with [`ClaimHistory::merge`], passing each
+    /// `next_after` back as `after`.
+    ///
     /// # Errors
     ///
     /// Invalid limit, store failure, or corrupt stored data.
@@ -432,132 +500,145 @@ impl ClaimRepo {
                 "claim history limit {limit} is not between 1 and {MAX_CLAIM_PAGE_ROWS}"
             )));
         }
-        let scope_id = ScopeId::of(scope);
-        let mut sql = String::from(
-            "SELECT claim_id, tx_seq, recorded_at, valid_time, source_time, source_seq,
-             authority, sourcing, admission, supersession, hostile_content, origin_erased,
-             erased, claim, predicate_namespace, predicate_name, predicate_version
-             FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
-             AND subject_kind = ?3 AND subject_key = ?4 AND tx_seq > ?5",
-        );
+        let read = json("claim history read", &(scope, subject, predicate, bound))?;
+        let (within, bound) = match bound {
+            TxBound::Sequence(seq) => (
+                "tx_seq <= ?6",
+                i64::try_from(*seq).map_err(|_| {
+                    Error::Validation("transaction bound exceeds SQLite INTEGER".to_owned())
+                })?,
+            ),
+            TxBound::RecordedAt(at) => ("recorded_at <= ?6", sql_time(*at)?),
+        };
         let mut params = vec![
-            Value::from(&scope_id),
+            Value::from(&ScopeId::of(scope)),
             Value::from(subject.namespace.as_str()),
             Value::from(subject.kind.as_str()),
             Value::from(subject.key.as_str()),
             Value::Integer(i64::try_from(after).map_err(|_| {
                 Error::Validation("history cursor exceeds SQLite INTEGER".to_owned())
             })?),
+            Value::Integer(bound),
         ];
-        match bound {
-            TxBound::Sequence(seq) => {
-                sql.push_str(" AND tx_seq <= ?6");
-                params.push(Value::Integer(i64::try_from(*seq).map_err(|_| {
-                    Error::Validation("transaction bound exceeds SQLite INTEGER".to_owned())
-                })?));
-            }
-            TxBound::RecordedAt(at) => {
-                sql.push_str(" AND recorded_at <= ?6");
-                params.push(Value::Integer(sql_time(*at)?));
-            }
-        }
+        let mut asked = "";
         if let Some(predicate) = predicate {
-            sql.push_str(
-                " AND predicate_namespace = ?7 AND predicate_name = ?8 AND predicate_version = ?9",
-            );
+            asked =
+                " AND predicate_namespace = ?7 AND predicate_name = ?8 AND predicate_version = ?9";
             params.extend([
                 Value::from(predicate.namespace.as_str()),
                 Value::from(predicate.name.as_str()),
                 Value::Integer(i64::from(predicate.version)),
             ]);
         }
-        let limit_index = params.len() + 1;
-        sql.push_str(&format!(" ORDER BY tx_seq LIMIT ?{limit_index}"));
-        params.push(Value::Integer(i64::from(limit)));
-        let rows: Vec<ClaimRow> = store.query_consistent(sql, params).await?;
-        let mut history = ClaimHistory::new();
-        for row in &rows {
-            if row.erased != 0 {
-                continue;
+        // The claims of the whole read, whichever page they fall on: relations
+        // and retractions belong to it through them.
+        let member = format!(
+            "SELECT claim_id FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+             AND subject_kind = ?3 AND subject_key = ?4 AND erased = 0 AND {within}{asked}"
+        );
+        let paged = format!("tx_seq > ?5 AND {within}");
+        let claims_of = format!("{paged} AND claim_id IN ({member})");
+        let relations_of = format!(
+            "{paged} AND from_claim_id IN ({member})
+             AND (to_kind <> 'claim' OR to_id IN ({member}))"
+        );
+        let retractions_of = format!("{paged} AND target_claim_id IN ({member})");
+        let last = params.len() + 1;
+        let mut window = params.clone();
+        window.push(Value::Integer(i64::from(limit)));
+        let sequences: Vec<SequenceRow> = store
+            .query_consistent(
+                format!(
+                    "SELECT tx_seq FROM claim_history WHERE scope_id = ?1 AND {claims_of}
+                     UNION SELECT tx_seq FROM claim_relation WHERE scope_id = ?1 AND {relations_of}
+                     UNION SELECT tx_seq FROM claim_retraction WHERE scope_id = ?1 AND {retractions_of}
+                     ORDER BY tx_seq LIMIT ?{last}"
+                ),
+                window,
+            )
+            .await?;
+        let through = sequences.last().map(|row| row.tx_seq);
+        let next_after = through
+            .filter(|_| sequences.len() == usize::try_from(limit).unwrap_or(usize::MAX))
+            .map(|seq| {
+                u64::try_from(seq)
+                    .map_err(|_| Error::Integrity(format!("stored transaction sequence {seq}")))
+            })
+            .transpose()?;
+        let mut claims = Vec::new();
+        let mut relations = Vec::new();
+        let mut retractions = Vec::new();
+        if let Some(through) = through {
+            params.push(Value::Integer(through));
+            let rows: Vec<ClaimRow> = store
+                .query_consistent(
+                    format!(
+                        "SELECT claim_id, tx_seq, recorded_at, valid_time, source_time,
+                         source_seq, authority, sourcing, admission, supersession,
+                         hostile_content, origin_erased, erased, claim, predicate_namespace,
+                         predicate_name, predicate_version
+                         FROM claim_history WHERE scope_id = ?1 AND {claims_of} AND tx_seq <= ?{last}
+                         ORDER BY tx_seq"
+                    ),
+                    params.clone(),
+                )
+                .await?;
+            for row in rows {
+                claims.push(decode_live(&row)?);
             }
-            history
-                .append_claim(decode_live(row)?)
-                .map_err(|error| Error::Integrity(error.to_string()))?;
-        }
-        let claim_ids: Vec<String> = history.claims().keys().map(ToString::to_string).collect();
-        if !claim_ids.is_empty() {
             let relation_rows: Vec<DocumentRow> = store
                 .query_consistent(
-                    "SELECT document, tx_seq, recorded_at, authority FROM claim_relation
-                 WHERE scope_id = ?1 AND from_claim_id IN (
-                    SELECT claim_id FROM claim_history WHERE scope_id = ?1
-                    AND subject_namespace = ?2 AND subject_kind = ?3 AND subject_key = ?4
-                 ) ORDER BY tx_seq, from_claim_id, to_id",
-                    vec![
-                        Value::from(&scope_id),
-                        Value::from(subject.namespace.as_str()),
-                        Value::from(subject.kind.as_str()),
-                        Value::from(subject.key.as_str()),
-                    ],
+                    format!(
+                        "SELECT document, tx_seq, recorded_at, authority FROM claim_relation
+                         WHERE scope_id = ?1 AND {relations_of} AND tx_seq <= ?{last}
+                         ORDER BY tx_seq, from_claim_id, to_id, relation_kind"
+                    ),
+                    params.clone(),
                 )
                 .await?;
             for row in relation_rows {
                 let Some(document) = row.document else {
                     continue;
                 };
-                let relation: ClaimRelation = parse("claim relation", &document)?;
-                if !history.claims().contains_key(&relation.from()) {
-                    continue;
-                }
-                if let RelationTarget::Claim(target) = relation.to()
-                    && !history.claims().contains_key(&target)
-                {
-                    continue;
-                }
-                history
-                    .append_relation(HistoryRelation {
-                        relation,
-                        authority: row
-                            .authority
-                            .as_deref()
-                            .unwrap_or("inferred")
-                            .parse()
-                            .map_err(|error| {
-                                Error::Integrity(format!("stored relation authority: {error}"))
-                            })?,
-                        tx: row_tx(row.tx_seq, row.recorded_at)?,
-                    })
-                    .map_err(|error| Error::Integrity(error.to_string()))?;
+                relations.push(HistoryRelation {
+                    relation: parse("claim relation", &document)?,
+                    authority: row
+                        .authority
+                        .as_deref()
+                        .unwrap_or("inferred")
+                        .parse()
+                        .map_err(|error| {
+                            Error::Integrity(format!("stored relation authority: {error}"))
+                        })?,
+                    tx: row_tx(row.tx_seq, row.recorded_at)?,
+                });
             }
             let retraction_rows: Vec<DocumentRow> = store
                 .query_consistent(
-                    "SELECT document, tx_seq, recorded_at, NULL AS authority FROM claim_retraction
-                 WHERE scope_id = ?1 AND target_claim_id IN (
-                    SELECT claim_id FROM claim_history WHERE scope_id = ?1
-                    AND subject_namespace = ?2 AND subject_kind = ?3 AND subject_key = ?4
-                 ) ORDER BY tx_seq, target_claim_id",
-                    vec![
-                        Value::from(&scope_id),
-                        Value::from(subject.namespace.as_str()),
-                        Value::from(subject.kind.as_str()),
-                        Value::from(subject.key.as_str()),
-                    ],
+                    format!(
+                        "SELECT document, tx_seq, recorded_at, NULL AS authority
+                         FROM claim_retraction WHERE scope_id = ?1 AND {retractions_of} AND tx_seq <= ?{last}
+                         ORDER BY tx_seq, target_claim_id"
+                    ),
+                    params,
                 )
                 .await?;
             for row in retraction_rows {
                 let Some(document) = row.document else {
                     continue;
                 };
-                let mut retraction: Retraction = parse("claim retraction", &document)?;
+                // An erased claim's retraction holds `null` and is not one.
+                let Some(mut retraction) =
+                    parse::<Option<Retraction>>("claim retraction", &document)?
+                else {
+                    continue;
+                };
                 retraction.tx = row_tx(row.tx_seq, row.recorded_at)?;
-                history
-                    .append_retraction(retraction)
-                    .map_err(|error| Error::Integrity(error.to_string()))?;
+                retractions.push(retraction);
             }
         }
-        let next_after = (rows.len() == usize::try_from(limit).unwrap_or(usize::MAX))
-            .then(|| rows.last().and_then(|row| u64::try_from(row.tx_seq).ok()))
-            .flatten();
+        let history = ClaimHistory::page(read, after, next_after, claims, relations, retractions)
+            .map_err(|error| Error::Integrity(error.to_string()))?;
         Ok(ClaimHistoryPage {
             history,
             next_after,

@@ -383,6 +383,11 @@ documents.
   this crate names the crate. It lands on its own, ahead of the code, under
   policy isolation (spec 044 section 3.3). No requirement or acceptance
   criterion changes.
+- **D-23 (2026-12-22, build, a cascade over 014's bound).** `DELETE
+  /memories/{id}` with `cascade` answers 422 with the code
+  `cascade_too_large` when the cascade is over the bound of 014 D-19. Its
+  detail says that nothing was erased and names derived memories to erase
+  first.
 
 ## Status
 
