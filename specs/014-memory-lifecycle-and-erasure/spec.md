@@ -650,6 +650,17 @@ which are deployment configuration.
   row of the scope (B-9). It had removed only the rows of the three kinds 034
   added. A row that arrives after a finished erasure is removed by the next
   request, as in D-17.
+- **D-23 (2026-12-23, the owner's decision of 2026-12-23, decisions item 128).**
+  This closes what D-21 left open: a memory derived from one that a cascading
+  erasure removed is refused, whether it names the target of that erasure or a
+  memory that went with it. Its storing transaction fails with a conflict and
+  nothing of it is stored, so whoever derived it loses that result. The receipt
+  of the erasure, which is kept, says that it cascaded. After an erasure that
+  did not cascade, D-21 stands: the memory is stored and marked. A repeat of
+  text the scope holds is a merge and derives nothing. Still open: an archive
+  import (042) stores a memory before its origin is known, so this refusal
+  cannot reach it, and such a memory is marked and kept. What an import must do
+  after a cascade is for 042 to settle.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

@@ -113,8 +113,8 @@ async fn b4_fr002_a_capture_commits_whole_or_leaves_nothing() {
     .unwrap();
     let staged = txn.len();
     assert_eq!(
-        staged, 11,
-        "a storage insert with two parents stages scope, memory, provenance, two derivations, the mark for an erased parent (014 D-21), the source log row (014 B-2), counter, the embedding model guard and job (015 B-1), outbox"
+        staged, 12,
+        "a storage insert with two parents stages scope, memory, provenance, two derivations, the refusal and the mark for an erased parent (014 D-23, D-21), the source log row (014 B-2), counter, the embedding model guard and job (015 B-1), outbox"
     );
     txn.push(Statement::with_params(
         "INSERT INTO memory (id) VALUES ($1)",
