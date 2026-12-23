@@ -473,11 +473,15 @@ const BATCH_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND status <> 'erased' ORDER BY id LIMIT $2";
 
 /// Totals are scoped to one durable operation, including all resumed runs.
+/// A count that is not an integer is reported in `damaged` rather than failing
+/// the read, so an error of this statement is always the store's own.
 const JOURNAL_READ_SQL: &str = "SELECT COUNT(*) AS batches,
-        COALESCE(SUM(memories), 0) AS memories,
-        COALESCE(SUM(derivatives), 0) AS derivatives,
-        COALESCE(SUM(keys_destroyed), 0) AS keys_destroyed,
-        COALESCE(SUM(marked), 0) AS marked
+        CAST(COALESCE(SUM(memories), 0) AS INTEGER) AS memories,
+        CAST(COALESCE(SUM(derivatives), 0) AS INTEGER) AS derivatives,
+        CAST(COALESCE(SUM(keys_destroyed), 0) AS INTEGER) AS keys_destroyed,
+        CAST(COALESCE(SUM(marked), 0) AS INTEGER) AS marked,
+        COALESCE(SUM(typeof(memories) <> 'integer' OR typeof(derivatives) <> 'integer'
+            OR typeof(keys_destroyed) <> 'integer' OR typeof(marked) <> 'integer'), 0) AS damaged
     FROM erasure_journal WHERE scope_id = $1 AND operation = $2";
 
 #[derive(Debug, Deserialize)]
@@ -524,6 +528,7 @@ struct JournalRow {
     derivatives: i64,
     keys_destroyed: i64,
     marked: i64,
+    damaged: i64,
 }
 
 impl Eraser {
@@ -1268,8 +1273,8 @@ fn stage_embedding_queue_erasure(
 /// ready and undelivered, and the outbox drain is what recovers it (053 B-12).
 /// Like the drain this crosses scopes; every write names the receipt's own.
 ///
-/// A damaged receipt becomes a dead outbox row, as an undecodable Decision
-/// does: health counts it, `last_error` names the cause, and it is not read
+/// A receipt that is damaged, or whose totals are, becomes a dead outbox row,
+/// as an undecodable Decision does: health counts it, `last_error` names the cause, and it is not read
 /// again, so it cannot hold back the receipts after it.
 ///
 /// # Errors
@@ -1324,6 +1329,9 @@ pub(crate) async fn hand_off_ready(
 
 /// The Decision a finished receipt records, with its journal totals.
 fn final_decision(target: &str, receipt: &Receipt, totals: &JournalRow) -> Result<Decision, Error> {
+    if totals.damaged > 0 {
+        return Err(Error::Integrity("erasure totals are not integers".into()));
+    }
     let mut value: serde_json::Value =
         serde_json::from_str(&receipt.decision).map_err(json_error)?;
     let payload = value
@@ -1709,7 +1717,7 @@ mod tests {
         let scope = common::scope("alice");
         let who = Authority::of(scope.owner.clone());
         let now = UnixSeconds::new(1_700_100_000);
-        for number in 0..2 {
+        for number in 0..3 {
             let memory = seed(&node, &scope, number, false).await;
             Eraser {
                 fault: Some(Fault::AfterCommit),
@@ -1724,16 +1732,23 @@ mod tests {
             .expect_err("stops after its commit");
         }
         node.handle()
-            .txn(vec![Statement::new(
-                "UPDATE erasure_receipt SET decision = '{}'
-                 WHERE target = (SELECT MIN(target) FROM erasure_receipt)",
-            )])
+            .txn(vec![
+                Statement::new(
+                    "UPDATE erasure_receipt SET decision = '{}'
+                     WHERE target = (SELECT MIN(target) FROM erasure_receipt)",
+                ),
+                Statement::new(
+                    "UPDATE erasure_journal SET derivatives = 'x' WHERE operation = (
+                         SELECT decision_id FROM erasure_receipt ORDER BY target LIMIT 1 OFFSET 1)",
+                ),
+            ])
             .await
             .unwrap();
 
-        // One receipt a pass, and the damaged one is first in line.
+        // One receipt a pass, and the damaged ones are first in line: one
+        // Decision that does not decode, and one count that is not a number.
         let mut reports = Vec::new();
-        for _ in 0..3 {
+        for _ in 0..4 {
             reports.push(
                 DecisionOutbox::drain(&node.handle(), &node.ledger, now, 1)
                     .await
@@ -1747,13 +1762,13 @@ mod tests {
                 sum(|report| report.retried),
                 sum(|report| report.dead)
             ),
-            (1, 0, 1)
+            (1, 0, 2)
         );
         let status = DecisionOutbox::status(&node.handle()).await.unwrap();
-        assert_eq!((status.pending, status.dead), (0, 1));
+        assert_eq!((status.pending, status.dead), (0, 2));
         let named = "SELECT COUNT(*) AS count FROM decision_outbox
             WHERE state = 'dead' AND last_error = 'erasure_receipt_undecodable'";
-        assert_eq!(common::count(&node, named, vec![]).await, 1);
+        assert_eq!(common::count(&node, named, vec![]).await, 2);
         node.shutdown().await;
     }
 

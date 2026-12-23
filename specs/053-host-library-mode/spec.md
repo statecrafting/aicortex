@@ -349,8 +349,8 @@ public host API, the resolved dependency tree, and the external-host evidence.
   ready, undelivered receipt that only a second call to the eraser handed to
   the outbox; `DecisionOutbox::drain` now hands such receipts over itself (at
   most 100 a pass), so draining the outbox is the whole recovery path, for
-  scope erasures too. A damaged receipt becomes a dead outbox row naming the
-  cause, so health reports it and it holds back no other. A registration's Decision existed only in the returned
+  scope erasures too. A receipt that is damaged, or whose totals are, becomes a
+  dead outbox row naming the cause, so health reports it and it holds back no other. A registration's Decision existed only in the returned
   value; `stage_registration` now stages it into `decision_outbox` in the
   same builder, under the reserved key `deployment` and the id
   `claims.registry.register-<namespace>-<version>-<digest>`. A caller
