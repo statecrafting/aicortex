@@ -34,9 +34,9 @@ use serde_json::Value as Json;
 use super::{
     ActorRecord, ContradictionRecord, ConversationRecord, EdgeRecord, EntityMergeRecord,
     EntityRecord, ExtractorRecord, FORMAT_NAME, FORMAT_VERSION, FileEntry, ImportanceRecord, Kind,
-    LifecycleRecord, MANIFEST_PATH, Manifest, MediaRecord, MemoryRecord, MentionRecord, Origin,
-    OverrideRecord, Producer, ProvenanceRecord, RECORD_VERSION, ScopeDescriptor, SourceRecord,
-    TrustRecord,
+    LifecycleRecord, MANIFEST_PATH, Manifest, MediaRecord, MemoryRecord, MentionRecord,
+    ModelDescriptor, Origin, OverrideRecord, Producer, ProvenanceRecord, RECORD_VERSION,
+    ScopeDescriptor, SourceRecord, TrustRecord,
 };
 use crate::adapter::BoxFuture;
 
@@ -76,6 +76,8 @@ impl ArchiveSink for tokio::sync::mpsc::Sender<Vec<u8>> {
 /// What an export includes and how it is cut into files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExportOptions {
+    /// Include the active model's vectors (B-3, D-1). Off by default.
+    pub embeddings: bool,
     /// The size at which a file is ended and the next one begun.
     pub part_bytes: usize,
 }
@@ -83,6 +85,7 @@ pub struct ExportOptions {
 impl Default for ExportOptions {
     fn default() -> Self {
         Self {
+            embeddings: false,
             part_bytes: DEFAULT_PART_BYTES,
         }
     }
@@ -116,6 +119,12 @@ pub async fn export<S: ReadStore, K: ArchiveSink>(
     let before = run.erased().await?;
     let created = run.created().await?;
     run.graph().await?;
+    run.claims().await?;
+    let embeddings = if options.embeddings {
+        run.embeddings().await?
+    } else {
+        None
+    };
     run.merged_captures().await?;
     run.memories().await?;
     run.out.finish_parts().await?;
@@ -130,7 +139,7 @@ pub async fn export<S: ReadStore, K: ArchiveSink>(
         key: scope.kind.key().map(str::to_owned),
         created,
     };
-    run.out.finish(scope, now).await
+    run.out.finish(scope, embeddings, now).await
 }
 
 /// One kind's unfinished file.
@@ -246,7 +255,12 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
         self.sink.write(ready).await
     }
 
-    async fn finish(mut self, scope: ScopeDescriptor, now: UnixSeconds) -> Result<Manifest, Error> {
+    async fn finish(
+        mut self,
+        scope: ScopeDescriptor,
+        embeddings: Option<ModelDescriptor>,
+        now: UnixSeconds,
+    ) -> Result<Manifest, Error> {
         let mut content = Context::new(&SHA256);
         for file in &self.files {
             content.update(format!("{}  {}\n", file.sha256, file.path).as_bytes());
@@ -261,6 +275,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
             exported_at: now.get(),
             scope,
             counts: std::mem::take(&mut self.counts),
+            embeddings,
             files: std::mem::take(&mut self.files),
             content_digest: hex(content.finish().as_ref()),
         };
@@ -296,6 +311,7 @@ pub(super) type Known = BTreeSet<String>;
 #[derive(Deserialize)]
 struct ErasedRow {
     memories: u64,
+    claims: u64,
 }
 
 #[derive(Deserialize)]
@@ -358,8 +374,9 @@ struct MemoryRow {
     origin_erased: i64,
 }
 
-const ERASED_SQL: &str = "SELECT COUNT(*) AS memories FROM memory
-    WHERE scope_id = ?1 AND status = 'erased'";
+const ERASED_SQL: &str = "SELECT
+    (SELECT COUNT(*) FROM memory WHERE scope_id = ?1 AND status = 'erased') AS memories,
+    (SELECT COUNT(*) FROM claim_history WHERE scope_id = ?1 AND erased = 1) AS claims";
 
 const KNOWN_SQL: &str = "SELECT id FROM memory
     WHERE scope_id = ?1 AND id IN (SELECT value FROM json_each(?2))";
@@ -479,14 +496,14 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
         }
     }
 
-    /// How many memories of the scope are erased. It only grows.
-    async fn erased(&self) -> Result<u64, Error> {
+    /// How many memories and claims of the scope are erased. It only grows.
+    async fn erased(&self) -> Result<(u64, u64), Error> {
         let rows: Vec<ErasedRow> = self
             .store
             .query_consistent(ERASED_SQL, vec![Value::from(&self.id)])
             .await?;
         rows.first()
-            .map(|row| row.memories)
+            .map(|row| (row.memories, row.claims))
             .ok_or_else(|| Error::Integrity("a count returned no row".to_owned()))
     }
 

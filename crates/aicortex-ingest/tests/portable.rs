@@ -12,18 +12,27 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 
-use aicortex_gate::{Candidate, Gate, Origin, Verdict};
+use aicortex_claims::{ClaimHistory, RegistrySnapshot, Retraction, TxStamp, ValidTime};
+use aicortex_gate::{
+    AdmissionPolicy, Candidate, ClaimContext, ClaimVerdict, Gate, Origin, Verdict,
+};
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, Extractor, PatternExtractor};
 use aicortex_ingest::BoxFuture;
 use aicortex_ingest::portable::{ArchiveSink, ExportOptions, FORMAT, Manifest, export};
-use aicortex_store::{Authority, Captured, Eraser, Erasure, Lifecycle, ScopeId, stage_extraction};
+use aicortex_store::{
+    Authority, Captured, ClaimAppend, ClaimRepo, Eraser, Erasure, Lifecycle, ScopeId,
+    stage_extraction,
+};
 use aicortex_types::{
-    Actor, ActorId, AgentOrigin, ExtractorVersion, Importance, MemoryBody, MemoryId, MemoryKind,
-    MemoryParts, Provenance, Scope, SourceRef, SourceSystem, TrustClass,
+    Actor, ActorId, AgentOrigin, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal,
+    ClaimRelation, ClaimValue, EpistemicStatus, Evidence, ExtractorVersion, Importance, MemoryBody,
+    MemoryId, MemoryKind, MemoryParts, Namespace, PredicateRef, PredicateSet, ProposalId,
+    Provenance, RelationKind, RelationTarget, Scope, SourceRef, SourceSystem, Stance, SubjectKey,
+    SubjectKind, SubjectRef, SupersessionRule, TrustClass, ValidTimeMode,
 };
 use common::{Node, node, scope};
 use rahi_store::{Envelope, TxnBuilder, Value};
-use rahi_types::{Error, Revision, UnixSeconds};
+use rahi_types::{Error, Revision, Sub, UnixSeconds};
 use serde_json::Value as Json;
 
 const T0: u64 = 1_700_000_000;
@@ -255,7 +264,7 @@ fn keys(record: &Json, into: &mut BTreeSet<String>) {
     }
 }
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 12] = [
     "memories",
     "provenance",
     "lifecycle",
@@ -264,6 +273,10 @@ const KINDS: [&str; 8] = [
     "mentions",
     "edges",
     "contradictions",
+    "claims",
+    "claim_relations",
+    "claim_retractions",
+    "embeddings",
 ];
 
 /// Nothing is in an archive that `format.md` leaves out.
@@ -630,7 +643,10 @@ async fn one_store_gives_one_archive_however_it_is_cut() {
         whole,
         bytes_of(&node, &alice, ExportOptions::default()).await
     );
-    let cut = ExportOptions { part_bytes: 2000 };
+    let cut = ExportOptions {
+        part_bytes: 2000,
+        ..ExportOptions::default()
+    };
     let cut = Archive::read(&bytes_of(&node, &alice, cut).await);
     let whole = Archive::read(&whole);
     assert_eq!(whole.records("memories").len(), 130);
@@ -673,7 +689,10 @@ async fn an_erasure_during_the_export_fails_it() {
         victim: Some(victim),
         bytes: Vec::new(),
     };
-    let options = ExportOptions { part_bytes: 1 };
+    let options = ExportOptions {
+        part_bytes: 1,
+        ..ExportOptions::default()
+    };
     let error = export(&node.handle(), &alice, &options, at(900), &mut sink)
         .await
         .unwrap_err();
@@ -720,5 +739,292 @@ async fn a_channel_carries_the_archive_and_a_reader_that_leaves_ends_it() {
     let (sender, receiver) = tokio::sync::mpsc::channel(1);
     drop(receiver);
     assert!(matches!(run(sender).await.unwrap(), Err(Error::Io(_))));
+    node.shutdown().await;
+}
+
+fn subject(value: &str) -> SubjectRef {
+    SubjectRef {
+        namespace: Namespace::new("travel").unwrap(),
+        kind: SubjectKind::new("booking").unwrap(),
+        key: SubjectKey::new(format!("booking-{value}")).unwrap(),
+    }
+}
+
+/// Append one claim, optionally drawn from a memory.
+async fn claim(
+    node: &Node,
+    scope: &Scope,
+    n: u128,
+    value: &str,
+    source: Option<MemoryId>,
+) -> ClaimId {
+    let set: PredicateSet = serde_json::from_str(include_str!(
+        "../../aicortex-claims/testdata/registries/travel-v1.json"
+    ))
+    .unwrap();
+    let mut provenance = Provenance::captured(
+        SourceRef::new(SourceSystem::new("mail").unwrap()),
+        at(0),
+        at(1),
+    );
+    provenance.derived_from.extend(source);
+    let id = ClaimId::from_uuid(uuid::Uuid::from_u128(n));
+    let proposal = ClaimProposal {
+        id: ProposalId::from_uuid(uuid::Uuid::from_u128(1000 + n)),
+        claim: Claim::new(ClaimParts {
+            id,
+            scope: scope.clone(),
+            subject: subject(value),
+            predicate: PredicateRef::parse("travel:booking.locator@1").unwrap(),
+            value: ClaimValue::Text(value.to_owned()),
+            slot: None,
+            epistemic: EpistemicStatus::plain(Stance::Asserted).unwrap(),
+            provenance,
+        }),
+        proposer: Actor::human(ActorId::new(scope.owner.as_str()).unwrap()),
+        evidence: vec![Evidence::UserStatement {
+            by: scope.owner.clone(),
+            authority: AuthorityLevel::UserAsserted,
+        }],
+        relations: Vec::new(),
+        proposed_at: at(2),
+    };
+    let context = ClaimContext {
+        sources: source
+            .map(|id| (id, aicortex_gate::SourceState::Available))
+            .into_iter()
+            .collect(),
+        targets: BTreeMap::new(),
+    };
+    let admitted = match Gate::standard().evaluate_claim(
+        &proposal,
+        &RegistrySnapshot::from_sets([set]).unwrap(),
+        &AdmissionPolicy::initial(),
+        &context,
+    ) {
+        ClaimVerdict::Admit(admitted) => *admitted,
+        other => panic!("claim refused: {other:?}"),
+    };
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_append(
+        &mut txn,
+        &ClaimHistory::new(),
+        &[ClaimAppend {
+            admitted: &admitted,
+            valid: ValidTime::Timeless,
+            source_time: None,
+            source_seq: None,
+            valid_time_mode: ValidTimeMode::Timeless,
+            supersession: SupersessionRule::ExplicitOnly,
+            hostile_content: false,
+        }],
+        &Sub::new("writer"),
+        at(3),
+        &work(scope, &id.to_string()),
+    )
+    .unwrap();
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    id
+}
+
+/// Relate a claim to a memory it was derived from.
+async fn relate(node: &Node, scope: &Scope, from: ClaimId, to: MemoryId) {
+    let provenance = parts(scope, "x").provenance;
+    let target = RelationTarget::Memory(to);
+    let relation = ClaimRelation::new(from, RelationKind::DerivedFrom, target, provenance).unwrap();
+    node.exec(
+        "INSERT INTO claim_relation VALUES (?1, ?2, 'derived_from', 'memory', ?3, 1, 1,
+            'inferred', ?4)",
+        vec![
+            Value::from(&ScopeId::of(scope)),
+            Value::from(from.to_string()),
+            Value::from(to.to_string()),
+            Value::from(serde_json::to_string(&relation).unwrap()),
+        ],
+    )
+    .await;
+}
+
+async fn retract(node: &Node, scope: &Scope, target: ClaimId, reason: &str) {
+    let provenance = parts(scope, "x").provenance;
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_retraction(
+        &mut txn,
+        scope,
+        &Retraction {
+            target,
+            reason: reason.to_owned(),
+            by: Actor::human(ActorId::new("tester").unwrap()),
+            provenance,
+            tx: TxStamp {
+                seq: 0,
+                recorded_at: at(4),
+            },
+        },
+    )
+    .unwrap();
+    node.handle().txn(txn.into_statements()).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typed_claim_history_is_exported_and_crosses_no_scope() {
+    let node = node().await;
+    let (alice, bob) = (scope("alice"), scope("bob"));
+    let theirs = capture(&node, parts(&bob, "Bob's own note.")).await;
+    let their_claim = claim(&node, &bob, 77, "PNR-BOB", Some(theirs)).await;
+    retract(&node, &bob, their_claim, "bobs reason").await;
+    let ours = capture(&node, parts(&alice, "Booked as PNR-ONE.")).await;
+    let booked = claim(&node, &alice, 1, "PNR-ONE", Some(ours)).await;
+    relate(&node, &alice, booked, ours).await;
+    retract(&node, &alice, booked, "cancelled").await;
+    // Relations of ours that end in their scope do not cross.
+    relate(&node, &alice, booked, theirs).await;
+    node.exec(
+        "INSERT INTO claim_relation VALUES (?1, ?2, 'contradicts', 'claim', ?3, 1, 1,
+            'inferred', NULL)",
+        vec![
+            Value::from(&ScopeId::of(&alice)),
+            Value::from(booked.to_string()),
+            Value::from(their_claim.to_string()),
+        ],
+    )
+    .await;
+
+    let bytes = bytes_of(&node, &alice, ExportOptions::default()).await;
+    let archive = Archive::read(&bytes);
+    for foreign in [
+        "PNR-BOB",
+        "bobs reason",
+        &theirs.to_string(),
+        &their_claim.to_string(),
+    ] {
+        assert!(!holds(&bytes, foreign), "{foreign} crossed");
+    }
+    let claim = archive.find("claims", "id", &booked.to_string());
+    assert_eq!(claim["erased"], false);
+    assert_eq!(claim["value"]["type"], "text");
+    assert_eq!(claim["value"]["text"], "PNR-ONE");
+    assert_eq!(claim["subject"]["key"], "booking-PNR-ONE");
+    assert_eq!(claim["valid"]["kind"], "timeless");
+    assert_eq!(claim["provenance"]["derived_from"][0], ours.to_string());
+    let relation = archive.find("claim_relations", "from", &booked.to_string());
+    assert_eq!(relation["to_kind"], "memory");
+    assert_eq!(relation["to"], ours.to_string());
+    let retraction = archive.find("claim_retractions", "claim_id", &booked.to_string());
+    assert_eq!(retraction["reason"], "cancelled");
+    only_documented(&archive);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erased_claim_leaves_its_place_and_none_of_its_words() {
+    let node = node().await;
+    let alice = scope("alice");
+    let note = capture(&node, parts(&alice, "A note.")).await;
+    let gone = capture(&node, parts(&alice, "Another note.")).await;
+    let lost = claim(&node, &alice, 1, "ZEBULON", None).await;
+    relate(&node, &alice, lost, note).await;
+    retract(&node, &alice, lost, "ZEBULON folded").await;
+    let marked = claim(&node, &alice, 2, "PNR-TWO", Some(gone)).await;
+    erase(&node, &alice, gone).await;
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_erase(&mut txn, &alice, &subject("ZEBULON"), lost);
+    node.handle().txn(txn.into_statements()).await.unwrap();
+
+    let bytes = bytes_of(&node, &alice, ExportOptions::default()).await;
+    assert!(!holds(&bytes, "ZEBULON"));
+    let archive = Archive::read(&bytes);
+    let erased = archive.find("claims", "id", &lost.to_string());
+    assert_eq!(erased["erased"], true);
+    assert!(erased.get("subject").is_none() && erased.get("value").is_none());
+    let retraction = archive.find("claim_retractions", "claim_id", &lost.to_string());
+    assert!(retraction.get("reason").is_none(), "{retraction}");
+    let relation = archive.find("claim_relations", "from", &lost.to_string());
+    assert!(relation.get("provenance").is_none(), "{relation}");
+    // 014 keeps what was made from an erased memory, and marks it.
+    let marked = archive.find("claims", "id", &marked.to_string());
+    assert_eq!(marked["origin_erased"], true);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vectors_are_left_out_until_asked_for_and_name_their_model() {
+    let node = node().await;
+    let alice = scope("alice");
+    let mut ids = Vec::new();
+    for index in 0..3_u8 {
+        let id = capture(&node, parts(&alice, &format!("Embedded note {index}."))).await;
+        ids.push(id);
+    }
+    node.exec(
+        "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
+         VALUES ('new-model', 2, 2, 1, 1, 1), ('old-model', 1, 2, 1, 1, 0)",
+        vec![],
+    )
+    .await;
+    for (index, id) in ids.iter().enumerate() {
+        for revision in [1, 2] {
+            let vector = [index as f32, revision as f32];
+            let row = vec![
+                Value::from(&ScopeId::of(&alice)),
+                Value::from(id.to_string()),
+                Value::Integer(revision),
+                Value::Blob(
+                    vector
+                        .iter()
+                        .flat_map(|value| value.to_le_bytes())
+                        .collect(),
+                ),
+            ];
+            node.exec(
+                "INSERT INTO chunk SELECT ?2 || ?3, ?1, ?2, ?3, 0, 0, 5 WHERE ?4 IS NOT NULL",
+                row.clone(),
+            )
+            .await;
+            node.exec(
+                "INSERT INTO embedding SELECT ?1, ?2, model_id, ?3, 0, 2, 1, ?4, 1
+                 FROM embedding_model WHERE revision = ?3",
+                row,
+            )
+            .await;
+        }
+    }
+    let plain = Archive::read(&bytes_of(&node, &alice, ExportOptions::default()).await);
+    assert!(plain.manifest.get("embeddings").is_none());
+    assert!(
+        !plain
+            .paths
+            .iter()
+            .any(|path| path.starts_with("embeddings/"))
+    );
+
+    erase(&node, &alice, ids[1]).await;
+    let options = ExportOptions {
+        embeddings: true,
+        part_bytes: 8,
+    };
+    let archive = Archive::read(&bytes_of(&node, &alice, options).await);
+    assert_eq!(archive.manifest["embeddings"]["model_id"], "new-model");
+    assert_eq!(archive.manifest["embeddings"]["encoding"], "f32-le");
+    let mut read = Vec::new();
+    for (number, line) in archive.records("embeddings").iter().enumerate() {
+        assert_eq!(
+            (&line["model_id"], &line["dims"]),
+            (&"new-model".into(), &2.into())
+        );
+        let vectors = &archive.files[&format!("embeddings/{:06}.f32", number + 1)];
+        let values: Vec<f32> = vectors
+            .chunks(4)
+            .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
+            .collect();
+        read.push((line["memory_id"].as_str().unwrap().to_owned(), values));
+    }
+    assert_eq!(
+        read,
+        [
+            (ids[0].to_string(), vec![0.0, 2.0]),
+            (ids[2].to_string(), vec![2.0, 2.0])
+        ]
+    );
     node.shutdown().await;
 }
