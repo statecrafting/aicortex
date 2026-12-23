@@ -140,11 +140,17 @@ pub enum ReasonCode {
     PromotionLapsed,
     /// A recorded Decision's act did not commit.
     ActNotCommitted,
+    /// A curation worker changed memories within its plan (034 B-7).
+    CurationRun,
+    /// A curation run was reversed (034 B-7).
+    CurationUndo,
+    /// A held curation plan was released once (034 B-11).
+    CurationRelease,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 23] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -165,6 +171,9 @@ impl ReasonCode {
         Self::Demotion,
         Self::PromotionLapsed,
         Self::ActNotCommitted,
+        Self::CurationRun,
+        Self::CurationUndo,
+        Self::CurationRelease,
     ];
 
     /// The wire form a Decision carries.
@@ -191,6 +200,9 @@ impl ReasonCode {
             Self::Demotion => "demotion",
             Self::PromotionLapsed => "promotion_lapsed",
             Self::ActNotCommitted => "act_not_committed",
+            Self::CurationRun => "curation_run",
+            Self::CurationUndo => "curation_undo",
+            Self::CurationRelease => "curation_release",
         }
     }
 
@@ -226,11 +238,13 @@ pub enum RefKind {
     Lapse,
     /// It was erased.
     Erase,
+    /// A curation worker changed it, or an undo changed it back (034 B-7).
+    Curate,
 }
 
 impl RefKind {
     /// Every kind, in declaration order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Quarantine,
         Self::ReviewAdmit,
         Self::ReviewDecline,
@@ -239,6 +253,7 @@ impl RefKind {
         Self::Demote,
         Self::Lapse,
         Self::Erase,
+        Self::Curate,
     ];
 
     /// The value the `kind` column holds.
@@ -253,6 +268,7 @@ impl RefKind {
             Self::Demote => "demote",
             Self::Lapse => "lapse",
             Self::Erase => "erase",
+            Self::Curate => "curate",
         }
     }
 

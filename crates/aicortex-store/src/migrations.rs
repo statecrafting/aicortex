@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = crate::webhook_tables::VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = CURATION_VERSION;
 
 /// Durable Decision delivery, additive for binaries that never read it.
 pub const DECISION_OUTBOX_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VERSION + 1;
@@ -78,6 +78,9 @@ pub const DECISION_OUTBOX_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VE
 /// columns and the index `conversation_turns` reads through (031 B-11).
 pub const CONVERSATION_VERSION: u32 = GRAPH_VERSION + 1;
 
+/// The curation schema of spec 034, appended by that spec under an `extends`
+/// edge on this file; its tables live in [`crate::curation_tables`].
+pub use crate::curation_tables::CURATION_VERSION;
 /// The decision references of spec 024, appended by that spec under an
 /// `extends` edge on this file; its table lives in [`crate::decision_ref`].
 pub use crate::decision_ref::DECISION_REF_VERSION;
@@ -526,7 +529,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 20]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 21]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -682,5 +685,8 @@ static LIST: std::sync::LazyLock<[Migration; 20]> = std::sync::LazyLock::new(|| 
         .additive(),
         crate::gate_override_table::migration(),
         crate::webhook_tables::migration(),
+        // Not declared additive: it adds review kinds an older binary cannot
+        // read, and tables an older binary does not erase (spec 034 D-10).
+        crate::curation_tables::curation_migration(),
     ]
 });

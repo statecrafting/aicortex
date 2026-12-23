@@ -60,6 +60,12 @@ pub enum ReviewKind {
     PromotionRequest,
     /// An operator's override of a gate refusal.
     GateOverride,
+    /// Memories too alike to ignore and not alike enough to merge (034 B-3).
+    NearDuplicate,
+    /// A memory nothing has referenced in a long time (034 B-5).
+    StaleMemory,
+    /// A curation plan the retirement valve held (034 B-11, B-12).
+    HeldRun,
 }
 
 impl ReviewKind {
@@ -71,15 +77,21 @@ impl ReviewKind {
             Self::Contradiction => "contradiction",
             Self::PromotionRequest => "promotion_request",
             Self::GateOverride => "gate_override",
+            Self::NearDuplicate => "near_duplicate",
+            Self::StaleMemory => "stale_memory",
+            Self::HeldRun => "held_run",
         }
     }
 
     /// Every kind, in the order the vocabulary is written.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 7] = [
         Self::Quarantine,
         Self::Contradiction,
         Self::PromotionRequest,
         Self::GateOverride,
+        Self::NearDuplicate,
+        Self::StaleMemory,
+        Self::HeldRun,
     ];
 }
 
@@ -99,7 +111,7 @@ impl FromStr for ReviewKind {
             .ok_or_else(|| {
                 Error::Validation(format!(
                     "review kind must be one of quarantine, contradiction, promotion_request, \
-                     gate_override; got {text:?}"
+                     gate_override, near_duplicate, stale_memory, held_run; got {text:?}"
                 ))
             })
     }
@@ -679,7 +691,10 @@ impl ReviewQueue {
             // No producer opens a gate override yet, and its subject is not
             // specified (D-4), so it names no memory to show.
             ReviewKind::GateOverride => Ok(Vec::new()),
-            ReviewKind::Quarantine | ReviewKind::PromotionRequest => {
+            // A held plan is a set of counts, and a near-duplicate has no
+            // producer yet to say what its subject is (034 D-15).
+            ReviewKind::HeldRun | ReviewKind::NearDuplicate => Ok(Vec::new()),
+            ReviewKind::Quarantine | ReviewKind::PromotionRequest | ReviewKind::StaleMemory => {
                 let id = MemoryId::parse(&item.subject).map_err(|_| {
                     Error::Integrity(format!("review item {} names no memory", item.id))
                 })?;
