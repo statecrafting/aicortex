@@ -5,7 +5,7 @@
 //! anywhere. Both follow from two rules.
 //!
 //! **Everything goes through the store's own front door.** A memory is judged
-//! by the write gate and stored by [`Lifecycle::capture`], as an assertion by
+//! by the write gate and stored by the lifecycle's capture, as an assertion by
 //! an import. What the archive says about actor, trust, and origin is kept
 //! beside the capture as a claim and decides nothing. A memory the archive
 //! calls quarantined is offered with an origin the gate holds back.
@@ -34,11 +34,11 @@ use std::fmt;
 use std::io::{Read, Seek};
 
 use aicortex_gate::{
-    Admitted, Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
+    Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
 };
 use aicortex_store::{
-    Captured, ClaimedCapture, Counters, DecisionOutbox, ImportPosition, ImportRepo, Lifecycle,
-    MemoryRepo, ScopeId, fingerprint,
+    ClaimedCapture, Counters, DecisionOutbox, ImportPosition, ImportRepo, MemoryRepo, ScopeId,
+    fingerprint,
 };
 use aicortex_types::{
     Actor, ActorId, ConversationId, ConversationRef, ExtractorVersion, Importance, MediaDigest,
@@ -52,7 +52,9 @@ use serde_json::{Value as Json, json};
 
 use super::read::{Position, ReadError, Verified};
 use super::{Kind, LifecycleRecord, MemoryRecord, ProvenanceRecord};
-use crate::drive::{MAX_BATCH_BYTES, PendingDecision, decision, stage_gate_decision, work};
+use crate::drive::{
+    MAX_BATCH_BYTES, PendingDecision, decision, stage_capture, stage_gate_decision,
+};
 
 /// The source system of every imported memory. The one the archive names is a
 /// claim (D-20).
@@ -479,7 +481,7 @@ impl Run<'_> {
             self.note(&mut item, KIND, &id, note);
             return self.stage(at, item, keys).await;
         }
-        let Some((mut candidate, times)) = self.candidate(&id, &record) else {
+        let Some((candidate, times)) = self.candidate(&id, &record) else {
             self.note(&mut item, KIND, &id, Note::Malformed);
             return self.stage(at, item, keys).await;
         };
@@ -502,21 +504,8 @@ impl Run<'_> {
         keys.extend(holder);
         self.settle(&keys).await?;
 
-        let (mut captured, mut staged) = self.capture(admitted).await?;
-        if held.is_some() && captured.is_merge() {
-            // What is held back brings nothing into a memory that is here
-            // (032 D-6), so it is merged again without a title and media.
-            candidate.parts.body.title = None;
-            candidate.parts.body.media.clear();
-            let Verdict::Quarantine(bare, _) = self.gate.evaluate(&candidate) else {
-                return Err(Error::Integrity(
-                    "the gate judged a memory it held back differently without its title"
-                        .to_owned(),
-                )
-                .into());
-            };
-            (captured, staged) = self.capture(&bare).await?;
-        }
+        let (captured, staged) =
+            stage_capture(self.store, self.gate, &candidate, admitted, held.is_some()).await?;
         for statement in staged.into_statements() {
             item.push(statement);
         }
@@ -586,15 +575,6 @@ impl Run<'_> {
         self.stage(at, item, keys).await?;
         self.batch.stores.push(id);
         Ok(())
-    }
-
-    async fn capture(&self, admitted: &Admitted) -> Result<(Captured, TxnBuilder), Error> {
-        let mut staged = TxnBuilder::new();
-        let work = work(self.scope, admitted.memory().id);
-        let captured = Lifecycle::new()
-            .capture(self.store, &mut staged, admitted, &work)
-            .await?;
-        Ok((captured, staged))
     }
 
     /// The Decision of a verdict that is not to admit (013 B-9).

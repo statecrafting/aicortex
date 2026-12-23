@@ -420,6 +420,21 @@ async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
         Some("the newer note supersedes the older")
     );
     assert_eq!(node.decisions("review.contradiction").await, 1);
+    // D-13: the Decision carries the reason code and not the text.
+    for (sql, expected) in [
+        (
+            "SELECT COUNT(*) AS count FROM decision_outbox WHERE scope_id = ?1
+                AND json_extract(decision, '$.payload.reason_code') = 'review_contradiction'",
+            1,
+        ),
+        (
+            "SELECT COUNT(*) AS count FROM decision_outbox WHERE scope_id = ?1
+                AND decision LIKE '%the newer note%'",
+            0,
+        ),
+    ] {
+        assert_eq!(count(&node.handle(), &scope, sql).await, expected, "{sql}");
+    }
     aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
         .await
         .unwrap();
