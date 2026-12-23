@@ -622,7 +622,11 @@ which are deployment configuration.
   `MemoryRepo::insert` now sets `origin_erased` in the storing transaction when
   a parent is already erased. The memory is stored, not refused: B-8 lets a
   derived memory outlive its origin, and which came first does not change that.
-  Only direct parents count, as in B-8.
+  Only direct parents count, as in B-8. Open: the same mark is set when the
+  parent's erasure cascaded. The Decision in the receipt records that it did,
+  and this spec does not say whether a cascade also covers what is derived
+  from the target later. Until that is decided such a memory is stored and
+  marked, not refused.
 - **D-20 (2026-12-23, build, defect).** A cascade lists the derived memories
   it erases when it is prepared. One derived from the target and stored before
   the commit was only marked `origin_erased`, although B-8's flag asked for it
