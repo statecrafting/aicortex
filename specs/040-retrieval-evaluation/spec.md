@@ -26,6 +26,7 @@ establishes:
   - "crates/aicortex-eval/src/main.rs"
   - "crates/aicortex-eval/tests/metrics.rs"
   - "crates/aicortex-eval/tests/corpus.rs"
+  - "crates/aicortex-eval/tests/runner.rs"
   - "eval/README.md"
   - "eval/golden/"
   - "eval/baselines/"
@@ -437,6 +438,46 @@ contradiction the probe finds, which is review (023) or curation (034).
   recall), rahi's store and types, and `tempfile` and `tokio` for a temporary
   instance. Each was already a workspace dependency; none is a new third-party
   package.
+- **D-17 (2026-12-22, build, the temporary instance of B-4).** A single-voter
+  rahi node in a temporary directory, on loopback, with the migration sets the
+  cell declares. The clock stands one day after the corpus's newest memory, so
+  it needs no field in the corpus. Nothing in a run is random, so there is no
+  seed to fix.
+  - **Import** is the write gate and then 014's capture, the two steps of
+    `POST /capture`, oldest memory first. A superseding memory supersedes in
+    the same transaction and names the older one in `derived_from`.
+  - **Both workers are drained,** embedding and then 017's extraction with the
+    pattern extractor alone. The wiki-link extractor of 031 reads imported
+    vault notes, which the corpus does not hold.
+  - **A run stops** on a memory the gate does not admit, a merge, a failed or
+    quarantined job, or a skipped channel. Each would measure less than the
+    corpus without the metrics saying so.
+- **D-18 (2026-12-22, build, the profile of B-4).** One built-in profile,
+  `default`: recall as it ships, 20 results per query, a channel budget of
+  600 seconds so that machine speed cannot truncate a result, and a time
+  budget of 300 seconds for a run (FR-004). The time budget is a guess until
+  the judged corpus has run on CI hardware.
+- **D-19 (2026-12-22, build, per-channel latency of B-3).** 018's trace holds
+  no time per channel, so a channel's latency is the wall time of a recall
+  restricted to it. It includes the work every recall does around the channel.
+- **D-20 (2026-12-22, build, the reports and baseline of B-5 and B-7).** TOML,
+  holding ids and numbers, never a body or a query's text. The quality report
+  is followed by the comparison when there is a baseline.
+  - **A baseline** records the commit, date, corpus, profile, `k`, model, the
+    means, each query's values, and a tolerance for every mean. A new one
+    starts at 0.01 for recall, precision, MRR and nDCG and 0 for the no-answer
+    and truncation rates; these are guesses.
+  - **The truncation rate** is the one metric that is worse when it rises.
+  - **A mean that stops being defined** is a regression.
+  - **Not comparable, so an error:** another corpus, profile or `k`, another
+    set of queries, or a mean the baseline does not have. Another model or
+    other weights are what a comparison measures, and are compared.
+- **D-21 (2026-12-22, build, the command line).** `run`, `check` and
+  `baseline`. `baseline` prints a new baseline and writes no file, so
+  accepting one stays a person's edit. `check` and `baseline` refuse a corpus
+  with an uncovered category or an unreviewed judgment (D-14). The model is
+  the local provider the `AICORTEX_EMBED_*` variables configure. Exit codes: 0
+  pass, 1 a regression or an overrun time budget, 3 nothing was measured.
 
 ## Verification
 

@@ -2,8 +2,9 @@
 //! (spec 040).
 //!
 //! [`corpus`] reads and checks the committed files under `eval/golden/`;
-//! [`metrics`] scores a result list against their judgments. Neither runs
-//! recall: the runner that does is a later part of the spec.
+//! [`metrics`] scores a result list against their judgments; [`runner`]
+//! loads a corpus into a temporary instance and recalls its queries; and
+//! [`report`] writes what it measured and holds it against a baseline.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -15,8 +16,12 @@
 
 pub mod corpus;
 pub mod metrics;
+pub mod report;
+pub mod runner;
 
 pub use corpus::{
     Category, Corpus, CorpusError, CorpusMemory, CorpusQuery, Judge, JudgeKind, Judgment, Origin,
 };
 pub use metrics::{Grades, Latency, QueryScores, Rate, Summary};
+pub use report::{Baseline, Comparison, Delta, LatencyReport, Quality, QueryResult};
+pub use runner::{Profile, Run, run};

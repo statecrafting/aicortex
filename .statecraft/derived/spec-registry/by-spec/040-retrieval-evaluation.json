@@ -59,6 +59,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-eval/tests/runner.rs"
+      },
+      {
+        "kind": "file",
         "path": "eval/README.md"
       },
       {
@@ -194,14 +198,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "040-evaluation": "0d3251bdd1150d6efdf3d50a8371a1f86e6c1c338662bc7347f87495d53829ef",
+      "040-evaluation": "115742d751d8fb1b232ffcf627e7201e132215eeacf57a064bea4850edfcb022",
       "1-purpose": "167d8c6e6afd1f32c0253beaa993a57e96427c498823dc96654346f8ec879aaa",
       "2-territory": "176d7d52f9cba780f571c0b215d9436d84719cd3f6d9b5f053c17755d213e9bc",
       "3-behavior": "f5f642a2525016633d67de43beb55428aade7820b3f61d3cbf9c59c23368a5b3",
       "4-functional-requirements": "5ce43528696693b500079e291fe60a98f2277175f7b62bf12ae0cb43e44eba4a",
       "5-acceptance-criteria": "aba93df021a36a6c1424a3273c17941d533c6b8001ee8db8fda6e776958be68e",
       "6-out-of-scope": "33f2f03fc366e22654b44c1b85d7a1f2ba4047517de079be45f8818b496befe6",
-      "7-resolved-decisions": "1d7c7a349425069824edcf334aa128c0912429b4b167723c1b9e75d3be56222b",
+      "7-resolved-decisions": "c3ea9d5a4ff409590e366d478623c6a41ae6bd00e701cbce10b63c8823698042",
       "method-additions-2026-10-25-d-3": "140e16fdb1cba62c5e603b1ee682df4697157c8dafca6a56b1fb9add429ddc22",
       "verification": "6d81704f3d575fb29f01c3d51cc1bc61de1857fb3cebd2b896e2a137241f0f29"
     },
@@ -222,6 +226,6 @@
     "summary": "Retrieval quality is the product, and it degrades invisibly. This spec builds the instrument: a committed golden corpus of memories and queries with judged relevance, a runner that loads it into a temporary instance and executes every query, metrics that are the standard ones rather than invented, a baseline file per configuration, and a gate that fails a change which moves a metric down by more than its tolerance without an explicit, justified baseline update. Constitution XIV becomes a command with an exit code.\n",
     "title": "Evaluation: a golden corpus, recall and precision at k, and a gate that refuses a silent regression"
   },
-  "shardHash": "ed23c0d26112e546b701b044a306eb270fc779d9660e02ce4bd0d02bdf1efdb1",
+  "shardHash": "70b098a9fd8ff64b7ca5b71185fcd349d2c3c77520ccd7d09b62c561c026df85",
   "specVersion": "1.11.0"
 }
