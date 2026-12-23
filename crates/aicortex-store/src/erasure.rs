@@ -402,6 +402,24 @@ const SCRUB_SOURCE_ADMISSIONS_SQL: &str = "UPDATE claim_admission
         SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
     )";
 
+/// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
+///
+/// Every table a scope erasure empties whose rows can arrive without a memory
+/// is named here, beside its deletion: one that is left out survives the next
+/// request, which then replays the finished erasure.
+const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
+    SELECT id FROM memory WHERE scope_id = ?1 AND status <> 'erased'
+    UNION ALL SELECT key_id FROM decision_key WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_binding WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_link WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_attempt WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM recall_trace WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_cursor WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_item WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM entity WHERE scope_id = ?1
+) LIMIT 1";
+
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1 WHERE scope_id = ?1 AND erased = 0";
@@ -781,22 +799,13 @@ impl Eraser {
         let scope_id = ScopeId::of(scope);
         let previous = self.receipt(store, &scope_id, "").await?;
         let has_work: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT id FROM memory WHERE scope_id = $1 AND status <> 'erased' LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
+            .query_consistent(SCOPE_HAS_WORK_SQL, vec![Value::from(&scope_id)])
             .await?;
-        let keys: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT key_id AS id FROM decision_key WHERE scope_id = $1 LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
-            .await?;
-        // A completed operation is replayed unless new content or keys arrived.
+        // A completed operation is replayed unless something arrived since.
         // Pending receipt hand-off always wins over starting another operation.
         let start = previous
             .as_ref()
-            .is_none_or(|r| r.delivered == 1 && (!has_work.is_empty() || !keys.is_empty()));
+            .is_none_or(|r| r.delivered == 1 && !has_work.is_empty());
         if start {
             let legacy: Vec<IdRow> = store
                 .query_consistent(
