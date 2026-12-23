@@ -120,6 +120,98 @@ async fn a_thousand_items_import_a_thousand_memories_and_a_rerun_updates_them() 
     node.shutdown().await;
 }
 
+/// One page of a hundred items at the text ceiling, every byte of which takes
+/// two once it is stored.
+fn largest_page() -> Vec<RawItem> {
+    let body = "\"".repeat(aicortex_gate::DEFAULT_MAX_BODY_BYTES - 8);
+    (0..100)
+        .map(|index| {
+            RawItem::new(
+                format!("large-{index:03}"),
+                UnixSeconds::new(1_700_000_000),
+                serde_json::json!({ "text": format!("{index:03} {body}") }),
+            )
+        })
+        .collect()
+}
+
+/// D-13: a page whose stored bytes are over the bound is imported whole, in
+/// several transactions, and the run still reports it as one page's items.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_of_the_largest_items_is_imported() {
+    let node = node().await;
+    let alice = scope("alice");
+    let stub = Stub::new("notes", SourceKind::Authenticated, largest_page());
+    let report = runner(&[stub], IngestPolicy::default())
+        .run(&node.runtime(), request(&alice, "notes"))
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 100,
+            admitted: 100,
+            ..RunCounts::default()
+        }
+    );
+    assert_eq!(node.memory_rows(&alice).await, 100);
+    assert_eq!(node.item_rows(&alice).await, 100);
+    node.shutdown().await;
+}
+
+/// D-13: a process that dies between two transactions of one page leaves the
+/// cursor before the page, and the next run neither repeats nor skips an item.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_inside_a_large_page_resumes_with_no_duplicate_and_no_skipped_item() {
+    let node = node().await;
+    let alice = scope("alice");
+    let stub = Stub::new("notes", SourceKind::Authenticated, largest_page());
+    stub.set_faults(Faults {
+        die_at_item: Some("large-060".to_owned()),
+        ..Faults::default()
+    });
+    let runner = runner(std::slice::from_ref(&stub), IngestPolicy::default())
+        .with_stale_after(Duration::ZERO);
+    let runtime = node.runtime();
+
+    let task = tokio::spawn({
+        let (runner, runtime) = (runner.clone(), runtime.clone());
+        async move {
+            runner
+                .run(&runtime, request(&scope("alice"), "notes"))
+                .await
+        }
+    });
+    assert!(task.await.unwrap_err().is_panic());
+    let committed = node.memory_rows(&alice).await;
+    assert!(
+        committed > 0 && committed < 60,
+        "it died between two transactions of the page: {committed}"
+    );
+    assert_eq!(node.item_rows(&alice).await, committed);
+    assert_eq!(node.cursor(&alice, "notes").await, None);
+
+    stub.set_faults(Faults::default());
+    let report = runner
+        .run(&runtime, request(&alice, "notes"))
+        .await
+        .expect("a silent run is taken over");
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 100,
+            admitted: 100 - committed,
+            updated: committed,
+            ..RunCounts::default()
+        }
+    );
+    assert_eq!(node.memory_rows(&alice).await, 100);
+    assert_eq!(node.item_rows(&alice).await, 100);
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crash_mid_run_resumes_with_no_duplicate_and_no_skipped_item() {
     // FR-002, B-3: the process dies between pages, and the next run picks up

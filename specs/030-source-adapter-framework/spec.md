@@ -301,6 +301,12 @@ is deployment configuration invoking the same routes.
   last run is a warning, and a partial read says so. The check needs no
   manifest entry of its own and the cell adds no `[services.ingest]` to the
   manifest, because nothing here reaches the network.
+- **D-13 (2026-12-22, build, the size of a page's transaction).** D-5's one
+  transaction for a page is bounded by bytes as well as by items, because one
+  transaction must fit the engine's log entry. A page whose memories come to
+  more than about 2 MiB, counted as they are stored, commits in several, in
+  order. As in D-5, the cursor moves only in the last, and a retry goes on
+  from the first uncommitted item.
 
 ## Status
 
