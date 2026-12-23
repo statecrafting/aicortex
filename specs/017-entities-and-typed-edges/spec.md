@@ -266,8 +266,8 @@ language over the graph, which no consumer needs.
   spec changes.
 - **D-12 (2026-12-23, amendment and build, the owner's decision of 2026-12-23,
   decisions item 128).** B-11 and AC-3 are added and FR-006 extended: erasing a
-  memory removes the names and values only it stated (constitution XIII). The
-  spec was silent on them. The row stays for the reason 014 D-1 keeps a
+  memory removes the names and values no remaining memory states (constitution
+  XIII). The row stays for the reason 014 D-1 keeps a
   memory's tombstone. A mention keeps a byte range and no text, so the erasure
   reads what the remaining mentions say from their memories; that costs one
   read per remaining mention of an entity and needs no new column. A memory
@@ -275,8 +275,8 @@ language over the graph, which no consumer needs.
   mention that matches an entity stages its alias every time, because an
   erasure can remove the alias after resolution read it. Rejected: a column
   naming the memory a vector came from, which needs a migration to spare an
-  entity one missing vector. Rows that an earlier erasure left are for the
-  repair the same decision asks for, which is 014's and has its own change.
+  entity one missing vector. The repair verb the same decision asks
+  for is 014's and has its own change.
 
 ## Status
 
