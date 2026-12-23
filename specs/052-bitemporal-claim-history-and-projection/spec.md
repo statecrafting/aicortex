@@ -424,8 +424,11 @@ to a different log; the two are recorded as overlapping and not merged.
   by the wall time as written, which would pick a winner that may be the older
   one. The cost is more conflicts from suppliers that send no zone.
 - **D-23 (2026-12-23, build).** The projection follows D-17 and D-22, so the
-  policy version becomes `3`. A claim of neither side (B-8) is ranked against
-  each side in turn and stays only when it holds against both.
+  policy version becomes `3`. B-8 does not say what a seed-sourced claim (051
+  B-14) does in a conflict between the user and the supplier. It is of neither
+  side, so it takes no part in reducing one, and it is not shown: 051 B-5 has
+  any statement by the scope's owner outrank a seed. Without this a seed could
+  hide a supplier's claim of lower authority, and then be hidden itself.
 
 ## 8. Open questions
 

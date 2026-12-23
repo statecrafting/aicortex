@@ -714,36 +714,26 @@ pub fn project(
         }
         supersede(&mut active, &mut superseded, &beaten_by);
 
-        let user_supplier_conflict = active
-            .iter()
-            .any(|(record, _)| record.admission.sourcing == Sourcing::User)
-            && active
-                .iter()
-                .any(|(record, _)| record.admission.sourcing == Sourcing::Supplier)
-            && active.iter().any(|(left, _)| {
-                active.iter().any(|(right, _)| {
-                    left.admission.sourcing != right.admission.sourcing
-                        && left.claim.value != right.claim.value
+        let user_supplier_conflict = active.iter().any(|(user, _)| {
+            user.admission.sourcing == Sourcing::User
+                && active.iter().any(|(supplier, _)| {
+                    supplier.admission.sourcing == Sourcing::Supplier
+                        && user.claim.value != supplier.claim.value
                 })
-            });
+        });
 
         if user_supplier_conflict {
             // Neither side is ranked against the other. Each is reduced among
-            // its own claims and those of neither side, which must hold
-            // against both (D-17).
-            let mut kept: Vec<BTreeSet<ClaimId>> = Vec::new();
-            for other in [Sourcing::Supplier, Sourcing::User] {
+            // its own claims alone, so nothing else can hide it (D-17). A seed
+            // is of neither side, and the owner's statement outranks it (D-23).
+            let mut kept: BTreeSet<ClaimId> = BTreeSet::new();
+            for own in [Sourcing::User, Sourcing::Supplier] {
                 let mut side = active.clone();
-                side.retain(|(record, _)| record.admission.sourcing != other);
+                side.retain(|(record, _)| record.admission.sourcing == own);
                 reduce(&mut side, &mut superseded, &mut unresolved, policy);
-                kept.push(side.iter().map(|(record, _)| record.claim.id).collect());
+                kept.extend(side.iter().map(|(record, _)| record.claim.id));
             }
-            active.retain(|(record, _)| match record.admission.sourcing {
-                Sourcing::User | Sourcing::Supplier => {
-                    kept.iter().any(|side| side.contains(&record.claim.id))
-                }
-                _ => kept.iter().all(|side| side.contains(&record.claim.id)),
-            });
+            active.retain(|(record, _)| kept.contains(&record.claim.id));
         } else {
             reduce(&mut active, &mut superseded, &mut unresolved, policy);
         }

@@ -752,6 +752,50 @@ fn a_value_its_own_side_withdrew_is_not_a_side_of_the_conflict() {
     }
 }
 
+/// B-8, D-23: seed data belongs to neither side. It hides no side's claim,
+/// whatever its authority or order, and a statement by the owner outranks it.
+#[test]
+fn a_seed_hides_neither_side_of_a_conflict() {
+    use AuthorityLevel::{Extracted, Inferred, UserAsserted, UserCorrected, Verified};
+    use aicortex_types::Sourcing::{Seed, Supplier, User};
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    let said = |id, value: &str, sourcing, seq, authority| {
+        record(
+            claim(id, "travel:segment.departure@1", "s1", None, value),
+            u64::try_from(id).unwrap(),
+            Some(seq),
+            authority,
+            sourcing,
+            SupersessionRule::BySourceOrder,
+        )
+    };
+    for (seed, supplier, user) in [
+        // Above the supplier's claim.
+        (Extracted, Inferred, UserCorrected),
+        // Level with it, and later.
+        (Extracted, Extracted, UserCorrected),
+        // A seed that another person has stated too can be above the owner's.
+        (UserCorrected, Verified, UserAsserted),
+    ] {
+        for [a, b, c] in PERMUTATIONS {
+            let of = |supplied: &str| {
+                history_of([
+                    said(a, "09:00", Seed, 9, seed),
+                    said(b, supplied, Supplier, 1, supplier),
+                    said(c, "12:00", User, 1, user),
+                ])
+            };
+            let state = state_at(&of("10:00"), now());
+            assert!(matches!(state, SlotState::Conflicted(_)), "{state:?}");
+            assert_eq!(sorted_winners(&state), ["10:00", "12:00"], "{seed:?}");
+            if seed < user {
+                // The two sides agree, so the ordinary order decides.
+                assert_eq!(winners(&state_at(&of("12:00"), now())), ["12:00"]);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_claim_above_a_source_order_cycle_still_wins_it() {
     let history = history_of([
