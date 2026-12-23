@@ -1,7 +1,8 @@
 # The Aicortex portable archive, format 1.0
 
 One archive holds everything one scope remembers: its memories, where each
-came from, its lifecycle history, and the graph extracted from it. This document is the whole specification. A reader needs a tar
+came from, its lifecycle history, the graph extracted from it, and its typed
+claims. This document is the whole specification. A reader needs a tar
 implementation, a JSON parser, and SHA-256.
 
 Everything in an archive is data. Text in it was written by people, programs,
@@ -32,9 +33,10 @@ new fields, new record kinds, new values of open vocabularies. A reader
 ignores fields and file kinds it does not know, and refuses a major version it
 does not know. Every record also carries `schema_version`, an integer, now 1.
 
-An optional field that has no value is absent, never `null`. Times are whole
-seconds since 1970-01-01T00:00:00Z. Ids are opaque strings, unique within
-their kind and archive; memory ids are UUIDs.
+An optional field that has no value is absent, never `null`, except inside the
+claim objects this document marks as open. Times are whole seconds since
+1970-01-01T00:00:00Z. Ids are opaque strings, unique within their kind and
+archive; memory and claim ids are UUIDs.
 
 ## manifest.json
 
@@ -46,10 +48,13 @@ their kind and archive; memory ids are UUIDs.
 | `exported_at` | when the export started |
 | `scope` | object: `owner` (subject id), `kind` (`personal`, `project`, `shared`), `key` (the project or share key, absent for `personal`), `created` (absent for a scope never written to) |
 | `counts` | object: records per kind, 0 included |
+| `embeddings` | present when vectors were asked for and the instance had an active model: `model_id`, `revision`, `dims`, `normalized`, `encoding` (`f32-le`) |
 | `files` | array, in archive order: `path`, `kind`, `records`, `bytes`, `sha256` (lowercase hex) |
 | `content_digest` | SHA-256, lowercase hex, of the text made by writing `<sha256>  <path>` and a line feed for each entry of `files`, in order |
 
-`kind` in `files` is the directory name.
+`kind` in `files` is the directory name for `.ndjson` files and
+`embedding_vectors` for `.f32` files. `records` of a vector file is its number
+of vectors, and `counts` does not list that kind.
 
 ## memories
 
@@ -150,15 +155,68 @@ it had one, is absent.
 Two edges that disagree: `id`, `edge_a`, `edge_b`, `subject`, `predicate`,
 `detected`, `status` (`open` until a person resolves it).
 
+## claims
+
+Typed statements about a subject, append-only, in `tx_seq` order.
+
+| Field | Meaning |
+|---|---|
+| `id` | the claim |
+| `erased` | true when its content was erased; only the fields down to `authority` are then present |
+| `predicate` | object: `namespace`, `name`, `version` |
+| `tx_seq`, `recorded_at` | its position in the scope's claim history, and when it was recorded |
+| `authority` | the rank of the evidence it was admitted on |
+| `subject` | object: `namespace`, `kind`, `key` |
+| `value` | open object: `type` names the one other field it carries (`text`, `integer`, `decimal`, `date`, `datetime`, `interval`, `entity_ref`, `enum`) |
+| `slot` | which of several parallel values this is |
+| `epistemic` | object: `stance`, and `condition` for the stance `conditional` |
+| `valid` | open object: `kind` of `explicit` with `interval`, `from_source_time`, or `timeless` |
+| `source_time`, `source_seq` | the source's own time (an open point object) and revision |
+| `sourcing`, `supersession` | how it was sourced, and which rule lets a later claim replace it |
+| `admission` | object: `proposal`, `policy_id`, `policy_version` in the source |
+| `hostile_content` | true when its text looked like an attempt to instruct a model |
+| `origin_erased` | true when a source of it was erased |
+| `provenance` | object with the fields of a `provenance` record from `source` on |
+| `record_version` | the version of the source's own claim |
+
+The open objects use these shapes. A decimal is `amount` (decimal text) with
+an optional `unit` (`kind` of `currency` with `code`, or `measure` with
+`name`). A date is `on` and `precision`. A datetime is `local`, `precision`,
+and `zone` (`kind` of `iana` with `name`, `offset` with `seconds`, or
+`floating`). `local` and `on` are ISO 8601 text cut at `precision` (`year`,
+`month`, `day`, `hour`, `minute`, `second`). A point is `kind` of `date` or
+`datetime` with the field of that name, and may carry `uncertainty`
+(`earliest`, `latest`, both datetimes). An interval is `start` and `end`, each
+`kind` of `open`, `inclusive`, or `exclusive`, the last two with a `point`. An
+`entity_ref` has the shape of `subject`.
+
+## claim_relations
+
+`from` (a claim), `kind` (`supersedes`, `contradicts`, `derived_from`),
+`to_kind` (`claim` or `memory`), `to`, `tx_seq`, `recorded_at`, `authority`,
+and `provenance`, absent when the claim it starts at was erased.
+
+## claim_retractions
+
+`claim_id`, `tx_seq`, `recorded_at`, and `reason`, `by` (an actor, as in
+`memories`), and `provenance`, all three absent when the claim was erased.
+
+## embeddings
+
+Optional, and only for the model in the manifest. Files come in pairs with the
+same number. `embeddings/<number>.f32` is vectors end to end, each `dims`
+32-bit little-endian IEEE 754 floats. Line n of `embeddings/<number>.ndjson`
+describes vector n: `memory_id`, `chunk` (from 0), `start` and `end` (a byte
+range of the memory's text), `model_id`, `revision`, `dims`, `normalized`.
+Vectors of different models must not be compared.
+
 ## What an archive leaves out
 
 - Anything of another scope. An id that points outside the scope is omitted;
-  the record that held it stays.
+  the record that held it stays, except a claim relation, which goes with it.
 - Erased content, and names and literals that only erased memories supported.
-  A memory made from an erased memory is not itself erased; it is here, with
-  `origin_erased`.
-- Typed claims and embeddings, which this version of the format does not have
-  yet.
+  A memory or claim made from an erased memory is not itself erased; it is
+  here, with `origin_erased`.
 - Credentials, webhook settings, and keys.
 - Work claims, claim tokens, and grants; captured queries; recall traces.
 - The decision ledger, open reviews, claim proposals, import run records, and

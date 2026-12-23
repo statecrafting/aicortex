@@ -8,7 +8,9 @@
 //!
 //! The importer is a later part of the same spec.
 
+mod claims;
 pub mod export;
+mod vectors;
 
 use std::collections::BTreeMap;
 
@@ -59,6 +61,14 @@ kinds! {
     EntityMerges => "entity_merges",
     /// [`EntityRecord`].
     Entities => "entities",
+    /// [`ClaimRelationRecord`].
+    ClaimRelations => "claim_relations",
+    /// [`ClaimRetractionRecord`].
+    ClaimRetractions => "claim_retractions",
+    /// [`ClaimRecord`].
+    Claims => "claims",
+    /// [`EmbeddingRecord`].
+    Embeddings => "embeddings",
     /// [`ProvenanceRecord`].
     Provenance => "provenance",
     /// [`LifecycleRecord`].
@@ -98,13 +108,17 @@ records! {
     /// `manifest.json` (B-1).
     Manifest {
         format: String, format_version: String, produced_by: Producer, exported_at: u64,
-        scope: ScopeDescriptor, counts: BTreeMap<String, u64>,
+        scope: ScopeDescriptor, counts: BTreeMap<String, u64>, embeddings?: ModelDescriptor,
         files: Vec<FileEntry>, content_digest: String,
     }
     /// The software that wrote an archive.
     Producer { name: String, version: String, }
     /// The scope an archive holds.
     ScopeDescriptor { owner: String, kind: String, key?: String, created?: u64, }
+    /// The model every vector in an archive came from.
+    ModelDescriptor {
+        model_id: String, revision: u32, dims: u32, normalized: bool, encoding: String,
+    }
     /// One file of an archive.
     FileEntry { path: String, kind: String, records: u64, bytes: u64, sha256: String, }
 
@@ -175,5 +189,36 @@ records! {
     ContradictionRecord {
         schema_version: u16, id: String, edge_a: String, edge_b: String, subject: String,
         predicate: String, detected: u64, status: String,
+    }
+
+    /// One typed claim. An erased one has none of the optional fields.
+    ClaimRecord {
+        schema_version: u16, id: String, erased: bool, predicate: PredicateRecord, tx_seq: u64,
+        recorded_at: u64, authority: String, subject?: SubjectRecord, value?: Json, slot?: String,
+        epistemic?: Json, valid?: Json, source_time?: Json, source_seq?: u64, sourcing?: String,
+        supersession?: String, admission?: AdmissionRecord, hostile_content?: bool,
+        origin_erased?: bool, provenance?: Origin, record_version?: u16,
+    }
+    /// A predicate at a version.
+    PredicateRecord { namespace: String, name: String, version: u32, }
+    /// What a claim is about.
+    SubjectRecord { namespace: String, kind: String, key: String, }
+    /// How a claim was admitted.
+    AdmissionRecord { proposal: String, policy_id: String, policy_version: u32, }
+    /// A relation from a claim to a claim or a memory.
+    ClaimRelationRecord {
+        schema_version: u16, from: String, kind: String, to_kind: String, to: String, tx_seq: u64,
+        recorded_at: u64, authority: String, provenance?: Origin,
+    }
+    /// The withdrawal of a claim.
+    ClaimRetractionRecord {
+        schema_version: u16, claim_id: String, tx_seq: u64, recorded_at: u64, reason?: String,
+        by?: ActorRecord, provenance?: Origin,
+    }
+
+    /// What the vector at the same position is of.
+    EmbeddingRecord {
+        schema_version: u16, memory_id: String, chunk: u32, start: u64, end: u64,
+        model_id: String, revision: u32, dims: u32, normalized: bool,
     }
 }

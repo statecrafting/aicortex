@@ -14,6 +14,8 @@ depends_on:
 establishes:
   - "crates/aicortex-ingest/src/portable/mod.rs"
   - "crates/aicortex-ingest/src/portable/export.rs"
+  - "crates/aicortex-ingest/src/portable/claims.rs"
+  - "crates/aicortex-ingest/src/portable/vectors.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
@@ -198,6 +200,15 @@ which would create two authorities.
   states and the content is the owner's; `format.md` warns the reader. The
   archive also leaves out import runs, open reviews, recall traces, webhook
   settings, and keys.
+- **D-12 (2026-12-22, build).** Claims and vectors in an archive. Typed claim
+  history is claims, relations, and retractions (D-5); proposals and
+  admission evidence stay behind, and a claim keeps the ids of its proposal
+  and policy. An erased claim is a record of its place, and its retraction's
+  reason and actor and its relations' provenance are left out,
+  whether or not the store has cleared them. A relation to something outside the scope is
+  left out whole. Vectors are an option, off by default (B-3), and are those
+  of the active model only, as raw little-endian `f32` files beside the lines
+  that name their model.
 - **D-13 (2026-12-22, build).** The archive's specification,
   `crates/aicortex-ingest/src/portable/format.md`, is a hashed input in
   `spec-spine.toml`, since an edit to it changes a contract others implement.

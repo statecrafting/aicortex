@@ -518,6 +518,14 @@ configuration with a pinned digest rather than a spec-level commitment.
   the worker takes the same path on every outcome: no test is added, changed
   or removed, and the existing suites are the evidence. The rewrites pass
   clippy under 1.96.0 as well. No requirement changes.
+- **D-37 (2026-12-22, fix).** A configured endpoint can carry a credential
+  in its userinfo, path, query, or fragment, so no error or debug output
+  repeats the configured text. A configuration error, a
+  `CapabilityFailure` under an `.endpoint` check, and the `Debug` form of the
+  configuration show the scheme, host, and port only, and `[redacted]` where
+  those cannot be told apart from a credential with certainty. A failed
+  model fetch names the origin it asked and drops the client's copy of the
+  URL. No requirement or acceptance criterion changes.
 
 ## Status (2026-10-10, complete)
 

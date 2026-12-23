@@ -30,7 +30,7 @@ use rahi_types::{EnvReader, Error, Sub};
 
 use crate::local::{LocalProvider, WeightArtifact};
 use crate::provider::{EmbeddingProvider, ModelId, Vector};
-use crate::remote::{EmbeddingTransport, RemoteProvider, parse_https_endpoint};
+use crate::remote::{EmbeddingTransport, RemoteProvider, parse_https_endpoint, redacted_endpoint};
 use crate::static_model::{DEFAULT_MAX_TOKENS, StaticEmbeddingEngine};
 
 /// The manifest service that holds the embedding pipeline's egress grants.
@@ -96,7 +96,7 @@ pub struct LocalConfig {
 }
 
 /// The remote provider's endpoint.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RemoteConfig {
     /// What the vectors are.
     pub shape: ModelShape,
@@ -107,6 +107,19 @@ pub struct RemoteConfig {
     pub bytes_per_token: Option<NonZeroU32>,
     /// Declared price. Absent means the provider's pricing is unknown.
     pub price: Option<DeclaredPrice>,
+}
+
+/// The endpoint is redacted: it can carry a credential.
+impl fmt::Debug for RemoteConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RemoteConfig")
+            .field("shape", &self.shape)
+            .field("endpoint", &redacted_endpoint(&self.endpoint))
+            .field("bytes_per_token", &self.bytes_per_token)
+            .field("price", &self.price)
+            .finish()
+    }
 }
 
 /// An operator's declared price for remote input tokens (spec 049 B-2).
@@ -157,8 +170,9 @@ pub struct CapabilityFailure {
     pub check: &'static str,
     /// The manifest service whose grant is missing.
     pub service: String,
-    /// The host that was not admitted, or the endpoint text itself when it
-    /// names no valid host (the `.endpoint` checks).
+    /// The host that was not admitted, or, when the endpoint names no valid
+    /// host (the `.endpoint` checks), its scheme, host, and port with anything
+    /// that can carry a credential removed.
     pub host: String,
 }
 
@@ -539,7 +553,7 @@ fn admit_endpoint(
         Err(_) => Err(CapabilityFailure {
             check: endpoint_check,
             service: EMBEDDING_SERVICE.to_owned(),
-            host: endpoint.to_owned(),
+            host: redacted_endpoint(endpoint),
         }),
     }
 }
