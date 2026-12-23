@@ -48,6 +48,14 @@ use crate::run::{RunCounts, RunFailure, RunReport, RunState, Runner, Runtime, St
 /// keeps returning empty pages with new cursors would otherwise never end.
 const MAX_EMPTY_PAGES: u32 = 16;
 
+/// The most bytes of memories one transaction of a page carries (030 D-13).
+/// A page over it commits in several, since one must fit one log entry.
+const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
+
+/// What an item adds to its transaction beside its record: the statements and
+/// the source's own ids.
+const ITEM_OVERHEAD_BYTES: usize = 8 * 1024;
+
 /// The longest the runner waits before it looks at the cancel flag again.
 const CANCEL_SLICE: Duration = Duration::from_millis(250);
 
@@ -79,6 +87,8 @@ struct Overlay {
 /// One transaction being built: the guard first, then what the items stage.
 struct Batch {
     txn: TxnBuilder,
+    /// About how large `txn` is, by [`MAX_BATCH_BYTES`]'s measure.
+    bytes: usize,
     counts: RunCounts,
     external_ids: BTreeSet<String>,
     fingerprints: BTreeSet<String>,
@@ -95,6 +105,7 @@ impl Batch {
         txn.push(guard);
         Self {
             txn,
+            bytes: 0,
             counts: RunCounts::default(),
             external_ids: BTreeSet::new(),
             fingerprints: BTreeSet::new(),
@@ -635,6 +646,15 @@ impl Drive<'_> {
             }
         };
 
+        // The record as it is stored, whose escapes can outgrow the text.
+        let bytes = serde_json::to_string(admitted.memory())
+            .map_err(|error| Error::Validation(format!("an item does not serialize: {error}")))?
+            .len()
+            .saturating_add(ITEM_OVERHEAD_BYTES);
+        if batch.bytes > 0 && batch.bytes.saturating_add(bytes) > MAX_BATCH_BYTES {
+            self.flush(lease, batch, index, None).await?;
+        }
+
         let fp = fingerprint::of_memory(admitted.memory());
         let mut reads = self.read(item, &fp).await?;
         if batch.overlaps(&item.external_id, &fp, &reads) {
@@ -686,6 +706,7 @@ impl Drive<'_> {
             reads.holder.is_some(),
         )
         .count(&mut batch.counts);
+        batch.bytes = batch.bytes.saturating_add(bytes);
         batch.external_ids.insert(item.external_id.clone());
         batch.fingerprints.insert(fp);
         batch.memories.insert(stored);
