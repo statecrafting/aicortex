@@ -235,7 +235,10 @@ isolation (012 B-9).
   new kinds. With the configuration gone every worker is off, so a worker
   the erasure caught can start, spend and record nothing more. These rows can
   arrive without a memory, so a repeated erasure looks for them too (014
-  D-17).
+  D-17). A test in `erasure.rs` now fails when a table keyed by scope is
+  neither looked for nor excused with a reason; writing it showed that claim
+  proposals and admissions (051) were missed as well, and they are now
+  looked for.
 - **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
   counts the three kinds. A stale item's subject is the memory, shown to the
   reviewer; a held run's is the held plan's id, which names no memory; a

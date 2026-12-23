@@ -1892,6 +1892,17 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "'e', 'person', 'Dana', 1, 1, $1",
         ),
         (
+            "claim_proposal",
+            "proposal_id, claim_id, predicate, proposer, proposed_at, document, scope_id",
+            "'p', 'c', 'x', 'alice', 1, '{}', $1",
+        ),
+        (
+            "claim_admission",
+            "claim_id, proposal_id, policy_id, policy_version, authority, sourcing, verdict,
+             evidence, relations, corrects, conflicts, admitted_at, scope_id",
+            "'c', 'p', 'x', 1, 'a', 's', 'v', '[]', '[]', '[]', '[]', 1, $1",
+        ),
+        (
             "curation_worker",
             "worker, enabled, retirement_limit, window_secs, share_percent, share_floor,
              thresholds, updated_by, updated, scope_id",
