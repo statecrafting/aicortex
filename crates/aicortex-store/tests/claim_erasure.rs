@@ -985,3 +985,59 @@ async fn a_cascade_clears_a_retraction_citing_the_memory_and_keeps_it_in_force()
     }
     node.shutdown().await;
 }
+
+/// 052 D-21: a retraction, like a claim, cannot cite a memory that was erased
+/// or never here. Its text could quote what an erasure has already removed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retraction_citing_an_erased_memory_is_refused_in_the_transaction() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(123, source, "booking-late-retraction");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+    let gone = capture(&node, &scope, "cancellation email").await;
+    let live = capture(&node, &scope, "second cancellation email").await;
+    Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&scope, gone, &authority(), at(10)),
+        )
+        .await
+        .unwrap();
+    let elsewhere = capture(&node, &common::scope("someone-else"), "their email").await;
+    for (cited, accepted) in [(gone, false), (elsewhere, false), (live, true)] {
+        for by_span in [false, true] {
+            let mut provenance = Provenance::captured(
+                SourceRef::new(SourceSystem::new("mail").unwrap()),
+                at(0),
+                at(1),
+            );
+            if by_span {
+                provenance.spans.push(span(cited));
+            } else {
+                provenance.derived_from.push(cited);
+            }
+            let mut txn = TxnBuilder::new();
+            ClaimRepo::stage_retraction(
+                &mut txn,
+                &scope,
+                &Retraction {
+                    target: proposal.claim.id,
+                    reason: "the email says so".to_owned(),
+                    by: Actor::human(ActorId::new("sub-traveler").unwrap()),
+                    provenance,
+                    tx: TxStamp {
+                        seq: 0,
+                        recorded_at: at(11),
+                    },
+                },
+            )
+            .unwrap();
+            let outcome = node.handle().txn(txn.into_statements()).await;
+            assert_eq!(outcome.is_ok(), accepted, "by span: {by_span}");
+        }
+    }
+    assert_eq!(retraction_documents(&node, &scope).await.len(), 2);
+    node.shutdown().await;
+}

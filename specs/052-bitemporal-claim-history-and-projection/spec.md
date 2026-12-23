@@ -393,6 +393,13 @@ to a different log; the two are recorded as overlapping and not merged.
   in D-12. An erasure that does not cascade leaves the retraction as it is, as
   B-12 does for a claim's content; a retraction has no `origin_erased` mark,
   and none is added.
+- **D-21 (2026-12-23, build, defect).** An append that cites an erased memory,
+  or one its scope does not hold, fails its transaction. A retraction was not
+  held to that, so its text could quote a memory after the memory's erasure,
+  and no later erasure would reach it. `stage_retraction` now fails the
+  transaction in the same cases, whether the memory is cited by derivation or
+  by a span. A claim whose own source was erased can still be retracted: the
+  retraction cites what it rests on, or no memory at all.
 
 ## 8. Open questions
 

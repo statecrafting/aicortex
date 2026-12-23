@@ -42,12 +42,21 @@ const INSERT_SOURCE: &str = "INSERT INTO claim_source
     (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, (
         SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
     ))";
-// `document` is NOT NULL: with no live claim to retract the row has none, and
-// the whole transaction fails.
+// `document` is NOT NULL: with no live claim to retract, or when it cites a
+// memory the scope does not hold or has erased, the row has none, and the whole
+// transaction fails.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
     SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
         SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
+    ) AND NOT EXISTS (
+        SELECT 1 FROM (
+            SELECT value AS id FROM json_each(?4, '$.provenance.derived_from')
+            UNION ALL SELECT json_extract(value, '$.source')
+                FROM json_each(?4, '$.provenance.spans')
+        ) AS cited WHERE NOT EXISTS (
+            SELECT 1 FROM memory
+            WHERE scope_id = ?1 AND id = cited.id AND status <> 'erased')
     ) THEN ?4 END
     FROM claim_tx_counter WHERE scope_id = ?1";
 
@@ -434,7 +443,8 @@ impl ClaimRepo {
     }
 
     /// Stage a retraction in the caller's transaction. The transaction fails
-    /// when the scope holds no live claim with the target's id.
+    /// when the scope holds no live claim with the target's id, or when the
+    /// retraction cites a memory the scope does not hold or has erased.
     ///
     /// # Errors
     ///

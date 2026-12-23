@@ -2161,3 +2161,46 @@ async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
     assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
     node.shutdown().await;
 }
+
+/// B-8, D-21: a memory derived from one that is already erased is marked when
+/// it is stored, as it would have been had it come first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_memory_derived_from_an_erased_one_is_stored_marked() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let erased = common::memory(&alice, "erased before it is summarized", 1_700_000_000);
+    let kept = common::memory(&alice, "kept, and summarized too", 1_700_000_000);
+    capture(&node, &erased).await;
+    capture(&node, &kept).await;
+    let authority = authority();
+    Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, erased.id, &authority, now),
+        )
+        .await
+        .expect("the erasure succeeds");
+    for (text, parents, marked) in [
+        ("a summary of both", vec![kept.id, erased.id], 1),
+        ("a summary of the kept one", vec![kept.id], 0),
+    ] {
+        let late = common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            parents,
+        );
+        capture(&node, &late).await;
+        assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+        let count = common::count(
+            &node,
+            "SELECT origin_erased AS count FROM memory WHERE id = ?1",
+            vec![Value::from(late.id.to_string())],
+        );
+        assert_eq!(count.await, marked, "{text}");
+    }
+    node.shutdown().await;
+}
