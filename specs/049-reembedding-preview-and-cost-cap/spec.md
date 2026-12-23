@@ -85,7 +85,7 @@ parameter on the re-embed verb, a status field), its activation path (a
 remote revision enqueues no billable work without a cap), its worker
 (admission before each remote batch), its configuration (declared prices),
 and its migrations (one table for authorizations and debits, and one that
-marks which pending work belongs to a pass; amended 2026-12-22, D-13). 015's
+marks which pending work belongs to a pass; amended 2026-12-23, D-13). 015's
 own behavior for the local provider is unchanged.
 
 ## 3. Behavior
@@ -158,7 +158,7 @@ own behavior for the local provider is unchanged.
   memory under the active revision is not a re-embed pass and is not
   governed here; it remains under 015 and 041's metering.
   The worker tells the two apart by a marker, one row per scope, model
-  revision and memory (amended 2026-12-22, D-13). The re-embed pass writes it
+  revision and memory (amended 2026-12-23, D-13). The re-embed pass writes it
   in the transaction that stages the work, and only when no queue row exists
   yet for that memory and revision. The marker is removed in the transaction
   that completes the work or ends it as dead, by erasure of the memory or
@@ -310,8 +310,8 @@ they land, a re-embed request that is not a dry run is staged as 015 stages it,
 for a remote provider too; the build links no remote transport (015 D-27), so
 no such pass can call one.
 
-- **D-13 (2026-12-22, amendment, by the owner's delegation, decisions item
-  97; not the owner's own words).** B-8 exempts a new capture from the cap,
+- **D-13 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** Drafted 2026-12-22 and approved with D-14. B-8 exempts a new capture from the cap,
   but capture work and re-embed work are staged by one function, under one
   key, with nothing that records the origin, and section 2 allowed one table
   only. Section 2 now allows a second table, the marker of B-8. Rejected:
