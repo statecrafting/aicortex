@@ -158,7 +158,8 @@ to the sibling product.
   erasure refuse. A payload names a `scope`, a `reason_code`, no key that
   names content at any depth, and an optional `justification` of at most 280
   bytes. The reviewer's `reason` text on a review Decision predates this spec
-  and is bounded by 023's own limit; it is not renamed here.
+  and is bounded by 023's own limit; it is not renamed here. (2026-12-23: since
+  023 D-13 a review Decision carries the reason code only.)
   A Decision is validated before its act is staged. An erasure receipt that
   014 delivers after the commit is appended as recorded and never refused
   again, so a receipt written before this closed set existed still reaches

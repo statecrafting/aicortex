@@ -1505,7 +1505,6 @@ pub(crate) fn decide(
         "subject": item.subject,
         "resolution": resolution.label(),
         "reason_code": resolution.reason_code().label(),
-        "reason": resolution.reason(),
     }));
     validate_decision(&decision)?;
     Ok(decision)
