@@ -402,6 +402,31 @@ const SCRUB_SOURCE_ADMISSIONS_SQL: &str = "UPDATE claim_admission
         SELECT claim_id FROM claim_source WHERE scope_id = ?1 AND source_memory_id = ?2
     )";
 
+/// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
+///
+/// Every table a scope erasure empties whose rows can arrive without a memory
+/// is named here, beside its deletion: one that is left out survives the next
+/// request, which then replays the finished erasure.
+const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
+    SELECT id FROM memory WHERE scope_id = ?1 AND status <> 'erased'
+    UNION ALL SELECT key_id FROM decision_key WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_history WHERE scope_id = ?1 AND erased = 0
+    UNION ALL SELECT scope_id FROM claim_proposal WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_admission WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_binding WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_link WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM webhook_attempt WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM recall_trace WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_cursor WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM ingest_item WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM entity WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_worker WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
+) LIMIT 1";
+
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1 WHERE scope_id = ?1 AND erased = 0";
@@ -781,30 +806,13 @@ impl Eraser {
         let scope_id = ScopeId::of(scope);
         let previous = self.receipt(store, &scope_id, "").await?;
         let has_work: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT id FROM memory WHERE scope_id = $1 AND status <> 'erased' LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
+            .query_consistent(SCOPE_HAS_WORK_SQL, vec![Value::from(&scope_id)])
             .await?;
-        let keys: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT key_id AS id FROM decision_key WHERE scope_id = $1 LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
-            .await?;
-        let credentials: Vec<IdRow> = store
-            .query_consistent(
-                "SELECT source_id AS id FROM source_credentials WHERE scope_id = $1 LIMIT 1",
-                vec![Value::from(&scope_id)],
-            )
-            .await?;
-        // A completed operation is replayed unless new content, keys or
-        // source credentials (065 B-6) arrived.
+        // A completed operation is replayed unless something arrived since.
         // Pending receipt hand-off always wins over starting another operation.
-        let start = previous.as_ref().is_none_or(|r| {
-            r.delivered == 1
-                && (!has_work.is_empty() || !keys.is_empty() || !credentials.is_empty())
-        });
+        let start = previous
+            .as_ref()
+            .is_none_or(|r| r.delivered == 1 && !has_work.is_empty());
         if start {
             let legacy: Vec<IdRow> = store
                 .query_consistent(
@@ -906,6 +914,7 @@ impl Eraser {
         crate::recall_trace_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::ingest_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
@@ -1452,6 +1461,79 @@ mod tests {
     use super::*;
     use crate::{Counters, EmbeddingTarget, Lifecycle, MemoryRepo, StatusFilter};
     use test_support as common;
+
+    /// Tables with a `scope_id` that [`SCOPE_HAS_WORK_SQL`] leaves out.
+    const NOT_WORK: &[&str] = &[
+        // Exist only beside a live memory.
+        "chunk",
+        "chunk_token",
+        // Exist only beside a claim.
+        "claim_relation",
+        "claim_retraction",
+        "claim_source",
+        // A counter.
+        "claim_tx_counter",
+        // Exists only beside an entity.
+        "contradiction",
+        // Exist only beside a curation run.
+        "curation_action",
+        "curation_held_plan",
+        // Holds no content, and is kept until it is delivered.
+        "decision_outbox",
+        // Outlives its memory by design (024): it names the erasure itself.
+        "decision_ref",
+        // Exist only beside a live memory or an entity.
+        "edge",
+        "edge_source",
+        "embedding",
+        "entity_alias",
+        "entity_merge",
+        // The record of the erasure.
+        "erasure_journal",
+        "erasure_receipt",
+        "extraction",
+        // Deleted with the digest key it references.
+        "gate_override",
+        // Exist only beside a live memory.
+        "memory_derivation",
+        "memory_source",
+        "mention",
+        "promotion",
+        "provenance",
+        // Names a memory, or a held run.
+        "review_item",
+        // The scope itself, and its counters.
+        "scope",
+        "scope_counter",
+        "token_df",
+        // Written in one transaction with the binding it references.
+        "webhook_key",
+    ];
+
+    /// A table keyed by scope is either looked for before a finished erasure
+    /// is replayed, or is named above with the reason it need not be.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn every_scoped_table_is_looked_for_or_excused() {
+        let node = common::node().await;
+        let tables: Vec<IdRow> = node
+            .handle()
+            .query_consistent(
+                "SELECT m.name AS id FROM sqlite_master m JOIN pragma_table_info(m.name) c
+                 WHERE m.type = 'table' AND c.name = 'scope_id' ORDER BY m.name",
+                vec![],
+            )
+            .await
+            .unwrap();
+        let words: std::collections::BTreeSet<&str> =
+            SCOPE_HAS_WORK_SQL.split_whitespace().collect();
+        let missed: Vec<&str> = tables
+            .iter()
+            .map(|row| row.id.as_str())
+            .filter(|table| !words.contains(table))
+            .collect();
+        assert_eq!(missed, NOT_WORK);
+        node.shutdown().await;
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn legacy_receipt_reaches_the_outbox_without_revalidation() {

@@ -51,7 +51,8 @@ inside `aicortex-ingest`.
 - **B-1 (the format).** A directory or tar archive with a versioned
   `manifest.json` (format version, produced-by, scope descriptor, counts,
   content digest), newline-delimited JSON files for memories, provenance,
-  entities, edges, mentions, and lifecycle events, and an optional
+  entities, edges, mentions, lifecycle events, and typed claim history (050
+  to 052; D-5), and an optional
   `embeddings/` directory of raw vectors with their model descriptor. The
   format is specified in `format.md` in enough detail to be implemented by
   someone with no access to this code.
@@ -59,16 +60,25 @@ inside `aicortex-ingest`.
   version. The format is additive within a major version; a reader ignores
   unknown fields and refuses an unknown major version with a clear message.
 - **B-3 (export).** `POST /scopes/{id}/export` runs as a job with progress
-  on the event stream, streams the archive to the caller or to configured
-  object storage, and never includes another scope's data. Embeddings are
+  on the event stream, streams the archive to the caller, and never includes
+  another scope's data. Writing to configured object storage is a later
+  addition, not part of the first build (D-6). Embeddings are
   optional because they are large and reproducible.
-- **B-4 (import).** Import is a source adapter, so it inherits dedup,
-  provenance, resumability, and the gate. Memories arrive with their
-  original timestamps and actors, and provenance records both the original
-  source and the import.
+- **B-4 (import; amended 2026-12-22, D-2, D-3).** Import is a dedicated
+  importer, not a source adapter, because an adapter cannot carry a graph or
+  a lifecycle state. It keeps dedup, provenance, resumability, and the gate:
+  every memory passes the gate before it is stored. Memories arrive with
+  their original timestamps and an `Import` actor (B-8), and provenance
+  records the original source, the original actor as the archive states it,
+  and the import.
 - **B-5 (round trip).** Export then import into an empty scope reproduces
   the memory set, the graph, and the lifecycle states exactly, with new
-  local ids and a mapping table recorded in the import run.
+  local ids and a mapping table recorded in the import run. The exceptions
+  are these and no others (D-4): an erased memory, whose content is gone; a
+  memory the target's gate refuses or quarantines; a ledger decision
+  reference, which belongs to the source instance; history the source had
+  already truncated, which the archive marks as truncated; and the actor and
+  trust class, which B-8 sets.
 - **B-6 (the migration adapter).** `openbrain.rs` reads a user's own data
   from a predecessor deployment they control, over its public HTTP surface,
   with credentials the user supplies for their own instance. It maps rows
@@ -89,7 +99,8 @@ inside `aicortex-ingest`.
 ## 4. Functional requirements
 
 - **FR-001.** Export then import into an empty scope reproduces counts,
-  bodies, actors, timestamps, graph structure, and lifecycle states.
+  bodies, timestamps, graph structure, and lifecycle states, keeps each
+  original actor in provenance, and reports every memory B-5 excepts.
 - **FR-002.** A third-party reader written against `format.md` alone
   parses the archive, asserted by a test that uses only the documented
   fields.
@@ -121,6 +132,23 @@ which would create two authorities.
   and are not carried in the migration. They are large, model-specific, and
   cheaply regenerated locally; carrying them would tie an archive to one
   model forever.
+- **D-2 (2026-12-22, amendment, the owner's decision of 2026-12-22).** Every import
+  carries an `Import` actor, as B-8 says; B-4 had said original actors. An
+  archive is a file anyone can edit, so what it says about authorship is kept
+  in provenance as a claim and is never the live actor.
+- **D-3 (2026-12-22, amendment, the owner's decision of 2026-12-22).** Import is a
+  dedicated importer that still goes through the gate. B-4 had made it a 030
+  source adapter, whose candidates carry no status and no graph, so B-5 could
+  not be met. B-6's migration adapter stays a source adapter.
+- **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-5's "exactly"
+  names its exceptions, and FR-001 follows.
+- **D-5 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The archive
+  includes typed claim history. It is the user's content, and an export
+  without it would not be the whole exit section 1 promises. Live
+  coordination state (035 B-9) and captured queries (041 B-11) stay out.
+- **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** The first build
+  streams to the caller only. Object storage would put a readable export
+  beside encrypted backups and needs its own design.
 
 ## Verification
 

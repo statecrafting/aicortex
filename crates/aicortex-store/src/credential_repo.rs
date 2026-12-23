@@ -35,7 +35,7 @@ use crate::scope_repo::seconds_to_sql;
 use crate::{ScopeId, ScopeRepo};
 
 /// The schema version of `source_credentials` (065 section 2).
-pub const VERSION: u32 = crate::webhook_tables::VERSION + 1;
+pub const VERSION: u32 = crate::curation_tables::CURATION_VERSION + 1;
 
 /// The longest secret stored, in bytes (065 D-13).
 pub const MAX_SECRET_BYTES: usize = 4096;
@@ -334,6 +334,8 @@ impl Place<'_> {
 /// What a listing says about a credential, and all it says (B-4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CredentialInfo {
+    /// The opaque id a ledger Decision names it by (065 D-8).
+    pub id: String,
     /// The adapter it unlocks.
     pub source: SourceSystem,
     /// Which account of that source.
@@ -367,6 +369,7 @@ struct SealedRow {
 
 #[derive(Deserialize)]
 struct InfoRow {
+    credential_id: String,
     source_id: String,
     label: String,
     key_id: String,
@@ -384,6 +387,7 @@ impl TryFrom<InfoRow> for CredentialInfo {
                 .map_err(|_| Error::Integrity("a credential holds a negative time".to_owned()))
         };
         Ok(Self {
+            id: row.credential_id,
             source: SourceSystem::new(row.source_id)?,
             label: CredentialLabel::new(row.label)?,
             key_id: row.key_id,
@@ -475,7 +479,7 @@ impl CredentialRepo {
     pub async fn list(store: &StoreHandle, scope: &Scope) -> Result<Vec<CredentialInfo>, Error> {
         let rows: Vec<InfoRow> = store
             .query_consistent(
-                "SELECT source_id, label, key_id, created, rotated FROM source_credentials
+                "SELECT credential_id, source_id, label, key_id, created, rotated FROM source_credentials
                  WHERE scope_id = ?1 ORDER BY source_id, label",
                 vec![Value::from(&ScopeId::of(scope))],
             )

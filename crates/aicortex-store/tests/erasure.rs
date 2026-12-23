@@ -1832,3 +1832,112 @@ async fn ac2_literal_cli_verifies_a_real_erased_fixture() {
     );
     assert!(stdout.contains("2 resident record(s)"), "{stdout}");
 }
+
+/// A finished scope erasure is replayed only while the scope is still empty
+/// (B-9, D-17). A row written afterwards without a memory or a digest key,
+/// such as a webhook key, is removed by the next request too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let erase = async || {
+        Eraser::new()
+            .erase_scope(&store, &node.ledger, &alice, &authority(), 100, now)
+            .await
+            .expect("the scope erasure runs")
+    };
+    let mut last = erase().await.decision;
+
+    aicortex_store::WebhookRepo::browser_key(&store, &alice, now)
+        .await
+        .expect("a browser key is minted");
+    for (table, columns, values) in [
+        ("webhook_key", "", ""),
+        (
+            "webhook_link",
+            "id, platform, digest, expires, scope_id",
+            "'l', 'slack', x'00', 1, $1",
+        ),
+        (
+            "webhook_attempt",
+            "workspace, external_user, scope_id",
+            "'w', 'u', $1",
+        ),
+        (
+            "recall_trace",
+            "trace_id, query_hash, recorded_at, expires_at, trace, scope_id",
+            "'t', 'q', 1, 2, '{}', $1",
+        ),
+        (
+            "ingest_run",
+            "run_id, source_id, started_by, state, item_budget, rate_per_second, started,
+             touched, finished, scope_id",
+            "'r', 's', 'alice', 'completed', 1, 1, 1, 1, 1, $1",
+        ),
+        (
+            "ingest_cursor",
+            "source_id, cursor, run_id, touched, scope_id",
+            "'s', 'c', 'r', 1, $1",
+        ),
+        (
+            "ingest_item",
+            "source_id, external_id, memory_id, digest, touched, scope_id",
+            "'s', 'e', 'm', 'd', 1, $1",
+        ),
+        (
+            "entity",
+            "entity_id, kind, canonical, first_seen, last_seen, scope_id",
+            "'e', 'person', 'Dana', 1, 1, $1",
+        ),
+        (
+            "claim_proposal",
+            "proposal_id, claim_id, predicate, proposer, proposed_at, document, scope_id",
+            "'p', 'c', 'x', 'alice', 1, '{}', $1",
+        ),
+        (
+            "claim_admission",
+            "claim_id, proposal_id, policy_id, policy_version, authority, sourcing, verdict,
+             evidence, relations, corrects, conflicts, admitted_at, scope_id",
+            "'c', 'p', 'x', 1, 'a', 's', 'v', '[]', '[]', '[]', '[]', 1, $1",
+        ),
+        (
+            "curation_worker",
+            "worker, enabled, retirement_limit, window_secs, share_percent, share_floor,
+             thresholds, updated_by, updated, scope_id",
+            "'expire', 1, 1, 1, 1, 1, '{}', 'alice', 1, $1",
+        ),
+        (
+            "curation_budget",
+            "unit_limit, period_secs, scope_id",
+            "1, 1, $1",
+        ),
+        (
+            "curation_run",
+            "run_id, worker, state, plan_digest, partial, planned_retirements,
+             planned_creations, window_used, valve_limit, live_outputs, started, finished,
+             scope_id",
+            "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
+        ),
+    ] {
+        let id = || vec![Value::from(&ScopeId::of(&alice))];
+        if !columns.is_empty() {
+            store
+                .txn(vec![Statement::with_params(
+                    format!("INSERT INTO {table} ({columns}) VALUES ({values})"),
+                    id(),
+                )])
+                .await
+                .unwrap_or_else(|error| panic!("{table}: {error}"));
+        }
+        let count = format!("SELECT COUNT(*) AS count FROM {table} WHERE scope_id = $1");
+        assert_eq!(common::count(&node, &count, id()).await, 1, "{table}");
+        let again = erase().await.decision;
+        assert_ne!(again, last, "{table}: a new erasure is reported");
+        assert_eq!(common::count(&node, &count, id()).await, 0, "{table}");
+        last = again;
+    }
+    assert_eq!(erase().await.decision, last, "an empty scope is replayed");
+    node.shutdown().await;
+}

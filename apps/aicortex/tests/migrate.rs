@@ -322,8 +322,8 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
     // B-2, D-2) except spec 014's fingerprint-version migration and spec
     // 015's embedding migration, whose erasure behavior older binaries do
     // not implement, and the same for 016's text index, 017's graph, 018's
-    // recall traces, 068's override records, 032's webhook bindings, and 065's
-    // source credentials.
+    // recall traces, 068's override records, 034's curation runs, 032's webhook
+    // bindings, and 065's source credentials.
     let recorded = runtime.block_on(async {
         let store = open_store(data_dir, ports).await?;
         let rows = store.handle().recorded_migrations().await;
@@ -351,6 +351,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
                 | aicortex_store::migrations::RECALL_TRACE_VERSION
                 | aicortex_store::gate_override_table::VERSION
                 | aicortex_store::webhook_tables::VERSION
+                | aicortex_store::CURATION_VERSION
                 | aicortex_store::credential_repo::VERSION
         );
         assert_eq!(

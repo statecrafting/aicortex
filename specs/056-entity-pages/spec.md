@@ -6,7 +6,7 @@ kind: "feature"
 domain: "retrieval"
 created: "2026-09-27"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: medium
 wave: 5
 depends_on:
@@ -261,6 +261,25 @@ None yet. Open for the owner before approval:
   page section (B-6); the section bounds and `as_of` are not tool arguments, and
   the page is read as of the call. The description stays static text (021 B-6)
   and the tool count stays seven.
+
+- **D-10 (the owner's decision of 2026-12-22, "056: keep the id").** B-3.3's
+  "the review item it is waiting on (023)" is read as the contradiction
+  record's id, which is what a page returns. The review item, when one
+  exists, is found through its `subject`, which holds that id. This settles
+  D-5's interim reading: 023 has landed its queue, and it adds no field to the
+  page. 023 opens an item only when a review route reconciles the queue (023
+  D-4), so a page can show a contradiction that has no item yet. No output of
+  the page changes.
+
+## Status
+
+- **2026-12-22.** `implementation: complete`. AC-1 to AC-3 pass on this
+  change's tree: `cargo test -p aicortex-graph --locked --test page`,
+  `cargo test -p aicortex-api --locked --test api`, and
+  `cargo test -p aicortex-mcp --locked --test tools`. D-2 kept this spec in
+  progress until those held and 021's AC-2 was settled; 021 is complete. The
+  only code change here is to two comments, on the contradiction's id in
+  `page.rs` and in `entities.rs`, which described the interim reading.
 
 ## Verification
 

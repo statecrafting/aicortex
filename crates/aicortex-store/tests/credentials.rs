@@ -232,6 +232,7 @@ async fn b1_b8_a_replacement_keeps_the_row_and_a_deletion_removes_it() {
     assert_eq!((listed[1].created, listed[1].rotated), (NOW, Some(later)));
     assert_eq!(listed[1].label.as_str(), "work");
     assert_eq!(listed[1].key_id, current.id());
+    assert_eq!(listed[1].id, after[1].credential_id);
     assert!(
         CredentialRepo::list(&store, &common::scope("bob"))
             .await

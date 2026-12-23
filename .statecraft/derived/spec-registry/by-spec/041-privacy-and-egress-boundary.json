@@ -44,14 +44,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "041-the-privacy-boundary": "d8620a57f4297c44aad135c3336988dabeae0ff1be0dd845e5449765e33c5a9c",
+      "041-the-privacy-boundary": "7ce24fdd7ec98ec0b74fddeaf0ac1dddecc93964aa3ef1220de1143fef4a4a6a",
       "1-purpose": "42ccb8dc4065d358cccbc4cb3abddb555fa4e633e555f480a4a22da313deadf0",
-      "2-territory": "582e13bd5eb30e84ff2e55b182cccec848270a987805655f4190238cfff23f9e",
-      "3-behavior": "83873ff728663f064cf95fd5e7c0257c0b11e98b0029cd0aaf41c8f5f489b10c",
+      "2-territory": "1ae10cb344a48e40b4d7811d67b27cd0e7cfc292d411e391c1dee087292b3844",
+      "3-behavior": "e2b08e8d7190ee27421a46903d851863fb6c083ce034ab35337e9b60e05a7395",
       "4-functional-requirements": "1193bcd90a18d2655c12dcb7a8ccaa71ce8fa5522849342c93ba1e6d5d3d1020",
-      "5-acceptance-criteria": "40d3d4b173fb184205d8ef6a47bb92b58119a68f1cd129fe1994c961e649d30a",
+      "5-acceptance-criteria": "2b1ecde504ee8a4d4f0615dec0bb2461eca737fcdf8201b43bc2b8dcc020d7a5",
       "6-out-of-scope": "6b1a4916703b43fe2ab5b01a4516608673ccc7573c0ffae3e2deafef853cd7a6",
-      "7-resolved-decisions": "70963fe2938da033530fe30d9e6d1fe41a7ab807137a3959ec8bc746b38f4fb0",
+      "7-resolved-decisions": "198a2a7156d51d2188e93f6c5d5f51a3feaad716bb6947d761a3f76d2248a3e4",
       "verification": "cb0205e15dd70e1f58d16dfda3d4424e7e5904c9453156996c9ef72168d0dae9"
     },
     "sectionHeadings": [
@@ -70,6 +70,6 @@
     "summary": "The product's claim is that the user's memory stays theirs. This spec turns that from a sentence in a README into a checkable property. In the default configuration the manifest declares no egress host at all, so the process can make no outbound call and a test proves it. Every feature that would need one names it, justifies it, and is off by default. Telemetry does not exist. Backups go where the operator configured and nowhere else. The boundary is stated once here and inherited by every spec that could cross it.\n",
     "title": "The privacy boundary: what leaves the container, proved by the manifest rather than promised"
   },
-  "shardHash": "d3e93c207c3b7b0e590e93dccc3282d7dede0998ef51240f8b51a0ef9310232f",
+  "shardHash": "0197202494b530db0264d5f2e39b2341197ed415b1c142dd98852d3a67cffb46",
   "specVersion": "1.11.0"
 }

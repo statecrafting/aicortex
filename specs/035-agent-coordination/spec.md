@@ -53,10 +53,12 @@ Two API modules, one repository, and the `work_claim` and
 
 ## 3. Behavior
 
-- **B-1 (agent identity).** An agent is an OAuth client (022 B-5) with a
-  registered display name and the human subject that owns it. Memories it
-  writes carry an `Agent` actor naming the client and, when supplied, the
-  model. `GET /agents` lists the agents active in a scope with their last
+- **B-1 (agent identity; amended 2026-12-22, D-4).** An agent is an OAuth
+  client (022 B-5) that signs in with its person's approval. The token's
+  subject is that person, who owns the agent, and the agent reaches that
+  person's scopes and no others. Its name is its client id; this product keeps
+  no other record of it. What it writes through this spec's routes carries an
+  `Agent` actor naming the client and, when supplied, the model. `GET /agents` lists the agents active in a scope with their last
   activity.
 - **B-2 (work claim).** `POST /claims` takes a scope, a claim key, and a
   requested duration, and returns a claim with its claim token or 409
@@ -156,6 +158,16 @@ concern and would wrap the subject this product already uses.
   `working` kind (B-5), not coordination state. The maintainer adopted D-2
   and D-3 on 2026-09-12; the agent authored the text and these entries
   record that authority rather than assuming it.
+- **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** An
+  agent signs in through its own OAuth client with its person's approval,
+  reaches that person's scopes, and is recorded as an `Agent` named by its
+  client id with that person as owner. B-1 had asked for a registered display
+  name, which no part of this product holds: constitution VII keeps no
+  account row. Known limit, accepted by the owner: the server cannot tell an
+  agent's client from a person's own tool, so everything through this surface
+  counts as agent work. Rejected: agents with their own credentials and
+  owner-granted scopes, a new sharing model against 012 B-9. Routes of other
+  specs keep their own actor rule.
 
 ## Verification
 

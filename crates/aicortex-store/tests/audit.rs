@@ -373,7 +373,7 @@ async fn b3_a_reference_is_idempotent_and_every_kind_is_accepted_by_the_table() 
         ],
     )
     .await;
-    assert_eq!(rows, 8);
+    assert_eq!(rows, 9);
 
     let refused = node
         .handle()
