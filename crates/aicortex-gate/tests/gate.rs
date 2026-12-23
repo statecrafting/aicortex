@@ -317,3 +317,46 @@ fn fr004_an_insert_without_a_verdict_does_not_typecheck() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/compile_fail/*.rs");
 }
+
+/// D-15: the title counts toward the text ceiling.
+#[test]
+fn b6_the_title_counts_toward_the_text_ceiling() {
+    use aicortex_gate::{Candidate, DEFAULT_MAX_BODY_BYTES, Origin};
+    use aicortex_types::{
+        Actor, ActorId, Importance, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
+        Scope, SourceRef, SourceSystem, TrustClass,
+    };
+    use rahi_types::{Sub, UnixSeconds};
+
+    let at = UnixSeconds::new(1_800_000_000);
+    let judge = |title: usize| {
+        Gate::standard().evaluate(&Candidate::new(
+            MemoryParts {
+                id: MemoryId::now_v7(),
+                scope: Scope::personal(Sub::new("sub-alice")),
+                kind: MemoryKind::Observation,
+                body: MemoryBody::text("a note").with_title("t".repeat(title)),
+                actor: Actor::human(ActorId::new("alice").unwrap()),
+                provenance: Provenance::captured(
+                    SourceRef::new(SourceSystem::new("corpus").unwrap()),
+                    at,
+                    at,
+                ),
+                trust: TrustClass::Assertion,
+                importance: Importance::at(at).unwrap(),
+                created: at,
+            },
+            Origin::Authenticated,
+        ))
+    };
+    let room = DEFAULT_MAX_BODY_BYTES - "a note".len();
+    assert!(judge(room).reason().is_none(), "at the ceiling");
+    let over = judge(room + 1);
+    let Verdict::Refuse(Reason::TooLarge { bytes, ceiling }) = over else {
+        panic!("a title past the ceiling was not refused: {over:?}");
+    };
+    assert_eq!(
+        (bytes, ceiling),
+        (DEFAULT_MAX_BODY_BYTES + 1, DEFAULT_MAX_BODY_BYTES)
+    );
+}
