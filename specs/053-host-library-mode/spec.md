@@ -17,6 +17,8 @@ depends_on:
 establishes:
   - "crates/aicortex-store/src/host.rs"
   - "crates/aicortex-store/tests/host_library.rs"
+  - "crates/aicortex-store/src/host_preflight.rs"
+  - "crates/aicortex-store/tests/host_composition.rs"
   - { kind: crate, id: "aicortex-external-host-fixture" }
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
@@ -28,6 +30,8 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/scope_repo.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/repo.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/lifecycle.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "050-typed-claims-and-predicate-registry", unit: "crates/aicortex-store/src/predicate_registry_repo.rs", nature: additive }
@@ -343,7 +347,6 @@ public host API, the resolved dependency tree, and the external-host evidence.
   pending schema-owning specifications. Rejected: freezing the library at
   version 8, creating a second mandatory Aicortex set, or weakening any
   existing checksum assertion.
-
 - **D-10 (2026-12-23, build, defect).** B-12 lets a caller deliver after
   commit, but two Decisions could be lost there. A host-staged erasure left a
   ready, undelivered receipt that only a second call to the eraser handed to
@@ -362,7 +365,6 @@ public host API, the resolved dependency tree, and the external-host evidence.
   it once, because the chain holds one record per id. No table or migration changes. A
   registration committed before this change is not reconstructed: repeating
   it is `Unchanged` (B-7).
-
 - **D-11 (2026-12-23, build, defect).** A registration plan is judged
   against a snapshot and the commit comes later, so two plans for one
   namespace could both land, each legal alone, and leave a registry that
@@ -371,6 +373,39 @@ public host API, the resolved dependency tree, and the external-host evidence.
   the stored latest differs. The host reads a new snapshot and validates
   again. No table or migration changes, and a registry that already breaks
   its own rule is not repaired.
+- **D-12 (2026-12-23, implementation).** The library's tables carry plain
+  names, and versions 1 to 8, which B-2 freezes, create theirs with
+  `IF NOT EXISTS`. Over a host table of the same name the statement does
+  nothing, the chassis records the version as applied, and a later write
+  fails. The spec is silent on this. `host_schema_preflight` is a read-only
+  check a host runs before it migrates: it refuses, naming each one, when a
+  table, view, or index already has a name the set creates and no recorded
+  migration of ours created it. Recorded means a version of the `aicortex`
+  set in `schema_set_version`, or a row of `schema_version` that is one of our
+  migrations by version and name, which is the standalone history of B-4.
+  `reserved_schema_names` publishes the names, read from the migrations
+  themselves; the chassis's own coordination tables are not among them. The
+  check cannot see two cases: a host migration still pending on an empty
+  store, which the host compares with the published names, and a store that
+  was migrated over a collision before the check existed. The check takes a
+  read-only store so that a cell can also declare it in `preflight_checks`;
+  the chassis has no hook inside its `migrate` verb.
+  Rejected: comparing table columns, which passes a host table of the same
+  shape; and a check inside `migration_set()`, which has no store.
+- **D-13 (2026-12-23, implementation).** `MemoryRepo::insert`, the seam B-10
+  names, now stages the original capture's row in the source log of 014 B-2
+  itself. Before, only `Lifecycle::capture` did, so a host capture had no
+  row, the first merge took ordinal 0, and history and export, which read
+  merges as the ordinals above 0, lost it. B-10 is silent on content the scope
+  already holds. `insert` reads nothing and cannot merge, so a repeat breaks
+  the fingerprint index and rolls the host's transaction back. A host whose
+  source can redeliver stages through `Lifecycle::capture`: it reads through
+  the leader, stages either that same `insert` or the merge into the host's
+  builder, and commits nothing (B-9). B-10's surface is unchanged.
+  Erasure removes the new row with the memory and counts it, so the
+  derivatives reported for a memory stored through `insert` rise by one.
+  Rejected: an upsert inside `insert`, which could not tell the caller it
+  merged or name the existing id, both of which 014 B-2 requires.
 
 ## Verification
 

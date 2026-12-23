@@ -56,7 +56,11 @@
 //! A library host installs [`migration_set`] together with the Rahi
 //! coordination and receipt sets that it requires. Calling [`migrations`]
 //! directly is the standalone cell compatibility path; it is not the host
-//! composition contract. Erasure and embedding work use the required Rahi
+//! composition contract. Before it migrates, a host runs
+//! [`host_schema_preflight`], which refuses a store where the host already
+//! uses one of the [`reserved_schema_names`]. A host whose source can deliver
+//! the same content twice captures through [`Lifecycle::capture`], which
+//! stages into the host's builder like every other call here. Erasure and embedding work use the required Rahi
 //! receipt tables in the same transaction as Aicortex state.
 //!
 //! # Reading
@@ -88,6 +92,7 @@ pub mod erasure;
 pub mod fingerprint;
 pub mod graph_tables;
 pub mod host;
+pub mod host_preflight;
 pub mod ingest_tables;
 pub mod lifecycle;
 pub mod memory_repo;
@@ -139,6 +144,7 @@ pub use host::{
     PredicateRegistrationGrant, PredicateRegistrationIdentity, PredicateRegistrationPlan,
     PredicateRegistrationRefusal, migration_set,
 };
+pub use host_preflight::{host_schema_preflight, reserved_schema_names};
 pub use ingest_tables::{INGEST_VERSION, ingest_migration};
 pub use lifecycle::{Captured, Expired, Lifecycle, MAX_EXPIRY_BATCH, lifecycle_lease_key};
 pub use memory_repo::{
