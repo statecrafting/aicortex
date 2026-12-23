@@ -307,6 +307,11 @@ is deployment configuration invoking the same routes.
   more than about 2 MiB, counted as they are stored, commits in several, in
   order. As in D-5, the cursor moves only in the last, and a retry goes on
   from the first uncommitted item.
+- **D-14 (2026-12-23, build).** A held item that repeats a memory. When the
+  gate holds an item back and the scope already has its text, the item is
+  merged as in 032 D-6: its title and media are left out, and there is no
+  quarantine reference or Decision. The archive import (042 D-23) does the
+  same through the same function. No adapter of kind `Public` ships yet.
 
 ## Status
 
