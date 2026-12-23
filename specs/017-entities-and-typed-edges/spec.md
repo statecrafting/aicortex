@@ -135,19 +135,20 @@ gains an extraction job kind.
   same subject and predicate and different objects, both active and
   overlapping in validity, are recorded as a contradiction and surfaced to
   the review queue (023). The system does not silently pick a winner.
-- **B-11 (a name goes with its last memory; added by D-12).** A name, an
-  alias, or an edge's literal is text a memory contained. When an erasure
-  leaves no memory that is not erased stating it, that text is removed in the
-  same transaction. What stays is the row: its id, kind, times and status, so
-  that an edge, a merge or a trace still resolves. An entity's vector is the
+- **B-11 (a name goes with its last memory; added by D-12).** A name, an alias,
+  or an edge's literal is text a memory contained. When an erasure leaves no
+  memory that is not erased stating it, that text is removed in the same
+  transaction. What stays is the row: its id, kind, times and status, so that
+  an edge, a merge or a trace still resolves. An entity's vector is the
   embedding of the text around one mention (D-4), so it goes when the memory of
   that mention is erased, whatever names remain. The next mention that has an
   embedding gives the entity a new one. Until then the entity is matched by its
   names alone, as D-4 has it for a memory without an embedding; the vector is
-  used for nothing else. An entity whose canonical name goes while another alias is still
-  stated takes that alias as its name. Extraction and resolution never match a
-  removed name. Rows of erasures made before this rule are brought in line by
-  the repair of 014, which is bounded and resumable.
+  used for nothing else. An entity whose canonical name goes takes a remaining
+  alias as its name: the one that most memories still state, and among equals
+  the first in byte order. Extraction and resolution never match a removed
+  name. Rows of erasures made before this rule are brought in line by the
+  repair of 014, which is bounded and resumable.
 
 ## 4. Functional requirements
 
@@ -174,8 +175,9 @@ gains an extraction job kind.
 - **AC-2.** `aicortex preflight` reports entity and edge counts per scope
   and the extraction dead-letter count.
 - **AC-3.** A test in `aicortex-graph` proves FR-006's second half over a scope
-  with a name two memories state and one that a single memory states, and
-  again after the repair of rows an earlier erasure left (added by D-12).
+  with a name two memories state and one that a single memory states, over an
+  entity that loses its canonical name and keeps three aliases, and again after
+  the repair of rows an earlier erasure left (added by D-12).
 
 ## 6. Out of scope
 

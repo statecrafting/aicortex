@@ -241,12 +241,12 @@
     "kind": "kernel",
     "risk": "high",
     "sectionDigests": {
-      "017-entities-and-typed-edges": "2fd9fadb6b6933a3dfb507ae74aeeae9b3564aed975cc3ee0acbc7f500fe2ae1",
+      "017-entities-and-typed-edges": "8396cee90a2966006f34fd3cf04535456cf11ed522554da3785c72efff22b9e9",
       "1-purpose": "9544997bff705b1ab1dd1b67c738aaa08c7698b80e113bc1f2902f6893ebcd15",
       "2-territory": "10d5edb6b016c95da7d191314c3cf05e88882319d7f27f4e9b49e64fe465de9f",
-      "3-behavior": "b295e6a864d9479f2c32a18a6e75e0a50aa19ffe837b29d80fee715c06880cb6",
+      "3-behavior": "76b3110fe403cb596367d5830321e8c9e2925f5518a247226f1d5ebf790ee3fe",
       "4-functional-requirements": "22e250f052a0bc5b5f15372f857582aa33b0d0a685336301acd9748a44e35807",
-      "5-acceptance-criteria": "6029c68bb8651925a2db00276ff03a3e498eb73c6fccb95a0eb4a6bc32e39848",
+      "5-acceptance-criteria": "322a94f01b4a41650a0f63c82357bbfd170dd5c02d31925e06abeeb9f427b51c",
       "6-out-of-scope": "b8563666f9cb5a76c216f8922a42241440c28dbf101fbc7a0874a1b2fe8776c7",
       "7-resolved-decisions": "41198ee57fca0b5e44e6694cad343b3025db05315b5e6283563513c1aabedc34",
       "status": "f104dc3cd8ba78791a8a2035cffb4d19f557027917e32fc05984f539f60c3b5c",
@@ -269,6 +269,6 @@
     "summary": "Similarity alone answers \"what looks like this\", not \"what do I know about this person\". Entities give recall a second axis: people, projects, organizations, places, and artifacts, resolved to canonical records with aliases, connected by typed edges from a closed vocabulary. Every entity and every edge names the memory it was derived from and the extractor version that produced it, and a derived assertion never outranks the memory it came from. Extraction is a job on the same outbox as embedding, so it inherits the retry and dead-letter discipline rather than inventing its own.\n",
     "title": "Entities and typed edges: a closed predicate vocabulary, derived facts that never outrank their source"
   },
-  "shardHash": "70210327fd9a2014423b7f35bfe1bb1b475ec43c08490da7a5c8b3fc6921089f",
+  "shardHash": "de0e1bfb2afc5c3ed8ace3a6e3d77b89e9ec67d29ccff3c7313e57104c3d1a3b",
   "specVersion": "1.11.0"
 }
