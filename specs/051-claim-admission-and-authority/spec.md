@@ -26,6 +26,9 @@ extends:
   - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/tests/compile_fail/", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/src/claim_repo.rs", nature: additive }
+  - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/tests/claim_erasure.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-gate/src/claim_gate.rs", note: "an admitted claim exists only as the output of the gate; a model score is evidence and never the sole ground of admission" }
 references:
@@ -95,7 +98,14 @@ admitted claim is appended, is 052's.
   evidence: Vec<Evidence>, proposed_at }` is a claim some actor suggests.
   Proposals are appended to `claim_proposal` and are never visible to
   052's projection. A proposal whose source observation is quarantined or
-  erased cannot be admitted.
+  erased cannot be admitted. Erasing an observation removes, in the same
+  transaction, the claim and evidence held by every proposal that cites it;
+  the proposal's ids, proposer, predicate and time stay. An admission made
+  from one holds no claim value of its own (B-11); its evidence and relations
+  are removed, and its ids, policy, authority, verdict and time stay. The
+  admitted claim itself follows 052 B-12. Erasing an admitted claim removes the
+  content of its proposal too, and a proposal that cites an erased memory is
+  not stored (D-10).
 - **B-3 (admitted claim).** An admitted claim is a proposal the gate
   accepted. Only an `AdmittedClaim` value can be appended to claim history
   (052), and only `ClaimVerdict::Admit` produces one, by the same
@@ -384,6 +394,18 @@ supersession ordering, and projection (052).
     same transaction.
   - *Migration.* Version 5 creates `claim_proposal`, `claim_admission`
     and `admission_policy`; 014's unmerged branch renumbers above it.
+- **D-10 (2026-12-23, amendment and build, the owner's decision of 2026-12-23,
+  decisions item 128).** B-2 is extended: erasing an observation removes the
+  content of the proposals that cite it, and erasing a claim that of the
+  proposal it came from, because a proposal holds values extracted from its
+  source (constitution XIII). The removed document becomes JSON `null`, as an
+  erased retraction does (052 B-12), and a read of such a proposal finds none.
+  Whether a proposal cites a memory is read from
+  its document, one scan of the scope's proposals per erasure; a table of
+  citations needs a migration and can follow when proposals have a caller. A
+  proposal that cites an erased memory is refused when it is appended, as a
+  claim is, so none arrives after the erasure. The repair verb the same
+  decision asks for is 014's and has its own change.
 
 ## 8. Open questions
 
@@ -391,7 +413,8 @@ Q-1 to Q-3 were resolved by D-4 to D-6, and Q-6 by D-7.
 
 - **Q-4 (proposal retention).** Are proposals kept forever, or erased on a
   retention schedule once admitted or refused? They hold extracted values,
-  which are content under constitution XIII.
+  which are content under constitution XIII. D-10 answers it for erasure; a
+  schedule for proposals whose observation is still held stays open.
 - **Q-5 (quarantine for claims).** 013 stores a quarantined memory with a
   status. This draft holds a claim as a proposal instead of storing a
   quarantined claim. Is a quarantined-claim status needed for recall?
