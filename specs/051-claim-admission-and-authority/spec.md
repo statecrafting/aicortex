@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-24"
 authors: ["Bartek Kus"]
-implementation: complete
+implementation: in-progress
 risk: critical
 wave: 5
 depends_on:
@@ -391,8 +391,8 @@ supersession ordering, and projection (052).
   item 128).** B-2 is extended: erasing an observation removes the content of
   the proposals that cite it, because a proposal holds values extracted from
   it (constitution XIII). The spec was silent on them. The build follows in
-  its own pull request, and proposals of an earlier erasure are brought in
-  line by the repair of 014.
+  its own pull request, so this spec is `in-progress` until then, and proposals
+  of an earlier erasure are brought in line by the repair of 014.
 
 ## 8. Open questions
 

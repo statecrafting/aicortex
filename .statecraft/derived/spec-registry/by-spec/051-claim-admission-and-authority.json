@@ -103,7 +103,7 @@
       "wave": 5
     },
     "id": "051-claim-admission-and-authority",
-    "implementation": "complete",
+    "implementation": "in-progress",
     "kind": "kernel",
     "obligations": [
       {
@@ -193,7 +193,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "5dc2bf652413a333c1b368ec39bc42a973d16494ec7208d66302529973841c05",
+      "051-claim-admission-and-authority": "b86ce30a4dfd7d3844c1a08fc253233750f725f35aca618eb03b20323b4b961c",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
       "3-1-three-layers": "d056fe87afae8da022b85838c50adddb028c16a635f39a72398d503d543d459f",
@@ -203,7 +203,7 @@
       "4-functional-requirements": "0e422575ef86342d24789cf835c1951c0d840f189ae134faeb5435492641d4f4",
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
-      "7-resolved-decisions": "075678d154fccb97f64748d3f774afd16bdb4eefebe02f86f9ef33781ddf37dc",
+      "7-resolved-decisions": "1d6149965f50cf53c35a1d47dafc24a4ba1e854863d465fdaf165dd9896c85a9",
       "8-open-questions": "a0641f27aa4cc87bcc7b3bf5fb9babf64c2e3cb4c3dc2fa79f4c890126e4afda",
       "9-obligations": "18d380622e4416db12fbd7c78afcd3315b98123a1f10ada9670715817d3b751e",
       "verification": "40d387ea3407aad9b4ee03a33f1062e817c8e957188914dff15ecb01c826077d"
@@ -229,6 +229,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "5e125859dc8e286bc30ea6698ce00d032f0922db302b45fa7628cb5f44e44052",
+  "shardHash": "997088eee3eb2b81238613025a90d779802ecd5c27572795cda4ebc7e9425332",
   "specVersion": "1.11.0"
 }
