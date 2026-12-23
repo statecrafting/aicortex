@@ -277,6 +277,15 @@ fn a_baseline_that_cannot_judge_a_run_is_refused() {
                 profile = \"default\"\nk = 20\nmodel = \"m\"\n[queries]\n";
     let parse = |rest: &str| Baseline::parse(&format!("{head}{rest}"));
     assert!(parse("[tolerance]\nmrr = 0.01\n[metrics]\nmrr = 1\n").is_ok());
+    for value in ["nan", "-0.5", "inf"] {
+        let rest = "[tolerance]\nmrr = 0.01\n[metrics]\nmrr = 1.0\n";
+        let bad = format!("{head}q = {{ reciprocal_rank = {value} }}\n{rest}");
+        assert!(Baseline::parse(&bad).is_err(), "a query value of {value}");
+    }
+    let good = format!(
+        "{head}q = {{ reciprocal_rank = 0.5 }}\n[tolerance]\nmrr = 0.01\n[metrics]\nmrr = 1.0\n"
+    );
+    assert!(Baseline::parse(&good).is_ok());
     for rest in [
         "[tolerance]\n[metrics]\n",
         "[tolerance]\n[metrics]\nmrr = 1.0\n",

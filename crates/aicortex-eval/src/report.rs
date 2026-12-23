@@ -340,7 +340,11 @@ impl Baseline {
                 "[tolerance] and [metrics] do not name the same metrics".to_owned(),
             ));
         }
-        let mut values = baseline.metrics.iter().chain(&baseline.tolerance);
+        let mut values = baseline
+            .metrics
+            .iter()
+            .chain(&baseline.tolerance)
+            .chain(baseline.queries.values().flatten());
         if let Some((name, value)) = values.find(|(_, v)| !(v.is_finite() && **v >= 0.0)) {
             return Err(refuse(format!("{name} is {value}")));
         }
