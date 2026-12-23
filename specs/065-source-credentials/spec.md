@@ -40,6 +40,8 @@ establishes:
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
@@ -295,6 +297,45 @@ consume this spec and belong to the spec that builds mail import (section
 
   This spec stays `in-progress` until 023 and 041 are `complete` and its own
   acceptance holds.
+
+- **D-12 (2026-12-22, build, how the build lands and what the store half
+  leaves out).** The store half lands first: the table, the seal, the
+  repository, the erasure, and their tests, then the reseal of B-8 with
+  FR-008's test. It claims none of
+  the following, which later parts add:
+  - B-7's Decisions. `credential_repo` ledgers nothing. A write or a deletion
+    is staged into the caller's transaction so that its Decision can commit
+    with it, and no production code calls the module until the Decisions
+    exist.
+  - B-5's zeroing. `SourceSecret` overwrites its buffer on drop, but safe Rust
+    cannot promise that the write survives optimization, so B-5's "zeroes its
+    buffer on drop" is not met until the `zeroize` crate is a dependency.
+  - B-5's rule that only the ingest runner opens a secret. The store cannot
+    enforce who calls it, and no runner calls it yet.
+  - Reading `credential_kek` and `credential_kek_previous` (B-3, B-8), the
+    boot step that drives the reseal, the routes (B-4, FR-006, FR-007,
+    FR-003's API half), and preflight (AC-3).
+- **D-13 (2026-12-22, build, choices the spec leaves to the store).**
+  - *Schema.* `source_credentials` is the next free migration, 21, and is not
+    additive: an older binary would erase a scope and leave its credentials
+    (the reason 032's migration gives).
+  - *Opaque id.* Each row carries `credential_id`, 16 random bytes in hex,
+    from the start. By the owner's decision of 2026-12-22 a ledger entry names
+    this id and never the label. A replacement and a reseal keep it; a
+    credential deleted and supplied again gets a new one.
+  - *Bounds.* A secret is 1 to 4096 bytes. A label is 1 to 128 bytes, not
+    padded, with no control character. No refusal quotes either.
+  - *`rotated`.* It is the time the owner last replaced the secret, empty until
+    then, and `created` keeps the first time. A reseal changes neither: it
+    changes the key id, which the listing already shows.
+  - *Authenticated data.* A version string, then the scope id, source id,
+    label and key id, each preceded by its length, so two rows never share an
+    encoding.
+  - *Erasure.* The deletion joins the per-batch transaction of `erase_scope`,
+    where 032's keys go. A finished scope erasure is replayed rather than run
+    again unless something new arrived, so a credential now counts as
+    something new; without that, one supplied after an erasure would survive
+    the next. The erasure's row totals do not count credentials.
 
 ## Verification
 

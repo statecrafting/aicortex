@@ -181,3 +181,9 @@ pub use gate_override_table::GateOverrideRepo;
 /// Scope-owned webhook credentials (032 D-2).
 pub mod webhook_tables;
 pub use webhook_tables::WebhookRepo;
+
+/// Credentials for outside sources, sealed at rest (spec 065).
+pub mod credential_repo;
+pub use credential_repo::{
+    CredentialError, CredentialInfo, CredentialLabel, CredentialRepo, SealingKey, SourceSecret,
+};

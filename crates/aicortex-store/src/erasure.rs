@@ -792,11 +792,19 @@ impl Eraser {
                 vec![Value::from(&scope_id)],
             )
             .await?;
-        // A completed operation is replayed unless new content or keys arrived.
+        let credentials: Vec<IdRow> = store
+            .query_consistent(
+                "SELECT source_id AS id FROM source_credentials WHERE scope_id = $1 LIMIT 1",
+                vec![Value::from(&scope_id)],
+            )
+            .await?;
+        // A completed operation is replayed unless new content, keys or
+        // source credentials (065 B-6) arrived.
         // Pending receipt hand-off always wins over starting another operation.
-        let start = previous
-            .as_ref()
-            .is_none_or(|r| r.delivered == 1 && (!has_work.is_empty() || !keys.is_empty()));
+        let start = previous.as_ref().is_none_or(|r| {
+            r.delivered == 1
+                && (!has_work.is_empty() || !keys.is_empty() || !credentials.is_empty())
+        });
         if start {
             let legacy: Vec<IdRow> = store
                 .query_consistent(
@@ -898,6 +906,7 @@ impl Eraser {
         crate::recall_trace_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::ingest_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::webhook_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",
