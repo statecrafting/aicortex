@@ -228,8 +228,11 @@ which would create two authorities.
   manifest or `<directory>/<number>.<extension>`; a file of an unknown
   directory or extension is a later kind, verified against the manifest and
   otherwise ignored, and any other path is refused. Only zeros may follow the
-  manifest. Line, file, manifest, file count, and trailer are bounded, as
-  `format.md` now states.
+  manifest. Line, file, manifest, file count, and trailer are bounded, and
+  the bounds are part of the format. The writer splits files far below them.
+  A record over the bound for a line is still written, because an export must
+  never be withheld, and the manifest's `over_bounds` names it, so a person
+  learns at export time that the archive will not import.
 - **D-16 (2026-12-23, build).** A record with a `schema_version` above 1 in a
   known major is read as one of version 1, unknown fields ignored, because B-2
   makes a major additive. A record without a version from 1 on is refused.

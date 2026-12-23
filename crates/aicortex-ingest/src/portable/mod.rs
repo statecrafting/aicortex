@@ -111,8 +111,11 @@ records! {
     Manifest {
         format: String, format_version: String, produced_by: Producer, exported_at: u64,
         scope: ScopeDescriptor, counts: BTreeMap<String, u64>, embeddings?: ModelDescriptor,
-        files: Vec<FileEntry>, content_digest: String,
+        files: Vec<FileEntry>, content_digest: String, over_bounds?: Vec<OverBound>,
     }
+    /// Something in the archive that is over a bound of the format, so that a
+    /// reader refuses the archive: known at export time, not first at import.
+    OverBound { path: String, line?: u64, }
     /// The software that wrote an archive.
     Producer { name: String, version: String, }
     /// The scope an archive holds.
