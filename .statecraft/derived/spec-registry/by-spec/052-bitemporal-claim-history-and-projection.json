@@ -219,7 +219,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "052-bitemporal-claim-history-and-projection": "118f4ad56cdc41907ad37c075051aef0a1d3ac6e94ef4c5ce8f22b8d8efd2f16",
+      "052-bitemporal-claim-history-and-projection": "70c5d340be968c98271dfeb84251d610ed930f56212156b5c83d71992e8e4bef",
       "1-purpose": "31d73c4edb2c60dd46ad4ede85dd5b9fabf3e0f60de0fed06ee3d3665e2343fd",
       "2-territory": "0ccc9354c4d2e522609522dec87965757c484098918bd5a2923e416cae1dbaea",
       "3-1-three-times": "7d07260f14855407b1a72b9ddaf09ab2f23a4688e7688fcf72b2151f63cf91fc",
@@ -230,7 +230,7 @@
       "4-functional-requirements": "da73527884beb42631b7fe3df4c0fff3c03e468f29c793e5c7db2cde47d30350",
       "5-acceptance-criteria": "19394e4e46f248234c70d30e1f15414126ba5c345bda452279aa0e03895f64c1",
       "6-out-of-scope": "46d7e9227f2c5029eeeaa6655a0162a4a7a7b620bffce55d3dbd572078eb82b1",
-      "7-resolved-decisions": "906c152f43871be8b624871066b9dbec6fe8125a785013f2eb9c84192e7c5948",
+      "7-resolved-decisions": "553db4fe3aef203c991b55b5eb0feb2e178c2552a19119a66a0531dab052f292",
       "8-open-questions": "86e71edda5cbd133b5aee073d30c6a5906cd1bab747b66bff695bef7ff04d1d3",
       "9-obligations": "e63bcacdbfdc3b1ea73f71f9516e54b00c73b8ac8e603f952cbe689948bd2a95",
       "verification": "fb5a41202e69804b5a4239eca84bf25606f6ef07aaa6bba529db82e09663dec8"
@@ -257,6 +257,6 @@
     "summary": "A claim has three times: when it holds in the world (valid time, with precision, zone, open ends, and uncertainty), when the source said so (source-declared time), and when this store learned it (transaction time). History is append-only on the transaction axis; retraction, correction, and supersession are appended records, and only erasure removes content, leaving a tombstone. Supersession is scoped to one subject, predicate, and slot, so a schedule change to one segment supersedes that attribute alone. The current view is a deterministic projection of history under an explicit as-of on both axes and a policy version, ordered by the source's own time and the claim's authority, never by arrival, so reordered email delivery yields the same answer.\n",
     "title": "Bitemporal claim history: valid time apart from record time, supersession per slot, and a current view that is a pure function"
   },
-  "shardHash": "77b67de77f4ab0a77b1a0e7e4df49a3aac3a889078bf97df0b7d657b24475efd",
+  "shardHash": "ff62124180891c01285767015209af8b495a56aca32927e0bce2b8f6b6b02081",
   "specVersion": "1.11.0"
 }
