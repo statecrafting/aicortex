@@ -408,6 +408,13 @@ const SCRUB_SOURCE_ADMISSIONS_SQL: &str = "UPDATE claim_admission
             AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
+// The column is NOT NULL: JSON `null` is the erased retraction (052 B-12).
+const SCRUB_SOURCE_RETRACTIONS_SQL: &str = "UPDATE claim_retraction SET document = 'null'
+    WHERE scope_id = ?1 AND target_claim_id IN (
+        SELECT claim_id FROM claim_source WHERE scope_id = ?1
+            AND source_memory_id IN (SELECT value FROM json_each(?2))
+    )";
+
 /// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
 ///
 /// Every table a scope erasure empties whose rows can arrive without a memory
@@ -419,6 +426,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM claim_history WHERE scope_id = ?1 AND erased = 0
     UNION ALL SELECT scope_id FROM claim_proposal WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM claim_admission WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM claim_retraction WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM webhook_binding WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM webhook_link WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM webhook_attempt WHERE scope_id = ?1
@@ -596,7 +604,11 @@ impl Eraser {
             vec![Value::from(&scope_id), Value::from(erased.clone())],
         ));
         if cascade {
-            for statement in [SCRUB_SOURCE_RELATIONS_SQL, SCRUB_SOURCE_ADMISSIONS_SQL] {
+            for statement in [
+                SCRUB_SOURCE_RELATIONS_SQL,
+                SCRUB_SOURCE_ADMISSIONS_SQL,
+                SCRUB_SOURCE_RETRACTIONS_SQL,
+            ] {
                 txn.push(Statement::with_params(
                     statement,
                     vec![Value::from(&scope_id), Value::from(erased.clone())],
@@ -1476,7 +1488,6 @@ mod tests {
         "chunk_token",
         // Exist only beside a claim.
         "claim_relation",
-        "claim_retraction",
         "claim_source",
         // A counter.
         "claim_tx_counter",

@@ -9,7 +9,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use aicortex_claims::{ClaimHistory, RegistrySnapshot, TxBound, ValidTime};
+use aicortex_claims::{ClaimHistory, RegistrySnapshot, Retraction, TxBound, TxStamp, ValidTime};
 use aicortex_gate::{
     AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate, SourceState,
 };
@@ -22,7 +22,7 @@ use aicortex_types::{
     ProposalId, Provenance, Scope, SourceRef, SourceSystem, Stance, SubjectKey, SubjectKind,
     SubjectRef, SupersessionRule, ValidTimeMode,
 };
-use rahi_store::{Envelope, TxnBuilder, Value};
+use rahi_store::{Envelope, Statement, TxnBuilder, Value};
 use rahi_types::{Revision, Sub, UnixSeconds};
 
 fn at(value: u64) -> UnixSeconds {
@@ -377,5 +377,184 @@ async fn direct_claim_erasure_is_staged_and_scrubs_admission_evidence() {
         .unwrap();
     assert_eq!(rows[0].evidence, "[]");
     assert_eq!(rows[0].relations, "[]");
+    node.shutdown().await;
+}
+
+async fn try_retract(
+    node: &common::Node,
+    target: ClaimId,
+    claim: &Claim,
+) -> Result<(), rahi_types::Error> {
+    let retraction = Retraction {
+        target,
+        reason: "wrong PNR ABC123".to_owned(),
+        by: Actor::human(ActorId::new("sub-traveler").unwrap()),
+        provenance: claim.provenance.clone(),
+        tx: TxStamp {
+            seq: 0,
+            recorded_at: at(4),
+        },
+    };
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_retraction(&mut txn, &claim.scope, &retraction)?;
+    node.handle().txn(txn.into_statements()).await.map(|_| ())
+}
+
+#[derive(serde::Deserialize)]
+struct Text {
+    text: String,
+}
+
+async fn retraction_documents(node: &common::Node, scope: &Scope) -> Vec<String> {
+    let rows: Vec<Text> = node
+        .handle()
+        .query_consistent(
+            "SELECT document AS text FROM claim_retraction WHERE scope_id = ?1 ORDER BY tx_seq",
+            vec![Value::from(&ScopeId::of(scope))],
+        )
+        .await
+        .unwrap();
+    rows.into_iter().map(|row| row.text).collect()
+}
+
+/// Neither the reason, the actor, nor the provenance of a retraction.
+fn assert_content_free(documents: &[String]) {
+    assert_eq!(documents.len(), 1);
+    for content in ["ABC123", "sub-traveler", "mail"] {
+        assert!(
+            !documents[0].contains(content),
+            "the retraction still holds {content:?}: {}",
+            documents[0]
+        );
+    }
+}
+
+async fn claims_of(node: &common::Node, scope: &Scope, subject: &SubjectRef) -> ClaimHistory {
+    ClaimRepo::history(
+        &node.handle(),
+        scope,
+        subject,
+        None,
+        &TxBound::Sequence(i64::MAX as u64),
+        0,
+        10,
+    )
+    .await
+    .unwrap()
+    .history
+}
+
+/// 052 B-4 and B-12: erasing a claim reaches the text of its retraction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claim_erasure_scrubs_the_retraction_and_history_still_reads() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let erased = proposal(106, source, "booking-six");
+    append(&node, &erased, &admit(&erased, source)).await;
+    let kept = proposal(107, source, "booking-six");
+    append(&node, &kept, &admit(&kept, source)).await;
+    try_retract(&node, erased.claim.id, &erased.claim)
+        .await
+        .unwrap();
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_erase(&mut txn, &scope, &erased.claim.subject, erased.claim.id);
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    assert_content_free(&retraction_documents(&node, &scope).await);
+    let history = claims_of(&node, &scope, &kept.claim.subject).await;
+    assert_eq!(history.claims().len(), 1);
+    assert!(history.retractions().is_empty());
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn source_erasure_with_cascade_scrubs_the_retraction() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(108, source, "booking-eight");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+    try_retract(&node, proposal.claim.id, &proposal.claim)
+        .await
+        .unwrap();
+    Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&scope, source, &authority(), at(10)).cascading(),
+        )
+        .await
+        .unwrap();
+    assert_content_free(&retraction_documents(&node, &scope).await);
+    assert!(
+        claims_of(&node, &scope, &proposal.claim.subject)
+            .await
+            .claims()
+            .is_empty()
+    );
+    node.shutdown().await;
+}
+
+/// 014 B-9, D-17: a retraction left against a tombstone, as one written before
+/// the append refused it, is reached by repeating the scope erasure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repeated_scope_erasure_reaches_a_later_retraction() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(109, source, "booking-nine");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+    let erase = || async {
+        Eraser::new()
+            .erase_scope(
+                &node.handle(),
+                &node.ledger,
+                &scope,
+                &authority(),
+                10,
+                at(10),
+            )
+            .await
+            .unwrap()
+    };
+    erase().await;
+    let mut txn = TxnBuilder::new();
+    txn.push(Statement::with_params(
+        "INSERT INTO claim_retraction
+         (scope_id, target_claim_id, tx_seq, recorded_at, document) VALUES (?1, ?2, 99, 0, ?3)",
+        vec![
+            Value::from(&ScopeId::of(&scope)),
+            Value::from(proposal.claim.id.to_string()),
+            Value::from("wrong PNR ABC123"),
+        ],
+    ));
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    erase().await;
+    assert!(retraction_documents(&node, &scope).await.is_empty());
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retraction_of_a_missing_or_erased_claim_is_refused_in_the_transaction() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(110, source, "booking-ten");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+    let missing = ClaimId::from_uuid(uuid::Uuid::from_u128(999));
+    assert!(
+        try_retract(&node, missing, &proposal.claim).await.is_err(),
+        "a missing target was accepted"
+    );
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_erase(&mut txn, &scope, &proposal.claim.subject, proposal.claim.id);
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    assert!(
+        try_retract(&node, proposal.claim.id, &proposal.claim)
+            .await
+            .is_err(),
+        "an erased target was accepted"
+    );
+    assert!(retraction_documents(&node, &scope).await.is_empty());
     node.shutdown().await;
 }

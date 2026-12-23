@@ -311,6 +311,13 @@ to a different log; the two are recorded as overlapping and not merged.
   memory an erasure was asked for and not the derived memories a cascade
   erased with it, so claims citing those kept their content. It now covers
   every memory the operation erases (014 D-18, which holds the statements).
+- **D-10 (2026-12-22, build, defect).** A retraction's document (its reason,
+  actor and provenance) outlived the erasure of its claim. Erasing a claim,
+  directly or by cascade from a source, now overwrites it with JSON `null`,
+  which history reads skip; the row and its transaction time stay (B-4
+  permits erasure). A retraction whose target is not a live claim of the scope
+  now fails its transaction, and a repeated scope erasure counts retraction
+  rows as work (014 D-17), so one left against a tombstone is deleted.
 
 ## 8. Open questions
 

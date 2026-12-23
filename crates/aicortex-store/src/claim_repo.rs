@@ -35,9 +35,14 @@ const INSERT_RELATION: &str = "INSERT INTO claim_relation
     FROM claim_tx_counter WHERE scope_id = ?1";
 const INSERT_SOURCE: &str = "INSERT INTO claim_source
     (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, ?3)";
+// `document` is NOT NULL: with no live claim to retract the row has none, and
+// the whole transaction fails.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
-    SELECT ?1, ?2, seq, ?3, ?4 FROM claim_tx_counter WHERE scope_id = ?1";
+    SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
+        SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
+    ) THEN ?4 END
+    FROM claim_tx_counter WHERE scope_id = ?1";
 
 /// Inputs around one gate-admitted claim.
 pub struct ClaimAppend<'a> {
@@ -230,6 +235,12 @@ impl ClaimRepo {
              WHERE scope_id = ?1 AND claim_id = ?2",
             vec![Value::from(&scope_id), Value::from(id.to_string())],
         ));
+        // The column is NOT NULL: JSON `null` is the erased retraction.
+        txn.push(Statement::with_params(
+            "UPDATE claim_retraction SET document = 'null'
+             WHERE scope_id = ?1 AND target_claim_id = ?2",
+            vec![Value::from(&scope_id), Value::from(id.to_string())],
+        ));
     }
 
     /// Stage claims, relations, admissions, counters, and outbox work in the
@@ -386,7 +397,8 @@ impl ClaimRepo {
         Ok(decisions)
     }
 
-    /// Stage a retraction in the caller's transaction.
+    /// Stage a retraction in the caller's transaction. The transaction fails
+    /// when the scope holds no live claim with the target's id.
     ///
     /// # Errors
     ///
@@ -548,7 +560,12 @@ impl ClaimRepo {
                 let Some(document) = row.document else {
                     continue;
                 };
-                let mut retraction: Retraction = parse("claim retraction", &document)?;
+                // An erased claim's retraction holds `null` and is not one.
+                let Some(mut retraction) =
+                    parse::<Option<Retraction>>("claim retraction", &document)?
+                else {
+                    continue;
+                };
                 retraction.tx = row_tx(row.tx_seq, row.recorded_at)?;
                 history
                     .append_retraction(retraction)
