@@ -330,6 +330,10 @@ to a different log; the two are recorded as overlapping and not merged.
   covers evidence spans: they are recorded with `derived_from`, and D-11's
   check applies to them. A provenance span needs nothing: the gate refuses one
   outside `derived_from` (050).
+- **D-13 (2026-12-22, build, defect).** Direct claim erasure matched the
+  subject on the claim row only, so a call naming the wrong subject left the
+  claim live and stripped its relations, admission evidence and retractions.
+  Every statement of it now requires the matching unerased claim.
 
 ## 8. Open questions
 

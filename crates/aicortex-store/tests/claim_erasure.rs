@@ -799,3 +799,70 @@ async fn an_append_whose_evidence_source_was_erased_fails() {
     );
     node.shutdown().await;
 }
+
+#[derive(Debug, PartialEq, serde::Deserialize)]
+struct Attached {
+    claim: Option<String>,
+    evidence: String,
+    relations: String,
+    relation: Option<String>,
+    retraction: String,
+}
+
+/// An erasure that names the wrong subject is not an erasure of this claim.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claim_erasure_under_another_subject_changes_nothing() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(119, source, "booking-nineteen");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+    try_retract(&node, proposal.claim.id, &proposal.claim)
+        .await
+        .unwrap();
+    // A relation row and admission columns with something to lose.
+    let mut txn = TxnBuilder::new();
+    for statement in [
+        "INSERT INTO claim_relation (scope_id, from_claim_id, relation_kind, to_kind, to_id,
+         tx_seq, recorded_at, authority, document)
+         VALUES (?1, ?2, 'supports', 'claim', 'other', 50, 0, 'inferred', 'the relation')",
+        "UPDATE claim_admission SET relations = 'the relations'
+         WHERE scope_id = ?1 AND claim_id = ?2",
+    ] {
+        txn.push(Statement::with_params(
+            statement,
+            vec![
+                Value::from(&ScopeId::of(&scope)),
+                Value::from(proposal.claim.id.to_string()),
+            ],
+        ));
+    }
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    let attached = || async {
+        let rows: Vec<Attached> = node
+            .handle()
+            .query_consistent(
+                "SELECT h.claim, a.evidence, a.relations, r.document AS relation,
+                        t.document AS retraction
+                 FROM claim_history h
+                 JOIN claim_admission a ON a.claim_id = h.claim_id
+                 JOIN claim_relation r ON r.from_claim_id = h.claim_id
+                 JOIN claim_retraction t ON t.target_claim_id = h.claim_id
+                 WHERE h.scope_id = ?1",
+                vec![Value::from(&ScopeId::of(&scope))],
+            )
+            .await
+            .unwrap();
+        rows
+    };
+    let before = attached().await;
+    let other = SubjectRef {
+        key: SubjectKey::new("someone-else").unwrap(),
+        ..proposal.claim.subject.clone()
+    };
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_erase(&mut txn, &scope, &other, proposal.claim.id);
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    assert_eq!(attached().await, before);
+    node.shutdown().await;
+}

@@ -216,7 +216,9 @@ impl ClaimRepo {
     }
 
     /// Stage erasure of one claim while retaining a non-attributable
-    /// tombstone and resolvable relation columns. This method never commits.
+    /// tombstone and resolvable relation columns. Nothing changes unless the
+    /// scope holds that claim, unerased, under that subject. This method never
+    /// commits.
     pub fn stage_erase(txn: &mut TxnBuilder, scope: &Scope, subject: &SubjectRef, id: ClaimId) {
         let scope_id = ScopeId::of(scope);
         let identity = vec![
@@ -226,29 +228,30 @@ impl ClaimRepo {
             Value::from(subject.key.as_str()),
             Value::from(id.to_string()),
         ];
-        txn.push(Statement::with_params(
+        // Each statement matches the live claim under the subject given, so a
+        // wrong subject changes nothing. The claim row goes last: blanking its
+        // key is what stops the others matching.
+        for statement in [
+            "UPDATE claim_relation SET document = NULL
+             WHERE scope_id = ?1 AND from_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
+             WHERE scope_id = ?1 AND claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
+            // The column is NOT NULL: JSON `null` is the erased retraction.
+            "UPDATE claim_retraction SET document = 'null'
+             WHERE scope_id = ?1 AND target_claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
             "UPDATE claim_history SET subject_key = '', slot_key = NULL, claim = NULL,
              hostile_content = 0, origin_erased = 1, erased = 1
              WHERE scope_id = ?1 AND subject_namespace = ?2 AND subject_kind = ?3
              AND subject_key = ?4 AND claim_id = ?5 AND erased = 0",
-            identity,
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_relation SET document = NULL
-             WHERE scope_id = ?1 AND from_claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
-        txn.push(Statement::with_params(
-            "UPDATE claim_admission SET evidence = '[]', relations = '[]'
-             WHERE scope_id = ?1 AND claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
-        // The column is NOT NULL: JSON `null` is the erased retraction.
-        txn.push(Statement::with_params(
-            "UPDATE claim_retraction SET document = 'null'
-             WHERE scope_id = ?1 AND target_claim_id = ?2",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        ));
+        ] {
+            txn.push(Statement::with_params(statement, identity.clone()));
+        }
     }
 
     /// Stage claims, relations, admissions, counters, and outbox work in the
