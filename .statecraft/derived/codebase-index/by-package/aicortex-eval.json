@@ -1,0 +1,11 @@
+{
+  "package": {
+    "kind": "rust-lib",
+    "name": "aicortex-eval",
+    "path": "crates/aicortex-eval",
+    "specRef": "040-retrieval-evaluation",
+    "version": "0.1.0"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "cb475ba963fe055b54cf8e4120d256aa6169ffdf5f65a950d7df65da605b782e"
+}

@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
@@ -25,6 +25,7 @@ establishes:
   - "crates/aicortex-eval/src/report.rs"
   - "crates/aicortex-eval/src/main.rs"
   - "crates/aicortex-eval/tests/metrics.rs"
+  - "crates/aicortex-eval/tests/corpus.rs"
   - "eval/README.md"
   - "eval/golden/"
   - "eval/baselines/"
@@ -383,6 +384,53 @@ contradiction the probe finds, which is review (023) or curation (034).
   judge model sees only the temporary instance and the judged corpus.
   Sampling captured queries (B-12) waits for a setting that lets a scope's
   owner enable it (041 B-10).
+
+- **D-13 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 035 is `pending`, under the owner's decision of 2026-12-22.
+  Every other direct dependency (012, 014, 018, 020, 025) is `complete`.
+  - **035 is ordering-only.** No behavior, requirement or criterion here names
+    an agent listing, a work claim or a working scope; "claim" in B-12 and B-13
+    is 052's typed claim. None of 035's files exists yet, and nothing here
+    calls one. If 035 lands first, B-11 must say whether a working scope may
+    enable capture.
+  - **034, reached through 035, is ordering-only today.** B-6 only looks up
+    who owns a file, and B-13 names 034 as a remedy. If the recall half of 034
+    AC-2 moves here, the part that measures it waits until 034's workers are
+    on the default branch.
+  - **033, 023 and 022, reached through 034,** have their code on the default
+    branch and lack outside evidence or an item nothing here uses.
+
+  This spec stays `in-progress` until 035 completes.
+
+- **D-14 (2026-12-22, build, the corpus format of B-1).** A corpus is a
+  directory of `memories.toml`, `queries.toml` and `judgments.toml`, documented
+  in `corpus.rs`. TOML, because a person reviews the judgments. Memory ids are
+  fixed UUIDv7 values, so two imports hold the same ids.
+  - **Judgments.** One per query, no-answer queries included, with who made it
+    (`agent` or `owner`, and a name), the day, the day the owner reviewed it if
+    they have, a note, and the grades. A query's `origin` is `authored` or
+    `failure` (B-8).
+  - **Grades** are 3, 2, 1 and 0. Grade 0 records a memory that looks relevant
+    and is not; it scores exactly as an unjudged one.
+  - **Refused:** unknown keys, dangling or repeated ids, two memories with the
+    same text (014 B-2 would merge them, and one id would never exist), a
+    relevant memory that is superseded (018 B-7 never returns it), and a query
+    whose judgment does not fit its category.
+  - **Reported, not refused:** categories no query covers, and judgments the
+    owner has not reviewed, so that drafts and fixtures load. The parts that
+    commit the golden corpus and its baseline must require both lists empty.
+- **D-15 (2026-12-22, build, the metric definitions B-3 leaves open).**
+  - A metric with nothing to divide by is undefined and leaves the mean, never
+    zero. A query with no relevant memory therefore counts only in the
+    no-answer rate, and precision at 5 leaves it out too.
+  - Precision divides by 5 even when fewer results came back.
+  - nDCG uses the gain `2^grade - 1` and the discount `log2(position + 1)`.
+  - MRR has no cutoff of its own, so a report states how many results it asked
+    for.
+  - Means are over queries, each weighing the same, added in query id order.
+  - The truncation rate is the share of all queries whose result set recall
+    marked truncated (018 B-9).
+  - Latency percentiles are nearest-rank, so each is a measured value.
 
 ## Verification
 

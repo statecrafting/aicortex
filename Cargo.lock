@@ -276,6 +276,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aicortex-eval"
+version = "0.1.0"
+dependencies = [
+ "aicortex-types",
+ "serde",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
 name = "aicortex-external-host-fixture"
 version = "0.0.0"
 dependencies = [
@@ -355,6 +364,7 @@ name = "aicortex-ingest"
 version = "0.1.0"
 dependencies = [
  "aicortex-api",
+ "aicortex-claims",
  "aicortex-embed",
  "aicortex-gate",
  "aicortex-graph",
@@ -374,6 +384,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "tar",
  "tempfile",
  "tokio",
  "uuid",

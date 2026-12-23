@@ -21,6 +21,8 @@ establishes:
 extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -162,6 +164,13 @@ which would create two authorities.
   one), and both are exclusions that an export naming the tables it reads
   meets before those tables exist. This spec stays `in-progress` until 041
   completes and AC-2 has its evidence.
+- **D-8 (2026-12-22, build).** The container is a tar stream, written with
+  the `tar` crate. B-1 allows a directory or a tar archive; B-3 streams to
+  the caller, and one HTTP body needs one stream. An unpacked archive is the
+  directory form. The crate is already locked through the chassis's
+  `rahi-ops`, and the importer must read untrusted archives, which is not a
+  parser to write by hand. The crate also gains `aicortex-claims`, which it
+  sits above, to read stored claim history.
 
 ## Verification
 
