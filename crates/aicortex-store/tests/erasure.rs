@@ -24,18 +24,20 @@
 
 mod common;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use common::backup_bytes;
 
 use aicortex_gate::{Candidate, DigestRef, Gate, KIND_QUARANTINE, Origin, Verdict};
 use aicortex_store::{
     Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
     Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
-    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId,
+    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId, ScopeRepo,
     StatusFilter, erasure_lease_key, fingerprint,
 };
-use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, Scope, Status};
+use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, ProjectKey, Scope, Status};
 use rahi_ledger::SignedRecord;
-use rahi_store::{LEASE_TTL_SECONDS, Outbox, Statement, TxnBuilder, Value, Work};
+use rahi_store::{LEASE_TTL_SECONDS, Outbox, ReceiptKey, Statement, TxnBuilder, Value, Work};
 use rahi_types::UnixSeconds;
 
 /// An eraser that also sweeps any table a later spec has planned. Spec 016
@@ -1850,6 +1852,90 @@ async fn ac2_literal_cli_verifies_a_real_erased_fixture() {
     assert!(stdout.contains("2 resident record(s)"), "{stdout}");
 }
 
+/// What the rows of a scope say in these tests, where a column holds content.
+const CONTENT: &str = "vellichor marmalade";
+
+/// A row that can arrive in a scope without a memory, for each table that can
+/// hold one: the table, its columns and their values, `$1` being the scope.
+const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
+    (
+        "webhook_link",
+        "id, platform, digest, expires, scope_id",
+        "'l', 'slack', x'00', 1, $1",
+    ),
+    (
+        "webhook_attempt",
+        "workspace, external_user, scope_id",
+        "'w', 'u', $1",
+    ),
+    (
+        "recall_trace",
+        "trace_id, query_hash, recorded_at, expires_at, trace, scope_id",
+        "'t', 'q', 1, 2, '{}', $1",
+    ),
+    (
+        "ingest_run",
+        "run_id, source_id, started_by, state, item_budget, rate_per_second, started,
+         touched, finished, scope_id",
+        "'r', 's', 'alice', 'completed', 1, 1, 1, 1, 1, $1",
+    ),
+    (
+        "ingest_cursor",
+        "source_id, cursor, run_id, touched, scope_id",
+        "'s', 'vellichor marmalade', 'r', 1, $1",
+    ),
+    (
+        "ingest_item",
+        "source_id, external_id, memory_id, digest, touched, scope_id",
+        "'s', 'e', 'm', 'd', 1, $1",
+    ),
+    (
+        "import_run",
+        "archive, started_by, started, touched, phase, part, line, scope_id",
+        "'a', 'alice', 1, 1, 0, 0, 0, $1",
+    ),
+    (
+        "entity",
+        "entity_id, kind, canonical, first_seen, last_seen, scope_id",
+        "'e', 'person', 'vellichor marmalade', 1, 1, $1",
+    ),
+    (
+        "claim_proposal",
+        "proposal_id, claim_id, predicate, proposer, proposed_at, document, scope_id",
+        "'p', 'c', 'x', 'alice', 1, '{\"value\":\"vellichor marmalade\"}', $1",
+    ),
+    (
+        "claim_admission",
+        "claim_id, proposal_id, policy_id, policy_version, authority, sourcing, verdict,
+         evidence, relations, corrects, conflicts, admitted_at, scope_id",
+        "'c', 'p', 'x', 1, 'a', 's', 'v', '[\"vellichor marmalade\"]', '[]', '[]', '[]', 1, $1",
+    ),
+    (
+        "curation_worker",
+        "worker, enabled, retirement_limit, window_secs, share_percent, share_floor,
+         thresholds, updated_by, updated, scope_id",
+        "'expire', 1, 1, 1, 1, 1, '{}', 'alice', 1, $1",
+    ),
+    (
+        "curation_budget",
+        "unit_limit, period_secs, scope_id",
+        "1, 1, $1",
+    ),
+    (
+        "curation_run",
+        "run_id, worker, state, plan_digest, partial, planned_retirements,
+         planned_creations, window_used, valve_limit, live_outputs, started, finished,
+         scope_id",
+        "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
+    ),
+    (
+        "embedding_spend",
+        "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
+         scope_id",
+        "1, '', 1, 'USD', 0, 1, 1, $1",
+    ),
+];
+
 /// A finished scope erasure is replayed only while the scope is still empty
 /// (B-9, D-17). A row written afterwards without a memory or a digest key,
 /// such as a webhook key, is removed by the next request too.
@@ -1870,90 +1956,10 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
     aicortex_store::WebhookRepo::browser_key(&store, &alice, now)
         .await
         .expect("a browser key is minted");
-    for (table, columns, values) in [
-        ("webhook_key", "", ""),
-        (
-            "webhook_link",
-            "id, platform, digest, expires, scope_id",
-            "'l', 'slack', x'00', 1, $1",
-        ),
-        (
-            "webhook_attempt",
-            "workspace, external_user, scope_id",
-            "'w', 'u', $1",
-        ),
-        (
-            "recall_trace",
-            "trace_id, query_hash, recorded_at, expires_at, trace, scope_id",
-            "'t', 'q', 1, 2, '{}', $1",
-        ),
-        (
-            "ingest_run",
-            "run_id, source_id, started_by, state, item_budget, rate_per_second, started,
-             touched, finished, scope_id",
-            "'r', 's', 'alice', 'completed', 1, 1, 1, 1, 1, $1",
-        ),
-        (
-            "ingest_cursor",
-            "source_id, cursor, run_id, touched, scope_id",
-            "'s', 'c', 'r', 1, $1",
-        ),
-        (
-            "ingest_item",
-            "source_id, external_id, memory_id, digest, touched, scope_id",
-            "'s', 'e', 'm', 'd', 1, $1",
-        ),
-        (
-            "import_run",
-            "archive, started_by, started, touched, phase, part, line, scope_id",
-            "'a', 'alice', 1, 1, 0, 0, 0, $1",
-        ),
-        (
-            "entity",
-            "entity_id, kind, canonical, first_seen, last_seen, scope_id",
-            "'e', 'person', 'Dana', 1, 1, $1",
-        ),
-        (
-            "claim_proposal",
-            "proposal_id, claim_id, predicate, proposer, proposed_at, document, scope_id",
-            "'p', 'c', 'x', 'alice', 1, '{}', $1",
-        ),
-        (
-            "claim_admission",
-            "claim_id, proposal_id, policy_id, policy_version, authority, sourcing, verdict,
-             evidence, relations, corrects, conflicts, admitted_at, scope_id",
-            "'c', 'p', 'x', 1, 'a', 's', 'v', '[]', '[]', '[]', '[]', 1, $1",
-        ),
-        (
-            "curation_worker",
-            "worker, enabled, retirement_limit, window_secs, share_percent, share_floor,
-             thresholds, updated_by, updated, scope_id",
-            "'expire', 1, 1, 1, 1, 1, '{}', 'alice', 1, $1",
-        ),
-        (
-            "curation_budget",
-            "unit_limit, period_secs, scope_id",
-            "1, 1, $1",
-        ),
-        (
-            "curation_run",
-            "run_id, worker, state, plan_digest, partial, planned_retirements,
-             planned_creations, window_used, valve_limit, live_outputs, started, finished,
-             scope_id",
-            "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
-        ),
-        (
-            "review_item",
-            "item_id, kind, subject, created, state, scope_id",
-            "'i', 'contradiction', 's', 1, 'open', $1",
-        ),
-        (
-            "embedding_spend",
-            "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
-             scope_id",
-            "1, '', 1, 'USD', 0, 1, 1, $1",
-        ),
-    ] {
+    for (table, columns, values) in [("webhook_key", "", "")]
+        .into_iter()
+        .chain(ARRIVES_ALONE.iter().copied())
+    {
         let id = || vec![Value::from(&ScopeId::of(&alice))];
         if !columns.is_empty() {
             store
@@ -1972,6 +1978,471 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
         last = again;
     }
     assert_eq!(erase().await.decision, last, "an empty scope is replayed");
+    node.shutdown().await;
+}
+
+/// The rows of a scope that exist only beside a memory, a claim, an entity or
+/// a run, and those erasure keeps. As [`ARRIVES_ALONE`], with `{memory}` for a
+/// live memory of the scope.
+const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
+    (
+        "entity_alias",
+        "entity_id, alias, normalized, scope_id",
+        "'e', 'vellichor marmalade', 'vellichor marmalade', $1",
+    ),
+    (
+        "entity_merge",
+        "merge_id, survivor, absorbed, merged_at, retain_until, scope_id",
+        "'g', 'e', 'f', 1, 2, $1",
+    ),
+    (
+        "mention",
+        "memory_id, entity_id, byte_start, byte_end, confidence, extractor, extractor_version,
+         scope_id",
+        "'{memory}', 'e', 0, 4, 1, 'x', 1, $1",
+    ),
+    (
+        "edge",
+        "edge_id, subject, predicate, object_literal, confidence, extractor, extractor_version,
+         valid_from, status, created, scope_id",
+        "'d', 'e', 'likes', 'vellichor marmalade', 1, 'x', 1, 1, 'active', 1, $1",
+    ),
+    (
+        "edge_source",
+        "edge_id, memory_id, scope_id",
+        "'d', '{memory}', $1",
+    ),
+    (
+        "contradiction",
+        "contradiction_id, edge_a, edge_b, subject, predicate, detected, scope_id",
+        "'k', 'd', 'f', 'e', 'likes', 1, $1",
+    ),
+    (
+        "extraction",
+        "memory_id, extractor, extractor_version, at, scope_id",
+        "'{memory}', 'x', 1, 1, $1",
+    ),
+    ("claim_tx_counter", "seq, scope_id", "1, $1"),
+    (
+        "claim_history",
+        "claim_id, subject_namespace, subject_kind, subject_key, predicate_namespace,
+         predicate_name, predicate_version, slot_key, tx_seq, recorded_at, valid_time, authority,
+         sourcing, admission, supersession, hostile_content, claim, scope_id",
+        "'c', 'travel', 'booking', 'vellichor marmalade', 'travel', 'booking.locator', 1,
+         'vellichor marmalade', 1, 1, '\"timeless\"', 'user_asserted', 'user', '{}',
+         'explicit_only', 1, '{\"value\":\"vellichor marmalade\"}', $1",
+    ),
+    (
+        "claim_relation",
+        "from_claim_id, relation_kind, to_kind, to_id, tx_seq, recorded_at, authority, document,
+         scope_id",
+        "'c', 'supports', 'claim', 'b', 1, 1, 'user_asserted', '\"vellichor marmalade\"', $1",
+    ),
+    (
+        "claim_retraction",
+        "target_claim_id, tx_seq, recorded_at, document, scope_id",
+        "'c', 1, 1, '\"vellichor marmalade\"', $1",
+    ),
+    (
+        "claim_source",
+        "claim_id, source_memory_id, scope_id",
+        "'c', '{memory}', $1",
+    ),
+    (
+        "curation_action",
+        "run_id, worker, action, subject_kind, subject, prior_status, new_status, retires, at,
+         scope_id",
+        "'c', 'expire', 'expire', 'memory', '{memory}', 'active', 'expired', 1, 1, $1",
+    ),
+    (
+        "curation_held_plan",
+        "run_id, worker, plan_digest, state, held, scope_id",
+        "'h', 'expire', 'd', 'open', 1, $1",
+    ),
+    (
+        "import_map",
+        "archive, kind, original_id, local_id, created, marker, scope_id",
+        "'a', 'memories', 'vellichor marmalade', '{memory}', 1, 'marker', $1",
+    ),
+    (
+        "import_note",
+        "archive, kind, record, note, count, scope_id",
+        "'a', 'memories', 'vellichor marmalade', 'merged', 1, $1",
+    ),
+    (
+        "import_erased",
+        "marker, scope_id",
+        "'an earlier marker', $1",
+    ),
+    (
+        "promotion",
+        "memory_id, decision_id, promoted_by, promoted_at, review_due, scope_id",
+        "'{memory}', 'memory.promote-1', 'sub-marchbanks', 1, 2, $1",
+    ),
+    (
+        "decision_ref",
+        "memory_id, decision_id, kind, created, scope_id",
+        "'{memory}', 'memory.promote-1', 'promote', 1, $1",
+    ),
+    (
+        "decision_outbox",
+        "decision_id, decision, created, next_attempt, state, scope_id",
+        "'delivered', '{}', 1, 1, 'appended', $1",
+    ),
+    (
+        "decision_outbox",
+        "decision_id, decision, created, next_attempt, state, scope_id",
+        "'waiting', '{\"actor\":\"sub-marchbanks\"}', 1, 9999999999, 'pending', $1",
+    ),
+    (
+        "review_item",
+        "item_id, kind, subject, created, state, requested_by, scope_id",
+        "'r1', 'promotion_request', '{memory}', 1, 'open', 'sub-marchbanks', $1",
+    ),
+    (
+        "review_item",
+        "item_id, kind, subject, created, state, resolved_by, resolved_at, resolution,
+         decision_id, scope_id",
+        "'r2', 'quarantine', '{memory}', 1, 'resolved', 'sub-marchbanks', 1, 'admit',
+         'review.admit-1', $1",
+    ),
+    (
+        "review_item",
+        "item_id, kind, subject, created, state, scope_id",
+        "'r3', 'stale_memory', '{memory}', 1, 'open', $1",
+    ),
+];
+
+/// The tables that hold nothing of the scope before the erasure: the schema's
+/// own records, the deployment's configuration, and the chassis's bookkeeping,
+/// of which the erasure's lease is one.
+const OF_NO_SCOPE: &[&str] = &[
+    "_metadata",
+    "admission_policy",
+    "embedding_model",
+    "kernel_decision_collisions",
+    "kernel_decision_coverage",
+    "kernel_segments",
+    "lease_fence",
+    "predicate_registry",
+    "rahi_passkey_credentials",
+    "rahi_receipt",
+    "rahi_revocation_floor",
+    "rahi_revocation_jti",
+    "rahi_revocation_sub",
+    "rahi_upgrade_transition",
+    "schema_set_version",
+    "schema_version",
+    "sqlite_sequence",
+];
+
+/// What a scope erasure leaves: the table, and how many of its rows name the
+/// scope, its owner, its project, or a memory of it (014 D-24).
+const REMAINS: &[(&str, u64)] = &[
+    ("claim_history", 1),
+    ("claim_tx_counter", 1),
+    ("decision_outbox", 3),
+    ("decision_ref", 2),
+    ("erasure_journal", 2),
+    ("erasure_receipt", 2),
+    ("import_erased", 2),
+    ("kernel_decision_identity", 1),
+    ("kernel_decisions", 2),
+    ("lease_fence", 1),
+    ("memory", 4),
+    ("rahi_receipt_head", 4),
+    ("scope", 1),
+    ("scope_counter", 3),
+];
+
+/// The columns that still name the owner of the erased scope.
+const NAMES_THE_OWNER: &[&str] = &[
+    "decision_outbox.decision",
+    "erasure_receipt.decision",
+    "kernel_decisions.record",
+];
+
+/// The columns that still name its project: the Decisions taken before.
+const NAMES_THE_PROJECT: &[&str] = &["decision_outbox.decision", "kernel_decisions.record"];
+
+/// The columns that still name another person who acted in it.
+const NAMES_ANOTHER_PERSON: &[&str] = &["decision_outbox.decision"];
+
+/// Every table of the store and its columns, the engine's own included.
+async fn schema(node: &common::Node) -> BTreeMap<String, Vec<String>> {
+    #[derive(serde::Deserialize)]
+    struct Column {
+        name: String,
+        column: String,
+    }
+    let columns: Vec<Column> = node
+        .handle()
+        .query_consistent(
+            "SELECT m.name AS name, c.name AS column FROM sqlite_master m
+             JOIN pragma_table_info(m.name) c WHERE m.type = 'table' ORDER BY m.name, c.cid",
+            vec![],
+        )
+        .await
+        .expect("the schema reads");
+    let mut tables = BTreeMap::<String, Vec<String>>::new();
+    for Column { name, column } in columns {
+        tables.entry(name).or_default().push(column);
+    }
+    tables
+}
+
+/// A predicate: a column, text or blob, contains one of the needles in `?1`.
+/// It names its table, because `json_each` has columns `key` and `id` itself.
+fn mentions(table: &str, column: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM json_each(?1) AS needle
+         WHERE instr(CAST(\"{table}\".\"{column}\" AS BLOB), CAST(needle.value AS BLOB)) > 0)"
+    )
+}
+
+/// How many rows of each table contain one of `needles`, for tables with any.
+async fn rows_with(node: &common::Node, needles: &[String]) -> BTreeMap<String, u64> {
+    let needles = serde_json::to_string(needles).unwrap();
+    let mut found = BTreeMap::new();
+    for (table, columns) in schema(node).await {
+        let any: Vec<String> = columns
+            .iter()
+            .map(|column| mentions(&table, column))
+            .collect();
+        let sql = format!(
+            "SELECT COUNT(*) AS count FROM \"{table}\" WHERE {}",
+            any.join(" OR ")
+        );
+        let rows = common::count(node, &sql, vec![Value::from(needles.clone())]).await;
+        if rows > 0 {
+            found.insert(table, rows);
+        }
+    }
+    found
+}
+
+/// Every `table.column` that contains `needle`.
+async fn columns_with(node: &common::Node, needle: &str) -> BTreeSet<String> {
+    let needle = serde_json::to_string(&[needle]).unwrap();
+    let mut found = BTreeSet::new();
+    for (table, columns) in schema(node).await {
+        for column in columns {
+            let sql = format!(
+                "SELECT COUNT(*) AS count FROM \"{table}\" WHERE {}",
+                mentions(&table, &column)
+            );
+            if common::count(node, &sql, vec![Value::from(needle.clone())]).await > 0 {
+                found.insert(format!("{table}.{column}"));
+            }
+        }
+    }
+    found
+}
+
+/// Put a row of `scope` in every table that holds one, and return what a row
+/// that belongs to the scope can be recognized by.
+async fn fill_every_table(node: &common::Node, scope: &Scope) -> Vec<String> {
+    let store = node.handle();
+    let at = UnixSeconds::new(1_700_000_000);
+    let scope_id = ScopeId::of(scope);
+
+    let refused = refusal_key(node, scope, at).await;
+    let held = common::memory(scope, &format!("{CONTENT}, quarantined"), at.get());
+    quarantine(node, &held).await;
+    let gone = common::memory(scope, &format!("{CONTENT}, erased on its own"), at.get());
+    capture(node, &gone).await;
+    Eraser::new()
+        .erase(
+            &store,
+            &node.ledger,
+            &Erasure::new(scope, gone.id, &Authority::of(scope.owner.clone()), at),
+        )
+        .await
+        .expect("one memory is erased before the scope");
+    let live = common::memory(scope, &format!("{CONTENT}, live"), at.get());
+    capture(node, &live).await;
+    seed_derivatives(node, scope, live.id).await;
+    seed_derived(node, scope, live.id, 1).await;
+
+    aicortex_store::WebhookRepo::browser_key(&store, scope, at)
+        .await
+        .expect("a browser key is minted");
+    let mut txn = TxnBuilder::new();
+    aicortex_store::CredentialRepo::stage_put(
+        &mut txn,
+        scope,
+        &aicortex_types::SourceSystem::new("mail").unwrap(),
+        &aicortex_store::CredentialLabel::new("inbox").unwrap(),
+        &aicortex_store::SourceSecret::new(b"an app password".to_vec()).unwrap(),
+        &aicortex_store::SealingKey::derive(&[7; 32]).unwrap(),
+        at,
+    )
+    .unwrap();
+    txn.push(Statement::with_params(
+        "INSERT INTO gate_override (refusal_decision, scope_id, key_id, memory_id, operator_sub,
+             reason_code, justification, created)
+         VALUES ('refusal', ?1, ?2, ?3, 'sub-marchbanks', 'policy_denied', ?4, 1)",
+        vec![
+            Value::from(&scope_id),
+            Value::from(refused.as_str()),
+            Value::from(live.id.to_string()),
+            Value::from(CONTENT),
+        ],
+    ));
+    txn.push(Statement::with_params(
+        "INSERT INTO rahi_processing_attempt (key_digest, revision, processor,
+             processor_revision, attempt, outcome, started_at)
+         SELECT key_digest, revision, processor, processor_revision, 1, 'failed', 1
+         FROM rahi_processing WHERE tenant = ?1 AND key = ?2",
+        vec![Value::from(&scope_id), Value::from(live.id.to_string())],
+    ));
+    store.txn(txn.into_statements()).await.unwrap();
+    for (table, columns, values) in ARRIVES_ALONE.iter().chain(ARRIVES_BESIDE) {
+        let values = values.replace("{memory}", &live.id.to_string());
+        store
+            .txn(vec![Statement::with_params(
+                format!("INSERT INTO {table} ({columns}) VALUES ({values})"),
+                vec![Value::from(&scope_id)],
+            )])
+            .await
+            .unwrap_or_else(|error| panic!("{table}: {error}"));
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let memories: Vec<Id> = store
+        .query_consistent(
+            "SELECT id FROM memory WHERE scope_id = ?1",
+            vec![Value::from(&scope_id)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(memories.len(), 4);
+    let mut names = vec![
+        scope_id.as_str().to_owned(),
+        scope.owner.as_str().to_owned(),
+        ScopeId::key_of(scope).to_owned(),
+    ];
+    for Id { id } in memories {
+        // The chassis names a queue row by this digest once the id is gone.
+        let key = ReceiptKey::new(
+            scope_id.as_str(),
+            aicortex_store::EMBEDDING_NAMESPACE,
+            id.clone(),
+        );
+        names.push(key.unwrap().key_digest());
+        names.push(id);
+    }
+    names
+}
+
+/// B-9 and D-24: a scope that has a row in every table that can hold one is
+/// erased, and the whole store is read afterwards. What is left is listed
+/// here in full, so a table added later has to be filled above and either
+/// emptied by the erasure or added to [`REMAINS`] with its reason in D-24.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b9_a_scope_erasure_leaves_exactly_this() {
+    let node = common::node().await;
+    let store = node.handle();
+    let scope = Scope::project(
+        common::sub("quillfeather"),
+        ProjectKey::new("ambergris-almanac").unwrap(),
+    );
+    let scope_id = ScopeId::of(&scope);
+    let names = fill_every_table(&node, &scope).await;
+    let memories: Vec<MemoryId> = names.iter().filter_map(|name| name.parse().ok()).collect();
+    assert_eq!(memories.len(), 4);
+
+    // Nothing below is true of a table that was empty to begin with.
+    let before = rows_with(&node, &names).await;
+    let mut unfilled = Vec::new();
+    for (table, columns) in schema(&node).await {
+        let filled = if columns.iter().any(|column| column == "scope_id") {
+            let count = format!("SELECT COUNT(*) AS count FROM {table} WHERE scope_id = $1");
+            common::count(&node, &count, vec![Value::from(&scope_id)]).await > 0
+        } else {
+            before.contains_key(&table)
+        };
+        if !filled {
+            unfilled.push(table);
+        }
+    }
+    assert_eq!(unfilled, OF_NO_SCOPE, "a table of the scope has no row");
+    let content = columns_with(&node, CONTENT).await;
+    assert!(content.contains("memory.record"), "{content:?}");
+
+    Eraser::new()
+        .erase_scope(
+            &store,
+            &node.ledger,
+            &scope,
+            &Authority::of(scope.owner.clone()),
+            100,
+            UnixSeconds::new(1_700_500_000),
+        )
+        .await
+        .expect("the scope erasure runs");
+
+    let left = rows_with(&node, &names).await;
+    let left: Vec<(&str, u64)> = left.iter().map(|(t, n)| (t.as_str(), *n)).collect();
+    assert_eq!(left, REMAINS);
+    for table in ["decision_key", "webhook_key", "source_credentials"] {
+        let count = format!("SELECT COUNT(*) AS count FROM {table} WHERE scope_id = $1");
+        let rows = common::count(&node, &count, vec![Value::from(&scope_id)]).await;
+        assert_eq!(rows, 0, "{table}");
+    }
+
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct ScopeLeft {
+        scope_id: String,
+        owner: String,
+        kind: String,
+        key: String,
+        created: i64,
+    }
+    let rows: Vec<ScopeLeft> = store
+        .query_consistent("SELECT * FROM scope", vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        rows,
+        [ScopeLeft {
+            scope_id: scope_id.as_str().to_owned(),
+            owner: String::new(),
+            kind: "project".to_owned(),
+            key: scope_id.as_str().to_owned(),
+            created: 1_700_000_000,
+        }]
+    );
+    assert_eq!(schema(&node).await["scope"].len(), 5);
+
+    for (needle, expected) in [
+        (scope.owner.as_str(), NAMES_THE_OWNER),
+        (ScopeId::key_of(&scope), NAMES_THE_PROJECT),
+        ("sub-marchbanks", NAMES_ANOTHER_PERSON),
+        (CONTENT, &[]),
+    ] {
+        let found = columns_with(&node, needle).await;
+        let found: Vec<&str> = found.iter().map(String::as_str).collect();
+        assert_eq!(found, expected, "{needle}");
+    }
+
+    // The erasure's own Decision reaches the chain, and brings no content.
+    assert!(!records(&node).await.is_empty());
+    assert_eq!(columns_with(&node, CONTENT).await, BTreeSet::new());
+
+    // A scope that is used again has its row back, and its tombstones read.
+    assert_eq!(ScopeRepo::get(&store, &scope).await.unwrap(), None);
+    let new = common::memory(&scope, "a new beginning", 1_700_600_000);
+    capture(&node, &new).await;
+    let row = ScopeRepo::get(&store, &scope).await.unwrap().unwrap();
+    assert_eq!(row.scope, scope);
+    for id in memories {
+        let memory = MemoryRepo::new().get(&store, &scope, id).await.unwrap();
+        assert_eq!(memory.unwrap().status, Status::Erased);
+    }
     node.shutdown().await;
 }
 

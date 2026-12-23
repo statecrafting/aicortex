@@ -96,11 +96,19 @@ pub struct ScopeRow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScopeRepo;
 
-const ENSURE_SQL: &str = "INSERT OR IGNORE INTO scope (scope_id, owner, kind, key, created)
-    VALUES ($1, $2, $3, $4, $5)";
+/// A row an erasure blanked gets its names back with the first write after it.
+const ENSURE_SQL: &str = "INSERT INTO scope (scope_id, owner, kind, key, created)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (scope_id) DO UPDATE SET owner = excluded.owner, key = excluded.key
+        WHERE owner = ''";
+
+/// `key` becomes the id, because the natural key is unique over all scopes.
+const BLANK_SQL: &str = "UPDATE scope SET owner = '', key = scope_id
+    WHERE scope_id = ?1 AND EXISTS (SELECT 1 FROM erasure_receipt
+        WHERE scope_id = ?1 AND target = '' AND decision_id = ?2 AND ready = 1)";
 
 const GET_SQL: &str = "SELECT scope_id, owner, kind, key, created FROM scope
-    WHERE scope_id = $1";
+    WHERE scope_id = $1 AND owner <> ''";
 
 #[derive(Debug, Deserialize)]
 struct Row {
@@ -114,9 +122,9 @@ struct Row {
 impl ScopeRepo {
     /// Stage the scope's row in the caller's batch (B-4).
     ///
-    /// `INSERT OR IGNORE`, because a capture into an existing scope is the
-    /// ordinary case and must not fail: the row is a fact about the scope,
-    /// not about this write. It is staged rather than executed so that a
+    /// A row that is there is left as it is, because a capture into an existing
+    /// scope is the ordinary case and must not fail: the row is a fact about
+    /// the scope, not about this write. It is staged rather than executed so that a
     /// capture stays one transaction even when it is the first one into a
     /// scope.
     pub fn ensure(txn: &mut TxnBuilder, scope: &Scope, created: UnixSeconds) {
@@ -133,7 +141,15 @@ impl ScopeRepo {
         ));
     }
 
-    /// The scope's row, if this scope has ever been written to.
+    /// Stage the removal of the owner and the name from the row, once the
+    /// scope erasure `operation` has nothing left to do (014 B-9, D-24). The
+    /// row stays, because the tombstones of the scope refer to it.
+    pub(crate) fn blank_when_erased(scope: &ScopeId, operation: &str) -> Statement {
+        Statement::with_params(BLANK_SQL, vec![Value::from(scope), Value::from(operation)])
+    }
+
+    /// The scope's row, if this scope has been written to since it was last
+    /// erased.
     ///
     /// `query_consistent`: this is the read that decides whether a scope
     /// exists, and admission decisions (013) are taken on it, so a stale

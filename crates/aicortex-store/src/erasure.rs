@@ -45,8 +45,8 @@
 //! appends, rather than left for somebody to discover.
 
 use aicortex_types::{
-    Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
-    Scope, SourceRef, SourceSystem, Status, TrustClass,
+    Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, ProjectKey,
+    Provenance, Scope, ScopeKind, ShareKey, SourceRef, SourceSystem, Status, TrustClass,
 };
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
 #[cfg(test)]
@@ -59,7 +59,7 @@ use crate::DecisionOutbox;
 use crate::decision_key::DecisionKeyRepo;
 use crate::decision_ref::{DecisionRefRepo, RefKind, validate_decision};
 use crate::embedding_memory::EMBEDDING_NAMESPACE;
-use crate::scope_repo::{ScopeId, seconds_to_sql};
+use crate::scope_repo::{ScopeId, ScopeRepo, seconds_to_sql};
 
 /// The decision kind one erased memory is appended under (B-7).
 pub const KIND_ERASE: &str = "memory.erase";
@@ -107,6 +107,23 @@ const STALE_CASCADE: &str = "erasure_receipt.ready";
 
 /// The source system a tombstone's stripped provenance names.
 const ERASED: &str = "erased";
+
+/// The scope a tombstone of an erased scope names (D-24).
+const BLANK_TOMBSTONES_SQL: &str = "UPDATE memory
+    SET record = json_set(record, '$.scope', json(?2))
+    WHERE scope_id = ?1 AND status = 'erased' AND CASE WHEN json_valid(record)
+        THEN json_extract(record, '$.scope') IS NOT json(?2) ELSE 0 END";
+
+/// The scope in the delivered receipts of single erasures (D-24). One that is
+/// not delivered yet still has to reach the chain as it was written.
+const BLANK_RECEIPTS_SQL: &str = "UPDATE erasure_receipt
+    SET decision = json_set(decision, '$.payload.scope', ?2)
+    WHERE scope_id = ?1 AND target <> '' AND delivered = 1
+        AND json_extract(decision, '$.payload.scope') <> ?2";
+
+/// The notices of the scope's memories, each of which names the owner.
+const FORGET_NOTICES_SQL: &str = "DELETE FROM outbox WHERE kind = 'memory'
+    AND name IN (SELECT id FROM memory WHERE scope_id = ?1)";
 
 /// On whose authority a memory is being erased (B-7).
 ///
@@ -1011,7 +1028,8 @@ impl Eraser {
                 "a scope was erased and its derivatives removed",
             )
             .with_payload(serde_json::json!({
-                "scope": scope.to_string(), "authority": authority.subject().as_str(),
+                "scope": unnamed(scope), "scope_id": scope_id.as_str(),
+                "authority": authority.subject().as_str(),
                 "reason_code": authority.reason_code(), "caveat": Erased::caveat(),
             }));
             validate_decision(&decision)?;
@@ -1096,7 +1114,19 @@ impl Eraser {
         crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
+        let blank = serde_json::to_string(&blank(scope)?).map_err(json_error)?;
+        for (sql, with) in [
+            (BLANK_TOMBSTONES_SQL, blank),
+            (BLANK_RECEIPTS_SQL, unnamed(scope)),
+        ] {
+            txn.push(Statement::with_params(
+                sql,
+                vec![Value::from(&scope_id), Value::from(with)],
+            ));
+        }
         for statement in [
+            FORGET_NOTICES_SQL,
+            "DELETE FROM promotion WHERE scope_id = ?1",
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",
             "DELETE FROM claim_source WHERE scope_id = ?1",
@@ -1136,9 +1166,13 @@ impl Eraser {
              AND NOT EXISTS (SELECT 1 FROM decision_key WHERE scope_id = ?1)",
             vec![Value::from(&scope_id), Value::from(operation)],
         ));
+        let ready_at = statements.len() - 1;
+        statements.push(ScopeRepo::blank_when_erased(&scope_id, operation));
         self.inject_journal_failure(&mut statements);
         let results = store.txn(statements).await?;
-        Ok(results.last().is_some_and(|r| r.rows_affected == 1))
+        Ok(results
+            .get(ready_at)
+            .is_some_and(|ready| ready.rows_affected == 1))
     }
 
     async fn journal(
@@ -1658,6 +1692,30 @@ fn stage_tombstones(
         ));
     }
     Ok(start..txn.len())
+}
+
+/// The scope as an erasure's Decision names it: whose, and of which kind
+/// (D-24).
+fn unnamed(scope: &Scope) -> String {
+    format!("{}/{}", scope.owner.as_str(), scope.kind.label())
+}
+
+/// A scope of the same kind that names nobody and nothing (D-24).
+fn blank(scope: &Scope) -> Result<Scope, Error> {
+    let illegal = |error| Error::Integrity(format!("the blank scope is illegal: {error}"));
+    let kind = match &scope.kind {
+        ScopeKind::Personal => ScopeKind::Personal,
+        ScopeKind::Project { .. } => ScopeKind::Project {
+            project: ProjectKey::new(ERASED).map_err(illegal)?,
+        },
+        ScopeKind::Shared { .. } => ScopeKind::Shared {
+            share: ShareKey::new(ERASED).map_err(illegal)?,
+        },
+    };
+    Ok(Scope {
+        owner: Sub::new(ERASED),
+        kind,
+    })
 }
 
 /// The record that replaces an erased memory's own (B-7, D-1).
