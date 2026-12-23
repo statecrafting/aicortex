@@ -866,3 +866,122 @@ async fn claim_erasure_under_another_subject_changes_nothing() {
     assert_eq!(attached().await, before);
     node.shutdown().await;
 }
+
+/// 014 D-20: which claims a cascade reaches is decided when it commits, so a
+/// claim appended after the cascade was prepared is erased with the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cascade_reaches_a_claim_appended_after_it_was_prepared() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let derived = capture_from(&node, &scope, "a summary of the email", vec![source]).await;
+    let prepared = Eraser::new()
+        .prepare_erase(&node.handle(), &scope, source, true, &authority(), at(10))
+        .await
+        .unwrap();
+    for (id, cited) in [(120, source), (121, derived)] {
+        let late = proposal(id, cited, "booking-late");
+        append(&node, &late, &admit(&late, cited)).await;
+    }
+    let mut txn = TxnBuilder::new();
+    Eraser::stage_erase(&mut txn, prepared).unwrap();
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    let live: Vec<Text> = node
+        .handle()
+        .query_consistent(
+            "SELECT claim_id AS text FROM claim_history WHERE scope_id = ?1
+             AND (erased = 0 OR claim IS NOT NULL)",
+            vec![Value::from(&ScopeId::of(&scope))],
+        )
+        .await
+        .unwrap();
+    assert!(live.is_empty());
+    node.shutdown().await;
+}
+
+/// 052 B-6, B-12, D-20: a retraction can cite a memory its claim does not. A
+/// cascade from that memory removes the retraction's text and leaves the claim
+/// retracted; without a cascade the retraction is left as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cascade_clears_a_retraction_citing_the_memory_and_keeps_it_in_force() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let source = capture(&node, &scope, "booking email").await;
+    let proposal = proposal(122, source, "booking-retracted");
+    append(&node, &proposal, &admit(&proposal, source)).await;
+
+    let mut expected = Vec::new();
+    for (index, by_span, cascade) in [(0, false, true), (1, true, true), (2, false, false)] {
+        let cited = capture(&node, &scope, &format!("cancellation email {index}")).await;
+        let mut provenance = Provenance::captured(
+            SourceRef::new(SourceSystem::new("mail").unwrap()).with_external_id("msg-ABC123"),
+            at(0),
+            at(1),
+        );
+        if by_span {
+            provenance.spans.push(span(cited));
+        } else {
+            provenance.derived_from.push(cited);
+        }
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_retraction(
+            &mut txn,
+            &scope,
+            &Retraction {
+                target: proposal.claim.id,
+                reason: "the email says PNR ABC123 was cancelled".to_owned(),
+                by: Actor::human(ActorId::new("sub-traveler").unwrap()),
+                provenance,
+                tx: TxStamp {
+                    seq: 0,
+                    recorded_at: at(4),
+                },
+            },
+        )
+        .unwrap();
+        node.handle().txn(txn.into_statements()).await.unwrap();
+        expected.push((cited, cascade));
+    }
+    // A damaged row, which no read of this claim meets, stops no cascade.
+    node.handle()
+        .txn(vec![Statement::with_params(
+            "INSERT INTO claim_retraction
+             (scope_id, target_claim_id, tx_seq, recorded_at, document)
+             VALUES (?1, 'none', 99, 0, 'not json')",
+            vec![Value::from(&ScopeId::of(&scope))],
+        )])
+        .await
+        .unwrap();
+    let before = claims_of(&node, &scope, &proposal.claim.subject).await;
+
+    let authority = authority();
+    for (cited, cascade) in &expected {
+        let mut erasure = Erasure::new(&scope, *cited, &authority, at(10));
+        erasure.cascade = *cascade;
+        Eraser::new()
+            .erase(&node.handle(), &node.ledger, &erasure)
+            .await
+            .unwrap();
+    }
+
+    let documents = retraction_documents(&node, &scope).await;
+    for (document, (_, cascade)) in documents.iter().zip(&expected) {
+        for content in ["ABC123", "mail", &"ab".repeat(32)] {
+            assert!(
+                !cascade || !document.contains(content),
+                "the retraction still holds {content:?}: {document}"
+            );
+        }
+        assert_eq!(document.contains("cancelled"), !cascade, "{document}");
+    }
+    let after = claims_of(&node, &scope, &proposal.claim.subject).await;
+    assert_eq!(after.claims().len(), 1, "the claim itself is not erased");
+    assert_eq!(after.retractions().len(), 3, "each retraction is in force");
+    for (kept, was) in after.retractions().iter().zip(before.retractions()) {
+        assert_eq!(
+            (kept.target, &kept.by, kept.tx),
+            (was.target, &was.by, was.tx)
+        );
+    }
+    node.shutdown().await;
+}
