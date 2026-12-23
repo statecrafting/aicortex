@@ -487,7 +487,7 @@ async fn register_once(store: &StoreHandle) {
     let mut txn = TxnBuilder::new();
     assert!(matches!(
         PredicateRegistryRepo::stage_registration(&mut txn, plan, at(1)),
-        Ok(Registration::Registered(_))
+        Ok(Registration::Registered { .. })
     ));
     store
         .txn(txn.into_statements())

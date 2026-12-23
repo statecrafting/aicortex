@@ -39,6 +39,11 @@ struct Pending {
     attempts: u32,
 }
 
+/// The outbox key of a Decision about the deployment and not about a scope.
+/// A [`ScopeId`] derived from a scope is a hex digest, so none collides with
+/// it, and no scope erasure removes its rows.
+const DEPLOYMENT_KEY: &str = "deployment";
+
 /// The durable Decision delivery queue.
 pub struct DecisionOutbox;
 
@@ -99,7 +104,43 @@ impl DecisionOutbox {
         ))
     }
 
+    /// Stage a Decision that names no scope, such as a vocabulary
+    /// registration. The caller builds it from non-content values only.
+    pub(crate) fn stage_deployment(
+        decision: &Decision,
+        now: UnixSeconds,
+    ) -> Result<Statement, Error> {
+        Self::stage_receipt(&ScopeId::stored(DEPLOYMENT_KEY), decision, now)
+    }
+
+    /// Stage a dead row for a Decision that cannot be read back, so health
+    /// counts it. `cause` is a fixed label, never content.
+    pub(crate) fn stage_dead(
+        scope: &ScopeId,
+        decision_id: &str,
+        encoded: &str,
+        cause: &'static str,
+        now: UnixSeconds,
+    ) -> Statement {
+        Statement::with_params(
+            "INSERT INTO decision_outbox
+             (scope_id, decision_id, decision, created, next_attempt, state, last_error)
+             VALUES (?1, ?2, ?3, ?4, ?4, 'dead', ?5)
+             ON CONFLICT (scope_id, decision_id) DO NOTHING",
+            vec![
+                Value::from(scope),
+                Value::from(decision_id),
+                Value::from(encoded),
+                Value::Integer(seconds_to_sql(now)),
+                Value::from(cause),
+            ],
+        )
+    }
+
     /// Deliver at most 100 due Decisions and prune at most 500 old deliveries.
+    ///
+    /// First moves at most as many committed, undelivered erasure receipts
+    /// into the queue; a damaged one is queued as dead and counted there.
     ///
     /// The deployment worker selects scope ids with each row; every mutation
     /// uses that scope and Decision id. Updates compare attempts so overlapping
@@ -115,6 +156,7 @@ impl DecisionOutbox {
         limit: u32,
     ) -> Result<DrainReport, Error> {
         let at = seconds_to_sql(now);
+        let damaged = crate::erasure::hand_off_ready(store, now, limit.min(100)).await?;
         let rows: Vec<Pending> = store
             .query_consistent(
                 "SELECT scope_id, decision_id, decision, attempts FROM decision_outbox
@@ -126,7 +168,10 @@ impl DecisionOutbox {
                 ],
             )
             .await?;
-        let mut report = DrainReport::default();
+        let mut report = DrainReport {
+            dead: damaged,
+            ..DrainReport::default()
+        };
         for row in rows {
             let Ok(decision) = serde_json::from_str::<Decision>(&row.decision) else {
                 let results = store.txn(vec![Statement::with_params(

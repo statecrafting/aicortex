@@ -26,6 +26,8 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/scope_repo.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "050-typed-claims-and-predicate-registry", unit: "crates/aicortex-store/src/predicate_registry_repo.rs", nature: additive }
@@ -341,6 +343,34 @@ public host API, the resolved dependency tree, and the external-host evidence.
   pending schema-owning specifications. Rejected: freezing the library at
   version 8, creating a second mandatory Aicortex set, or weakening any
   existing checksum assertion.
+
+- **D-10 (2026-12-23, build, defect).** B-12 lets a caller deliver after
+  commit, but two Decisions could be lost there. A host-staged erasure left a
+  ready, undelivered receipt that only a second call to the eraser handed to
+  the outbox; `DecisionOutbox::drain` now hands such receipts over itself (at
+  most 100 a pass), so draining the outbox is the whole recovery path, for
+  scope erasures too. A receipt that is damaged, or whose totals are, becomes a
+  dead outbox row naming the cause, so health reports it and it holds back no other. A registration's Decision existed only in the returned
+  value; `stage_registration` now stages it into `decision_outbox` in the
+  same builder, under the reserved key `deployment` and the id
+  `claims.registry.register-<namespace>-<version>-<digest>`. A caller
+  need not append it any more, which relaxes that part of 050 D-11. The
+  library cannot see an append a host makes to its own ledger under an id of
+  its own, so `Registration::Registered` now also carries the staged Decision
+  with its id: a host written against the old shape stops compiling instead of
+  recording twice, and one that appends the returned Decision itself records
+  it once, because the chain holds one record per id. No table or migration changes. A
+  registration committed before this change is not reconstructed: repeating
+  it is `Unchanged` (B-7).
+
+- **D-11 (2026-12-23, build, defect).** A registration plan is judged
+  against a snapshot and the commit comes later, so two plans for one
+  namespace could both land, each legal alone, and leave a registry that
+  `snapshot()` refuses to read. The plan now carries the namespace's latest
+  version as validated, and the staged insert aborts the transaction when
+  the stored latest differs. The host reads a new snapshot and validates
+  again. No table or migration changes, and a registry that already breaks
+  its own rule is not repaired.
 
 ## Verification
 
