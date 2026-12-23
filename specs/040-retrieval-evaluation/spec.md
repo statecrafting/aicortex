@@ -432,6 +432,12 @@ contradiction the probe finds, which is review (023) or curation (034).
     marked truncated (018 B-9).
   - Latency percentiles are nearest-rank, so each is a measured value.
 
+- **D-16 (2026-12-22, build, what the runner of B-4 depends on).** The crate
+  takes the crates it drives (the gate, the store, embedding, the graph and
+  recall), rahi's store and types, and `tempfile` and `tokio` for a temporary
+  instance. Each was already a workspace dependency; none is a new third-party
+  package.
+
 ## Verification
 
 ```verify:cli
