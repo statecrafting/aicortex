@@ -135,6 +135,15 @@ gains an extraction job kind.
   same subject and predicate and different objects, both active and
   overlapping in validity, are recorded as a contradiction and surfaced to
   the review queue (023). The system does not silently pick a winner.
+- **B-11 (a name goes with its last memory; added by D-12).** A name, an
+  alias, or an edge's literal is text a memory contained. When an erasure
+  leaves no memory that is not erased stating it, that text is removed in the
+  same transaction, and so is an entity's vector. What stays is the row: its
+  id, kind, times and status, so that an edge, a merge or a trace still
+  resolves. An entity whose canonical name goes while another alias is still
+  stated takes that alias as its name. Extraction and resolution never match a
+  removed name. Rows of erasures made before this rule are brought in line by
+  the repair of 014, which is bounded and resumable.
 
 ## 4. Functional requirements
 
@@ -152,7 +161,9 @@ gains an extraction job kind.
   record and neither is deleted.
 - **FR-006.** Erasing a memory (014 B-7) removes its mentions and reduces
   the `derived_from` of its edges; an edge whose last source is erased is
-  marked `origin_erased`.
+  marked `origin_erased`. No table then holds a name, alias, vector or
+  literal that only erased memories stated (B-11), asserted over a fixture
+  with one shared and one unshared name, and after a repair of older rows.
 
 ## 5. Acceptance criteria
 
@@ -256,6 +267,11 @@ language over the graph, which no consumer needs.
   and the extraction service staging, extracting, and returning on shutdown).
   The `GET /entities` routes of 020 D-3 are mounted and tested in
   `crates/aicortex-api/tests/entities.rs`.
+- **D-12 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
+  item 128).** B-11 is added and FR-006 extended: erasing a memory removes the
+  names and values only it stated (constitution XIII). The spec was silent on
+  them. The row stays for the reason 014 D-1 keeps a memory's tombstone. The
+  build follows in its own pull request.
 
 ## Verification
 
