@@ -2052,3 +2052,117 @@ async fn b8_a_cascade_is_bounded() {
     assert_eq!(origin.status, Status::Active);
     node.shutdown().await;
 }
+
+async fn status_of(node: &common::Node, scope: &Scope, id: MemoryId) -> Status {
+    MemoryRepo::new()
+        .get(&node.handle(), scope, id)
+        .await
+        .expect("the read succeeds")
+        .expect("the row is retained")
+        .status
+}
+
+/// B-8, D-20: a memory derived from the target after a host prepared its
+/// cascade is not left behind. The host's commit conflicts, and nothing of its
+/// transaction lands; preparing again reaches both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_host_cascade_conflicts_when_a_derived_memory_arrived_after_preparing() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let origin = common::memory(&alice, "the origin of a slow cascade", 1_700_000_000);
+    capture(&node, &origin).await;
+    let derive = |text: &str| {
+        common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            vec![origin.id],
+        )
+    };
+    let early = derive("derived before preparing");
+    capture(&node, &early).await;
+
+    let eraser = Eraser::new();
+    let authority = authority();
+    let handle = node.handle();
+    let prepare = || eraser.prepare_erase(&handle, &alice, origin.id, true, &authority, now);
+    let prepared = prepare().await.expect("the cascade prepares");
+    let late = derive("derived between preparing and committing");
+    capture(&node, &late).await;
+
+    let mut txn = TxnBuilder::new();
+    Eraser::stage_erase(&mut txn, prepared).unwrap();
+    let outcome = handle.txn(txn.into_statements()).await;
+    assert!(
+        matches!(&outcome, Err(error @ rahi_types::Error::Conflict(_))
+            if Eraser::must_prepare_again(error)),
+        "the commit did not conflict: ok {}, late memory {:?}",
+        outcome.is_ok(),
+        status_of(&node, &alice, late.id).await
+    );
+    for id in [origin.id, early.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Active);
+    }
+
+    let mut txn = TxnBuilder::new();
+    let staged = Eraser::stage_erase(&mut txn, prepare().await.unwrap()).unwrap();
+    assert_eq!(staged.cascaded.len(), 2);
+    handle.txn(txn.into_statements()).await.unwrap();
+    for id in [origin.id, early.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Erased);
+    }
+    node.shutdown().await;
+}
+
+/// B-8, D-20: the standalone erase has the same window. A trigger derives a
+/// live memory from the target inside every attempt, after its list was read,
+/// so each attempt meets one it did not list and the retry must end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let origin = common::memory(&alice, "an origin that keeps growing", 1_700_000_000);
+    capture(&node, &origin).await;
+    let late = common::memory(&alice, "becomes derived in the window", 1_700_000_100);
+    capture(&node, &late).await;
+    node.handle()
+        .txn(vec![Statement::new(format!(
+            "CREATE TRIGGER derive_late AFTER INSERT ON erasure_receipt BEGIN
+                 INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+                 VALUES ('{}', '{}', 0, NEW.scope_id);
+             END",
+            late.id, origin.id
+        ))])
+        .await
+        .unwrap();
+    let authority = authority();
+    let cascade = Erasure::new(&alice, origin.id, &authority, now).cascading();
+    let outcome = Eraser::new()
+        .erase(&node.handle(), &node.ledger, &cascade)
+        .await;
+    assert!(
+        matches!(&outcome, Err(rahi_types::Error::Conflict(detail))
+            if detail.contains("nothing was erased")),
+        "{outcome:?}, late memory {:?}",
+        status_of(&node, &alice, late.id).await
+    );
+    for id in [origin.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Active);
+    }
+
+    // Without cascading the same arrival is only marked, as B-8 says.
+    let erased = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, origin.id, &authority, now),
+        )
+        .await
+        .expect("an erasure that does not cascade does not conflict");
+    assert_eq!(erased.marked, 1);
+    assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+    node.shutdown().await;
+}
