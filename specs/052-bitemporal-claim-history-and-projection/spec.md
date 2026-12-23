@@ -381,6 +381,18 @@ to a different log; the two are recorded as overlapping and not merged.
   the same view digest. Pages that are not consecutive pages of one read are
   refused. Paging is not a snapshot against erasure: a claim erased between two
   pages can remain in a history merged from them, or fail the merge.
+- **D-20 (2026-12-23, build, defect).** A retraction carries its own
+  provenance (B-6), which can cite a memory its claim does not. B-12 is silent
+  on it, and a cascading erasure of that memory left the retraction's reason,
+  source reference and span digests. The JSON `null` of D-10 would clear them
+  but also undo the retraction, because history reads skip it, and the claim
+  would be current again. A cascade now empties the reason and reduces the
+  provenance to its two times, the ids it was derived from, and the source
+  system `erased`. The target, the actor and the transaction time stay, so the
+  claim stays retracted. A memory cited by derivation or by a span counts, as
+  in D-12. An erasure that does not cascade leaves the retraction as it is, as
+  B-12 does for a claim's content; a retraction has no `origin_erased` mark,
+  and none is added.
 
 ## 8. Open questions
 
