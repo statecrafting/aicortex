@@ -144,6 +144,9 @@ pub struct CurrentView {
 /// Projection refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectionError {
+    /// The history is part of a paged read, so a relation or retraction that
+    /// decides a winner may be missing.
+    PartialHistory,
     /// The policy asks for a time-zone database this build does not contain.
     UnsupportedTimeZoneDatabase(String),
     /// A named zone does not exist in the pinned database.
@@ -157,6 +160,9 @@ pub enum ProjectionError {
 impl fmt::Display for ProjectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::PartialHistory => {
+                f.write_str("the history is one part of a paged read; merge every page first")
+            }
             Self::UnsupportedTimeZoneDatabase(found) => write!(
                 f,
                 "policy pins time-zone database {found}, build contains {SUPPORTED_TZDB_VERSION}"
@@ -543,12 +549,16 @@ fn candidate(
 ///
 /// # Errors
 ///
-/// Invalid policy identity, time-zone value, civil time, or serialization.
+/// A history that [is not complete](ClaimHistory::is_complete),
+/// invalid policy identity, time-zone value, civil time, or serialization.
 pub fn project(
     history: &ClaimHistory,
     as_of: AsOf,
     policy: &ProjectionPolicy,
 ) -> Result<CurrentView, ProjectionError> {
+    if !history.is_complete() {
+        return Err(ProjectionError::PartialHistory);
+    }
     if policy.time_zone_database != SUPPORTED_TZDB_VERSION {
         return Err(ProjectionError::UnsupportedTimeZoneDatabase(
             policy.time_zone_database.clone(),

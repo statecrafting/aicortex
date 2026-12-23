@@ -9,17 +9,21 @@
 //! The write follows the store's discipline: read the registry through the
 //! leader ([`PredicateRegistryRepo::snapshot`]), decide, and stage the
 //! insert into the caller's transaction
-//! ([`PredicateRegistryRepo::stage_registration`]). The insert is a plain
-//! `INSERT` on `(namespace, version)`, so two writers racing to register
-//! different content under one version cannot both commit.
+//! ([`PredicateRegistryRepo::stage_registration`]). The Decision is staged
+//! into the Decision outbox beside the row (spec 053 B-12). The insert is a plain
+//! `INSERT` on `(namespace, version)` that also aborts when the namespace's
+//! latest version is no longer the one the plan was validated against, so of
+//! two writers racing over one namespace only one commits.
 
 use aicortex_claims::{Admission, RegistrySnapshot};
 use aicortex_gate::LedgerEntry;
 use aicortex_types::PredicateSet;
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
+use crate::DecisionOutbox;
 use crate::hex_digest;
 use crate::host::{
     AuthorizedPredicateRegistration, OperatorPredicateConfig, PredicateRegistrationIdentity,
@@ -30,9 +34,15 @@ use crate::scope_repo::seconds_to_sql;
 /// The decision kind a registration is appended under (B-15).
 pub const KIND_REGISTER: &str = "claims.registry.register";
 
+// `?7` is the latest version the plan was validated against. When the
+// namespace has moved since, the version becomes NULL and the transaction
+// aborts.
 const INSERT_SQL: &str = "INSERT INTO predicate_registry
     (namespace, version, digest, document, registered_by, registered_at)
-    VALUES ($1, $2, $3, $4, $5, $6)";
+    VALUES (?1,
+        CASE WHEN (SELECT COALESCE(MAX(version), -1) FROM predicate_registry
+                   WHERE namespace = ?1) = ?7 THEN ?2 ELSE NULL END,
+        ?3, ?4, ?5, ?6)";
 
 const ALL_SQL: &str = "SELECT document FROM predicate_registry ORDER BY namespace, version";
 
@@ -44,9 +54,20 @@ struct Row {
 /// What staging a registration did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Registration {
-    /// A new version was staged. The caller commits the transaction and
-    /// then appends this Decision (B-15).
-    Registered(LedgerEntry),
+    /// A new version was staged. The caller commits the transaction.
+    ///
+    /// The Decision is staged into the outbox with the row, so
+    /// [`DecisionOutbox::drain`] appends it (B-15) and the caller need not.
+    /// A caller that wants it in the chain at once may append `decision`
+    /// itself after the commit: the chain holds one record per id, so doing
+    /// both records it once. A Decision built from `entry` under another id
+    /// would be a second record.
+    Registered {
+        /// What was registered.
+        entry: LedgerEntry,
+        /// The Decision staged with the row, under its permanent id.
+        decision: Box<Decision>,
+    },
     /// The version is registered with identical content: nothing was staged
     /// and nothing is appended (FR-005).
     Unchanged,
@@ -126,16 +147,22 @@ impl PredicateRegistryRepo {
                 identity,
                 operator: config.operator().clone(),
                 document,
+                follows: snapshot
+                    .latest(set.namespace())
+                    .map_or(-1, |latest| i64::from(latest.version())),
             },
         ))
     }
 
     /// Consume a validated plan and stage its insertion, if any.
     ///
+    /// The caller's commit fails, with everything else in the builder, when
+    /// the namespace's latest version is no longer the one the plan was
+    /// validated against. Read a new snapshot and validate again.
+    ///
     /// # Errors
     ///
-    /// Returns a validation error only if the authorized version cannot fit
-    /// the store's integer representation.
+    /// Returns a validation error only if the Decision does not serialize.
     pub fn stage_registration(
         txn: &mut TxnBuilder,
         plan: PredicateRegistrationPlan,
@@ -157,9 +184,10 @@ impl PredicateRegistryRepo {
                 Value::from(authorized.document.as_str()),
                 Value::from(registrant.as_str()),
                 Value::Integer(seconds_to_sql(at)),
+                Value::Integer(authorized.follows),
             ],
         ));
-        Ok(Registration::Registered(LedgerEntry {
+        let entry = LedgerEntry {
             kind: KIND_REGISTER,
             denied: false,
             actor: registrant.clone(),
@@ -170,7 +198,20 @@ impl PredicateRegistryRepo {
                 "digest": digest,
                 "registered_by": registrant.as_str(),
             }),
-        }))
+        };
+        let decision = Decision::new(
+            DecisionId::new(format!("{KIND_REGISTER}-{namespace}-{version}-{digest}")),
+            DecisionKind::new(KIND_REGISTER),
+            entry.actor.clone(),
+            Outcome::Allow,
+            entry.reason.clone(),
+        )
+        .with_payload(entry.payload.clone());
+        txn.push(DecisionOutbox::stage_deployment(&decision, at)?);
+        Ok(Registration::Registered {
+            entry,
+            decision: Box::new(decision),
+        })
     }
 }
 

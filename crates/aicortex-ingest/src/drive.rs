@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 use aicortex_api::capture::now;
 use aicortex_api::events::{ApiEvent, EventData, scope_label};
 use aicortex_gate::{
-    Admitted, Candidate as GateCandidate, DigestRef, KIND_QUARANTINE, KIND_REFUSE, LedgerEntry,
-    Reason, Verdict, ledger_entry,
+    Admitted, Candidate as GateCandidate, DigestRef, Gate, KIND_QUARANTINE, KIND_REFUSE,
+    LedgerEntry, Reason, Verdict, ledger_entry,
 };
 use aicortex_store::{
     DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo, Lifecycle,
@@ -36,7 +36,7 @@ use aicortex_store::{
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Envelope, Lease, Statement, TxnBuilder, Value};
-use rahi_types::{Error, Revision};
+use rahi_types::{Error, Revision, Sub};
 use serde::Deserialize;
 
 use crate::adapter::{AdapterError, MAX_PAGE_ITEMS, Page, RawItem, Reconciliation};
@@ -50,7 +50,7 @@ const MAX_EMPTY_PAGES: u32 = 16;
 
 /// The most bytes of memories one transaction of a page carries (030 D-13).
 /// A page over it commits in several, since one must fit one log entry.
-const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_BATCH_BYTES: usize = 2 * 1024 * 1024;
 
 /// What an item adds to its transaction beside its record: the statements and
 /// the source's own ids.
@@ -130,7 +130,7 @@ impl Batch {
 
 /// A Decision to append once the transaction that implies it has committed
 /// (013 B-9).
-struct PendingDecision {
+pub(crate) struct PendingDecision {
     entry: LedgerEntry,
     id: String,
 }
@@ -605,11 +605,8 @@ impl Drive<'_> {
             }
         }
         for pending in &done.decisions {
-            done.txn.push(DecisionOutbox::stage(
-                self.scope,
-                &Self::decision(pending),
-                at,
-            )?);
+            done.txn
+                .push(DecisionOutbox::stage(self.scope, &decision(pending), at)?);
         }
         self.runtime.store.txn(done.txn.into_statements()).await?;
 
@@ -816,52 +813,16 @@ impl Drive<'_> {
         kind: &'static str,
         stored: Option<MemoryId>,
     ) -> Result<(), Error> {
-        let key = DecisionKey::mint()?;
-        let digest = DigestRef {
-            digest: key.digest(&self.runtime.gate.digest_material(&prepared.candidate)),
-            algorithm: DIGEST_ALGORITHM.to_owned(),
-            key_id: key.id().to_string(),
-        };
-        let created = prepared.candidate.parts.created;
-        DecisionKeyRepo::stage(&mut batch.txn, self.scope, &key, stored, created);
-        let entry = ledger_entry(
-            kind,
-            reason,
+        batch.decisions.push(stage_gate_decision(
+            &mut batch.txn,
+            &self.runtime.gate,
             self.scope,
             &self.started.request.principal,
-            &digest,
+            &prepared.candidate,
+            (kind, reason),
             stored,
-        );
-        let id = format!("{}-{}", entry.kind, prepared.candidate.parts.id);
-        if let Some(memory) = stored {
-            DecisionRefRepo::stage(
-                &mut batch.txn,
-                self.scope,
-                memory,
-                &id,
-                RefKind::Quarantine,
-                created,
-            );
-        }
-        batch.decisions.push(PendingDecision { entry, id });
+        )?);
         Ok(())
-    }
-
-    fn decision(pending: &PendingDecision) -> Decision {
-        let entry = &pending.entry;
-        let outcome = if entry.denied {
-            Outcome::Deny
-        } else {
-            Outcome::Allow
-        };
-        Decision::new(
-            DecisionId::new(&pending.id),
-            DecisionKind::new(entry.kind),
-            entry.actor.clone(),
-            outcome,
-            entry.reason.clone(),
-        )
-        .with_payload(entry.payload.clone())
     }
 
     // ---- the end of a run ----
@@ -1032,6 +993,52 @@ impl Drive<'_> {
     }
 }
 
+/// Stage what a refusal or a quarantine owes beside its Decision, which the
+/// caller stages into the same transaction: the digest key, and for a
+/// quarantine the reference that commits with the row (024 B-3).
+pub(crate) fn stage_gate_decision(
+    txn: &mut TxnBuilder,
+    gate: &Gate,
+    scope: &Scope,
+    principal: &Sub,
+    candidate: &GateCandidate,
+    (kind, reason): (&'static str, &Reason),
+    stored: Option<MemoryId>,
+) -> Result<PendingDecision, Error> {
+    let key = DecisionKey::mint()?;
+    let digest = DigestRef {
+        digest: key.digest(&gate.digest_material(candidate)),
+        algorithm: DIGEST_ALGORITHM.to_owned(),
+        key_id: key.id().to_string(),
+    };
+    let created = candidate.parts.created;
+    DecisionKeyRepo::stage(txn, scope, &key, stored, created);
+    let entry = ledger_entry(kind, reason, scope, principal, &digest, stored);
+    let id = format!("{}-{}", entry.kind, candidate.parts.id);
+    if let Some(memory) = stored {
+        DecisionRefRepo::stage(txn, scope, memory, &id, RefKind::Quarantine, created);
+    }
+    Ok(PendingDecision { entry, id })
+}
+
+/// The Decision a gate verdict owes (013 B-9).
+pub(crate) fn decision(pending: &PendingDecision) -> Decision {
+    let entry = &pending.entry;
+    let outcome = if entry.denied {
+        Outcome::Deny
+    } else {
+        Outcome::Allow
+    };
+    Decision::new(
+        DecisionId::new(&pending.id),
+        DecisionKind::new(entry.kind),
+        entry.actor.clone(),
+        outcome,
+        entry.reason.clone(),
+    )
+    .with_payload(entry.payload.clone())
+}
+
 /// The lease the pages of one `(scope, source)` serialize on (B-2).
 fn lease_key(scope: &ScopeId, started: &Started) -> String {
     format!(
@@ -1042,7 +1049,7 @@ fn lease_key(scope: &ScopeId, started: &Started) -> String {
 }
 
 /// The outbox work a capture stages (012 B-3).
-fn work(scope: &Scope, id: MemoryId) -> Envelope {
+pub(crate) fn work(scope: &Scope, id: MemoryId) -> Envelope {
     Envelope::new(
         "memory",
         Some(scope.owner.as_str().to_owned()),

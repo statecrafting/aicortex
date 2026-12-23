@@ -377,6 +377,42 @@ to a different log; the two are recorded as overlapping and not merged.
   earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
+  Confirmed by the owner's decision of 2026-12-23 (decisions item 128).
+- **D-18 (2026-12-23, fix).** B-14 pages by `tx.seq` and is silent on what a
+  page holds. A page covers up to `limit` transaction sequences that wrote for
+  the subject: each is one claim with the relations appended with it, or one
+  retraction, so relations and retractions are paged in the same cursor space
+  as claims. Only records within the `TxBound` are read, and a relation or
+  retraction is read only when the claims it names are in the read (scope,
+  subject, predicate, bound, not erased), on whichever page they fall.
+  `limit` therefore counts sequences, and a page may hold fewer claims.
+- **D-19 (2026-12-23, fix).** B-7 and B-14 are silent on projecting one page.
+  A relation or retraction on another page can change a winner, so a page that
+  is not the whole read is a partial history, and `project` refuses it.
+  `ClaimHistory::merge` combines consecutive pages of one read; after the last
+  page the result equals what one page holding the whole read gives, so it has
+  the same view digest. Pages that are not consecutive pages of one read are
+  refused. Paging is not a snapshot against erasure: a claim erased between two
+  pages can remain in a history merged from them, or fail the merge.
+- **D-20 (2026-12-23, build, defect).** A retraction carries its own
+  provenance (B-6), which can cite a memory its claim does not. B-12 is silent
+  on it, and a cascading erasure of that memory left the retraction's reason,
+  source reference and span digests. The JSON `null` of D-10 would clear them
+  but also undo the retraction, because history reads skip it, and the claim
+  would be current again. A cascade now empties the reason and reduces the
+  provenance to its two times, the ids it was derived from, and the source
+  system `erased`. The target, the actor and the transaction time stay, so the
+  claim stays retracted. A memory cited by derivation or by a span counts, as
+  in D-12. An erasure that does not cascade leaves the retraction as it is, as
+  B-12 does for a claim's content; a retraction has no `origin_erased` mark,
+  and none is added.
+- **D-21 (2026-12-23, build, defect).** An append that cites an erased memory,
+  or one its scope does not hold, fails its transaction. A retraction was not
+  held to that, so its text could quote a memory after the memory's erasure,
+  and no later erasure would reach it. `stage_retraction` now fails the
+  transaction in the same cases, whether the memory is cited by derivation or
+  by a span. A claim whose own source was erased can still be retracted: the
+  retraction cites what it rests on, or no memory at all.
 
 ## 8. Open questions
 

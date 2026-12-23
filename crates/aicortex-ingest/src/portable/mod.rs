@@ -1,4 +1,5 @@
-//! The portable archive (spec 042): the format, its records, and its writer.
+//! The portable archive (spec 042): the format, its records, its writer, and
+//! its reader.
 //!
 //! `format.md` beside this file is the specification, and the types here are
 //! its Rust spelling. They are the archive's own: none is a store row or a
@@ -10,6 +11,7 @@
 
 mod claims;
 pub mod export;
+pub mod read;
 mod vectors;
 
 use std::collections::BTreeMap;
@@ -109,8 +111,11 @@ records! {
     Manifest {
         format: String, format_version: String, produced_by: Producer, exported_at: u64,
         scope: ScopeDescriptor, counts: BTreeMap<String, u64>, embeddings?: ModelDescriptor,
-        files: Vec<FileEntry>, content_digest: String,
+        files: Vec<FileEntry>, content_digest: String, over_bounds?: Vec<OverBound>,
     }
+    /// Something in the archive that is over a bound of the format, so that a
+    /// reader refuses the archive: known at export time, not first at import.
+    OverBound { path: String, line?: u64, }
     /// The software that wrote an archive.
     Producer { name: String, version: String, }
     /// The scope an archive holds.
@@ -147,7 +152,7 @@ records! {
     Origin {
         source: SourceRecord, captured_at: u64, ingested_at: u64, extractor?: ExtractorRecord,
         derived_from?: Vec<String>, spans?: Vec<Json>, conversation?: ConversationRecord,
-        admission?: OverrideRecord,
+        admission?: OverrideRecord, claimed?: Json,
     }
     /// A source.
     SourceRecord { system: String, external_id?: String, locator?: String, }

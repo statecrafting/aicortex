@@ -131,9 +131,9 @@ fn fr004_authority_validation_is_typed_pure_and_idempotent() {
     let mut txn = TxnBuilder::new();
     assert!(matches!(
         PredicateRegistryRepo::stage_registration(&mut txn, plan, UnixSeconds::new(1_789_041_600)),
-        Ok(Registration::Registered(_))
+        Ok(Registration::Registered { .. })
     ));
-    assert_eq!(txn.len(), 1);
+    assert_eq!(txn.len(), 2, "the registry row and its Decision");
 
     let snapshot = RegistrySnapshot::from_sets(vec![travel.clone()]).expect("one legal set");
     let unchanged = PredicateRegistryRepo::validate_registration(&snapshot, &travel, &authorized)

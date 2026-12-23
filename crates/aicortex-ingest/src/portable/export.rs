@@ -31,11 +31,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
+use super::read::{MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_LINE_BYTES};
 use super::{
     ActorRecord, ContradictionRecord, ConversationRecord, EdgeRecord, EntityMergeRecord,
     EntityRecord, ExtractorRecord, FORMAT_NAME, FORMAT_VERSION, FileEntry, ImportanceRecord, Kind,
     LifecycleRecord, MANIFEST_PATH, Manifest, MediaRecord, MemoryRecord, MentionRecord,
-    ModelDescriptor, Origin, OverrideRecord, Producer, ProvenanceRecord, RECORD_VERSION,
+    ModelDescriptor, Origin, OverBound, OverrideRecord, Producer, ProvenanceRecord, RECORD_VERSION,
     ScopeDescriptor, SourceRecord, TrustRecord,
 };
 use crate::adapter::BoxFuture;
@@ -157,6 +158,7 @@ pub(super) struct Archive<'a, K> {
     parts: BTreeMap<Kind, Part>,
     counts: BTreeMap<String, u64>,
     files: Vec<FileEntry>,
+    over_bounds: Vec<OverBound>,
     pub(super) part_bytes: usize,
 }
 
@@ -171,6 +173,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
                 .map(|kind| (kind.label().to_owned(), 0))
                 .collect(),
             files: Vec::new(),
+            over_bounds: Vec::new(),
             part_bytes,
         }
     }
@@ -178,6 +181,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
     /// Add one record to its kind's file. Returns whether the file is full.
     pub(super) fn append(&mut self, kind: Kind, record: &impl Serialize) -> Result<bool, Error> {
         let part = self.parts.entry(kind).or_default();
+        let start = part.bytes.len();
         serde_json::to_writer(&mut part.bytes, record).map_err(|error| {
             Error::Integrity(format!(
                 "a {} record does not serialize: {error}",
@@ -186,6 +190,12 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
         })?;
         part.bytes.push(b'\n');
         part.records += 1;
+        if part.bytes.len() - start > MAX_LINE_BYTES {
+            self.over_bounds.push(OverBound {
+                path: format!("{}/{:06}.ndjson", kind.label(), part.number + 1),
+                line: Some(part.records),
+            });
+        }
         *self.counts.entry(kind.label().to_owned()).or_default() += 1;
         Ok(part.bytes.len() >= self.part_bytes)
     }
@@ -265,6 +275,22 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
         for file in &self.files {
             content.update(format!("{}  {}\n", file.sha256, file.path).as_bytes());
         }
+        // A person must be able to take their data out, so what no reader has
+        // to accept is written all the same, and named here.
+        for file in &self.files {
+            if file.bytes > MAX_ENTRY_BYTES {
+                self.over_bounds.push(OverBound {
+                    path: file.path.clone(),
+                    line: None,
+                });
+            }
+        }
+        if self.files.len() > MAX_ENTRIES {
+            self.over_bounds.push(OverBound {
+                path: MANIFEST_PATH.to_owned(),
+                line: None,
+            });
+        }
         let manifest = Manifest {
             format: FORMAT_NAME.to_owned(),
             format_version: FORMAT_VERSION.to_owned(),
@@ -278,6 +304,8 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
             embeddings,
             files: std::mem::take(&mut self.files),
             content_digest: hex(content.finish().as_ref()),
+            over_bounds: Some(std::mem::take(&mut self.over_bounds))
+                .filter(|over| !over.is_empty()),
         };
         let mut bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| {
             Error::Integrity(format!("the manifest does not serialize: {error}"))
@@ -293,7 +321,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -364,6 +392,7 @@ struct CaptureRow {
     ingested_at: u64,
     extractor_name: Option<String>,
     extractor_version: Option<String>,
+    claimed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -372,6 +401,7 @@ struct MemoryRow {
     record: String,
     valid_until: Option<u64>,
     origin_erased: i64,
+    claimed: Option<String>,
 }
 
 const ERASED_SQL: &str = "SELECT
@@ -430,12 +460,14 @@ const ENTITIES_SQL: &str = "SELECT e.entity_id AS id, e.kind AS kind, e.canonica
     FROM entity e WHERE e.scope_id = ?1 AND e.entity_id > ?3 ORDER BY e.entity_id LIMIT ?2";
 
 const CAPTURES_SQL: &str = "SELECT memory_id, ordinal, source_system, source_external_id,
-        source_locator, captured_at, ingested_at, extractor_name, extractor_version
+        source_locator, captured_at, ingested_at, extractor_name, extractor_version, claimed
     FROM memory_source WHERE scope_id = ?1 AND ordinal > 0 AND (memory_id, ordinal) > (?3, ?4)
     ORDER BY memory_id, ordinal LIMIT ?2";
 
-const MEMORIES_SQL: &str = "SELECT id, record, valid_until, origin_erased FROM memory
-    WHERE scope_id = ?1 AND id > ?3 ORDER BY id LIMIT ?2";
+const MEMORIES_SQL: &str = "SELECT id, record, valid_until, origin_erased,
+        (SELECT s.claimed FROM memory_source s WHERE s.scope_id = memory.scope_id
+            AND s.memory_id = memory.id AND s.ordinal = 0) AS claimed
+    FROM memory WHERE scope_id = ?1 AND id > ?3 ORDER BY id LIMIT ?2";
 
 pub(super) fn text(value: &str) -> Value {
     Value::from(value)
@@ -580,7 +612,7 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
             CAPTURES_SQL,
             vec![text(""), int(0)],
             |row: &CaptureRow| vec![text(&row.memory_id), int(row.ordinal.into())],
-            |row| Ok(capture(row)),
+            capture,
         )
         .await
     }
@@ -612,7 +644,10 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
                         schema_version: RECORD_VERSION,
                         memory_id: memory.id.to_string(),
                         ordinal: 0,
-                        origin: origin(&memory.provenance, &known)?,
+                        origin: Origin {
+                            claimed: claimed(row.claimed.as_deref())?,
+                            ..origin(&memory.provenance, &known)?
+                        },
                     };
                     self.out.record(Kind::Provenance, &record).await?;
                 }
@@ -685,11 +720,12 @@ pub(super) fn origin(provenance: &Provenance, known: &Known) -> Result<Origin, E
             by: by.by.as_str().to_owned(),
             decision: by.decision.as_str().to_owned(),
         }),
+        claimed: None,
     })
 }
 
-fn capture(row: CaptureRow) -> ProvenanceRecord {
-    ProvenanceRecord {
+fn capture(row: CaptureRow) -> Result<ProvenanceRecord, Error> {
+    Ok(ProvenanceRecord {
         schema_version: RECORD_VERSION,
         memory_id: row.memory_id,
         ordinal: row.ordinal,
@@ -705,9 +741,17 @@ fn capture(row: CaptureRow) -> ProvenanceRecord {
                 .extractor_name
                 .zip(row.extractor_version)
                 .map(|(name, version)| ExtractorRecord { name, version }),
+            claimed: claimed(row.claimed.as_deref())?,
             ..Default::default()
         },
-    }
+    })
+}
+
+/// What the archive a capture was imported from said of it (D-20).
+fn claimed(document: Option<&str>) -> Result<Option<Json>, Error> {
+    document
+        .map(|text| parse("claimed origin", text))
+        .transpose()
 }
 
 pub(super) fn actor(by: Actor) -> ActorRecord {
@@ -827,4 +871,95 @@ fn edge(row: EdgeRow) -> Result<EdgeRecord, Error> {
         status: row.status,
         created: row.created,
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::super::read::{MAX_MANIFEST_BYTES, Position, ReadError, verify};
+    use super::*;
+
+    /// An archive of entity merges with ids of `lengths` bytes, split at the
+    /// size every export uses.
+    async fn written(lengths: impl IntoIterator<Item = usize>) -> (Vec<u8>, Manifest) {
+        let mut bytes = Vec::new();
+        let mut out = Archive::new(&mut bytes, DEFAULT_PART_BYTES);
+        for length in lengths {
+            let record = EntityMergeRecord {
+                schema_version: RECORD_VERSION,
+                survivor: "s".repeat(length),
+                ..EntityMergeRecord::default()
+            };
+            out.record(Kind::EntityMerges, &record).await.unwrap();
+        }
+        out.finish_parts().await.unwrap();
+        let scope = ScopeDescriptor {
+            owner: "alice".to_owned(),
+            kind: "personal".to_owned(),
+            key: None,
+            created: None,
+        };
+        let manifest = out.finish(scope, None, UnixSeconds::new(1)).await.unwrap();
+        (bytes, manifest)
+    }
+
+    #[tokio::test]
+    async fn an_archive_split_at_the_writers_size_reads_back() {
+        // Forty records of half a file each, and the largest line of all.
+        let mut lengths = vec![DEFAULT_PART_BYTES / 2; 40];
+        lengths.push(MAX_LINE_BYTES - 200);
+        let (bytes, manifest) = written(lengths.clone()).await;
+        assert_eq!(manifest.over_bounds, None);
+        assert!(manifest.files.len() > 13);
+        assert!(
+            manifest
+                .files
+                .iter()
+                .all(|file| file.bytes < MAX_ENTRY_BYTES / 2)
+        );
+        let verified = verify(&bytes[..]).unwrap();
+        let read: Vec<usize> = verified
+            .records::<EntityMergeRecord, _>(Cursor::new(&bytes), Position::default())
+            .map(|record| record.unwrap().1.survivor.len())
+            .collect();
+        assert_eq!(read, lengths);
+    }
+
+    #[tokio::test]
+    async fn a_record_no_reader_has_to_accept_is_written_and_named() {
+        let (bytes, manifest) = written([10, MAX_LINE_BYTES, 10]).await;
+        let named = OverBound {
+            path: "entity_merges/000001.ndjson".to_owned(),
+            line: Some(2),
+        };
+        assert_eq!(manifest.over_bounds, Some(vec![named]));
+        assert_eq!(manifest.counts["entity_merges"], 3);
+        let error = verify(&bytes[..]).unwrap_err();
+        assert!(
+            matches!(error, ReadError::LineTooLong { line: 2, .. }),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_manifest_of_the_most_files_is_within_its_own_bound() {
+        let longest = Kind::ALL
+            .iter()
+            .map(|kind| kind.label().len())
+            .max()
+            .unwrap();
+        let file = FileEntry {
+            path: format!("{}/{MAX_ENTRIES:06}.ndjson", "d".repeat(longest)),
+            kind: "k".repeat(longest.max("embedding_vectors".len())),
+            records: 99_999_999,
+            bytes: MAX_ENTRY_BYTES,
+            sha256: "0".repeat(64),
+        };
+        let files = serde_json::to_vec_pretty(&vec![file; 1000]).unwrap().len();
+        // Pretty printing puts the list one level deeper: two spaces a line.
+        let each = files / 1000 + 1 + 2 * 7;
+        assert!((each * MAX_ENTRIES + 64 * 1024) as u64 <= MAX_MANIFEST_BYTES);
+    }
 }

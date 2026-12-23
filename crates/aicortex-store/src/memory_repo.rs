@@ -30,6 +30,7 @@ use crate::counters::Counters;
 use crate::cursor::{Cursor, CursorKey};
 use crate::embedding_memory::EmbeddingTarget;
 use crate::hex_digest;
+use crate::lifecycle::stage_source;
 use crate::provenance_repo::ProvenanceRepo;
 use crate::scope_repo::{ScopeId, ScopeRepo, seconds_to_sql};
 
@@ -177,6 +178,17 @@ impl Default for MemoryRepo {
     }
 }
 
+/// Mark a memory just stored when one of its parents is already erased (spec
+/// 014 D-21). It runs in the storing transaction, after the derivation rows, so
+/// no erasure can fall between the two.
+const MARK_ORIGIN_ERASED_SQL: &str = "UPDATE memory SET origin_erased = 1
+    WHERE scope_id = ?1 AND id = ?2 AND EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN memory AS parent ON parent.scope_id = memory_derivation.scope_id
+            AND parent.id = memory_derivation.parent_id
+        WHERE memory_derivation.scope_id = ?1 AND memory_derivation.memory_id = ?2
+            AND parent.status = 'erased')";
+
 const INSERT_SQL: &str = "INSERT INTO memory (
         id, scope_id, status, superseded_by, kind, trust, fingerprint,
         schema_version, body_bytes, created, updated, record
@@ -233,7 +245,15 @@ impl MemoryRepo {
     }
 
     /// Stage a capture: the memory, its provenance, its derivation rows, its
-    /// counter, and its outbox work, in the caller's transaction (B-4).
+    /// row in the per-capture source log (014 B-2), its counter, and its
+    /// outbox work, in the caller's transaction (B-4).
+    ///
+    /// This is the insert of content the scope does not hold yet. It reads
+    /// nothing, so it cannot tell a repeat: content the scope already holds
+    /// breaks the fingerprint index at commit and rolls the caller's whole
+    /// transaction back, on every retry. A caller whose source can deliver
+    /// twice stages through [`crate::Lifecycle::capture`], which reads first
+    /// and stages either this insert or a merge (spec 053 D-13).
     ///
     /// The memory arrives as an [`Admitted`], which is spec 013 B-1's
     /// position property made into a type: `Admitted` has a private field and
@@ -314,6 +334,13 @@ impl MemoryRepo {
             ],
         ));
         ProvenanceRepo::stage(txn, &scope_id, memory.id, provenance)?;
+        if !provenance.derived_from.is_empty() {
+            txn.push(Statement::with_params(
+                MARK_ORIGIN_ERASED_SQL,
+                vec![Value::from(&scope_id), Value::from(memory.id.to_string())],
+            ));
+        }
+        stage_source(txn, &scope_id, memory.id, provenance)?;
         Counters::increment(txn, &scope_id, memory.kind, &memory.status);
         embedding.stage(txn, scope_id.as_str(), memory.id, memory.updated)?;
         Outbox::stage(txn, work);

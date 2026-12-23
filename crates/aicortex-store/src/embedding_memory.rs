@@ -379,6 +379,19 @@ pub fn stage_live_memory_guard(txn: &mut TxnBuilder, scope_id: &str, memory_id: 
     ));
 }
 
+/// Abort a caller's transaction unless the scoped memory is still quarantined.
+pub fn stage_quarantined_memory_guard(txn: &mut TxnBuilder, scope_id: &str, memory_id: MemoryId) {
+    txn.push(Statement::with_params(
+        "INSERT INTO chunk (chunk_id)
+         SELECT NULL
+         WHERE NOT EXISTS (
+             SELECT 1 FROM memory
+             WHERE scope_id = ?1 AND id = ?2 AND status = 'quarantined'
+         )",
+        vec![Value::from(scope_id), Value::from(memory_id.to_string())],
+    ));
+}
+
 /// Select a bounded page of live memories lacking one model revision.
 ///
 /// # Errors
@@ -584,6 +597,9 @@ pub fn stage_complete_embedding_coverage_guard(txn: &mut TxnBuilder, scope_id: &
 ///
 /// The result contains no memory records or identifiers. The join exists only
 /// to distinguish work still held by quarantine from an admitted dead letter.
+/// A dead embedding row of a replaced revision is not counted once its memory
+/// has a vector under the active one (spec 015 D-39). The extraction queue,
+/// which shares this statement, has no such exemption.
 ///
 /// # Errors
 ///
@@ -633,6 +649,19 @@ pub async fn embedding_queue_counts(
               AND memory.scope_id = processing.tenant
               AND memory.id = processing.key
              WHERE processing.state IN ('pending', 'claimed', 'failed', 'dead')
+               AND NOT (
+                 processing.state = 'dead'
+                 AND processing.processor GLOB 'embed.r*'
+                 AND EXISTS (
+                   SELECT 1 FROM embedding
+                   JOIN embedding_model
+                     ON embedding_model.revision = embedding.model_revision
+                    AND embedding_model.active = 1
+                   WHERE embedding.scope_id = ?1
+                     AND embedding.memory_id = processing.key
+                     AND embedding.model_revision <> processing.revision
+                 )
+               )
                AND processing.tenant = ?1
                AND processing.namespace = ?2
                AND processing.processor GLOB ?3

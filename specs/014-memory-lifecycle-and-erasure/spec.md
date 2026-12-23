@@ -616,6 +616,34 @@ which are deployment configuration.
   code `cascade_too_large`, says that nothing was erased, and names the first
   derived memories to erase on their own. The read that finds them stops one
   past the bound.
+- **D-20 (2026-12-23, build, defect).** A cascade lists the derived memories
+  it erases when it is prepared. One derived from the target and stored before
+  the commit was only marked `origin_erased`, although B-8's flag asked for it
+  to be erased. The last statement of a cascade now aborts the transaction
+  when a memory derived from the target is still live, so nothing is erased.
+  It runs after the tombstones and names the target only, so its size does not
+  depend on how many memories the cascade erases. `erase` prepares again, at
+  most four times in all, and then returns a `Conflict`. A host that commits
+  the erasure itself (053 B-11) gets a `Conflict` from its commit;
+  `Eraser::must_prepare_again` recognizes it, and the host prepares, stages
+  and commits again. A host that stages a memory derived from the target
+  before the cascade in the same transaction conflicts every time and must
+  commit that memory first. The guard covers direct derivatives of the target,
+  which is what a cascade erases (D-18); a memory derived from a cascaded one
+  is marked at commit time as before. Claims need no guard: the statements
+  that erase them select by citation when the transaction runs. An erasure
+  that does not cascade is unchanged.
+- **D-21 (2026-12-23, build, defect).** B-8 marks the memories derived from an
+  erased one when the erasure runs. One derived from it and stored afterwards
+  had no mark, so a recall trace did not show that its origin is gone.
+  `MemoryRepo::insert` now sets `origin_erased` in the storing transaction when
+  a parent is already erased. The memory is stored, not refused: B-8 lets a
+  derived memory outlive its origin, and which came first does not change that.
+  Only direct parents count, as in B-8. Open: the same mark is set when the
+  parent's erasure cascaded. The Decision in the receipt records that it did,
+  and this spec does not say whether a cascade also covers what is derived
+  from the target later. Until that is decided such a memory is stored and
+  marked, not refused.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

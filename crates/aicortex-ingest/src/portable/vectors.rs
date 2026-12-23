@@ -70,7 +70,8 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
                 ];
                 vectors.extend_from_slice(row.vector.as_slice());
                 held += 1;
-                self.out.append(
+                // A short vector fills its lines first.
+                let full = self.out.append(
                     Kind::Embeddings,
                     &EmbeddingRecord {
                         schema_version: RECORD_VERSION,
@@ -84,7 +85,7 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
                         normalized: model.normalized,
                     },
                 )?;
-                if vectors.len() >= self.out.part_bytes {
+                if full || vectors.len() >= self.out.part_bytes {
                     self.end_vectors(&mut vectors, &mut held).await?;
                 }
             }
