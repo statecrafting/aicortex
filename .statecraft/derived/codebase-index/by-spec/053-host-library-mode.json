@@ -51,7 +51,15 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/host_preflight.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/lifecycle.rs",
         "source": "spec-edge"
       },
       {
@@ -87,11 +95,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/host_composition.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/host_library.rs",
         "source": "spec-edge"
       },
       {
         "path": "crates/aicortex-store/tests/predicate_registry.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/repo.rs",
         "source": "spec-edge"
       },
       {
@@ -128,6 +144,32 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/host.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/host_preflight.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/host_preflight.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/host_composition.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/host_composition.rs"
         }
       },
       {
@@ -276,6 +318,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/lifecycle.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lifecycle.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/memory_repo.rs"
           }
         ],
@@ -393,6 +448,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/repo.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/repo.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/schema.rs"
           }
         ],
@@ -486,5 +554,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "6f7dcca7cb475aabf7793fbf98423748ff48b70d452aabd7acbdbeed29272eac"
+  "shardHash": "8e0ae1e9a5e03068f46754917975d83ad41e4201a064d69b21376de0d923cb15"
 }

@@ -1506,7 +1506,7 @@ async fn fr005_a_scope_erasure_of_five_thousand_memories_is_bounded_and_resumabl
         .expect("the resumed erasure completes");
     assert!(erased.batches >= 1, "{erased:?}");
     assert_eq!(erased.memories, total as u64);
-    assert_eq!(erased.removed_derivatives, 2 * total as u64 + 6);
+    assert_eq!(erased.removed_derivatives, 3 * total as u64 + 6);
     assert_eq!(erased.keys_destroyed, 0);
 
     // Nothing is left un-erased.
