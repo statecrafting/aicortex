@@ -583,6 +583,11 @@ async fn a_partial_history_does_not_project_and_only_the_next_page_merges() {
         );
     }
     let refused = Err(HistoryError::PagesDoNotFollow);
+    // A cursor that does not advance.
+    for next in [1, 2] {
+        let page = ClaimHistory::page(String::new(), 2, Some(next), vec![], vec![], vec![]);
+        assert_eq!(page, refused);
+    }
     // A gap, a repeat, another bound, and a history that is not a page.
     assert_eq!(first.history.clone().merge(third.history), refused);
     assert_eq!(first.history.clone().merge(first.history.clone()), refused);

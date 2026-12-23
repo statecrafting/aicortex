@@ -255,8 +255,9 @@ impl ClaimHistory {
     ///
     /// # Errors
     ///
-    /// A repeated claim or sequence, or, when the page is the whole read, a
-    /// refusal of [`append_relation`](Self::append_relation) or
+    /// [`HistoryError::PagesDoNotFollow`] when `next_after` is not past
+    /// `after`: such pages would never add up to a read. A repeated claim or
+    /// sequence, or, when the page is the whole read, a refusal of [`append_relation`](Self::append_relation) or
     /// [`append_retraction`](Self::append_retraction).
     pub fn page(
         read: String,
@@ -266,6 +267,9 @@ impl ClaimHistory {
         relations: Vec<HistoryRelation>,
         retractions: Vec<Retraction>,
     ) -> Result<Self, HistoryError> {
+        if next_after.is_some_and(|next| next <= after) {
+            return Err(HistoryError::PagesDoNotFollow);
+        }
         let mut history = Self::new();
         for record in claims {
             history.append_claim(record)?;
