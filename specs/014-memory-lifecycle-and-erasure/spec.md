@@ -596,6 +596,13 @@ which are deployment configuration.
   The chassis hazard belongs to rahi and is reported rather than worked
   around here; this spec does not fork the chassis to fix it (constitution
   VI).
+- **D-17 (2026-12-23, build, defect).** A second `erase_scope` replayed the
+  finished one unless a live memory or a digest key had arrived since, so
+  what a scope gained without either stayed behind while the request reported
+  success: a webhook binding and its key (032), an ingest cursor, a recall
+  trace. The check now covers every table a scope erasure empties whose rows
+  can arrive without a memory. An erasure of a scope that is still empty is
+  replayed as before. No requirement changes: B-9 already covers the scope.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
