@@ -26,12 +26,36 @@ a single line feed. A kind of record is split over as many numbered files as
 it needs, starting at `000001`. A kind with no records has no file. Read the
 files of a kind in number order.
 
+A number has six digits, padded with zeros, and more only when it needs them.
+Directory and extension names, those of later kinds included, are lowercase
+ASCII letters, digits, and `_`.
+
+These bounds are part of the format. A reader accepts what is within them and
+refuses what is over them:
+
+| What | At most |
+|---|---|
+| a line, with its line feed | 16 MiB |
+| a file | 64 MiB |
+| `manifest.json` | 16 MiB |
+| files, `manifest.json` aside | 65536 |
+| zeros after the manifest | 1 MiB |
+
+This software ends a file once it holds 4 MiB, so any scope of up to about
+256 GiB of records and vectors stays within the bounds on files. A memory's own
+text is far below the bound for a line. A record with a very long list, such as
+an edge with several hundred thousand sources, or a very large typed claim
+could pass it. Such a record is written all the same, because the data belongs
+to the person who exports it, and `over_bounds` names it.
+
 ## Versions
 
 `format_version` is `major.minor`. Within a major version, changes only add:
 new fields, new record kinds, new values of open vocabularies. A reader
 ignores fields and file kinds it does not know, and refuses a major version it
 does not know. Every record also carries `schema_version`, an integer, now 1.
+A change that does not only add is a new major version, so a reader reads a
+record with a higher `schema_version` as it reads one of version 1.
 
 An optional field that has no value is absent, never `null`, except inside the
 claim objects this document marks as open. Times are whole seconds since
@@ -51,6 +75,7 @@ archive; memory and claim ids are UUIDs.
 | `embeddings` | present when vectors were asked for and the instance had an active model: `model_id`, `revision`, `dims`, `normalized`, `encoding` (`f32-le`) |
 | `files` | array, in archive order: `path`, `kind`, `records`, `bytes`, `sha256` (lowercase hex) |
 | `content_digest` | SHA-256, lowercase hex, of the text made by writing `<sha256>  <path>` and a line feed for each entry of `files`, in order |
+| `over_bounds` | absent when everything is within the bounds, and otherwise an array: `path`, and `line` when one record is too long. `path` is `manifest.json` when there are too many files. A reader refuses such an archive |
 
 `kind` in `files` is the directory name for `.ndjson` files and
 `embedding_vectors` for `.f32` files. `records` of a vector file is its number
@@ -85,7 +110,8 @@ that references resolve and a reader can say what is missing.
 
 One record per capture. A memory that is not erased has one with `ordinal` 0;
 each later capture of the same content adds one with the next ordinal and only
-the first seven fields.
+`schema_version`, `memory_id`, `ordinal`, `source`, `captured_at`,
+`ingested_at`, and `extractor`.
 
 | Field | Meaning |
 |---|---|
