@@ -318,6 +318,12 @@ to a different log; the two are recorded as overlapping and not merged.
   permits erasure). A retraction whose target is not a live claim of the scope
   now fails its transaction, and a repeated scope erasure counts retraction
   rows as work (014 D-17), so one left against a tombstone is deleted.
+- **D-11 (2026-12-22, build, defect).** Whether a claim's source was available
+  was judged only by the gate, from what the caller read, so an append could
+  commit after the source was erased and keep its content beyond B-12's reach.
+  The append transaction now fails unless every memory in `derived_from` is an
+  unerased memory of the claim's scope when it commits. A memory captured by an
+  earlier statement of the same transaction satisfies this (B-13).
 
 ## 8. Open questions
 

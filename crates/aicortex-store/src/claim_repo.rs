@@ -33,8 +33,13 @@ const INSERT_RELATION: &str = "INSERT INTO claim_relation
      authority, document)
     SELECT ?1, ?2, ?3, ?4, ?5, seq, ?6, ?7, ?8
     FROM claim_tx_counter WHERE scope_id = ?1";
+// `source_memory_id` is NOT NULL: a cited memory the scope does not hold when
+// this runs, or has erased, fails the whole transaction. A memory captured by
+// an earlier statement of the same transaction is held.
 const INSERT_SOURCE: &str = "INSERT INTO claim_source
-    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, ?3)";
+    (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, (
+        SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
+    ))";
 // `document` is NOT NULL: with no live claim to retract the row has none, and
 // the whole transaction fails.
 const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
@@ -245,6 +250,10 @@ impl ClaimRepo {
 
     /// Stage claims, relations, admissions, counters, and outbox work in the
     /// caller's transaction. This method never commits.
+    ///
+    /// The committing transaction fails when a memory in a claim's
+    /// `derived_from` is not an unerased memory of the claim's scope, so a
+    /// source captured in the same transaction must be staged first.
     ///
     /// # Errors
     ///

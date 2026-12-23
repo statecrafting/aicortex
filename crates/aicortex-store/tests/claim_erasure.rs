@@ -558,3 +558,127 @@ async fn a_retraction_of_a_missing_or_erased_claim_is_refused_in_the_transaction
     assert!(retraction_documents(&node, &scope).await.is_empty());
     node.shutdown().await;
 }
+
+async fn try_append(
+    node: &common::Node,
+    admitted: &AdmittedClaim,
+    claim: &Claim,
+) -> Result<(), rahi_types::Error> {
+    let item = ClaimAppend {
+        admitted,
+        valid: ValidTime::Timeless,
+        source_time: None,
+        source_seq: None,
+        valid_time_mode: ValidTimeMode::Timeless,
+        supersession: SupersessionRule::ExplicitOnly,
+        hostile_content: false,
+    };
+    let mut txn = TxnBuilder::new();
+    ClaimRepo::stage_append(
+        &mut txn,
+        &ClaimHistory::new(),
+        &[item],
+        &Sub::new("writer"),
+        at(3),
+        &work(claim),
+    )?;
+    node.handle().txn(txn.into_statements()).await.map(|_| ())
+}
+
+async fn claim_rows(node: &common::Node, scope: &Scope) -> Vec<String> {
+    let rows: Vec<Text> = node
+        .handle()
+        .query_consistent(
+            "SELECT claim_id AS text FROM claim_history WHERE scope_id = ?1 ORDER BY tx_seq",
+            vec![Value::from(&ScopeId::of(scope))],
+        )
+        .await
+        .unwrap();
+    rows.into_iter().map(|row| row.text).collect()
+}
+
+/// 052 B-12: admission judged the source available, and it was erased before
+/// the append committed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_append_after_its_source_was_erased_fails() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    for (id, cascade) in [(111, false), (112, true)] {
+        let source = capture(&node, &scope, &format!("booking email {id}")).await;
+        let proposal = proposal(id, source, "booking-eleven");
+        let admitted = admit(&proposal, source);
+        let authority = authority();
+        let mut erasure = Erasure::new(&scope, source, &authority, at(10));
+        erasure.cascade = cascade;
+        Eraser::new()
+            .erase(&node.handle(), &node.ledger, &erasure)
+            .await
+            .unwrap();
+        assert!(
+            try_append(&node, &admitted, &proposal.claim).await.is_err(),
+            "cascade {cascade}: a claim on an erased source committed"
+        );
+    }
+    assert!(claim_rows(&node, &scope).await.is_empty());
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_append_citing_a_memory_of_no_or_another_scope_fails() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let elsewhere = capture(&node, &common::scope("other"), "their email").await;
+    for (id, source) in [(113, MemoryId::now_v7()), (114, elsewhere)] {
+        let proposal = proposal(id, source, "booking-thirteen");
+        assert!(
+            try_append(&node, &admit(&proposal, source), &proposal.claim)
+                .await
+                .is_err(),
+            "claim {id} on a source this scope does not hold committed"
+        );
+    }
+    assert!(claim_rows(&node, &scope).await.is_empty());
+    node.shutdown().await;
+}
+
+/// 052 B-13: the source captured in the claim's own transaction counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_append_may_cite_a_memory_captured_in_the_same_transaction() {
+    let node = common::node().await;
+    let scope = common::scope("traveler");
+    let memory = common::memory(&scope, "booking email", at(0).get());
+    let mut txn = TxnBuilder::new();
+    let source = Lifecycle::new()
+        .capture(
+            &node.handle(),
+            &mut txn,
+            &common::admit(&memory),
+            &common::work(&memory),
+        )
+        .await
+        .unwrap()
+        .id();
+    let proposal = proposal(115, source, "booking-fifteen");
+    let admitted = admit(&proposal, source);
+    let item = ClaimAppend {
+        admitted: &admitted,
+        valid: ValidTime::Timeless,
+        source_time: None,
+        source_seq: None,
+        valid_time_mode: ValidTimeMode::Timeless,
+        supersession: SupersessionRule::ExplicitOnly,
+        hostile_content: false,
+    };
+    ClaimRepo::stage_append(
+        &mut txn,
+        &ClaimHistory::new(),
+        &[item],
+        &Sub::new("writer"),
+        at(3),
+        &work(&proposal.claim),
+    )
+    .unwrap();
+    node.handle().txn(txn.into_statements()).await.unwrap();
+    assert_eq!(claim_rows(&node, &scope).await.len(), 1);
+    node.shutdown().await;
+}
