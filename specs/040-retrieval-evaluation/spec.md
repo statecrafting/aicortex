@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
@@ -383,6 +383,23 @@ contradiction the probe finds, which is review (023) or curation (034).
   judge model sees only the temporary instance and the judged corpus.
   Sampling captured queries (B-12) waits for a setting that lets a scope's
   owner enable it (041 B-10).
+
+- **D-13 (2026-12-22, build, the dependency check of 048 D-2).** This spec
+  starts while 035 is `pending`, under the owner's decision of 2026-12-22.
+  Every other direct dependency (012, 014, 018, 020, 025) is `complete`.
+  - **035 is ordering-only.** No behavior, requirement or criterion here names
+    an agent listing, a work claim or a working scope; "claim" in B-12 and B-13
+    is 052's typed claim. None of 035's files exists yet, and nothing here
+    calls one. If 035 lands first, B-11 must say whether a working scope may
+    enable capture.
+  - **034, reached through 035, is ordering-only today.** B-6 only looks up
+    who owns a file, and B-13 names 034 as a remedy. If the recall half of 034
+    AC-2 moves here, the part that measures it waits until 034's workers are
+    on the default branch.
+  - **033, 023 and 022, reached through 034,** have their code on the default
+    branch and lack outside evidence or an item nothing here uses.
+
+  This spec stays `in-progress` until 035 completes.
 
 ## Verification
 
