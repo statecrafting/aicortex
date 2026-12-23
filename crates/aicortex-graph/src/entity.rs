@@ -274,25 +274,28 @@ fn seconds(at: UnixSeconds) -> i64 {
     i64::try_from(at.get()).unwrap_or(i64::MAX)
 }
 
+/// The model, revision, width, normalization and bytes of a vector.
+fn vector_values(vector: &ContextVector) -> [Value; 5] {
+    [
+        Value::from(vector.model_id.as_str()),
+        Value::Integer(i64::from(vector.revision)),
+        Value::Integer(i64::from(vector.dims)),
+        Value::from(vector.normalized),
+        Value::Blob(vector.values.iter().flat_map(|x| x.to_le_bytes()).collect()),
+    ]
+}
+
 /// Stage a new entity and its canonical alias. A repeat is a no-op.
 pub fn stage_entity(txn: &mut TxnBuilder, new: &NewEntity<'_>) {
-    let (model, revision, dims, normalized, blob) = new.vector.map_or(
-        (
+    let [model, revision, dims, normalized, blob] = new.vector.map_or(
+        [
             Value::Null,
             Value::Null,
             Value::Null,
             Value::Null,
             Value::Null,
-        ),
-        |v| {
-            (
-                Value::from(v.model_id.as_str()),
-                Value::Integer(i64::from(v.revision)),
-                Value::Integer(i64::from(v.dims)),
-                Value::from(v.normalized),
-                Value::Blob(v.values.iter().flat_map(|x| x.to_le_bytes()).collect()),
-            )
-        },
+        ],
+        vector_values,
     );
     txn.push(Statement::with_params(
         "INSERT INTO entity
@@ -329,6 +332,48 @@ pub fn stage_alias(txn: &mut TxnBuilder, scope_id: &str, entity: &EntityId, alia
             Value::from(normalize(alias)),
         ],
     ));
+}
+
+/// Stage what a mention of an existing entity gives it: its surface as an alias
+/// unless the entity or one it absorbed has it, a name when it has none, and a
+/// vector when it has none (017 B-11).
+///
+/// Staged for every match. An erasure may have removed the alias that matched
+/// after resolution read it.
+pub fn stage_known(
+    txn: &mut TxnBuilder,
+    scope_id: &str,
+    entity: &EntityId,
+    surface: &str,
+    vector: Option<&ContextVector>,
+) {
+    let named = |sql: &'static str, last: Vec<Value>| {
+        let mut params = vec![Value::from(scope_id), Value::from(entity.as_str())];
+        params.extend(last);
+        Statement::with_params(sql, params)
+    };
+    txn.push(named(
+        "INSERT INTO entity_alias (scope_id, entity_id, alias, normalized)
+         SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+            SELECT 1 FROM entity_alias a JOIN entity e
+                ON e.scope_id = a.scope_id AND e.entity_id = a.entity_id
+            WHERE a.scope_id = ?1 AND a.alias = ?3
+                AND (e.entity_id = ?2 OR e.merged_into = ?2))",
+        vec![Value::from(surface), Value::from(normalize(surface))],
+    ));
+    txn.push(named(
+        "UPDATE entity SET canonical = ?3
+         WHERE scope_id = ?1 AND entity_id = ?2 AND canonical = ''",
+        vec![Value::from(surface)],
+    ));
+    if let Some(vector) = vector {
+        txn.push(named(
+            "UPDATE entity SET vector_model = ?3, vector_revision = ?4, vector_dims = ?5,
+                vector_normalized = ?6, vector = ?7
+             WHERE scope_id = ?1 AND entity_id = ?2 AND vector IS NULL",
+            vector_values(vector).to_vec(),
+        ));
+    }
 }
 
 /// Stage a widening of an entity's seen window.

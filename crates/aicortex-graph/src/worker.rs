@@ -28,10 +28,10 @@ use serde::Deserialize;
 
 use crate::edge::{EdgeRun, EntityRef, PlannedEdge, plan_edges};
 use crate::entity::{
-    EntityId, NewEntity, derived_id, normalize, stage_alias, stage_entity, stage_seen,
+    EntityId, NewEntity, derived_id, normalize, stage_entity, stage_known, stage_seen,
 };
 use crate::extract::{Extractor, KnownEntity, ObjectProposal, validate};
-use crate::resolve::{ContextVector, MentionRef, Resolution, Via, resolve};
+use crate::resolve::{ContextVector, MentionRef, Resolution, resolve};
 use crate::vocabulary::EntityKind;
 
 /// The most mentions one memory may record.
@@ -342,10 +342,9 @@ impl<E: Extractor> ExtractionWorker<E> {
                 )
                 .await?;
                 let id = match resolution {
-                    Resolution::Existing { entity, via } => {
-                        if via != Via::Alias {
-                            stage_alias(&mut txn, scope_id, &entity, &mention.surface);
-                        }
+                    Resolution::Existing { entity, .. } => {
+                        let vector = context.as_ref();
+                        stage_known(&mut txn, scope_id, &entity, &mention.surface, vector);
                         entity
                     }
                     Resolution::New => {

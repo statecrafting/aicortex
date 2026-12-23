@@ -9,9 +9,11 @@
 
 mod common;
 
+use aicortex_graph::entity::stage_known;
 use aicortex_graph::{
     EntityKind, MERGE_RETENTION_SECONDS, MentionRef, Resolution, Via, get, merge, resolve, unmerge,
 };
+use rahi_store::TxnBuilder;
 use rahi_types::UnixSeconds;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -180,5 +182,85 @@ async fn b2_a_merge_records_both_ids_and_is_reversible_inside_its_window() {
         unmerge(&store, &scope_id, &again, late).await.is_err(),
         "a merge is final once its window has closed"
     );
+    node.shutdown().await;
+}
+
+/// B-11: an entity whose vector an erasure removed takes the next mention's,
+/// and one whose alias went after resolution read it gets the alias back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_gives_an_entity_what_an_erasure_took() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let extracted = async |text: &str, at, vector| {
+        let memory = common::add_memory(&store, &scope, text, at).await;
+        common::embed(&store, &scope_id, memory, text.len(), vector).await;
+        common::extract(&store, &scope_id, memory).await;
+    };
+    let write = async |sql: &'static str| {
+        store
+            .execute(sql, vec![scope_id.as_str().into()])
+            .await
+            .unwrap();
+    };
+    extracted("Dana Whitfield works on Apollo.", 1_700_000_000, [1.0, 0.0]).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    write(
+        "UPDATE entity SET vector_model = NULL, vector_revision = NULL, vector_dims = NULL,
+            vector_normalized = NULL, vector = NULL WHERE scope_id = ?1",
+    )
+    .await;
+    extracted(
+        "Dana Whitfield works on Apollo now.",
+        1_700_000_010,
+        [0.0, 1.0],
+    )
+    .await;
+    // The new context finds the entity, so the new vector is in place.
+    extracted(
+        "D. Whitfield works on Apollo.",
+        1_700_000_020,
+        [0.0141, 0.9999],
+    )
+    .await;
+    let found = common::entity_named(&store, &scope_id, "D. Whitfield").await;
+    assert_eq!(found, dana);
+
+    write("DELETE FROM entity_alias WHERE scope_id = ?1").await;
+    write("UPDATE entity SET canonical = '' WHERE scope_id = ?1").await;
+    let mut txn = TxnBuilder::new();
+    stage_known(&mut txn, &scope_id, &dana, "Dana", None);
+    stage_known(&mut txn, &scope_id, &dana, "D. W.", None);
+    store.txn(txn.into_statements()).await.unwrap();
+    let entity = get(&store, &scope_id, &dana).await.unwrap().unwrap();
+    assert_eq!(entity.canonical, "Dana");
+    assert_eq!(entity.aliases, ["D. W."]);
+    node.shutdown().await;
+}
+
+/// B-11: an alias an absorbed entity has is not copied to its survivor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_of_an_absorbed_name_does_not_copy_the_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    for text in [
+        "Dana Whitfield works on Apollo.",
+        "Lee Park works on Apollo.",
+    ] {
+        let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+        common::extract(&store, &scope_id, memory).await;
+    }
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let lee = common::entity_named(&store, &scope_id, "Lee Park").await;
+    let now = UnixSeconds::new(1_700_000_200);
+    merge(&store, &scope_id, &dana, &lee, now).await.unwrap();
+    let mut txn = TxnBuilder::new();
+    stage_known(&mut txn, &scope_id, &dana, "Lee Park", None);
+    store.txn(txn.into_statements()).await.unwrap();
+    let aliases =
+        "SELECT COUNT(*) AS count FROM entity_alias WHERE scope_id = ?1 AND entity_id = ?2";
+    let params = vec![scope_id.as_str().into(), dana.as_str().into()];
+    assert_eq!(common::count(&store, aliases, params).await, 1);
     node.shutdown().await;
 }
