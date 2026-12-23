@@ -30,6 +30,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/tests/audit.rs", nature: additive }
 references:
@@ -232,7 +233,9 @@ isolation (012 B-9).
   digest of ids; ids and labels are checked for shape, so prose is refused.
   A scope erasure removes the five tables' rows and the items of the three
   new kinds. With the configuration gone every worker is off, so a worker
-  the erasure caught can start, spend and record nothing more.
+  the erasure caught can start, spend and record nothing more. These rows can
+  arrive without a memory, so a repeated erasure looks for them too (014
+  D-17).
 - **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
   counts the three kinds. A stale item's subject is the memory, shown to the
   reviewer; a held run's is the held plan's id, which names no memory; a

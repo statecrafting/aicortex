@@ -1891,6 +1891,24 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "entity_id, kind, canonical, first_seen, last_seen, scope_id",
             "'e', 'person', 'Dana', 1, 1, $1",
         ),
+        (
+            "curation_worker",
+            "worker, enabled, retirement_limit, window_secs, share_percent, share_floor,
+             thresholds, updated_by, updated, scope_id",
+            "'expire', 1, 1, 1, 1, 1, '{}', 'alice', 1, $1",
+        ),
+        (
+            "curation_budget",
+            "unit_limit, period_secs, scope_id",
+            "1, 1, $1",
+        ),
+        (
+            "curation_run",
+            "run_id, worker, state, plan_digest, partial, planned_retirements,
+             planned_creations, window_used, valve_limit, live_outputs, started, finished,
+             scope_id",
+            "'c', 'expire', 'completed', 'd', 0, 0, 0, 0, 0, 0, 1, 1, $1",
+        ),
     ] {
         let id = || vec![Value::from(&ScopeId::of(&alice))];
         if !columns.is_empty() {
