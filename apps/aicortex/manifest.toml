@@ -56,5 +56,14 @@ id = "aicortex-cli"
 flows = ["device_code", "refresh_token"]
 scopes = ["memory.read", "memory.write", "memory.delete"]
 
+# Spec 033 B-2 and D-6. statecraft-cli posts session events with a token its
+# person obtained by device sign-in. Writing only: it can neither read, delete
+# nor promote. The union above already holds this scope, so a self-registered
+# client gains nothing.
+[[auth.native_clients]]
+id = "statecraft-cli"
+flows = ["device_code", "refresh_token"]
+scopes = ["memory.write"]
+
 [contract]
 version = "0.1.0"
