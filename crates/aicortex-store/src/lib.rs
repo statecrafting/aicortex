@@ -119,6 +119,7 @@ pub use embedding_memory::{
     embedding_coverage, embedding_memory, embedding_processor, embedding_queue_counts,
     live_memory_total, memories_missing_embedding, reembedding_page, scope_keys_after,
     stage_active_embedding, stage_complete_embedding_coverage_guard, stage_live_memory_guard,
+    stage_quarantined_memory_guard,
 };
 pub use embedding_spend_table::{
     Admission, Authorized, BatchDebit, EmbeddingSpendRepo, MAX_SPEND_MICROS, Overrun, Settlement,
