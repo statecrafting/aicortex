@@ -283,8 +283,10 @@ operator configuration.
   authorizations and the debits with every other row of the scope, so no
   approval outlives the data it was given for; an authorization made
   afterwards starts from nothing spent. A batch in flight during the erasure
-  finds no debit to settle. The Decision of each authorization stays in the
-  chain. Whether the amounts should instead be kept is left to the owner.
+  finds no debit to settle. The Decisions about the spending stay in the
+  chain, as for any erasure. Keeping the amounts instead would keep data
+  about an erased scope. Confirmed by the owner's delegation (decisions item
+  97), not by the owner in person.
 - **D-12 (2026-12-22, build, no caller yet).** The store operations have no
   production caller. Nothing authorizes, admits or settles until the worker,
   the operator route and the Decision of B-4 are built, and no authorization
