@@ -151,6 +151,9 @@ pub struct AuthorizedPredicateRegistration {
     pub(crate) identity: PredicateRegistrationIdentity,
     pub(crate) operator: Sub,
     pub(crate) document: String,
+    /// The namespace's latest version the plan was validated against, or -1
+    /// when it had none.
+    pub(crate) follows: i64,
 }
 
 /// The complete result of pure registration validation.

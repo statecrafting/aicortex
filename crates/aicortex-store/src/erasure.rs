@@ -488,6 +488,14 @@ struct Receipt {
     delivered: i64,
 }
 
+#[derive(Debug, Deserialize)]
+struct Undelivered {
+    scope_id: String,
+    target: String,
+    decision_id: String,
+    decision: String,
+}
+
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
@@ -707,8 +715,9 @@ impl Eraser {
     /// Consume a prepared erasure into the caller's transaction.
     ///
     /// The returned value identifies the staged operation. Its dynamic row
-    /// counts remain zero until the committed receipt is delivered by the
-    /// standalone recovery path.
+    /// counts remain zero: the committed receipt holds them, and
+    /// [`DecisionOutbox::drain`] hands its Decision to the chain, so a host
+    /// that drains the outbox has nothing further to call.
     ///
     /// # Errors
     ///
@@ -1263,6 +1272,50 @@ fn stage_embedding_queue_erasure(
         Receipts::stage_erasure(txn, &EraseScope::Identity(key), now);
     }
     Ok(queue)
+}
+
+/// Hand at most `limit` finished but undelivered receipts to the outbox, and
+/// return how many could not be handed over.
+///
+/// A receipt commits with the destruction it records. A host that commits a
+/// staged erasure, or a process that stops before its own hand-off, leaves it
+/// ready and undelivered, and the outbox drain is what recovers it (053 B-12).
+/// Like the drain this crosses scopes; every write names the receipt's own.
+/// One receipt that fails does not hold back the others or the outbox.
+pub(crate) async fn hand_off_ready(
+    store: &StoreHandle,
+    now: UnixSeconds,
+    limit: u32,
+) -> Result<u64, Error> {
+    let rows: Vec<Undelivered> = store
+        .query_consistent(
+            "SELECT scope_id, target, decision_id, decision FROM erasure_receipt
+             WHERE ready = 1 AND delivered = 0 ORDER BY scope_id, target LIMIT ?1",
+            vec![Value::Integer(i64::from(limit))],
+        )
+        .await?;
+    let eraser = Eraser::new();
+    let mut failed = 0;
+    for row in rows {
+        let scope = ScopeId::stored(row.scope_id);
+        let receipt = Receipt {
+            decision_id: row.decision_id,
+            decision: row.decision,
+            ready: 1,
+            delivered: 0,
+        };
+        let handed = match eraser.journal(store, &scope, &receipt.decision_id).await {
+            Ok(totals) => eraser
+                .deliver(store, &scope, &row.target, &receipt, &totals, now)
+                .await
+                .map(drop),
+            Err(error) => Err(error),
+        };
+        if handed.is_err() {
+            failed += 1;
+        }
+    }
+    Ok(failed)
 }
 
 /// Ranges refer to the original destructive transaction, before accounting

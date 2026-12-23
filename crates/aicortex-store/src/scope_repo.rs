@@ -48,6 +48,11 @@ impl ScopeId {
         Self(hex_digest(&material))
     }
 
+    /// An id read back from a row, or a reserved key no scope can derive.
+    pub(crate) fn stored(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
     /// The key column's value: the kind's key, or the empty string.
     ///
     /// Never `NULL`: SQLite treats two `NULL`s in a unique index as distinct,

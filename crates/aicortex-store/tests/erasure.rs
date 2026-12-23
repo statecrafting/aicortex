@@ -329,6 +329,22 @@ async fn host_prepares_and_stages_erasure_without_owning_the_commit() {
             .status,
         Status::Erased
     );
+
+    // 053 B-12: the host runs the outbox drain and nothing else. The
+    // committed erasure's Decision reaches the chain, with its totals, without
+    // a second call to the eraser.
+    let id = format!("{KIND_ERASE}-{}", memory.id);
+    let found: Vec<_> = records(&node)
+        .await
+        .into_iter()
+        .map(|record| record.decision().expect("a record decodes"))
+        .filter(|decision| decision.id.as_str() == id)
+        .collect();
+    assert_eq!(found.len(), 1, "the chain holds no decision {id}");
+    let payload = found[0].payload.as_value();
+    assert!(payload["derivatives_removed"].is_u64(), "{payload}");
+    assert_eq!(payload["derivatives_marked"], 0);
+    assert!(!payload.to_string().contains("host-owned erasure"));
     node.shutdown().await;
 }
 
