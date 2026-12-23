@@ -313,12 +313,13 @@ to a different log; the two are recorded as overlapping and not merged.
   memory an erasure was asked for and not the derived memories a cascade
   erased with it, so claims citing those kept their content. It now covers
   every memory the operation erases (014 D-18, which holds the statements).
-- **D-17 (2026-12-22, proposed amendment of B-8, not built).** B-5 lets a
+- **D-17 (2026-12-22, amendment of B-8).** B-5 lets a
   supplier's later claim supersede its earlier one. B-8, read literally,
   suspends that whenever a user's claim differs, so a value the supplier has
   withdrawn returns as a candidate. Example: a supplier states 10:00 and later
-  11:00, and the user states 12:00. Today the slot is `Conflicted` with 10:00,
-  11:00 and 12:00; under this amendment, with 11:00 and 12:00. The user's own
+  11:00, and the user states 12:00. Before this amendment the slot was `Conflicted` with
+  10:00, 11:00 and 12:00; B-8 now requires 11:00 and 12:00. The projection
+  still follows the earlier rule until its own change lands. The user's own
   earlier values are reduced the same way. If the two sides then agree, the
   slot is one value with corroborating claims. The two sides are still never
   ranked against each other (051 D-7), and no claim leaves history.
