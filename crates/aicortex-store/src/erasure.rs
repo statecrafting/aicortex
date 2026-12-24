@@ -108,18 +108,22 @@ const STALE_CASCADE: &str = "erasure_receipt.ready";
 /// The source system a tombstone's stripped provenance names.
 const ERASED: &str = "erased";
 
-/// The scope a tombstone of an erased scope names (D-24).
+/// The scope a tombstone of an erased scope names (D-24). A record that is
+/// not JSON is replaced: it cannot be read, and may hold a name.
 const BLANK_TOMBSTONES_SQL: &str = "UPDATE memory
-    SET record = json_set(record, '$.scope', json(?2))
+    SET record = json_set(CASE WHEN json_valid(record) THEN record ELSE '{}' END,
+        '$.scope', json(?2))
     WHERE scope_id = ?1 AND status = 'erased' AND CASE WHEN json_valid(record)
-        THEN json_extract(record, '$.scope') IS NOT json(?2) ELSE 0 END";
+        THEN json_extract(record, '$.scope') IS NOT json(?2) ELSE 1 END";
 
 /// The scope in the delivered receipts of single erasures (D-24). One that is
 /// not delivered yet still has to reach the chain as it was written.
 const BLANK_RECEIPTS_SQL: &str = "UPDATE erasure_receipt
-    SET decision = json_set(decision, '$.payload.scope', ?2)
+    SET decision = CASE WHEN json_valid(decision)
+        THEN json_set(decision, '$.payload.scope', ?2) ELSE '{}' END
     WHERE scope_id = ?1 AND target <> '' AND delivered = 1
-        AND json_extract(decision, '$.payload.scope') <> ?2";
+        AND CASE WHEN json_valid(decision)
+            THEN json_extract(decision, '$.payload.scope') <> ?2 ELSE 1 END";
 
 /// The notices of the scope's memories, each of which names the owner.
 const FORGET_NOTICES_SQL: &str = "DELETE FROM outbox WHERE kind = 'memory'

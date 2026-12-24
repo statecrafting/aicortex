@@ -2446,6 +2446,41 @@ async fn b9_a_scope_erasure_leaves_exactly_this() {
     node.shutdown().await;
 }
 
+/// D-24: a tombstone or a delivered receipt that is not JSON keeps no name,
+/// and does not stop the scope erasure.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b9_a_scope_erasure_blanks_what_does_not_read() {
+    let node = common::node().await;
+    let store = node.handle();
+    let scope = common::scope("quillfeather");
+    let memory = common::memory(&scope, "a passing note", 1_700_000_000);
+    let memory = capture(&node, &memory).await;
+    let authority = Authority::of(scope.owner.clone());
+    let now = UnixSeconds::new(1_700_100_000);
+    let request = Erasure::new(&scope, memory, &authority, now);
+    let eraser = Eraser::new();
+    eraser.erase(&store, &node.ledger, &request).await.unwrap();
+    let damaged = "{\"scope\":\"quillfeather";
+    let own = || vec![Value::from(&ScopeId::of(&scope)), Value::from(damaged)];
+    store
+        .txn(vec![
+            Statement::with_params("UPDATE memory SET record = ?2 WHERE scope_id = ?1", own()),
+            Statement::with_params(
+                "UPDATE erasure_receipt SET decision = ?2, delivered = 1 WHERE scope_id = ?1",
+                own(),
+            ),
+        ])
+        .await
+        .unwrap();
+    eraser
+        .erase_scope(&store, &node.ledger, &scope, &authority, 100, now)
+        .await
+        .expect("the scope erasure runs");
+    let left = columns_with(&node, damaged).await;
+    assert!(left.is_empty(), "{left:?}");
+    node.shutdown().await;
+}
+
 async fn seed_derived(node: &common::Node, scope: &Scope, origin: MemoryId, total: usize) {
     let embedding = EmbeddingTarget::observe(&node.handle()).await.unwrap();
     let mut left = total;

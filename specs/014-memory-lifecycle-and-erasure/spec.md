@@ -659,7 +659,7 @@ which are deployment configuration.
   - `scope`: the scope id, the kind and the creation time. Tombstones refer to
     the row. The first write after the erasure gives it its names again.
   - `memory`: a tombstone per memory (B-7, D-1), in a scope of the same kind
-    that names nobody.
+    that names nobody. A record that is not JSON is replaced, not kept.
   - `claim_history`: a tombstone per claim (052 B-12), and `claim_tx_counter`,
     the scope's claim sequence.
   - `scope_counter`: counts by kind and status.
