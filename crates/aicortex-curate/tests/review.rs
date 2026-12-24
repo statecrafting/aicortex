@@ -420,6 +420,9 @@ async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
         Some("the newer note supersedes the older")
     );
     assert_eq!(node.decisions("review.contradiction").await, 1);
+    let listed = "SELECT COUNT(*) AS count FROM review_source WHERE scope_id = ?1
+        AND memory_id IN (SELECT memory_id FROM edge_source WHERE edge_id = 'edg-b')";
+    assert_eq!(count(&node.handle(), &scope, listed).await, 1, "014 D-26");
     // D-13: the Decision carries the reason code and not the text.
     for (sql, expected) in [
         (

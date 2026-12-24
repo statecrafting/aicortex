@@ -167,7 +167,9 @@ pub use predicate_registry_repo::{
 };
 pub use provenance_repo::ProvenanceRepo;
 pub use recall_trace_table::{RECALL_TRACE_VERSION, recall_trace_migration};
-pub use review_tables::{REVIEW_VERSION, review_migration};
+pub use review_tables::{
+    REVIEW_SOURCE_VERSION, REVIEW_VERSION, review_migration, stage_review_sources,
+};
 pub use scope_repo::{ScopeId, ScopeRepo, ScopeRow};
 pub use text_postings::{TEXT_INDEX_VERSION, text_index_migration};
 

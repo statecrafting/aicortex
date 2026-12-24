@@ -1850,6 +1850,8 @@ mod tests {
         "mention",
         "promotion",
         "provenance",
+        // Exists only beside a review item.
+        "review_source",
         // The scope itself, and its counters.
         "scope",
         "scope_counter",
