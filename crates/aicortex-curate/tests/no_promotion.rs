@@ -72,7 +72,8 @@ fn writes_trust(line: &str) -> bool {
             .trim_start_matches(['"', '`', ']', ' '])
             .strip_prefix('=')
             .is_some_and(|value| {
-                !value.starts_with('=') && value.trim() != "trustclass::assertion;"
+                !value.starts_with('=')
+                    && value.trim().trim_end_matches([';', ',']) != "trustclass::assertion"
             })
     });
     let inserts = ["into memory ", "into memory("]
@@ -109,6 +110,7 @@ fn b9_the_guard_sees_sql_json_and_rust() {
         "let class: TrustClass = serde_json::from_str::<TrustClass>(text)?;",
         r#"let stored = json!({"class": class, "promotion": promotion});"#,
         r#"record["trust"] = stored;"#,
+        "draft.trust = TrustClass::Assertion.or(stored);",
         "UPDATE memory SET trust = 'instruction' WHERE id = ?1",
         "UPDATE memory SET status = 'active', trust=?2 WHERE id = ?1",
         r#"UPDATE memory SET "trust" = ?2 WHERE id = ?1"#,
@@ -126,6 +128,7 @@ fn b9_the_guard_sees_sql_json_and_rust() {
         "if matches!(memory.trust, TrustClass::Instruction { .. }) {",
         "&& earlier.memory.trust == later.memory.trust",
         "draft.trust = TrustClass::Assertion;",
+        "draft.trust = TrustClass::Assertion",
         "UPDATE memory SET valid_until = ?3 WHERE scope_id = ?1 AND id = ?2",
         "INSERT INTO memory_source (memory_id, scope_id) VALUES (?1, ?2)",
     ] {
@@ -147,18 +150,13 @@ fn d7_only_the_cell_takes_the_grant() {
         }
     }
     assert!(found.len() > 50, "only {} files were read", found.len());
-    let takes: Vec<String> = found
+    let takes: Vec<&Path> = found
         .iter()
         .flat_map(|path| {
             let source = std::fs::read_to_string(path).unwrap();
-            lines(&source, |line| line.contains("PromotionGrant::take"))
-                .iter()
-                .map(|line| format!("{}: {line}", path.display()))
-                .collect::<Vec<_>>()
+            let count = lines(&source, |line| line.contains("PromotionGrant::take")).len();
+            std::iter::repeat_n(path.strip_prefix(&root).unwrap(), count)
         })
         .collect();
-    assert!(
-        takes.len() == 1 && takes.iter().all(|line| line.contains("cell.rs")),
-        "{takes:?}"
-    );
+    assert_eq!(takes, [Path::new("apps/aicortex/src/cell.rs")]);
 }
