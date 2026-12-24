@@ -6,8 +6,8 @@
 mod common;
 
 use aicortex_store::{
-    Authority, Counters, Eraser, Erasure, ImportPosition, ImportRepo, Lifecycle, MemoryRepo,
-    NotedRecord, ScopeId,
+    Authority, Counters, Eraser, Erasure, ImportPosition, ImportRepo, Lifecycle, MappedGraph,
+    MemoryRepo, NotedRecord, ScopeId,
 };
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_store::{Statement, TxnBuilder, Value};
@@ -272,5 +272,164 @@ async fn a_link_supersedes_unless_it_would_close_a_circle() {
     let stats = Counters::stats(&store, &alice).await.unwrap();
     assert_eq!(stats.by_status["superseded"], 1);
     assert_eq!(stats.by_status["expired"], 1);
+    node.shutdown().await;
+}
+
+/// What an import may take from a memory for the graph (D-34): only from one it
+/// stored that is neither erased nor held back, and only while none is erased.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_memory_speaks_for_the_graph_only_while_it_may() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let repo = ImportRepo::new(&alice, "sha256:one");
+    let mut ids = Vec::new();
+    for number in 1..=4 {
+        ids.push(import(&node, &repo, &alice, number).await);
+    }
+    // The second was here before, and the third is held back.
+    let of = |id: MemoryId| {
+        vec![
+            Value::from(&ScopeId::of(&alice)),
+            Value::from(id.to_string()),
+        ]
+    };
+    for (sql, id) in [
+        (
+            "UPDATE import_map SET created = 0 WHERE scope_id = ?1 AND local_id = ?2",
+            ids[1],
+        ),
+        (
+            "UPDATE memory SET status = 'quarantined' WHERE scope_id = ?1 AND id = ?2",
+            ids[2],
+        ),
+    ] {
+        store
+            .txn(vec![Statement::with_params(sql, of(id))])
+            .await
+            .unwrap();
+    }
+    let originals: Vec<String> = (1..=5).map(original).collect();
+    let ranges: Vec<_> = originals.iter().map(|id| (id.as_str(), 0, 8)).collect();
+    let said = async || {
+        let found = repo.surfaces(&store, &ranges).await.unwrap();
+        let found = found.into_iter();
+        found
+            .map(|(place, surface)| (place, surface.local, surface.said.as_ref().to_vec()))
+            .collect::<Vec<_>>()
+    };
+    let word = |place: usize| {
+        let place_sql = u32::try_from(place).unwrap();
+        (place_sql, ids[place].to_string(), b"Imported".to_vec())
+    };
+    assert_eq!(said().await, [word(0), word(3)]);
+
+    let before = repo.erasures(&store).await.unwrap();
+    store.txn(vec![repo.guard_erasures(before)]).await.unwrap();
+    let authority = Authority::of(alice.owner.clone()).because("subject_request");
+    Eraser::new()
+        .erase(
+            &store,
+            &node.ledger,
+            &Erasure::new(&alice, ids[3], &authority, NOW),
+        )
+        .await
+        .unwrap();
+    assert_eq!(said().await, [word(0)]);
+    let stale = store.txn(vec![repo.guard_erasures(before)]).await;
+    assert!(
+        stale.is_err(),
+        "what was read before the erasure is not stored"
+    );
+    assert_eq!(repo.erasures(&store).await.unwrap(), before + 1);
+    node.shutdown().await;
+}
+
+/// A mapping of the graph is of one kind, one archive and one scope, and an
+/// entity waits for its merge until that merge was made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mapping_of_the_graph_waits_until_its_merge_is_made() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    let repo = ImportRepo::new(&alice, "sha256:one");
+    let mapped = |local: &str, awaits: Option<&str>| MappedGraph {
+        local: local.to_owned(),
+        created: true,
+        awaits: awaits.map(str::to_owned),
+    };
+    let commit = async |txn: TxnBuilder| store.txn(txn.into_statements()).await.unwrap();
+    let mut txn = TxnBuilder::new();
+    repo.stage_graph(
+        &mut txn,
+        "entities",
+        "a",
+        &mapped("ent-a", Some("b")),
+        false,
+    );
+    repo.stage_graph(
+        &mut txn,
+        "entities",
+        "c",
+        &mapped("ent-c", Some("b")),
+        false,
+    );
+    // Nothing changed before it, so this merge was not made.
+    txn.push(Statement::new("DELETE FROM import_note WHERE 0"));
+    repo.stage_graph(&mut txn, "entity_merges", "m", &mapped("mrg-m", None), true);
+    repo.stage_note_unchanged(&mut txn, "entity_merges", "m", "unresolved");
+    repo.stage_joined(&mut txn, "a", "m");
+    commit(txn).await;
+
+    let keys = ["a", "c", "m"].map(str::to_owned);
+    let found = repo.graph(&store, "entities", &keys).await.unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(found["a"], mapped("ent-a", Some("b")));
+    assert!(
+        repo.graph(&store, "entity_merges", &keys)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(repo.made(&store, "entities", "ent-a").await.unwrap());
+    for other in [
+        ImportRepo::new(&bob, "sha256:one"),
+        ImportRepo::new(&alice, "sha256:two"),
+    ] {
+        assert!(
+            other
+                .graph(&store, "entities", &keys)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!other.made(&store, "entities", "ent-a").await.unwrap());
+    }
+
+    let mut txn = TxnBuilder::new();
+    repo.stage_graph(
+        &mut txn,
+        "entity_merges",
+        "n",
+        &mapped("mrg-n", None),
+        false,
+    );
+    repo.stage_joined(&mut txn, "a", "n");
+    txn.push(repo.note_unjoined("unresolved"));
+    repo.stage_graph_dropped(&mut txn, "entities", "c");
+    commit(txn).await;
+    let found = repo.graph(&store, "entities", &keys).await.unwrap();
+    assert_eq!(
+        found.into_iter().collect::<Vec<_>>(),
+        [("a".to_owned(), mapped("ent-a", None))]
+    );
+    let notes = common::count(
+        &node,
+        "SELECT COUNT(*) AS count FROM import_note WHERE scope_id = ?1 AND note = 'unresolved'
+            AND (kind, record) IN (VALUES ('entity_merges', 'm'), ('entities', 'c'))",
+        vec![Value::from(&ScopeId::of(&alice))],
+    )
+    .await;
+    assert_eq!(notes, 2);
     node.shutdown().await;
 }

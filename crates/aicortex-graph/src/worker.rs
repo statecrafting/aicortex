@@ -43,6 +43,10 @@ pub const MAX_KNOWN: i64 = 5000;
 /// The most memories one scheduling pass stages.
 pub const MAX_SCHEDULE_BATCH: u32 = 500;
 
+/// How long an unfinished import holds back the extraction of what it stored,
+/// in seconds: a day.
+pub const IMPORT_HOLD: u64 = 24 * 60 * 60;
+
 /// Bounds for one drain.
 #[derive(Clone, Copy, Debug)]
 pub struct ExtractionConfig {
@@ -579,6 +583,11 @@ pub struct ScheduleBatch {
 /// and how memories captured while no model was active get their first
 /// extraction. Staging is idempotent under Rahi's processing key.
 ///
+/// A memory that an archive import stored waits until that import is finished
+/// (042 D-34): the archive's own graph comes last, and names extracted before
+/// it would count as known here. It waits no longer than [`IMPORT_HOLD`] after
+/// the import was last called, so one that is given up holds nothing back.
+///
 /// # Errors
 ///
 /// [`Error::Config`] for a limit outside `1..=MAX_SCHEDULE_BATCH`; store
@@ -603,12 +612,18 @@ pub async fn schedule(
                AND NOT EXISTS (
                  SELECT 1 FROM extraction x
                  WHERE x.scope_id = ?1 AND x.memory_id = m.id AND x.extractor_version = ?3)
+               AND NOT EXISTS (
+                 SELECT 1 FROM import_map i JOIN import_run r
+                   ON r.scope_id = i.scope_id AND r.archive = i.archive
+                 WHERE i.scope_id = ?1 AND i.kind = 'memories' AND i.local_id = m.id
+                   AND i.created = 1 AND r.finished IS NULL AND r.touched > ?5)
              ORDER BY m.id LIMIT ?4",
             vec![
                 Value::from(scope_id),
                 Value::from(cursor.map_or_else(String::new, |id| id.to_string())),
                 Value::Integer(i64::from(extractor.version())),
                 Value::Integer(i64::from(limit) + 1),
+                Value::from(UnixSeconds::new(now.get().saturating_sub(IMPORT_HOLD))),
             ],
         )
         .await?;

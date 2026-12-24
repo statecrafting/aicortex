@@ -547,6 +547,56 @@ async fn an_erased_memory_leaves_a_tombstone_and_none_of_its_words() {
     node.shutdown().await;
 }
 
+/// Only a concept is named by a wiki link (017 B-11).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_target_of_a_wiki_link_names_a_concept_and_nothing_else() {
+    let node = node().await;
+    let alice = scope("alice");
+    let text = "See [[Initech|the shop]] and [[Hooli|them]].";
+    let memory = capture(&node, parts(&alice, text)).await;
+    for (id, kind, name, link) in [
+        ("ent-one", "concept", "Initech", "[[Initech|the shop]]"),
+        ("ent-two", "organization", "Hooli", "[[Hooli|them]]"),
+    ] {
+        let of = |more: Vec<Value>| {
+            let mut all = vec![Value::from(&ScopeId::of(&alice)), Value::from(id)];
+            all.extend(more);
+            all
+        };
+        node.exec(
+            "INSERT INTO entity (entity_id, scope_id, kind, canonical, first_seen,
+                last_seen) VALUES (?2, ?1, ?3, ?4, 1, 1)",
+            of(vec![Value::from(kind), Value::from(name)]),
+        )
+        .await;
+        node.exec(
+            "INSERT INTO entity_alias (scope_id, entity_id, alias, normalized)
+             VALUES (?1, ?2, ?3, lower(?3))",
+            of(vec![Value::from(name)]),
+        )
+        .await;
+        let start = text.find(link).unwrap();
+        node.exec(
+            "INSERT INTO mention (scope_id, entity_id, memory_id, byte_start, byte_end,
+                confidence, extractor, extractor_version) VALUES (?1, ?2, ?3, ?4, ?5, 900, 'test', 1)",
+            of(vec![
+                Value::from(memory.to_string()),
+                Value::Integer(start.try_into().unwrap()),
+                Value::Integer((start + link.len()).try_into().unwrap()),
+            ]),
+        )
+        .await;
+    }
+    let archive = Archive::read(&bytes_of(&node, &alice, ExportOptions::default()).await);
+    let concept = archive.find("entities", "id", "ent-one");
+    assert_eq!(concept["canonical"], "Initech");
+    assert_eq!(concept["aliases"], serde_json::json!(["Initech"]));
+    let other = archive.find("entities", "id", "ent-two");
+    assert!(other.get("canonical").is_none());
+    assert_eq!(other["aliases"], serde_json::json!([]));
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_lifecycle_state_is_exported_as_what_it_is() {
     let node = node().await;

@@ -40,6 +40,8 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/src/worker.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/tests/worker.rs", nature: additive }
 summary: >
   A memory store that cannot be left is a hostage situation, and a product
   whose pitch is ownership has to prove it. Export writes a documented,
@@ -336,6 +338,18 @@ which would create two authorities.
   every limit, and 2164567 bytes for the largest record there can be, because
   the store takes no value above 1 MiB. The test asserts that it stays under a
   third of the limit.
+- **D-34 (2026-12-23, build).** The ground for importing an archive's graph;
+  the import itself comes in the next change, with D-27 to D-33. (1) The export
+  counts a name as said when a wiki link of a concept holds it, as 017 B-11
+  does, and not only when a mention is exactly the name. (2) 017's scheduler
+  does not extract a memory that an unfinished import stored, for a day after
+  the import was last called: a name extracted first would count as known here
+  before the archive's own graph is read. (3) The import tables keep what an
+  original id of the graph became, and for a merged entity what it waits for.
+  They give the text at a mention only for a memory the same import stored that
+  is neither erased nor held back, and a transaction can be made to stop if a
+  memory of the scope was erased since the text was read. No import calls these
+  yet.
 
 ## Verification
 

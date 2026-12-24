@@ -8,7 +8,9 @@
 //!   got. The archive is named by its content digest, for which alone a
 //!   position holds.
 //! - `import_map`: which local row an original id became, for any kind of
-//!   record.
+//!   record. The ids of memories are UUIDs. Those of the graph can be any text,
+//!   and the importer writes a digest of one that is not in the store's own
+//!   form.
 //! - `import_note`: what an import has to report, by original id, or by the
 //!   place of the record (`part:line`) when it has no id that can be shown.
 //! - `import_erased`: markers of original ids whose local row was erased. An
@@ -23,9 +25,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_types::{MemoryId, Scope};
-use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
+use rahi_store::{Blob, Migration, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::hex_digest;
 use crate::scope_repo::{ScopeId, seconds_to_sql};
@@ -162,6 +164,31 @@ pub struct Mapped {
     pub created: bool,
 }
 
+/// What an original id of the graph became (D-34).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct MappedGraph {
+    /// The local row.
+    pub local: String,
+    /// Whether the import made the row, rather than finding it here.
+    #[serde(deserialize_with = "flag")]
+    pub created: bool,
+    /// For an entity: the original id of the one it waits to be merged into.
+    pub awaits: Option<String>,
+}
+
+fn flag<'de, D: serde::Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    Ok(i64::deserialize(from)? != 0)
+}
+
+/// Where a memory of the archive says something (D-34).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Surface {
+    /// The local memory.
+    pub local: String,
+    /// The bytes of its text in the range asked for, as far as it has them.
+    pub said: Blob,
+}
+
 /// What the store knows of an original id before its record is imported.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
@@ -228,6 +255,13 @@ struct MapRow {
 }
 
 #[derive(Deserialize)]
+struct GraphRow {
+    original_id: String,
+    #[serde(flatten)]
+    mapped: MappedGraph,
+}
+
+#[derive(Deserialize)]
 struct AwaitRow {
     original_id: String,
     local_id: String,
@@ -247,7 +281,7 @@ struct TotalRow {
     total: u64,
 }
 
-fn list(ids: &[String]) -> Result<String, Error> {
+fn list<T: Serialize>(ids: &[T]) -> Result<String, Error> {
     serde_json::to_string(ids)
         .map_err(|error| Error::Integrity(format!("a list of ids does not serialize: {error}")))
 }
@@ -858,6 +892,191 @@ impl ImportRepo {
         )
     }
 
+    // ---- the graph (D-34) ----
+
+    /// What the memories say at `ranges`, each an original id, a first byte, and
+    /// a length. By the place in `ranges`, for those that speak for the
+    /// archive's graph.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn surfaces(
+        &self,
+        store: &StoreHandle,
+        ranges: &[(&str, u32, u32)],
+    ) -> Result<BTreeMap<u32, Surface>, Error> {
+        #[derive(Deserialize)]
+        struct SurfaceRow {
+            place: u32,
+            #[serde(flatten)]
+            surface: Surface,
+        }
+        let rows: Vec<SurfaceRow> = store
+            .query_consistent(
+                format!(
+                    "SELECT r.key AS place, m.id AS local, substr({TEXT},
+                        json_extract(r.value, '$[1]') + 1, json_extract(r.value, '$[2]')) AS said
+                     FROM json_each(?3) r CROSS JOIN {SUPPORTER}
+                        AND i.original_id = json_extract(r.value, '$[0]')"
+                ),
+                self.params(vec![Value::from(list(ranges)?)]),
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.place, row.surface))
+            .collect())
+    }
+
+    /// What each of `originals`, records of `kind` in the graph, became.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn graph(
+        &self,
+        store: &StoreHandle,
+        kind: &str,
+        originals: &[String],
+    ) -> Result<BTreeMap<String, MappedGraph>, Error> {
+        let rows: Vec<GraphRow> = store
+            .query_consistent(
+                "SELECT original_id, local_id AS local, created, awaits FROM import_map
+                 WHERE scope_id = ?1 AND archive = ?2 AND kind = ?3
+                    AND original_id IN (SELECT value FROM json_each(?4))",
+                self.params(vec![Value::from(kind), Value::from(list(originals)?)]),
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.original_id, row.mapped))
+            .collect())
+    }
+
+    /// Whether this import made the local row `local` of `kind`.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn made(&self, store: &StoreHandle, kind: &str, local: &str) -> Result<bool, Error> {
+        let rows: Vec<Ids> = store
+            .query_consistent(
+                "SELECT original_id AS id FROM import_map WHERE scope_id = ?1 AND archive = ?2
+                    AND kind = ?3 AND local_id = ?4 AND created = 1 LIMIT 1",
+                self.params(vec![Value::from(kind), Value::from(local)]),
+            )
+            .await?;
+        Ok(!rows.is_empty())
+    }
+
+    /// Record what an original id of the graph became. With `if_changed`, only
+    /// if the statement before this one changed a row.
+    pub fn stage_graph(
+        &self,
+        txn: &mut TxnBuilder,
+        kind: &str,
+        original: &str,
+        mapped: &MappedGraph,
+        if_changed: bool,
+    ) {
+        txn.push(Statement::with_params(
+            "INSERT INTO import_map
+                (scope_id, archive, kind, original_id, local_id, created, awaits, marker)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, '' WHERE ?8 = 0 OR changes() > 0
+             ON CONFLICT (scope_id, archive, kind, original_id) DO UPDATE SET
+                local_id = excluded.local_id, created = excluded.created,
+                awaits = excluded.awaits",
+            self.params(vec![
+                Value::from(kind),
+                Value::from(original),
+                Value::from(mapped.local.as_str()),
+                Value::Integer(i64::from(mapped.created)),
+                Value::from(mapped.awaits.clone()),
+                Value::Integer(i64::from(if_changed)),
+            ]),
+        ));
+    }
+
+    /// Forget what an original id of the graph became.
+    pub fn stage_graph_dropped(&self, txn: &mut TxnBuilder, kind: &str, original: &str) {
+        txn.push(Statement::with_params(
+            "DELETE FROM import_map WHERE scope_id = ?1 AND archive = ?2 AND kind = ?3
+                AND kind <> 'memories' AND original_id = ?4",
+            self.params(vec![Value::from(kind), Value::from(original)]),
+        ));
+    }
+
+    /// Note something about a record if the statement before this one changed
+    /// no row.
+    pub fn stage_note_unchanged(&self, txn: &mut TxnBuilder, kind: &str, record: &str, note: &str) {
+        txn.push(Statement::with_params(
+            "INSERT INTO import_note (scope_id, archive, kind, record, note, count)
+             SELECT ?1, ?2, ?3, ?4, ?5, 1 WHERE changes() = 0
+             ON CONFLICT (scope_id, archive, kind, record, note) DO UPDATE SET count = count + 1",
+            self.params(vec![
+                Value::from(kind),
+                Value::from(record),
+                Value::from(note),
+            ]),
+        ));
+    }
+
+    /// The entity `original` no longer waits to be merged, if `merge` was made.
+    pub fn stage_joined(&self, txn: &mut TxnBuilder, original: &str, merge: &str) {
+        txn.push(Statement::with_params(
+            "UPDATE import_map SET awaits = NULL WHERE scope_id = ?1 AND archive = ?2
+                AND kind = 'entities' AND original_id = ?3 AND EXISTS (
+                    SELECT 1 FROM import_map WHERE scope_id = ?1 AND archive = ?2
+                        AND kind = 'entity_merges' AND original_id = ?4)",
+            self.params(vec![Value::from(original), Value::from(merge)]),
+        ));
+    }
+
+    /// Note the entities that still wait to be merged: the archive has no
+    /// merge for them that could be made.
+    #[must_use]
+    pub fn note_unjoined(&self, note: &str) -> Statement {
+        Statement::with_params(
+            "INSERT OR IGNORE INTO import_note (scope_id, archive, kind, record, note, count)
+             SELECT scope_id, archive, kind, original_id, ?3, 1 FROM import_map
+             WHERE scope_id = ?1 AND archive = ?2 AND kind = 'entities' AND awaits IS NOT NULL",
+            self.params(vec![Value::from(note)]),
+        )
+    }
+
+    /// How many memories of the scope are erased. It only grows.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn erasures(&self, store: &StoreHandle) -> Result<u32, Error> {
+        #[derive(Deserialize)]
+        struct Count {
+            count: u32,
+        }
+        let rows: Vec<Count> = store
+            .query_consistent(
+                "SELECT COUNT(*) AS count FROM memory WHERE scope_id = ?1 AND status = 'erased'",
+                vec![Value::from(&self.scope)],
+            )
+            .await?;
+        Ok(rows.first().map_or(0, |row| row.count))
+    }
+
+    /// Abort the transaction if a memory of the scope was erased since
+    /// [`Self::erasures`] gave `count`: what was read then may quote it.
+    #[must_use]
+    pub fn guard_erasures(&self, count: u32) -> Statement {
+        Statement::with_params(
+            "INSERT INTO import_run (scope_id, archive, started_by, started, touched, phase,
+                part, line)
+             SELECT NULL, NULL, '', 0, 0, 0, 0, 0 WHERE ?2 <> (
+                SELECT COUNT(*) FROM memory WHERE scope_id = ?1 AND status = 'erased')",
+            vec![Value::from(&self.scope), Value::from(count)],
+        )
+    }
+
     /// The totals of the import as the store has them.
     ///
     /// # Errors
@@ -919,6 +1138,16 @@ impl ImportRepo {
             .await
     }
 }
+
+/// The memories `m` that speak for the graph of an archive, with their mapping
+/// `i`. One that was here before does not: the archive says nothing about it.
+const SUPPORTER: &str =
+    "import_map i JOIN memory m ON m.scope_id = i.scope_id AND m.id = i.local_id
+    WHERE i.scope_id = ?1 AND i.archive = ?2 AND i.kind = 'memories' AND i.created = 1
+        AND m.status NOT IN ('erased', 'quarantined')";
+
+/// The text of a memory `m`, as the bytes a range counts.
+const TEXT: &str = "CAST(json_extract(m.record, '$.body.text') AS BLOB)";
 
 /// Whether one of the original ids whose markers are `?2`, or one of the
 /// memories `?3`, was erased from the scope `?1`. A mapping whose memory is

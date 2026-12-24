@@ -11,8 +11,9 @@ mod common;
 
 use std::time::Duration;
 
+use aicortex_graph::worker::IMPORT_HOLD;
 use aicortex_graph::{ExtractionConfig, PatternExtractor, read_scope, schedule};
-use rahi_store::RetryPolicy;
+use rahi_store::{RetryPolicy, Statement, Value};
 use rahi_types::UnixSeconds;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -104,5 +105,47 @@ async fn b7_scheduling_stages_each_missing_extraction_once() {
         third.staged, 0,
         "an extracted memory is not scheduled again"
     );
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_an_import_stored_waits_until_the_import_is_finished_or_given_up() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (alice, id) = common::scope("alice");
+    let own = common::add_memory(&store, &alice, "Mine.", 1_700_000_000).await;
+    let found = common::add_memory(&store, &alice, "Here before.", 1_700_000_000).await;
+    let stored = common::add_memory(&store, &alice, "Imported.", 1_700_000_000).await;
+    let (began, now) = (1_700_000_050, UnixSeconds::new(1_700_000_100));
+    let mut statements = vec![Statement::with_params(
+        "INSERT INTO import_run (scope_id, archive, started_by, started, touched, phase, part,
+            line) VALUES (?1, 'a', 'alice', ?2, ?2, 0, 0, 0)",
+        vec![
+            Value::from(id.as_str()),
+            Value::from(UnixSeconds::new(began)),
+        ],
+    )];
+    for (memory, created) in [(found, 0), (stored, 1)] {
+        statements.push(Statement::with_params(
+            "INSERT INTO import_map (scope_id, archive, kind, original_id, local_id, created,
+                marker) VALUES (?1, 'a', 'memories', ?2, ?2, ?3, '')",
+            vec![
+                Value::from(id.as_str()),
+                Value::from(memory.to_string()),
+                Value::Integer(created),
+            ],
+        ));
+    }
+    store.txn(statements).await.unwrap();
+
+    let first = schedule(&store, &id, &PatternExtractor, None, 10, now)
+        .await
+        .unwrap();
+    assert_eq!(first.staged, 2, "{own} and {found}, not {stored}");
+    let later = UnixSeconds::new(began + IMPORT_HOLD);
+    let given_up = schedule(&store, &id, &PatternExtractor, None, 10, later)
+        .await
+        .unwrap();
+    assert_eq!(given_up.staged, 1);
     node.shutdown().await;
 }

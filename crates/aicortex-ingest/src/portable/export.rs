@@ -440,20 +440,24 @@ const MERGES_SQL: &str = "SELECT 1 AS schema_version, merge_id AS id, survivor, 
         merged_at, retain_until, reversed_at
     FROM entity_merge WHERE scope_id = ?1 AND merge_id > ?3 ORDER BY merge_id LIMIT ?2";
 
-/// An entity's names are text out of the memories that mentioned it, and
-/// erasure removes the mention and keeps the name. So a name is read back
-/// from the bodies: it counts while a memory that is not erased still says it
-/// where a mention points. A mention of a merged entity is recorded on the
-/// survivor, whose mentions therefore vouch for both.
+/// An entity's names are text out of the memories that mention it. So a name
+/// is read back from the bodies: it counts while a memory that is not erased
+/// states it, as 017 B-11 says: where a mention points, or for a concept in
+/// the wiki link it points at (031 B-5). A mention of a merged entity is
+/// recorded on the survivor, whose mentions therefore vouch for both.
 const ENTITIES_SQL: &str = "SELECT e.entity_id AS id, e.kind AS kind, e.canonical AS canonical,
         (SELECT json_group_array(a.alias) FROM entity_alias a
             WHERE a.scope_id = e.scope_id AND a.entity_id = e.entity_id AND EXISTS (
-                SELECT 1 FROM mention x
-                JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
-                WHERE x.scope_id = e.scope_id AND x.entity_id IN (e.entity_id, e.merged_into)
-                  AND m.status <> 'erased'
-                  AND substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
-                        x.byte_start + 1, x.byte_end - x.byte_start) = CAST(a.alias AS BLOB)
+                SELECT 1 FROM (
+                    SELECT substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
+                        x.byte_start + 1, x.byte_end - x.byte_start) AS said
+                    FROM mention x
+                    JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
+                    WHERE x.scope_id = e.scope_id AND x.entity_id IN (e.entity_id, e.merged_into)
+                      AND m.status <> 'erased')
+                WHERE said = CAST(a.alias AS BLOB) OR (e.kind = 'concept'
+                    AND substr(said, 1, 2) = CAST('[[' AS BLOB)
+                    AND instr(said, CAST(a.alias AS BLOB)) > 0)
             )) AS aliases,
         e.first_seen AS first_seen, e.last_seen AS last_seen,
         e.merged_into AS merged_into, e.merged_at AS merged_at

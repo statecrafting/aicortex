@@ -27,6 +27,14 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-graph/src/worker.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-graph/tests/worker.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/Cargo.toml",
         "source": "spec-edge"
       },
@@ -327,6 +335,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-graph/src/worker.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-graph/src/worker.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-graph/tests/worker.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-graph/tests/worker.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/Cargo.toml"
           }
         ],
@@ -472,5 +506,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "c1cc1f97e6c1d7d828b66967ffedba5a20052590184f55f9e661936a5d3cbad9"
+  "shardHash": "a120ace39137cfdda289fa682d58ec1ddc5dcd6ca50f9266ab5a8b4313f0472c"
 }
