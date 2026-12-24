@@ -1,7 +1,7 @@
 //! The importer of the graph (spec 042 B-5, FR-001, D-27 to D-33): entities,
-//! aliases, and mentions.
+//! aliases, mentions, and merges.
 
-use aicortex_graph::EntityId;
+use aicortex_graph::{EntityId, merge};
 use aicortex_ingest::portable::import::{ImportError, Note};
 use aicortex_store::ImportRepo;
 
@@ -24,6 +24,11 @@ fn mention(number: u32, text: &str, id: &str, name: &str) -> Json {
     json!({"schema_version": 1, "memory_id": uuid(number), "entity_id": id, "start": start,
         "end": start + name.len(), "confidence": 900, "extractor": "pattern",
         "extractor_version": 2})
+}
+
+fn merged(id: &str, survivor: &str, absorbed: &str) -> Json {
+    json!({"schema_version": 1, "id": id, "survivor": survivor, "absorbed": absorbed,
+        "merged_at": T0, "retain_until": T0 + 100})
 }
 
 fn into(entity: Json, survivor: &str) -> Json {
@@ -79,11 +84,6 @@ async fn whole(node: &Node, scope: &Scope) -> Vec<String> {
     rows(node, scope, sql).await
 }
 
-async fn mention_rows(node: &Node, scope: &Scope) -> usize {
-    let rows = whole(node, scope).await;
-    rows.iter().filter(|row| row.starts_with('m')).count()
-}
-
 async fn entity_id(node: &Node, scope: &Scope, name: &str) -> EntityId {
     let store = node.handle();
     let rows: Vec<Row> = store
@@ -97,7 +97,7 @@ async fn entity_id(node: &Node, scope: &Scope, name: &str) -> EntityId {
     EntityId::new(rows[0].row.as_str())
 }
 
-const KINDS: [&str; 2] = ["entities", "mentions"];
+const KINDS: [&str; 3] = ["entities", "entity_merges", "mentions"];
 
 /// The graph of an archive with names for ids, and without what an import
 /// changes on purpose.
@@ -109,7 +109,10 @@ fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
             names.insert(record["id"].as_str().unwrap().to_owned(), name);
         }
     }
-    let line = |mut record: Json| {
+    let line = |kind: &str, mut record: Json| {
+        if kind == "entity_merges" {
+            record["id"] = Json::Null;
+        }
         for value in record.as_object_mut().unwrap().values_mut() {
             if let Json::String(text) = value {
                 let known = names.get(text).unwrap_or(text);
@@ -122,7 +125,7 @@ fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
         .into_iter()
         .map(|kind| {
             let records = archive.records(kind).into_iter();
-            let mut lines: Vec<String> = records.map(line).collect();
+            let mut lines: Vec<String> = records.map(|record| line(kind, record)).collect();
             lines.sort();
             (kind, lines)
         })
@@ -134,7 +137,7 @@ async fn exported(node: &Node, scope: &Scope) -> BTreeMap<&'static str, Vec<Stri
     named(&Archive::read(&bytes))
 }
 
-/// A graph made by the live system, with an alias.
+/// A graph made by the live system, with an alias and a merge.
 async fn live(node: &Node, alice: &Scope) -> Vec<u8> {
     for text in [
         TEXT,
@@ -144,6 +147,13 @@ async fn live(node: &Node, alice: &Scope) -> Vec<u8> {
         let id = capture(node, parts(alice, text)).await;
         extract(node, alice, id).await;
     }
+    let scope = ScopeId::of(alice);
+    let survivor = entity_id(node, alice, "Dana Whitfield").await;
+    let absorbed = entity_id(node, alice, "Dana Whitfield Jones").await;
+    let store = node.handle();
+    merge(&store, scope.as_str(), &survivor, &absorbed, at(200))
+        .await
+        .unwrap();
     bytes_of(node, alice, ExportOptions::default()).await
 }
 
@@ -191,16 +201,20 @@ async fn an_import_cut_in_the_graph_goes_on_and_makes_the_same() {
     let (alice, bob, dave) = (scope("alice"), scope("bob"), scope("dave"));
     let bytes = live(&node, &alice).await;
     // One file and one phase further each time.
-    let (mut cuts, mut named) = (0, false);
+    let (mut cuts, mut named, mut unmerged) = (0, false, false);
     while let Err(error) = read_from(&node, &bob, &bytes, 1).await {
         assert!(matches!(error, ImportError::Archive(_)), "{error}");
         let rows = whole(&node, &bob).await;
         let has = |kind: char| rows.iter().any(|row| row.starts_with(kind));
         named |= has('m') && !has('e');
+        unmerged |= has('e') && !has('j');
         cuts += 1;
         assert!(cuts < 100, "it gets on");
     }
-    assert!(named, "it stopped after the mentions");
+    assert!(
+        named && unmerged,
+        "it stopped after the mentions and the names"
+    );
     assert_eq!(exported(&node, &bob).await, exported(&node, &alice).await);
 
     // More mentions than one transaction holds, each stored once.
@@ -226,7 +240,8 @@ async fn an_import_cut_in_the_graph_goes_on_and_makes_the_same() {
     while let Err(error) = read_from(&node, &dave, &bytes, 2).await {
         assert!(matches!(error, ImportError::Archive(_)), "{error}");
         assert!(seen.len() < 20, "it gets on");
-        seen.push(mention_rows(&node, &dave).await);
+        let rows = whole(&node, &dave).await;
+        seen.push(rows.iter().filter(|row| row.starts_with('m')).count());
     }
     assert!(seen.iter().any(|n| (1..4000).contains(n)), "{seen:?}");
     assert_eq!(mentions(&node, &dave).await.len(), 4000);
@@ -290,24 +305,34 @@ async fn only_a_memory_the_import_stored_supports_the_graph() {
 async fn an_erasure_during_an_import_reaches_what_it_has_and_what_is_to_come() {
     let node = node().await;
     let (bob, store) = (scope("bob"), node.handle());
-    let (memories, graph) = staff();
+    let (memories, mut graph) = staff();
+    graph.push(("entity_merges", vec![merged("m", "Ann", "Zoe")]));
     let bytes = build(&memories, &graph);
-    // Stop once the mentions are in, and before the entities have names.
-    while mention_rows(&node, &bob).await == 0 {
-        read_from(&node, &bob, &bytes, 1).await.unwrap_err();
+    // Stop once the mentions are in, and once the entities have their names.
+    for (name, kind) in [("Ann", 'm'), ("Ben", 'e')] {
+        let has = async || {
+            let rows = whole(&node, &bob).await;
+            rows.iter().any(|row| row.starts_with(kind))
+        };
+        while !has().await {
+            read_from(&node, &bob, &bytes, 1).await.unwrap_err();
+        }
+        let memory = said(&node, &bob, &format!("{name} works at Acme.")).await;
+        erase(&node, &bob, memory.id).await;
     }
-    let memory = said(&node, &bob, "Ann works at Acme.").await;
-    erase(&node, &bob, memory.id).await;
     let report = take(&node, &bob, &bytes).await;
-    assert_eq!(mentions(&node, &bob).await.len(), 8);
+    assert_eq!(mentions(&node, &bob).await.len(), 6);
     let rows = whole(&node, &bob).await;
     assert!(!rows.iter().any(|row| row.contains("\"Ann\"")), "{rows:?}");
-    assert_eq!(notes(&report), [("unsupported", 1, 1)]);
+    assert_eq!(
+        notes(&report),
+        [("unresolved", 1, 1), ("unsupported", 1, 1)]
+    );
 
     // What was read before an erasure is not committed after it.
     let repo = ImportRepo::new(&bob, &report.archive);
     let count = repo.erasures(&store).await.unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(count, 2);
     store.txn(vec![repo.guard_erasures(count)]).await.unwrap();
     let memory = said(&node, &bob, "Cay works at Acme.").await;
     erase(&node, &bob, memory.id).await;
@@ -315,7 +340,7 @@ async fn an_erasure_during_an_import_reaches_what_it_has_and_what_is_to_come() {
     assert!(late.is_err());
 
     // An erasure afterwards reaches the graph as it reaches any other.
-    assert_eq!(mentions(&node, &bob).await.len(), 6);
+    assert_eq!(mentions(&node, &bob).await.len(), 4);
     let authority = Authority::of(bob.owner.clone()).because("subject_request");
     Eraser::new()
         .erase_scope(&store, &node.ledger, &bob, &authority, 100, at(600))
@@ -335,7 +360,7 @@ async fn records_written_to_do_harm_do_none() {
     let before = whole(&node, &alice).await;
 
     let text = "Ann, Bob and Cay work at Acme with SECRET.";
-    // Merges that go in a circle, a name and an entity nobody mentions, a kind nobody
+    // A circle of merges, a name and an entity nobody mentions, a kind nobody
     // knows, an id again, and a time that has not come.
     let late = json!({"first_seen": NOW + 50, "last_seen": u64::MAX});
     let people = vec![
@@ -364,11 +389,23 @@ async fn records_written_to_do_harm_do_none() {
     ] {
         found.push(with(good.clone(), fields));
     }
-    let graph = [("entities", people), ("mentions", found)];
+    let merges = vec![
+        merged("m1", "Bob", "Ann"),
+        merged("m2", "Ann", "Bob"),
+        merged("m3", "Cay", "Cay"),
+        merged("m4", foreign.as_str(), "Cay"),
+        merged("m5", "Bob", "Cay"),
+        merged("m1", "Bob", "Ann"),
+    ];
+    let graph = [
+        ("entities", people),
+        ("mentions", found),
+        ("entity_merges", merges),
+    ];
     let report = take(&node, &bob, &build(&[record(1, text)], &graph)).await;
     let left = [
         "Acme (organization) Acme",
-        "Ann (person) Ann",
+        "Ann (person) > Bob Ann",
         "Bob (person) Bob",
         "Cay (person) Cay",
     ];
@@ -388,13 +425,13 @@ async fn records_written_to_do_harm_do_none() {
         assert!(!all.iter().any(|row| row.contains(never)), "{never}");
     }
     assert!(all.iter().any(|row| row.contains("\"archive:unnamed\"")));
-    // Unresolved: a mention, and the three that the archive says were merged.
+    // Unresolved: a mention, four merges, and the two that wait for one.
     let expected = [
-        ("duplicate", 2),
+        ("duplicate", 3),
         ("malformed", 7),
         ("over_limit", 1),
         ("time_adjusted", 1),
-        ("unresolved", 4),
+        ("unresolved", 7),
         ("unsupported", 3),
     ];
     let counted: BTreeMap<_, _> = notes(&report).into_iter().map(|(n, r, _)| (n, r)).collect();
@@ -438,6 +475,7 @@ async fn a_name_that_is_known_here_means_who_it_means_here() {
                 mention(2, texts[1], "hooli", "[[Hooli|them]]"),
             ],
         ),
+        ("entity_merges", vec![merged("m", "ini", "acme")]),
     ];
     let bytes = build(&[record(1, texts[0]), record(2, texts[1])], &graph);
     let report = take(&node, &bob, &bytes).await;
@@ -453,6 +491,9 @@ async fn a_name_that_is_known_here_means_who_it_means_here() {
     assert_eq!(ambiguous, ["1:3"]);
     let unsupported = noted(&node, &bob, &report, Note::Unsupported).await;
     assert_eq!(unsupported, ["1:5"]);
+    // What was here is not merged on an archive's word.
+    let unresolved = noted(&node, &bob, &report, Note::Unresolved).await;
+    assert_eq!(unresolved, ["1:1"]);
 
     // The target of a wiki link is a name, and is exported as one.
     let again = bytes_of(&node, &bob, ExportOptions::default()).await;
