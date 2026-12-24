@@ -256,7 +256,11 @@ impl ClaimRepo {
              WHERE scope_id = ?1 AND claim_id = ?5 AND EXISTS (
                 SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
                 AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
-            // The column is NOT NULL: JSON `null` is the erased retraction.
+            // The columns are NOT NULL: JSON `null` is an erased document.
+            "UPDATE claim_proposal SET document = 'null'
+             WHERE scope_id = ?1 AND claim_id = ?5 AND EXISTS (
+                SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2
+                AND subject_kind = ?3 AND subject_key = ?4 AND claim_id = ?5 AND erased = 0)",
             "UPDATE claim_retraction SET document = 'null'
              WHERE scope_id = ?1 AND target_claim_id = ?5 AND EXISTS (
                 SELECT 1 FROM claim_history WHERE scope_id = ?1 AND subject_namespace = ?2

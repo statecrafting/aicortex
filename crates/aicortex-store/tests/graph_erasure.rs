@@ -488,27 +488,56 @@ async fn b11_a_name_goes_with_the_last_memory_that_states_it() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b11_an_erasure_takes_no_name_that_is_not_its_own() {
     let node = common::node().await;
-    let alice = common::scope("alice");
-    let link = "See [[Apollo|the plan]] first";
-    let kept = capture(&node, &common::memory(&alice, link, 1_700_000_000)).await;
-    let gone = capture(
-        &node,
-        &common::memory(&alice, "Apollo is late", 1_700_000_001),
-    )
-    .await;
-    entity(&node, &alice, "apollo", &["Apollo", "The Project"]).await;
-    mention(&node, &alice, kept, link, "apollo", "[[Apollo|the plan]]").await;
-    mention(&node, &alice, gone, "Apollo is late", "apollo", "Apollo").await;
-    let authority = Authority::of(common::sub("alice")).because("subject_request");
-    for (memory, left) in [(gone, "Apollo|The Project"), (kept, "The Project")] {
-        let request = Erasure::new(&alice, memory, &authority, UnixSeconds::new(1_700_100_000));
-        Eraser::new()
-            .erase(&node.handle(), &node.ledger, &request)
+    // The link's entity is a concept, or has absorbed one.
+    for (owner, setup) in [
+        (
+            "alice",
+            "UPDATE entity SET kind = 'concept' WHERE scope_id = ?1 AND entity_id = 'alice-e'",
+        ),
+        (
+            "bob",
+            "INSERT INTO entity (entity_id, scope_id, kind, canonical, first_seen, last_seen)
+             VALUES ('bob-c', ?1, 'concept', '', 1, 1)",
+        ),
+    ] {
+        let scope = common::scope(owner);
+        let link = "See [[Apollo|the plan]] first";
+        let kept = capture(&node, &common::memory(&scope, link, 1_700_000_000)).await;
+        let late = "Apollo is late";
+        let gone = capture(&node, &common::memory(&scope, late, 1_700_000_001)).await;
+        let id = format!("{owner}-e");
+        entity(&node, &scope, &id, &["Apollo", "The Project"]).await;
+        let own = || vec![Value::from(&ScopeId::of(&scope))];
+        node.handle()
+            .txn(vec![
+                Statement::with_params(setup, own()),
+                Statement::with_params(
+                    "INSERT INTO entity_merge (merge_id, scope_id, survivor, absorbed,
+                        merged_at, retain_until)
+                     SELECT entity_id, ?1, 'bob-e', entity_id, 1, 9 FROM entity
+                     WHERE scope_id = ?1 AND entity_id = 'bob-c'",
+                    own(),
+                ),
+            ])
             .await
-            .expect("the erasure runs");
-        let (name, aliases, _) = named(&node, &alice, "apollo").await;
-        assert_eq!(aliases, left);
-        assert_eq!(name, left.split('|').next().unwrap());
+            .unwrap();
+        mention(&node, &scope, kept, link, &id, "[[Apollo|the plan]]").await;
+        mention(&node, &scope, gone, late, &id, "Apollo").await;
+        let authority = Authority::of(common::sub(owner)).because("subject_request");
+        for (memory, left) in [(gone, "Apollo|The Project"), (kept, "The Project")] {
+            let now = UnixSeconds::new(1_700_100_000);
+            Eraser::new()
+                .erase(
+                    &node.handle(),
+                    &node.ledger,
+                    &Erasure::new(&scope, memory, &authority, now),
+                )
+                .await
+                .expect("the erasure runs");
+            let (name, aliases, _) = named(&node, &scope, &id).await;
+            assert_eq!(aliases, left, "{owner}");
+            assert_eq!(name, left.split('|').next().unwrap(), "{owner}");
+        }
     }
     node.shutdown().await;
 }

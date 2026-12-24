@@ -3,9 +3,12 @@
 //! A proposal is a claim some actor suggests, with its evidence. It is
 //! appended here whatever the gate later answers, so a held proposal can be
 //! re-judged after review and an admission can be reproduced (FR-007). No
-//! projection reads this table.
+//! projection reads this table. Erasing a memory it cites, or the claim it
+//! became, removes its document and keeps the row (B-2, D-10).
 
-use aicortex_types::{ClaimProposal, ProposalId, Scope};
+use std::collections::BTreeSet;
+
+use aicortex_types::{ClaimProposal, Evidence, ProposalId, Scope};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::Error;
 use serde::Deserialize;
@@ -14,10 +17,34 @@ use crate::scope_repo::{ScopeId, ScopeRepo, seconds_to_sql};
 
 const INSERT_SQL: &str = "INSERT INTO claim_proposal
     (proposal_id, scope_id, claim_id, predicate, proposer, proposed_at, document)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)";
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6, CASE WHEN NOT EXISTS (
+        SELECT 1 FROM memory WHERE scope_id = ?2 AND status = 'erased'
+            AND id IN (SELECT value FROM json_each(?8))) THEN ?7 END";
 
 const GET_SQL: &str = "SELECT document FROM claim_proposal
-    WHERE scope_id = $1 AND proposal_id = $2";
+    WHERE scope_id = $1 AND proposal_id = $2 AND document <> 'null'";
+
+/// The proposals of the scope that cite a memory in `?2`, a JSON list of ids.
+/// Every citation is an id written out in the document, so finding the id
+/// finds them all, in a damaged document too.
+macro_rules! citing {
+    () => {
+        "scope_id = ?1 AND EXISTS (
+            SELECT 1 FROM json_each(?2) WHERE instr(document, value) > 0)"
+    };
+}
+
+const FORGET_ADMISSIONS_SQL: &str = concat!(
+    "UPDATE claim_admission SET evidence = '[]', relations = '[]'
+     WHERE scope_id = ?1 AND (proposal_id IN (SELECT proposal_id FROM claim_proposal WHERE ",
+    citing!(),
+    ") OR EXISTS (SELECT 1 FROM json_each(?2) WHERE instr(evidence, value) > 0))"
+);
+
+const FORGET_SQL: &str = concat!(
+    "UPDATE claim_proposal SET document = 'null' WHERE ",
+    citing!()
+);
 
 #[derive(Debug, Deserialize)]
 struct Row {
@@ -32,7 +59,9 @@ impl ClaimProposalRepo {
     /// Stage the append of `proposal` into the caller's transaction.
     ///
     /// The insert is a plain `INSERT` on the proposal id: a proposal is
-    /// appended once and never edited.
+    /// appended once and never edited. The committing transaction fails when a
+    /// memory the claim cites, in `derived_from` or by a span, is erased: the
+    /// document column is NOT NULL.
     ///
     /// # Errors
     ///
@@ -46,6 +75,12 @@ impl ClaimProposalRepo {
                 proposal.id
             ))
         })?;
+        let evidence = proposal.evidence.iter().filter_map(Evidence::span);
+        let spans = claim.provenance.spans.iter().chain(evidence);
+        let cited: BTreeSet<String> = (claim.provenance.derived_from.iter())
+            .chain(spans.map(|span| &span.source))
+            .map(ToString::to_string)
+            .collect();
         ScopeRepo::ensure(txn, &claim.scope, proposal.proposed_at);
         txn.push(Statement::with_params(
             INSERT_SQL,
@@ -57,13 +92,25 @@ impl ClaimProposalRepo {
                 Value::from(proposal.proposer.to_string()),
                 Value::Integer(seconds_to_sql(proposal.proposed_at)),
                 Value::from(document),
+                Value::from(serde_json::json!(cited).to_string()),
             ],
         ));
         Ok(())
     }
 
+    /// Stage the removal of what the proposals citing `memories`, a JSON list
+    /// of ids, hold, and of the evidence their admissions keep (B-2).
+    pub(crate) fn stage_forget(txn: &mut TxnBuilder, scope: &ScopeId, memories: &str) {
+        for sql in [FORGET_ADMISSIONS_SQL, FORGET_SQL] {
+            txn.push(Statement::with_params(
+                sql,
+                vec![Value::from(scope), Value::from(memories)],
+            ));
+        }
+    }
+
     /// One proposal of one scope, read through the leader: a re-judgement
-    /// decides on it.
+    /// decides on it. `None` also when an erasure removed its content.
     ///
     /// # Errors
     ///

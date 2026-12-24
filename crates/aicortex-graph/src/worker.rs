@@ -453,12 +453,14 @@ impl<E: Extractor> ExtractionWorker<E> {
 }
 
 /// Whether the range of `mention` says its surface: it is the surface, or a
-/// wiki link around it (031 B-5).
+/// wiki link around it, which only a concept has (031 B-5).
 fn states(text: &str, mention: &MentionProposal) -> bool {
     text.get(mention.start..mention.end).is_some_and(|said| {
         !mention.surface.is_empty()
             && (said == mention.surface
-                || (said.starts_with("[[") && said.contains(&mention.surface)))
+                || (mention.kind == EntityKind::Concept
+                    && said.starts_with("[[")
+                    && said.contains(&mention.surface)))
     })
 }
 

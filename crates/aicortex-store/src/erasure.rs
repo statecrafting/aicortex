@@ -685,6 +685,8 @@ impl Eraser {
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
         // Spec 042 D-18: what an import mapped to these memories, likewise.
         crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
+        // Spec 051 B-2: what a proposal holds of these memories.
+        crate::ClaimProposalRepo::stage_forget(&mut txn, &scope_id, &erased);
         let mark_at = txn.len();
         txn.push(Statement::with_params(
             MARK_DERIVED_SQL,

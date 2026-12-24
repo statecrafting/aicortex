@@ -418,6 +418,12 @@ prose, which 017 B-6 forbids.
   `crates/aicortex-api/tests/clients.rs`, which asserts the injected text
   follows 019's framing statement; the check reads the test's code with
   comments and literals blanked, so a mention of the word does not count.
+- **D-15 (2026-12-23, test fix).** FR-006's test compares the log lines of two
+  searches. The HTTP client the test sends with writes a line when a connection
+  returns to its pool, some time after the response, so it could fall into
+  either run. Those lines are left out of the comparison, because the client is
+  not part of the product. The search for the query's text still reads every
+  line.
 
 ## Status
 

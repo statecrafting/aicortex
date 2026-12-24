@@ -214,6 +214,7 @@ impl Extractor for Loose {
             mentions: vec![
                 at("Dana", EntityKind::Person, "Dana"),
                 at("Dana", EntityKind::Concept, "Dana"),
+                at("Apollo", EntityKind::Person, "[[Apollo|the plan]]"),
                 at("Apollo", EntityKind::Concept, "[[Apollo|the plan]]"),
                 at("Quinn Lee", EntityKind::Person, "Quinn"),
             ],
@@ -246,10 +247,9 @@ async fn b11_a_surface_its_range_does_not_say_is_not_a_name() {
     node.shutdown().await;
 }
 
-/// B-11: an entity whose vector an erasure removed takes the next mention's,
-/// and one whose alias went after resolution read it gets the alias back.
+/// B-11: an entity whose vector an erasure removed takes the next mention's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn b11_a_mention_gives_an_entity_what_an_erasure_took() {
+async fn b11_a_mention_gives_an_entity_the_vector_an_erasure_took() {
     let node = common::migrated().await;
     let store = node.handle();
     let (scope, scope_id) = common::scope("alice");
@@ -286,7 +286,26 @@ async fn b11_a_mention_gives_an_entity_what_an_erasure_took() {
     .await;
     let found = common::entity_named(&store, &scope_id, "D. Whitfield").await;
     assert_eq!(found, dana);
+    node.shutdown().await;
+}
 
+/// B-11: an entity whose alias went after resolution read it gets the alias
+/// and a name from the mention.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_gives_an_entity_the_alias_an_erasure_took() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    common::extract(&store, &scope_id, memory).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let write = async |sql: &'static str| {
+        store
+            .execute(sql, vec![scope_id.as_str().into()])
+            .await
+            .unwrap();
+    };
     write("DELETE FROM entity_alias WHERE scope_id = ?1").await;
     write("UPDATE entity SET canonical = '' WHERE scope_id = ?1").await;
     let mut txn = TxnBuilder::new();

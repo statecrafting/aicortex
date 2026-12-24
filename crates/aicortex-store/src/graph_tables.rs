@@ -221,16 +221,25 @@ macro_rules! bearers {
 /// memory: the name itself, or a wiki link around it (031 B-5). A record that
 /// is not JSON states nothing, and cannot stop an erasure.
 ///
-/// This runs where every write waits. The join order is fixed and a range too
-/// short for the name is passed over before its memory is read, because the
+/// This runs where every write waits. The join order is fixed, because the
 /// planner has no statistics and can choose to read the scope once per alias.
+/// A range that cannot state the name is passed over before its memory is
+/// read: one too short, and a longer one unless the entity, or one merged with
+/// it, is a concept. Only a concept is named by a link.
 macro_rules! stating {
     () => {
         concat!(
-            "FROM mention x INDEXED BY mention_entity CROSS JOIN memory m
+            "FROM (SELECT EXISTS (SELECT 1 FROM entity c WHERE c.kind = 'concept'
+                AND c.entity_id IN (SELECT entity_id FROM entity WHERE entity_id IN ",
+            bearers!(),
+            " UNION ALL SELECT absorbed FROM entity_merge WHERE scope_id = ?1 AND survivor IN ",
+            bearers!(),
+            ")) AS linked) k
+             CROSS JOIN mention x INDEXED BY mention_entity CROSS JOIN memory m
              WHERE x.scope_id = ?1 AND x.entity_id IN ",
             bearers!(),
-            " AND x.byte_end - x.byte_start >= length(CAST(a.alias AS BLOB))
+            " AND (x.byte_end - x.byte_start = length(CAST(a.alias AS BLOB))
+                OR (k.linked AND x.byte_end - x.byte_start > length(CAST(a.alias AS BLOB))))
               AND x.memory_id NOT IN (SELECT value FROM json_each(?2))
               AND m.scope_id = x.scope_id AND m.id = x.memory_id AND m.status <> 'erased'
               AND CASE WHEN json_valid(m.record) THEN (
