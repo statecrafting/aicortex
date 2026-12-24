@@ -364,7 +364,7 @@ impl Run<'_> {
 
     /// Before an item reads what a memory says: note how many are erased, so
     /// that the transaction holds only if none has been since.
-    async fn look(&mut self) -> Result<(), Error> {
+    pub(super) async fn look(&mut self) -> Result<(), Error> {
         if self.batch.statements.is_empty() || self.erasures.is_none() {
             self.erasures = Some(self.repo.erasures(self.store).await?);
         }

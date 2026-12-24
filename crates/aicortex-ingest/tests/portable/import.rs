@@ -1120,11 +1120,22 @@ async fn an_erased_origin_is_marked_however_it_is_named() {
     node.shutdown().await;
 }
 
-/// D-25, 014 D-21: a cascade between two calls cannot see what an imported
-/// memory was made from while its provenance is not in yet. The memory is
-/// marked, like any that is derived after the erasure.
+async fn cascade(node: &Node, scope: &Scope, text: &str) -> MemoryId {
+    let id = said(node, scope, text).await.id;
+    let authority = Authority::of(scope.owner.clone());
+    let erasure = Erasure::new(scope, id, &authority, at(500)).cascading();
+    Eraser::new()
+        .erase(&node.handle(), &node.ledger, &erasure)
+        .await
+        .unwrap();
+    id
+}
+
+/// D-36, 014 D-23: a cascade between two calls cannot see what an imported
+/// memory was made from while its provenance is not in yet. The import removes
+/// the memory when it learns of it, and what was derived from it meanwhile.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_memory_whose_origin_was_erased_by_a_cascade_mid_import_is_marked() {
+async fn a_memory_whose_origin_a_cascade_removed_mid_import_is_removed() {
     let node = node().await;
     let bob = scope("bob");
     let child = with(origin_of(2, 0), json!({"derived_from": [uuid(1)]}));
@@ -1135,16 +1146,106 @@ async fn a_memory_whose_origin_was_erased_by_a_cascade_mid_import_is_marked() {
     );
     // Cut after the memories, before their provenance.
     assert!(read_from(&node, &bob, &bytes, 1).await.is_err());
-    let parent = said(&node, &bob, "Parent.").await.id;
-    let authority = Authority::of(bob.owner.clone());
-    let cascade = Erasure::new(&bob, parent, &authority, at(500)).cascading();
-    Eraser::new()
-        .erase(&node.handle(), &node.ledger, &cascade)
-        .await
-        .unwrap();
-    take(&node, &bob, &bytes).await;
-    assert_eq!(node.bodies(&bob, "active").await, ["Child."]);
-    assert!(marked(&node, &bob, "Child.").await);
+    let child = said(&node, &bob, "Child.").await.id;
+    // Derived here from what the import stored: not the import's own.
+    let mut derived = parts(&bob, "Derived here.");
+    derived.provenance.derived_from = vec![child];
+    capture(&node, derived).await;
+    capture(&node, parts(&bob, "Not derived.")).await;
+    let parent = cascade(&node, &bob, "Parent.").await;
+    assert_eq!(node.bodies(&bob, "active").await.len(), 3);
+
+    let report = take(&node, &bob, &bytes).await;
+    assert_eq!(node.bodies(&bob, "active").await, ["Not derived."]);
+    assert_eq!(notes(&report), [("erased_here", 1, 1)]);
+    let repeated = take(&node, &bob, &bytes).await;
+    assert_eq!(repeated.notes, report.notes);
+
+    // The Decision says who acted, and which erasure had covered this.
+    let sql = "SELECT json_extract(decision, '$.payload.reason_code') || ' '
+            || json_extract(decision, '$.payload.follows') || ' '
+            || json_array_length(decision, '$.payload.cascaded') AS row
+         FROM erasure_receipt WHERE scope_id = ?1 AND target = '";
+    let sql: &'static str = Box::leak(format!("{sql}{child}'").into_boxed_str());
+    let said = super::importing_graph::rows(&node, &bob, sql).await;
+    assert_eq!(said, [format!("cascaded_origin memory.erase-{parent} 1")]);
+    node.shutdown().await;
+}
+
+/// D-36: the same whatever the order, however far the derivation goes, and also
+/// for an archive of the scope itself, which names a memory by its id here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_cascade_removed_takes_what_an_archive_derives_from_it() {
+    let node = node().await;
+    let bob = scope("bob");
+    take(&node, &bob, &archive(&[record(1, "One.")], &[], &[])).await;
+    take(&node, &bob, &archive(&[record(2, "Two.")], &[], &[])).await;
+    capture(&node, parts(&bob, "Said before.")).await;
+    let own = capture(&node, parts(&bob, "Own.")).await;
+    cascade(&node, &bob, "One.").await;
+    cascade(&node, &bob, "Own.").await;
+    let two = said(&node, &bob, "Two.").await.id;
+    erase(&node, &bob, two).await;
+
+    let mut many: Vec<String> = (100..4_300).map(uuid).collect();
+    many.push(uuid(1));
+    let from =
+        |number: u32, parents: Json| with(origin_of(number, 0), json!({"derived_from": parents}));
+    let bytes = archive(
+        &[
+            record(3, "From one."),
+            record(4, "From that."),
+            record(5, "From one of too many."),
+            record(6, "From two, which went alone."),
+            with(record(7, "Said before."), json!({"kind": "observation"})),
+            record(8, "From own."),
+            record(9, "By a span."),
+        ],
+        &[
+            from(4, json!([uuid(3)])),
+            from(3, json!([uuid(1)])),
+            from(5, json!(many)),
+            from(6, json!([uuid(2)])),
+            from(7, json!([uuid(1)])),
+            from(8, json!([own.to_string()])),
+            with(origin_of(9, 0), json!({"spans": [span_of(1)]})),
+        ],
+        &[],
+    );
+    let report = take(&node, &bob, &bytes).await;
+    let mut left = node.bodies(&bob, "active").await;
+    left.sort();
+    let kept = ["By a span.", "From two, which went alone.", "Said before."];
+    assert_eq!(left, kept);
+    for text in &kept[..2] {
+        assert!(marked(&node, &bob, text).await, "{text}");
+    }
+    let mut gone = noted(&node, &bob, &report, Note::ErasedHere).await;
+    gone.sort();
+    assert_eq!(gone, [uuid(3), uuid(5), uuid(8)]);
+    node.shutdown().await;
+}
+
+/// D-36: more than one cascade may reach. The import still ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removal_with_too_many_derived_memories_marks_them() {
+    let node = node().await;
+    let bob = scope("bob");
+    take(&node, &bob, &archive(&[record(1, "One.")], &[], &[])).await;
+    cascade(&node, &bob, "One.").await;
+    let mut memories = vec![record(2, "Two.")];
+    memories.extend((10..520).map(|n| record(n, &format!("Note {n}."))));
+    let from = |number: u32, parent: u32| {
+        with(
+            origin_of(number, 0),
+            json!({"derived_from": [uuid(parent)]}),
+        )
+    };
+    let mut origins: Vec<Json> = (10..520).map(|n| from(n, 2)).collect();
+    origins.push(from(2, 1));
+    take(&node, &bob, &archive(&memories, &origins, &[])).await;
+    assert_eq!(node.bodies(&bob, "active").await.len(), 510);
+    assert!(marked(&node, &bob, "Note 10.").await);
     node.shutdown().await;
 }
 

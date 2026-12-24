@@ -35,6 +35,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -325,9 +326,7 @@ which would create two authorities.
   could be anything. No error or report repeats content. A memory is marked
   as in 014 B-8 when any memory its origin names was erased here, by
   derivation or by a span, also when the reference itself is not kept.
-  Open, with 014 D-21: a cascading erasure between two calls of an import
-  does not reach a memory whose provenance is not in yet. Such a memory is
-  marked when it arrives, and not erased.
+  What a cascading erasure removed is D-36.
 - **D-26 (2026-12-23, build).** A memory's row, its claims, its mapping, its
   outbox work, and any Decision commit together. A transaction takes records
   until the next would pass 1 MiB of statements. Per memory, 4096 parents and
@@ -417,14 +416,44 @@ which would create two authorities.
   instance runs, and a lowered one is reported. 017 B-7 compares versions without
   the extractor's name, so a higher one would outlast this instance's own
   extraction; with this bound the next version supersedes it as it does an edge
-  made here. A lower one is superseded by the first
-  extraction of its memory here.
+  made here. A lower one is superseded by the first extraction of its memory
+  here.
   A source of an active edge must also mention both its ends, as every source of
   an edge of 017 does, or it is dropped (D-27); that holds for a fact already
   active here too. A superseded edge is only history, and a later extraction may
   have replaced the mentions it was made from, so its sources are kept without
   them. An edge does not end before it begins: such an end is moved to the
   beginning and reported (D-24).
+- **D-36 (2026-12-24, build).** What an import does after a cascade, which 014
+  D-23 leaves to this spec. A memory derived from one that a cascading erasure
+  removed is not imported. The import learns of an origin only after it stored
+  the memory, so it removes the memory again, by the erasure of 014 with its
+  receipt and Decision, and reports it as erased here. That holds in any order
+  of records, for a cascade between two calls, and through any number of
+  derivations. As in 014 D-23 only derivation counts: a memory that names an
+  erased one by a span is marked (D-25).
+  - Only a memory this import stored is judged. One that was here before is
+    merged and derives nothing. The removal cascades, though, so it takes what
+    was derived here from the removed memory since, also when this import did
+    not store that; the first erasure would have taken it too. If that is more
+    than one cascade reaches, the memory alone is removed and the others are
+    marked.
+  - The marker of D-19 names the Decision of the cascading erasure
+    (`cascaded_by`, migration 27), and the removal's Decision names it in turn.
+    An archive of this scope names a memory by its id here, and the receipt
+    says whether that erasure cascaded.
+  - What is read of an origin holds only while no memory of the scope is
+    erased. Otherwise the transaction stops with a conflict, and the next call
+    goes on.
+  - A marker from before migration 27, or left by an older binary, does not say
+    whether its erasure cascaded, and nothing can tell: the mapping to the id
+    in the receipt was removed with the memory. What an archive derives from
+    such a memory is marked and kept. The import reports it as `unresolved`,
+    and it carries `origin_erased`.
+  - Open, for the owner: whom the Decision of such a removal names. Built is the
+    principal who imports, with the reason `cascaded_origin` and the erasure it
+    follows, because that principal's import carries it out. The alternative is
+    the subject of that earlier erasure, who decided it but did not act now.
 
 ## Verification
 

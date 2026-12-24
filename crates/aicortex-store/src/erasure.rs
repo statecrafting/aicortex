@@ -138,6 +138,7 @@ const FORGET_NOTICES_SQL: &str = "DELETE FROM outbox WHERE kind = 'memory'
 pub struct Authority {
     subject: Sub,
     reason_code: String,
+    follows: Option<String>,
 }
 
 impl Authority {
@@ -147,7 +148,16 @@ impl Authority {
         Self {
             subject,
             reason_code: "subject_request".to_owned(),
+            follows: None,
         }
+    }
+
+    /// The same, carrying out what the erasure of Decision `decision` already
+    /// covered. The Decision of this one names it.
+    #[must_use]
+    pub fn following(mut self, decision: impl Into<String>) -> Self {
+        self.follows = Some(decision.into());
+        self
     }
 
     /// The same, under a named policy: a retention rule, a legal hold lift.
@@ -706,7 +716,13 @@ impl Eraser {
         // which costs a statement per memory per table.
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
         // Spec 042 D-18: what an import mapped to these memories, likewise.
-        crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
+        let decision_id = format!("{KIND_ERASE}-{id}");
+        crate::import_tables::stage_memory_erasure(
+            &mut txn,
+            scope_id.as_str(),
+            &ids,
+            cascade.then_some(decision_id.as_str()),
+        )?;
         crate::embedding_pass_table::stage_memories_unmarked(&mut txn, scope_id.as_str(), &erased);
         // Spec 051 B-2: what a proposal holds of these memories.
         crate::ClaimProposalRepo::stage_forget(&mut txn, &scope_id, &erased);
@@ -744,20 +760,24 @@ impl Eraser {
             ));
         }
 
-        let decision = Decision::new(
-            DecisionId::new(format!("{KIND_ERASE}-{id}")),
-            DecisionKind::new(KIND_ERASE),
-            authority.subject().clone(),
-            Outcome::Allow,
-            "a memory was erased and its derivatives removed",
-        )
-        .with_payload(serde_json::json!({
+        let mut payload = serde_json::json!({
             "scope": scope.to_string(), "memory_id": target,
             "authority": authority.subject().as_str(), "reason_code": authority.reason_code(),
             "cascade": cascade,
             "cascaded": cascaded.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "caveat": Erased::caveat(),
-        }));
+        });
+        if let (Some(follows), Some(fields)) = (&authority.follows, payload.as_object_mut()) {
+            fields.insert("follows".to_owned(), follows.as_str().into());
+        }
+        let decision = Decision::new(
+            DecisionId::new(decision_id),
+            DecisionKind::new(KIND_ERASE),
+            authority.subject().clone(),
+            Outcome::Allow,
+            "a memory was erased and its derivatives removed",
+        )
+        .with_payload(payload);
         // B-2 of spec 024: the code is one of the closed set, and nothing in
         // the payload names content.
         validate_decision(&decision)?;
