@@ -401,6 +401,42 @@ isolation (012 B-9).
   - The reviewer sees both texts whole, with their titles, sources, actor
     kinds, trust classes and `valid_until`. Where those differ, the reviewer
     decides whether the earlier one can stand for both.
+- **D-27 (2026-12-24, build, what the consolidator compares).** Each active
+  memory is compared once with every vector of the scope, in the order the
+  vectors were written. Its position (D-25) is written with what the run asked.
+  A new embedding model writes new vectors, which are compared again. Only
+  memories that fit one vector take part; the atomizer brings longer ones
+  there. Left out are instructions (B-9), corrections, conversation turns and
+  memories with media. A vector waits a minute before it is compared, so that
+  one written in the same second is not passed over.
+- **D-28 (2026-12-24, build, when two memories are one).** A pair is looked at
+  when both are of one kind and their similarity is at least
+  `consolidate_similar_permille` (default 950). It is merged when both have the
+  same title, trust class and `valid_until`, and the same words in the same
+  order. Every other pair goes to review. That is strict on purpose (D-1):
+  "flight to Oslo" and "flight from Oslo" differ by one small word.
+  - Two actors do not keep a pair apart. B-3 asks for one kind only, and the
+    same fact noted by two clients is the ordinary duplicate. The later memory
+    keeps its own actor and source.
+  - A word is what stands between whitespace, so the amount and kind of
+    whitespace does not count. Not counted either are upper and lower case, the
+    words "a", "an" and "the", and these marks at the start or end of a word:
+    full stop, comma, semicolon, colon, question and exclamation mark, quotes,
+    apostrophes and round brackets. Nothing else is evened out: a sign, a
+    currency, a hyphen or a mark inside a word counts, and so do two Unicode
+    forms of one letter, which send the pair to review.
+    A bare "A" that means something, as in "vitamin A", is dropped with the
+    article, so "vitamin A" and "vitamin" count as the same.
+  - `consolidate_confirm_permille` (default 1000) is the share of words two
+    texts must have in common, in order. Lowering it is configuration of the
+    worker, which only the scope's owner may write (B-8); the route that
+    writes it must check that. A number or a negation in only one of the texts
+    still sends the pair to review. The negations it knows are English only.
+  - While an open review item or an open contradiction is about one of the two,
+    they are not merged but go to review: a person is deciding on that text.
+  - A merge is recorded as an action of its run with the status before and
+    after (D-13), which is what B-7's undo reverses. The undo is not built yet.
+  - The similarity is a guess to be measured.
 
 ## Verification
 

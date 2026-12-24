@@ -18,7 +18,9 @@ use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
 use crate::review::{load, memory_update, sql_seconds};
-use crate::worker::{Pass, admit, decision, end_abandoned, finish, lease_key};
+use crate::worker::{
+    Next, Pass, Planned, admit, commit, decision, end_abandoned, finish, lease_key, next_plan,
+};
 
 /// The most memories one run expires.
 pub const EXPIRE_BATCH: u32 = 100;
@@ -30,6 +32,12 @@ const DUE_SQL: &str = "SELECT id FROM memory
 #[derive(Deserialize)]
 struct DueRow {
     id: String,
+}
+
+impl Planned for RunPlan {
+    fn plan(&self) -> &RunPlan {
+        self
+    }
 }
 
 /// Expire one bounded batch of the scope's memories whose `valid_until` has
@@ -57,31 +65,14 @@ pub async fn expire(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Res
 
 async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Result<Pass, Error> {
     end_abandoned(store, scope, Worker::Expire, now).await?;
-    let mut limit = EXPIRE_BATCH;
-    let mut plan = None;
-    // A plan grows as more memories fall due, so without this every pass would
-    // hold another plan. The one that waits is made again at its own size: the
-    // due memories come in one order, so it is the same plan until one of its
-    // memories is no longer due. Then it is judged afresh (D-17).
-    if let Some(held) = CurationRepo::waiting(store, scope, Worker::Expire).await? {
-        let again = due(store, scope, held.retirements, now).await?;
-        if again.digest() == held.digest {
-            if !held.released {
-                return Ok(Pass::Waiting { plan: held.plan });
-            }
-            limit = held.retirements;
-            plan = Some(again);
-        } else {
-            CurationRepo::withdraw(store, scope, &held.plan, now).await?;
-        }
-    }
-    let plan = match plan {
-        Some(plan) => plan,
-        None => due(store, scope, limit, now).await?,
+    let next = next_plan(store, scope, Worker::Expire, EXPIRE_BATCH, now, |limit| {
+        due(store, scope, limit, now)
+    })
+    .await?;
+    let (plan, limit) = match next {
+        Next::Plan(plan, limit) => (plan, limit),
+        Next::End(pass) => return Ok(pass),
     };
-    if plan.retirements.is_empty() {
-        return Ok(Pass::Idle);
-    }
     let units = u32::try_from(plan.retirements.len()).unwrap_or(limit);
     let run = match admit(store, scope, &plan, units, now).await? {
         Ok(run) => run,
@@ -196,16 +187,5 @@ async fn expire_one(
         new: memory.status.into(),
     };
     CurationRepo::stage_action(&mut txn, scope, &run.id, &action, now)?;
-    match store.txn(txn.into_statements()).await {
-        Err(Error::Conflict(detail)) => {
-            // The memory changed, which is no failure, or the run was ended
-            // by whoever holds the lease now, which stops this pass.
-            let current = CurationRepo::run(store, scope, &run.id).await?;
-            if current.is_some_and(|run| run.state == CurationState::Running) {
-                return Ok(());
-            }
-            Err(Error::Conflict(detail))
-        }
-        other => other.map(|_| ()),
-    }
+    commit(store, scope, run, txn).await
 }

@@ -10,6 +10,7 @@
 
 mod common;
 
+use aicortex_curate::consolidate::consolidate;
 use aicortex_curate::expire::expire;
 use aicortex_curate::promotion::Promoter;
 use aicortex_curate::stale::flag_stale;
@@ -701,6 +702,222 @@ async fn d26_a_merge_decides_nothing_else() {
             .resolve(&alice, &id, &by, &Resolution::Distinct, now)
             .await;
         assert!(kept.is_ok(), "{case}: {kept:?}");
+    }
+    node.shutdown().await;
+}
+
+/// Memories created a second apart, each with its vector.
+async fn embedded(store: &StoreHandle, scope: &Scope, all: &[(&str, [f32; 2])]) -> Vec<MemoryId> {
+    let model =
+        "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
+         VALUES ('test', 1, 2, 1, 1, 1) ON CONFLICT DO NOTHING";
+    store.txn(vec![Statement::new(model)]).await.unwrap();
+    let mut ids = Vec::new();
+    for (index, (text, vector)) in all.iter().enumerate() {
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let at = NOW - 1000 + u64::try_from(index).unwrap();
+        let id = add_memory(store, scope, text, active, trust, at).await;
+        embed(store, scope, id, *vector, NOW - 500).await;
+        ids.push(id);
+    }
+    ids
+}
+
+async fn embed(store: &StoreHandle, scope: &Scope, id: MemoryId, vector: [f32; 2], at: u64) {
+    let bytes: Vec<u8> = vector
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    let (scope_id, id) = (ScopeId::of(scope), id.to_string());
+    let chunk = Statement::with_params(
+        "INSERT INTO chunk VALUES ('c-' || ?2, ?1, ?2, 1, 0, 0, 1)",
+        vec![Value::from(&scope_id), Value::from(id.as_str())],
+    );
+    let row = Statement::with_params(
+        "INSERT INTO embedding VALUES (?1, ?2, 'test', 1, 0, 2, 1, ?3, ?4)",
+        vec![
+            Value::from(&scope_id),
+            Value::from(id),
+            Value::Blob(bytes),
+            Value::Integer(i64::try_from(at).unwrap()),
+        ],
+    );
+    store.txn(vec![chunk, row]).await.unwrap();
+}
+
+/// B-3, FR-002: three memories that say the same leave the earliest one, with
+/// every source kept; a similar topic and an unlike vector are not merged.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr002_three_near_duplicates_leave_the_earliest() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let all = [
+        ("The office is in Oslo.", [1.0, 0.0]),
+        ("the office is in Oslo", [1.0, 0.0]),
+        ("Office is in Oslo!", [0.999, 0.044_7]),
+        ("The office is in Oslo.", [0.0, 1.0]),
+    ];
+    let ids = embedded(&store, &alice, &all).await;
+    let other = embedded(&store, &scope("bob"), &all[..1]).await;
+    assert_eq!(consolidate(&store, &alice, now).await.unwrap(), Pass::Off);
+    enable(&store, &alice, Worker::Consolidate).await;
+    let run = ran(consolidate(&store, &alice, now).await.unwrap());
+    assert_eq!((run.state, run.retired), (CurationState::Completed, 2));
+    for (id, status) in ids.iter().zip([
+        Status::Active,
+        Status::Superseded(ids[0]),
+        Status::Superseded(ids[0]),
+        Status::Active,
+    ]) {
+        let memory = read(&store, &alice, *id).await;
+        assert_eq!(memory.status, status);
+        assert_eq!(memory.provenance.source.system.as_str(), "test");
+    }
+    assert_eq!(
+        read(&store, &scope("bob"), other[0]).await.status,
+        Status::Active
+    );
+    assert_eq!(memories(&store, &alice, "active").await, 2);
+    assert_eq!(memories(&store, &alice, "superseded").await, 2);
+    assert!(pairs(&store, &alice).await.is_empty());
+    assert_eq!(consolidate(&store, &alice, now).await.unwrap(), Pass::Idle);
+
+    // One that comes later is compared with what was there before.
+    let (active, trust) = (Status::Active, TrustClass::Assertion);
+    let late = add_memory(&store, &alice, "The office is in Oslo", active, trust, NOW).await;
+    embed(&store, &alice, late, [1.0, 0.0], NOW - 100).await;
+    let run = ran(consolidate(&store, &alice, now).await.unwrap());
+    assert_eq!(run.retired, 1);
+    assert_eq!(
+        read(&store, &alice, late).await.status,
+        Status::Superseded(ids[0])
+    );
+    node.shutdown().await;
+}
+
+/// B-3, FR-003, D-26: a pair that only looks alike is a person's to answer,
+/// and is asked about once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr003_a_borderline_pair_is_asked_about_once() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Consolidate).await;
+    let ids = embedded(
+        &store,
+        &alice,
+        &[
+            ("Flight to Oslo", [1.0, 0.0]),
+            ("Flight from Oslo", [1.0, 0.0]),
+            ("The rent is 900", [0.0, 1.0]),
+            ("The rent is 950", [0.0, 1.0]),
+        ],
+    )
+    .await;
+    let run = ran(consolidate(&store, &alice, now).await.unwrap());
+    assert_eq!((run.state, run.retired), (CurationState::Completed, 0));
+    assert_eq!(memories(&store, &alice, "active").await, 4);
+    let items = pairs(&store, &alice).await;
+    assert_eq!(items.len(), 2);
+    let queue = ReviewQueue::new();
+    let reviewer = Reviewer::new(&store, &node.ledger);
+    for item in &items {
+        let shown = queue.evidence(&store, &alice, item).await.unwrap();
+        let flight = shown == ids[..2];
+        assert!(flight || shown == ids[2..]);
+        let answer = if flight {
+            Resolution::Distinct
+        } else {
+            Resolution::Merge
+        };
+        let by = person("alice");
+        let done = reviewer.resolve(&alice, &item.id, &by, &answer, now).await;
+        assert_eq!(done.unwrap().resolution.as_deref(), Some(answer.label()));
+    }
+    assert_eq!(memories(&store, &alice, "active").await, 3);
+    assert_eq!(
+        read(&store, &alice, ids[3]).await.status,
+        Status::Superseded(ids[2])
+    );
+    assert_eq!(node.decisions("review.duplicate").await, 2);
+
+    // Compared from the start again, the answered pair stays answered.
+    let again = "UPDATE curation_position SET at = 0, id = ''";
+    store.txn(vec![Statement::new(again)]).await.unwrap();
+    ran(consolidate(&store, &alice, now).await.unwrap());
+    assert!(pairs(&store, &alice).await.is_empty());
+    node.shutdown().await;
+}
+
+/// D-28: while a person has yet to decide something about one of two memories
+/// that say the same, a person decides about the two as well.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d28_a_memory_with_an_open_question_is_not_merged() {
+    let node = node().await;
+    let store = node.handle();
+    let now = UnixSeconds::new(NOW);
+    let run = |sql: String| {
+        let store = store.clone();
+        async move { store.txn(vec![Statement::new(sql)]).await.unwrap() }
+    };
+    let question = |scope_id: &ScopeId, id: MemoryId| {
+        format!(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             VALUES ('q-{id}', '{scope_id}', 'promotion_request', '{id}', {NOW}, 'open')"
+        )
+    };
+    let same = [("Oslo is cold", [1.0, 0.0]), ("Oslo is cold.", [1.0, 0.0])];
+    for (name, asked) in [("alice", 0), ("bob", 1)] {
+        let scope = scope(name);
+        enable(&store, &scope, Worker::Consolidate).await;
+        let ids = embedded(&store, &scope, &same).await;
+        run(question(&ScopeId::of(&scope), ids[asked])).await;
+        let done = ran(consolidate(&store, &scope, now).await.unwrap());
+        assert_eq!((done.state, done.retired), (CurationState::Completed, 0));
+        let items = pairs(&store, &scope).await;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].subject, format!("{}+{}", ids[0], ids[1]));
+    }
+
+    let carol = scope("carol");
+    enable(&store, &carol, Worker::Consolidate).await;
+    let ids = embedded(&store, &carol, &same).await;
+    let scope_id = ScopeId::of(&carol);
+    for sql in [
+        format!(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+             VALUES ('{scope_id}', 'a', '{}')",
+            ids[0]
+        ),
+        format!(
+            "INSERT INTO contradiction
+                 (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+             VALUES ('c', '{scope_id}', 'a', 'b', 's', 'owns', {NOW})"
+        ),
+    ] {
+        run(sql).await;
+    }
+    let done = ran(consolidate(&store, &carol, now).await.unwrap());
+    assert_eq!(done.retired, 0);
+    assert_eq!(pairs(&store, &carol).await.len(), 1);
+
+    // The question comes up after the plan was made.
+    for (name, asked) in [("dave", 0), ("erin", 1)] {
+        let scope = scope(name);
+        enable(&store, &scope, Worker::Consolidate).await;
+        let ids = embedded(&store, &scope, &same).await;
+        run(format!(
+            "CREATE TRIGGER raced AFTER INSERT ON curation_run BEGIN {}; END",
+            question(&ScopeId::of(&scope), ids[asked])
+        ))
+        .await;
+        let done = ran(consolidate(&store, &scope, now).await.unwrap());
+        run("DROP TRIGGER raced".to_owned()).await;
+        assert_eq!((done.state, done.retired), (CurationState::Completed, 0));
+        assert_eq!(memories(&store, &scope, "active").await, 2);
     }
     node.shutdown().await;
 }
