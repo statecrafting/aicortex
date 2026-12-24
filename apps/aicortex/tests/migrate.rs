@@ -323,8 +323,8 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
     // 015's embedding migration, whose erasure behavior older binaries do
     // not implement, and the same for 016's text index, 017's graph, 018's
     // recall traces, 068's override records, 034's curation runs, 032's webhook
-    // bindings, 065's source credentials, 049's spend record, 042's imports, and
-    // 049's pass markers.
+    // bindings, 065's source credentials, 049's spend record, 042's imports,
+    // 049's pass markers, and 014's memories of a resolved contradiction.
     let recorded = runtime.block_on(async {
         let store = open_store(data_dir, ports).await?;
         let rows = store.handle().recorded_migrations().await;
@@ -343,6 +343,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
             "version {} recorded another checksum",
             migration.version
         );
+        // The versions named here are the ones that are not additive.
         let expected = !matches!(
             migration.version,
             aicortex_store::migrations::ERASURE_RECEIPTS_VERSION
