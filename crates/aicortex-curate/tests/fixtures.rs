@@ -267,11 +267,10 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
         let field = |name: &str| record[name].as_str().unwrap().to_owned();
         let trust = record["trust"]["class"].as_str().unwrap();
         let mut lines = vec![format!("{} {trust} {}", field("kind"), row.status)];
-        let sources = record["provenance"]["derived_from"].as_array().unwrap();
-        assert!(
-            !sources.is_empty(),
-            "{pass}: a memory a worker makes names what it came from"
-        );
+        // The record leaves the list out when it is empty.
+        let Some(sources) = record["provenance"]["derived_from"].as_array() else {
+            panic!("{pass}: a memory a worker makes names what it came from");
+        };
         let sources: Vec<_> = sources
             .iter()
             .map(|id| names.say(id.as_str().unwrap()))
