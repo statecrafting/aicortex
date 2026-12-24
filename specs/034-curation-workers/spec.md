@@ -424,8 +424,15 @@ isolation (012 B-9).
     sentence under `atomize_min_bytes` (default 80) joins the next one. A part
     has at most `atomize_max_bytes` (default 600); only a longer sentence is
     cut inside, between words. All three defaults are guesses to be measured.
+  - A stop after a title such as "Dr." or after a single capital, as in "U.S.",
+    ends no sentence. The titles are a short English list, so another
+    abbreviation can still end a part early.
   - A long text gets longer parts, about 32 at most, so that one memory's
     parts fit one transaction.
+  - A pass looks at 200 memories at most and the next one goes on after them,
+    from a kept position (D-25), and round to the start. So memories that are
+    left alone do not hold up a later one. A pass that finds nothing to split
+    records a run, for one unit, only when it did not get round the scope.
 - **D-24 (2026-12-24, build, a memory superseded by a set).** The record names
   one successor (011), so the original names its first part. The set is the
   memories that name the original in `derived_from`. A part keeps the

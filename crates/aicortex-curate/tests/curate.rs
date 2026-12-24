@@ -1519,6 +1519,42 @@ async fn d23_a_memory_that_would_lose_something_is_left_alone() {
     node.shutdown().await;
 }
 
+/// D-23, D-25: more memories than one pass reads, none of which can be split,
+/// do not keep a later one from its turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d25_memories_left_alone_do_not_hold_up_the_rest() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let gone = long(&store, &alice, &sentence("red", 0), TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, gone).await);
+    let retire = Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2, status = 'expired',
+             record = json_set(record, '$.status', json('{\"state\":\"expired\"}'))
+         WHERE id = ?1",
+        vec![Value::from(gone.to_string()), Value::from(digest)],
+    );
+    store.txn(vec![retire]).await.unwrap();
+    for _ in 0..201 {
+        long(&store, &alice, &tale("red", 16), TrustClass::Assertion).await;
+    }
+    let last = long(&store, &alice, &tale("green", 20), TrustClass::Assertion).await;
+
+    let Pass::Ran { run, more } = atomize(&store, &alice, now).await.unwrap() else {
+        panic!("the first pass keeps how far it read");
+    };
+    assert_eq!((run.retired, run.created, more), (0, 0, true));
+    let Pass::Ran { run, more } = atomize(&store, &alice, now).await.unwrap() else {
+        panic!("the second pass goes on from there");
+    };
+    // It came round to the start, so nothing calls for another pass at once.
+    assert_eq!((run.retired, run.created, more), (1, 20, false));
+    assert_ne!(read(&store, &alice, last).await.status, Status::Active);
+    node.shutdown().await;
+}
+
 /// D-23: a memory is not split while a person has yet to decide something
 /// about it, nor when that comes up while the split is being written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1659,6 +1695,19 @@ async fn d24_a_memory_that_says_a_part_already_is_left_as_it_is() {
         read(&store, &alice, whole).await.status,
         Status::Superseded(known)
     );
+    // Erasing that memory leaves the whole superseded and the parts as they are.
+    let authority = Authority::of(person("alice")).because("subject_request");
+    let erasure = Erasure::new(&alice, known, &authority, now);
+    let erased = Eraser::new()
+        .erase(&store, &node.ledger, &erasure)
+        .await
+        .unwrap();
+    assert!(erased.cascaded.is_empty());
+    assert_eq!(
+        read(&store, &alice, whole).await.status,
+        Status::Superseded(known)
+    );
+    assert_eq!(memories(&store, &alice, "active").await, 19);
     node.shutdown().await;
 }
 

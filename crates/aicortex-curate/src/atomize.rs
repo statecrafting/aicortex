@@ -8,7 +8,7 @@ use aicortex_gate::{Candidate, Gate, Origin, Verdict};
 use aicortex_store::curation_runs::{
     ActionKind, CurationRun, CurationState, Retirement, RunAction, RunPlan, SubjectKind,
 };
-use aicortex_store::curation_tables::{ATOMIZER, DIGESTER, Worker};
+use aicortex_store::curation_tables::{ATOMIZER, DIGESTER, Position, Worker};
 use aicortex_store::{
     Captured, Counters, CurationRepo, DecisionOutbox, DecisionRefRepo, Lifecycle, MemoryRepo,
     RefKind, ScopeId, fingerprint,
@@ -44,7 +44,10 @@ const LONG_SQL: &str = "SELECT id, valid_until FROM memory
       AND json_extract(record, '$.provenance.conversation') IS NULL
       AND COALESCE(json_array_length(record, '$.body.media'), 0) = 0
       AND COALESCE(json_extract(record, '$.provenance.extractor.name'), '') NOT IN (?4, ?6)
-      AND id > ?5";
+      AND id > ?5 AND id <= ?7";
+
+/// After every id.
+const LAST_ID: &str = "~";
 
 #[derive(Deserialize)]
 struct LongRow {
@@ -94,11 +97,20 @@ enum Part {
 struct Splits {
     plan: RunPlan,
     splits: Vec<Split>,
+    /// The last memory looked at, where the next pass goes on (D-25). Absent
+    /// when a whole round found nothing to split.
+    position: Option<Position>,
+    /// Whether the pass stopped before it came to the end of the scope.
+    more: bool,
 }
 
 impl Planned for Splits {
     fn plan(&self) -> &RunPlan {
         &self.plan
+    }
+
+    fn is_idle(&self) -> bool {
+        self.position.is_none()
     }
 }
 
@@ -136,7 +148,8 @@ async fn under_lease(
         Next::Plan(planned, limit) => (planned, limit),
         Next::End(pass) => return Ok(pass),
     };
-    let units = u32::try_from(planned.splits.len()).unwrap_or(limit);
+    // A pass that only reads costs one unit.
+    let units = u32::try_from(planned.splits.len()).unwrap_or(limit).max(1);
     let run = match admit(store, scope, &planned.plan, units, now).await? {
         Ok(run) => run,
         Err(pass) => return Ok(pass),
@@ -148,18 +161,17 @@ async fn under_lease(
     for split in planned.splits {
         split_one(store, scope, &run, &decision, split, now).await?;
     }
-    finish(
-        store,
-        scope,
-        &run,
-        CurationState::Completed,
-        units == limit,
-        now,
-    )
-    .await
+    if let Some(position) = &planned.position {
+        let mut txn = TxnBuilder::new();
+        CurationRepo::stage_position(&mut txn, scope, &run.id, position)?;
+        store.txn(txn.into_statements()).await?;
+    }
+    let state = CurationState::Completed;
+    finish(store, scope, &run, state, planned.more, now).await
 }
 
-/// The plan to split at most `limit` long memories, oldest id first.
+/// The plan to split at most `limit` long memories, in the order of their ids
+/// from where the last pass stopped, and once round to there.
 async fn long(
     store: &StoreHandle,
     scope: &Scope,
@@ -171,52 +183,60 @@ async fn long(
     let gate = Gate::standard();
     let mut splits: Vec<Split> = Vec::new();
     let mut creations = 0_u32;
-    let mut after = String::new();
+    let from = CurationRepo::position(store, scope, Worker::Atomize)
+        .await?
+        .id;
+    let mut position = None;
     let mut read = 0;
-    while splits.len() < limit && read < MAX_READ {
-        let rows: Vec<LongRow> = store
-            .query_consistent(
-                format!(
-                    "{LONG_SQL} AND {SETTLED} AND NOT {} ORDER BY id LIMIT 50",
-                    undone(NOT_OF_ENRICH)
-                ),
-                vec![
-                    Value::from(&ScopeId::of(scope)),
-                    Value::Integer(sizes.over),
-                    Value::Integer(sql_seconds(now)?),
-                    Value::from(ATOMIZER),
-                    Value::from(after.as_str()),
-                    Value::from(DIGESTER),
-                ],
-            )
-            .await?;
-        let Some(last) = rows.last() else { break };
-        after.clone_from(&last.id);
-        read += rows.len();
-        for row in rows {
-            if splits.len() == limit {
+    let mut full = false;
+    // The ids after the kept one, then those up to it.
+    let mut spans = vec![(String::new(), from.clone()), (from, LAST_ID.to_owned())];
+    while !full && let Some((after, end)) = spans.pop() {
+        let mut after = after;
+        while !full {
+            let rows: Vec<LongRow> = store
+                .query_consistent(
+                    format!(
+                        "{LONG_SQL} AND {SETTLED} AND NOT {} ORDER BY id LIMIT 50",
+                        undone(NOT_OF_ENRICH)
+                    ),
+                    vec![
+                        Value::from(&ScopeId::of(scope)),
+                        Value::Integer(sizes.over),
+                        Value::Integer(sql_seconds(now)?),
+                        Value::from(ATOMIZER),
+                        Value::from(after.as_str()),
+                        Value::from(DIGESTER),
+                        Value::from(end.as_str()),
+                    ],
+                )
+                .await?;
+            if rows.is_empty() {
                 break;
             }
-            let id = MemoryId::parse(&row.id)
-                .map_err(|_| Error::Integrity("a long memory's id does not parse".to_owned()))?;
-            let Some((memory, record)) = load(store, scope, id).await? else {
-                continue;
-            };
-            let Some((parts, new)) = parts_of(store, scope, &gate, &memory, sizes, now).await?
-            else {
-                continue;
-            };
-            creations = creations.saturating_add(new);
-            splits.push(Split {
-                memory,
-                record,
-                valid_until: row
-                    .valid_until
-                    .and_then(|until| u64::try_from(until).ok())
-                    .map(UnixSeconds::new),
-                parts,
-            });
+            for row in rows {
+                if full {
+                    break;
+                }
+                read += 1;
+                after.clone_from(&row.id);
+                position = Some(Position {
+                    at: 0,
+                    id: row.id.clone(),
+                });
+                if let Some((split, new)) = plan_one(store, scope, &gate, row, sizes, now).await? {
+                    creations = creations.saturating_add(new);
+                    splits.push(split);
+                }
+                full = splits.len() == limit || read == MAX_READ;
+            }
         }
+    }
+    // Once the pass has come round to the start of the scope, nothing calls
+    // for another at once.
+    let more = full && (splits.len() == limit || !spans.is_empty());
+    if !full && splits.is_empty() {
+        position = None;
     }
     let retirements: BTreeSet<Retirement> = splits
         .iter()
@@ -236,7 +256,39 @@ async fn long(
             unproven_empty: false,
         },
         splits,
+        position,
+        more,
     })
+}
+
+/// How `row` is split and how many memories that makes, if it can be.
+async fn plan_one(
+    store: &StoreHandle,
+    scope: &Scope,
+    gate: &Gate,
+    row: LongRow,
+    sizes: &Sizes,
+    now: UnixSeconds,
+) -> Result<Option<(Split, u32)>, Error> {
+    let id = MemoryId::parse(&row.id)
+        .map_err(|_| Error::Integrity("a long memory's id does not parse".to_owned()))?;
+    let Some((memory, record)) = load(store, scope, id).await? else {
+        return Ok(None);
+    };
+    let Some((parts, new)) = parts_of(store, scope, gate, &memory, sizes, now).await? else {
+        return Ok(None);
+    };
+    let valid_until = row
+        .valid_until
+        .and_then(|until| u64::try_from(until).ok())
+        .map(UnixSeconds::new);
+    let split = Split {
+        memory,
+        record,
+        valid_until,
+        parts,
+    };
+    Ok(Some((split, new)))
 }
 
 /// The parts `memory` becomes and how many of them are new to the scope.

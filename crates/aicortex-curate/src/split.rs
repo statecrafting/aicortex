@@ -42,7 +42,8 @@ pub fn split(text: &str, min: usize, max: usize) -> Vec<&str> {
 
 /// The sentences of `text` as trimmed byte ranges. One ends at a blank line,
 /// before a heading or a list item, after a heading, and at a full stop,
-/// question or exclamation mark that whitespace and no small letter follow.
+/// question or exclamation mark that whitespace and no small letter follow,
+/// unless the stop is that of an [`abbreviated`] word.
 fn sentences(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut start = 0;
@@ -73,11 +74,29 @@ fn sentences(text: &str) -> Vec<(usize, usize)> {
             push(start, at + char.len_utf8());
             start = at + char.len_utf8();
         }
-        ended = matches!(char, '.' | '!' | '?')
+        ended = matches!(char, '!' | '?')
+            || char == '.' && !abbreviated(text.get(start..at).unwrap_or_default())
             || ended && matches!(char, '"' | '\'' | ')' | ']' | '”' | '’' | '»');
     }
     push(start, text.len());
     found
+}
+
+/// Titles written with a stop that a name follows.
+const TITLES: [&str; 12] = [
+    "Dr", "Mr", "Mrs", "Ms", "Prof", "Rev", "Gen", "Col", "Capt", "Lt", "Sgt", "St",
+];
+
+/// Whether `text` ends in a title or a single capital, so that a stop after it
+/// is part of the word: "Dr.", "J.", "U.S.". A sentence that does end there is
+/// joined with the next one, which loses nothing.
+fn abbreviated(text: &str) -> bool {
+    let word = text
+        .rsplit(|char: char| !char.is_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    let mut chars = word.chars();
+    TITLES.contains(&word) || chars.next().is_some_and(char::is_uppercase) && chars.next().is_none()
 }
 
 /// Whether a line is a heading or a list item.
@@ -144,6 +163,19 @@ mod tests {
         // A line that only wraps is no boundary.
         assert_eq!(split("one\ntwo three", 1, 80), ["one\ntwo three"]);
         assert_eq!(split(" \n ", 1, 80), [""; 0]);
+    }
+
+    #[test]
+    fn a_title_or_an_initial_ends_no_sentence() {
+        for text in [
+            "We spoke with Dr. Berg about the lease.",
+            "He served in the U.S. Army until May.",
+            "The note is by (J. R. Smith) and by Prof. Lie.",
+        ] {
+            assert_eq!(split(text, 1, 600), [text]);
+        }
+        assert_eq!(split("Ask the doctor. Then go.", 1, 600).len(), 2);
+        assert_eq!(split("It is in Oslo! Dr. Lie left.", 1, 600).len(), 2);
     }
 
     #[test]
