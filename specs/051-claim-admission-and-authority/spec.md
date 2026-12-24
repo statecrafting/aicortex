@@ -418,6 +418,11 @@ Q-1 to Q-3 were resolved by D-4 to D-6, and Q-6 by D-7.
 - **Q-5 (quarantine for claims).** 013 stores a quarantined memory with a
   status. This draft holds a claim as a proposal instead of storing a
   quarantined claim. Is a quarantined-claim status needed for recall?
+- **Q-7 (citations of proposals).** Which memories a proposal cites is read
+  from its document, so an erasure reads every proposal of its scope (D-10).
+  That costs nothing while nothing writes proposals. A table of citations must
+  land before the first production caller of `ClaimProposalRepo::stage_append`.
+
 ## 9. Obligations
 
 Declared in the frontmatter `obligations` key (spec-spine 106 grammar),

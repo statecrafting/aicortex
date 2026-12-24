@@ -217,7 +217,7 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "e6cc243790830e1376afb6a86490c465ea3556267678ac2fcd3fec3a1b9a12dd",
+      "051-claim-admission-and-authority": "bed24ad6e7337e89c29a59d0863bcf77ef303626eb8fe9719cf406f4d03652c3",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
       "3-1-three-layers": "2fe245b3cbd8e9248df7fe36e3f8c665655aa7d6c783beafcec34196bb6ac0ca",
@@ -228,7 +228,7 @@
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
       "7-resolved-decisions": "06b75297ba7881515516236192aa0b2c21f5560cb9d73fec069528b75ed1b252",
-      "8-open-questions": "a0641f27aa4cc87bcc7b3bf5fb9babf64c2e3cb4c3dc2fa79f4c890126e4afda",
+      "8-open-questions": "0dd075c3d0075daaeb50eb1478791b703ff1bff6f4f2b00268e3ac3ef6a00ba4",
       "9-obligations": "18d380622e4416db12fbd7c78afcd3315b98123a1f10ada9670715817d3b751e",
       "verification": "40d387ea3407aad9b4ee03a33f1062e817c8e957188914dff15ecb01c826077d"
     },
@@ -253,6 +253,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "dcfb02970511c41545d4b26a2c38d1e8118057e9f5edaa9c88a635720f5cca66",
+  "shardHash": "f300813252f41e442e739639fef72d60ebfae6bc30eed6d5ceb1a09e3b1f10cc",
   "specVersion": "1.11.0"
 }
