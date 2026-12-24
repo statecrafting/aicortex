@@ -41,7 +41,7 @@ async fn the_review_queue_reads_the_kinds_curation_raises() {
     for (kind, subject, _) in &raised {
         let statement = Statement::with_params(
             "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
-             VALUES ('rvw-' || ?2, ?1, ?2, ?3, 1800000000, 'open')",
+             VALUES ('rvw-' || ?2, ?1, ?2, ?3, 1800000001, 'open')",
             vec![
                 Value::from(&ScopeId::of(&alice)),
                 Value::from(kind.label()),
@@ -424,5 +424,83 @@ async fn d19_what_changes_during_a_run_is_not_expired() {
     let stopped = expire(&store, &alice, now).await;
     assert!(matches!(stopped, Err(Error::Conflict(_))), "{stopped:?}");
     assert_eq!(memories(&store, &alice, "expired").await, 3);
+    node.shutdown().await;
+}
+
+/// D-22: an answer is about the memory the person was shown. One that changed
+/// since the item was opened is neither kept nor expired, even in the second
+/// the item was opened and before reconciliation withdraws it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d22_a_memory_that_changed_since_is_not_answered_for() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Expire).await;
+    let old = NOW - 200 * DAY;
+    trace(&store, &alice, old, NOW + DAY, &[]).await;
+    let reviewer = Reviewer::new(&store, &node.ledger);
+    let answers = [(Resolution::Keep, NOW), (Resolution::Expire, NOW + 5)];
+    for (answer, changed) in answers {
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let id = add_memory(&store, &alice, answer.label(), active, trust, old).await;
+        ran(flag_stale(&store, &alice, now).await.unwrap());
+        let items = stale_items(&store, &alice).await;
+        let item = items.iter().find(|item| item.subject == id.to_string());
+        let item = &item.unwrap().id;
+        let change = Statement::with_params(
+            "UPDATE memory SET updated = ?2, record = json_set(record, '$.updated', ?2)
+             WHERE id = ?1",
+            vec![
+                Value::from(id.to_string()),
+                Value::Integer(i64::try_from(changed).unwrap()),
+            ],
+        );
+        store.txn(vec![change]).await.unwrap();
+        let by = person("alice");
+        let later = UnixSeconds::new(NOW + 9);
+        let refused = reviewer.resolve(&alice, item, &by, &answer, later).await;
+        assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    }
+    assert_eq!(memories(&store, &alice, "active").await, 2);
+    assert_eq!(node.decisions("review.stale").await, 0);
+    let queue = ReviewQueue::new();
+    let gone = queue.collect(&store, &alice, now).await.unwrap();
+    assert_eq!(gone.withdrawn, 2);
+
+    // Nor is one that changes while the answer is being written.
+    for answer in [Resolution::Keep, Resolution::Expire] {
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let id = add_memory(&store, &alice, "raced", active, trust, old).await;
+        ran(flag_stale(&store, &alice, now).await.unwrap());
+        let item = stale_items(&store, &alice).await.remove(0);
+        assert_eq!(item.subject, id.to_string());
+        let race = format!(
+            "CREATE TRIGGER raced AFTER INSERT ON decision_outbox BEGIN
+                 UPDATE memory SET updated = {} WHERE id = '{id}'; END",
+            NOW + 1
+        );
+        store.txn(vec![Statement::new(race)]).await.unwrap();
+        let by = person("alice");
+        let refused = reviewer.resolve(&alice, &item.id, &by, &answer, now).await;
+        assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+        let drop = "DROP TRIGGER raced";
+        store.txn(vec![Statement::new(drop)]).await.unwrap();
+        let settle = Statement::with_params(
+            "UPDATE review_item SET state = 'withdrawn' WHERE item_id = ?1",
+            vec![Value::from(item.id)],
+        );
+        store.txn(vec![settle]).await.unwrap();
+        // Out of the next round's way.
+        let fresh = Statement::with_params(
+            "UPDATE memory SET updated = ?2 WHERE id = ?1",
+            vec![
+                Value::from(id.to_string()),
+                Value::Integer(i64::try_from(NOW).unwrap()),
+            ],
+        );
+        store.txn(vec![fresh]).await.unwrap();
+    }
+    assert_eq!(memories(&store, &alice, "active").await, 4);
     node.shutdown().await;
 }

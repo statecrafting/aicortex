@@ -374,9 +374,11 @@ isolation (012 B-9).
 - **D-22 (2026-12-24, build, answering a stale item).** A person answers `keep`
   or `expire`; the store records a `review.stale` Decision either way. A kept
   memory is not flagged again for another period. Expiring one is a person's
-  act on one memory, so it is no run and does not count against the valve. An
-  item is withdrawn when its memory changed or is no longer active. This is
-  what D-15 left to the worker.
+  act on one memory, so it is no run and does not count against the valve. The
+  answer is about the memory as the person was shown it: when it changed since
+  the item was opened, both answers are refused, in the transaction that would
+  record them. Such an item, and one whose memory is no longer active, is
+  withdrawn. This is what D-15 left to the worker.
 
 ## Verification
 
