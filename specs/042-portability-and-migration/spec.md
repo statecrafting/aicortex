@@ -494,6 +494,12 @@ which would create two authorities.
     `memory.write` alone, which would let a client remove memories in this one
     case without the permission to delete. When a later spec grants others
     access to a scope, importing stays with its owner until that spec decides.
+- **D-40 (2026-12-24, build).** An archive with vectors is imported, and the
+  vectors are ignored and counted in the report. They are not carried across
+  (D-1), and the memories are embedded again by the active local model
+  (FR-005). Typed claims are left out and counted the same way for now: 051
+  assigns an authority from evidence and never takes one that is supplied, so
+  what an imported claim is worth here is open, for the owner.
 - **D-41 (2026-12-24, build).** B-3 streams the archive to the caller, and the
   streamed body of axum takes a type that implements `futures-core`'s trait. It
   becomes a direct dependency of `aicortex-ingest`. The chassis's edge and axum
