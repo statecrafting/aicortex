@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
+use aicortex_ingest::portable::Kind;
 use aicortex_ingest::portable::import::{
     Destination, ImportError, ImportReport, Note, SOURCE_SYSTEM, import,
 };
@@ -81,6 +82,64 @@ pub(super) async fn read_through(
 
 pub(super) async fn take(node: &Node, scope: &Scope, bytes: &[u8]) -> ImportReport {
     read_from(node, scope, bytes, usize::MAX).await.unwrap()
+}
+
+/// D-40: an archive with vectors and typed claims is imported without them,
+/// and the report says how many there were, also when it is asked again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vectors_and_typed_claims_are_left_out_and_counted() {
+    let node = node().await;
+    let (alice, bob) = (scope("alice"), scope("bob"));
+    let source = capture(&node, parts(&alice, "Booked as PNR-ONE.")).await;
+    let booked = claim(&node, &alice, 1, "PNR-ONE", Some(source)).await;
+    claim(&node, &alice, 2, "PNR-TWO", None).await;
+    relate(&node, &alice, booked, source).await;
+    retract(&node, &alice, booked, "cancelled").await;
+    node.exec(
+        "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
+         VALUES ('a-model', 2, 2, 1, 1, 1)",
+        vec![],
+    )
+    .await;
+    let row = vec![
+        Value::from(&ScopeId::of(&alice)),
+        Value::from(source.to_string()),
+        Value::Blob(vec![0; 8]),
+    ];
+    for sql in [
+        "INSERT INTO chunk SELECT 'chunk', ?1, ?2, 2, 0, 0, 5 WHERE ?3 IS NOT NULL",
+        "INSERT INTO embedding VALUES (?1, ?2, 'a-model', 2, 0, 2, 1, ?3, 1)",
+    ] {
+        node.exec(sql, row.clone()).await;
+    }
+    let options = ExportOptions {
+        embeddings: true,
+        ..ExportOptions::default()
+    };
+    let bytes = bytes_of(&node, &alice, options).await;
+    let report = take(&node, &bob, &bytes).await;
+    assert_eq!(report.stored, 1);
+    let left_out = BTreeMap::from([
+        (Kind::ClaimRelations, 1),
+        (Kind::ClaimRetractions, 1),
+        (Kind::Claims, 2),
+        (Kind::Embeddings, 1),
+    ]);
+    assert_eq!(report.left_out, left_out);
+    assert_eq!(take(&node, &bob, &bytes).await, report);
+    for sql in [
+        "SELECT COUNT(*) AS count FROM embedding WHERE scope_id = ?1",
+        "SELECT COUNT(*) AS count FROM claim_history WHERE scope_id = ?1",
+        "SELECT COUNT(*) AS count FROM claim_proposal WHERE scope_id = ?1",
+    ] {
+        let found = node.count(sql, vec![Value::from(&ScopeId::of(&bob))]);
+        assert_eq!(found.await, 0, "{sql}");
+    }
+
+    let plain = bytes_of(&node, &bob, ExportOptions::default()).await;
+    let report = take(&node, &scope("carol"), &plain).await;
+    assert_eq!(report.left_out, BTreeMap::new());
+    node.shutdown().await;
 }
 
 /// The notes of a report, as (label, records, occurrences).

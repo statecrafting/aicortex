@@ -24,8 +24,8 @@
 //! 4. the lifecycle events, of which only the references to the source's
 //!    ledger matter: the store derives the others from the states.
 //!
-//! The phases of the graph follow. Typed claims and vectors are not imported
-//! yet.
+//! The phases of the graph follow. Vectors and typed claims are left out, and
+//! the report counts them (D-40).
 //!
 //! No error or report repeats what a record says. A record is named by its
 //! original id, which has a form that can say nothing or is not shown, or by
@@ -209,7 +209,18 @@ pub struct ImportReport {
     pub merged: u64,
     /// Every note that was made.
     pub notes: BTreeMap<Note, Noted>,
+    /// How many records of each kind the archive has that no import reads:
+    /// vectors and typed claims (D-40).
+    pub left_out: BTreeMap<Kind, u64>,
 }
+
+/// The kinds an import leaves out (D-40).
+const LEFT_OUT: [Kind; 4] = [
+    Kind::ClaimRelations,
+    Kind::ClaimRetractions,
+    Kind::Claims,
+    Kind::Embeddings,
+];
 
 /// Where an import goes, and on whose authority.
 #[derive(Clone, Copy, Debug)]
@@ -320,11 +331,16 @@ pub async fn import<S: Read + Seek + Send>(
         };
         Some((*note, noted))
     });
+    let left_out = LEFT_OUT.into_iter().filter_map(|kind| {
+        let count = *archive.manifest().counts.get(kind.label())?;
+        (count > 0).then_some((kind, count))
+    });
     Ok(ImportReport {
         archive: digest.to_owned(),
         stored: totals.stored,
         merged: totals.merged,
         notes: notes.collect(),
+        left_out: left_out.collect(),
     })
 }
 
