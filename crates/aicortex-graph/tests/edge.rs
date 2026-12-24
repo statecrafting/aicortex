@@ -203,6 +203,48 @@ async fn b7_plans_made_at_once_neither_double_an_edge_nor_revive_one() {
     node.shutdown().await;
 }
 
+/// B-10, D-14: a plan that makes no edge records no contradiction either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b10_a_plan_that_makes_no_edge_records_no_contradiction() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let mut memories = Vec::new();
+    for text in ["One.", "Two.", "Three."] {
+        memories.push(common::add_memory(&store, &scope, text, 1_700_000_000).await);
+    }
+    let plan = async |memory: usize, object: &str| {
+        let run = EdgeRun {
+            scope_id: &scope_id,
+            memory: memories[memory],
+            extractor: "pattern",
+            version: 1,
+            valid_from: UnixSeconds::new(1_700_000_000),
+            now: UnixSeconds::new(1_700_000_100),
+        };
+        let planned = [PlannedEdge {
+            subject: EntityId::new("ent-dana".to_owned()),
+            predicate: Predicate::WorksOn,
+            object: EntityRef::Entity(EntityId::new(object.to_owned())),
+            confidence: 800,
+        }];
+        plan_edges(&store, &run, &planned).await.unwrap()
+    };
+    // Two that disagree, then the first again: for its memory and another.
+    for (memory, object) in [(0, "ent-a"), (1, "ent-b"), (0, "ent-a"), (2, "ent-a")] {
+        store.txn(plan(memory, object).await).await.unwrap();
+    }
+    let of = async |sql| common::count(&store, sql, vec![scope_id.as_str().into()]).await;
+    let edges = of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1").await;
+    let recorded = of("SELECT COUNT(*) AS count FROM contradiction WHERE scope_id = ?1").await;
+    let whole = of("SELECT COUNT(*) AS count FROM contradiction c
+         JOIN edge a ON a.edge_id = c.edge_a JOIN edge b ON b.edge_id = c.edge_b
+         WHERE c.scope_id = ?1")
+    .await;
+    assert_eq!((edges, recorded, whole), (2, 1, 1));
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr004_a_bounded_walk_returns_memories_with_paths_and_ends_on_a_cycle() {
     let node = common::migrated().await;
