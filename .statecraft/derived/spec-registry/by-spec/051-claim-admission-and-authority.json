@@ -185,7 +185,7 @@
         "text": "Claim admission is pure and reproducible from the proposal, the registry snapshot, and the policy version."
       },
       {
-        "anchor": "7-resolved-decisions",
+        "anchor": "3-1-three-layers",
         "id": "R-3",
         "kind": "requirement",
         "text": "A table of the memories each proposal cites exists before any production code appends a proposal."
@@ -223,17 +223,17 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "706529337570dae9e4a64ab5c393431036231489e852011619a2588de8c07dd9",
+      "051-claim-admission-and-authority": "133ec62ff7c44671021b78632ed21ca4a139ed1fb6cea6ed5d9f2c5f04f6e1b1",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
-      "3-1-three-layers": "2fe245b3cbd8e9248df7fe36e3f8c665655aa7d6c783beafcec34196bb6ac0ca",
+      "3-1-three-layers": "942c55fd94110b5ccd9dfa194e76c932f40d33dc664f977aa45fb657d3b19e8f",
       "3-2-evidence-and-authority": "2851cd3a0169a335508507111be10573c2fe540a908a1d2b23d30dd42ad4918f",
       "3-3-the-gate-and-the-record": "81252e43a53676072616e7d3df365277f7a5ef7b8313bb8591245a0090001262",
-      "3-behavior": "7c5d74c62d54e639268a93787af6bcef4a78388bbb28b924a247df875f4a0806",
+      "3-behavior": "68906362a4046a93f79cbcd34333390e58822cd2d74c51d39f37b5d8cb6b961e",
       "4-functional-requirements": "0e422575ef86342d24789cf835c1951c0d840f189ae134faeb5435492641d4f4",
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
-      "7-resolved-decisions": "48b394c7c0f0ecdf249f803c67e3d71059e616740266baa9fdd4e782cc0762bc",
+      "7-resolved-decisions": "c8e90cb00bf64f45198b2bd021008e68c611b03083550067a4209edd3727257d",
       "8-open-questions": "a0641f27aa4cc87bcc7b3bf5fb9babf64c2e3cb4c3dc2fa79f4c890126e4afda",
       "9-obligations": "18d380622e4416db12fbd7c78afcd3315b98123a1f10ada9670715817d3b751e",
       "verification": "40d387ea3407aad9b4ee03a33f1062e817c8e957188914dff15ecb01c826077d"
@@ -259,6 +259,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "b721df1585da1363691962644da0e6e7f79b9505a7458c5a65af5f389cc05799",
+  "shardHash": "a1e27e5702efe4ccf639265ef16d415049a9991e3b70fc9e92eb981d9ed504c3",
   "specVersion": "1.11.0"
 }

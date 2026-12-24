@@ -46,7 +46,7 @@ obligations:
   - { id: "I-6", kind: invariant, text: "Under the initial policy no proposal is admitted without a human review.", anchor: "3-3-the-gate-and-the-record" }
   - { id: "R-2", kind: requirement, text: "The ledger receives one Decision per admission batch listing claim ids, and one per refusal, hold, correction and policy change, never a claim value.", anchor: "3-3-the-gate-and-the-record" }
   - { id: "R-1", kind: requirement, text: "Claim admission is pure and reproducible from the proposal, the registry snapshot, and the policy version.", anchor: "3-3-the-gate-and-the-record" }
-  - { id: "R-3", kind: requirement, text: "A table of the memories each proposal cites exists before any production code appends a proposal.", anchor: "7-resolved-decisions" }
+  - { id: "R-3", kind: requirement, text: "A table of the memories each proposal cites exists before any production code appends a proposal.", anchor: "3-1-three-layers" }
 summary: >
   Three things that ingest pipelines routinely blur are kept apart: an
   observation (the source as received, stored as a memory through 013's
@@ -106,7 +106,8 @@ admitted claim is appended, is 052's.
   are removed, and its ids, policy, authority, verdict and time stay. The
   admitted claim itself follows 052 B-12. Erasing an admitted claim removes the
   content of its proposal too, and a proposal that cites an erased memory is
-  not stored (D-10).
+  not stored (D-10). A table of the memories each proposal cites exists before
+  any production code appends a proposal (D-11).
 - **B-3 (admitted claim).** An admitted claim is a proposal the gate
   accepted. Only an `AdmittedClaim` value can be appended to claim history
   (052), and only `ClaimVerdict::Admit` produces one, by the same
@@ -410,7 +411,7 @@ supersession ordering, and projection (052).
 - **D-11 (2026-12-23, build, a condition on the first caller).** Nothing in the
   product writes proposals yet, so the scan of D-10 costs nothing. The table of
   citations lands before the first production caller of
-  `ClaimProposalRepo::stage_append` does; obligation R-3 records it.
+  `ClaimProposalRepo::stage_append` does (B-2, obligation R-3), by the owner's delegation.
 
 ## 8. Open questions
 
