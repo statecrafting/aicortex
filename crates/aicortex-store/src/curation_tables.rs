@@ -166,14 +166,12 @@ pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
         "curation_action",
         "curation_held_plan",
         "curation_run",
+        "review_source",
+        "review_item",
     ] {
         txn.push(Statement::with_params(
             format!("DELETE FROM {table} WHERE scope_id = ?1"),
             vec![Value::from(scope_id)],
         ));
     }
-    txn.push(Statement::with_params(
-        "DELETE FROM review_item WHERE scope_id = ?1",
-        vec![Value::from(scope_id)],
-    ));
 }

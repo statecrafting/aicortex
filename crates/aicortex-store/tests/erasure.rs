@@ -33,7 +33,7 @@ use aicortex_store::{
     Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
     Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
     MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId, ScopeRepo,
-    StatusFilter, erasure_lease_key, fingerprint,
+    StatusFilter, erasure_lease_key, fingerprint, stage_review_sources,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, ProjectKey, Scope, Status};
 use rahi_ledger::SignedRecord;
@@ -2165,6 +2165,11 @@ const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
         "item_id, kind, subject, created, state, scope_id",
         "'r3', 'stale_memory', '{memory}', 1, 'open', $1",
     ),
+    (
+        "review_source",
+        "item_id, memory_id, scope_id",
+        "'r2', '{memory}', $1",
+    ),
 ];
 
 /// The tables that hold nothing of the scope before the erasure: the schema's
@@ -2834,8 +2839,9 @@ async fn b8_a_memory_derived_from_an_erased_one_is_stored_marked() {
     node.shutdown().await;
 }
 
-/// D-25: the text a reviewer wrote on a contradiction goes with a memory that
-/// states one of its edges, and the resolution stays.
+/// D-25, D-26: the text a reviewer wrote on a contradiction goes with a memory
+/// that stated one of its edges, also when the edge has another source since.
+/// The resolution stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
     #[derive(Debug, PartialEq, serde::Deserialize)]
@@ -2877,6 +2883,15 @@ async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
             vec![scope_id.clone(), name.into()],
         ));
     }
+    let mut txn = TxnBuilder::new();
+    for item in ["a", "b"] {
+        stage_review_sources(&mut txn, ScopeId::of(&scope).as_str(), item);
+    }
+    statements.extend(txn.into_statements());
+    statements.push(Statement::with_params(
+        "UPDATE edge_source SET memory_id = 'another' WHERE memory_id = ?1",
+        vec![Value::from(ids[0].to_string())],
+    ));
     store.txn(statements).await.unwrap();
     let items = async || -> Vec<Item> {
         let sql = "SELECT item_id, reason, resolution, decision_id FROM review_item
@@ -2892,7 +2907,10 @@ async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
         resolution: Some("keep_edge".to_owned()),
         decision_id: Some(format!("dec-{name}")),
     };
-    for (memory, left) in [(ids[0], Some("because of b")), (ids[2], None)] {
+    let listed = "SELECT COUNT(*) AS count FROM review_source WHERE scope_id = ?1";
+    let count = || common::count(&node, listed, vec![scope_id.clone()]);
+    assert_eq!(count().await, 4);
+    for (memory, left, rows) in [(ids[0], Some("because of b"), 2), (ids[2], None, 0)] {
         Eraser::new()
             .erase(
                 &store,
@@ -2902,6 +2920,7 @@ async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
             .await
             .unwrap();
         assert_eq!(items().await, [item("a", None), item("b", left)]);
+        assert_eq!(count().await, rows);
     }
     node.shutdown().await;
 }

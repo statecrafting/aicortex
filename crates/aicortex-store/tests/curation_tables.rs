@@ -235,3 +235,57 @@ async fn scope_erasure_clears_the_curation_rows_of_that_scope_only() {
     }
     node.shutdown().await;
 }
+
+/// 014 D-26: a contradiction resolved before the upgrade lists the memories its
+/// edges name then, and nothing else lists any.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d26_the_upgrade_lists_the_memories_of_a_resolved_contradiction() {
+    #[derive(Debug, PartialEq, Deserialize)]
+    struct Listed {
+        scope_id: String,
+        item_id: String,
+        memory_id: String,
+    }
+    let fixture = common::open().await;
+    let store = fixture.handle();
+    let migrations = aicortex_store::migrations();
+    let cut = migrations
+        .iter()
+        .position(|migration| migration.version == aicortex_store::REVIEW_SOURCE_VERSION)
+        .unwrap();
+    assert!(!migrations[cut].additive);
+    store.migrate(&migrations[..cut]).await.unwrap();
+    let mut before = vec![
+        Statement::new(
+            "INSERT INTO contradiction (contradiction_id, scope_id, edge_a, edge_b, subject,
+                predicate, detected) VALUES ('ctd', 'scope', 'e1', 'e2', 's', 'p', 1),
+                ('open', 'scope', 'e1', 'e3', 's', 'p', 1)",
+        ),
+        Statement::new(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id) VALUES
+                ('scope', 'e1', 'm-1'), ('scope', 'e2', 'm-1'), ('scope', 'e2', 'm-2'),
+                ('scope', 'e3', 'm-3'), ('other', 'e1', 'm-4')",
+        ),
+        Statement::new(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             VALUES ('waiting', 'scope', 'contradiction', 'open', 1, 'open')",
+        ),
+    ];
+    before.push(Statement::new(
+        "INSERT INTO review_item VALUES ('done', 'scope', 'contradiction', 'ctd', 6,
+            'resolved', NULL, 'sub-bob', 9, 'keep_edge', 'a reason', 'dec-1')",
+    ));
+    store.txn(before).await.unwrap();
+    store.migrate(migrations).await.unwrap();
+    let listed: Vec<Listed> = store
+        .query_consistent("SELECT * FROM review_source ORDER BY memory_id", vec![])
+        .await
+        .unwrap();
+    let row = |memory: &str| Listed {
+        scope_id: "scope".to_owned(),
+        item_id: "done".to_owned(),
+        memory_id: memory.to_owned(),
+    };
+    assert_eq!(listed, [row("m-1"), row("m-2")]);
+    fixture.shutdown().await;
+}
