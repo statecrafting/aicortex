@@ -30,12 +30,12 @@ use aicortex_gate::{
     LedgerEntry, Reason, Verdict, ledger_entry,
 };
 use aicortex_store::{
-    DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo, Lifecycle,
-    MemoryRepo, RefKind, ScopeId, fingerprint,
+    Captured, DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo,
+    Lifecycle, MemoryRepo, RefKind, ScopeId, fingerprint,
 };
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
-use rahi_store::{Envelope, Lease, Statement, TxnBuilder, Value};
+use rahi_store::{Envelope, Lease, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Revision, Sub};
 use serde::Deserialize;
 
@@ -661,12 +661,14 @@ impl Drive<'_> {
 
         let store = &self.runtime.store;
         let at = admitted.memory().created;
-        let work = work(self.scope, admitted.memory().id);
-        let captured = Lifecycle::new()
-            .capture(store, &mut batch.txn, admitted, &work)
-            .await?;
-        let stored = captured.id();
         let quarantine = held_back.is_some();
+        let gate = &self.runtime.gate;
+        let (captured, staged) =
+            stage_capture(store, gate, &prepared.candidate, admitted, quarantine).await?;
+        for statement in staged.into_statements() {
+            batch.txn.push(statement);
+        }
+        let stored = captured.id();
 
         // A changed item supersedes what it was imported as before, when that
         // is still the live memory (014 B-3). A quarantined replacement waits
@@ -693,7 +695,8 @@ impl Drive<'_> {
             at,
         );
 
-        if let Some(reason) = held_back {
+        // A merge holds nothing back, so it is no quarantine (032 D-6).
+        if let Some(reason) = held_back.filter(|_| !captured.is_merge()) {
             self.stage_decision(batch, &prepared, reason, KIND_QUARANTINE, Some(stored))?;
         }
         Class::of(
@@ -990,6 +993,45 @@ impl Drive<'_> {
                 reason_code: report.failure.map(|code| code.label().to_owned()),
             },
         });
+    }
+}
+
+/// Stage the capture of `admitted`, which the gate made of `candidate`.
+///
+/// What the gate `held` back brings nothing into a memory that is here (032
+/// D-6), so when it repeats one it is merged without a title and media.
+pub(crate) async fn stage_capture(
+    store: &StoreHandle,
+    gate: &Gate,
+    candidate: &GateCandidate,
+    admitted: &Admitted,
+    held: bool,
+) -> Result<(Captured, TxnBuilder), Error> {
+    let capture = async |admitted: &Admitted| {
+        let memory = admitted.memory();
+        let mut staged = TxnBuilder::new();
+        let captured = Lifecycle::new()
+            .capture(
+                store,
+                &mut staged,
+                admitted,
+                &work(&memory.scope, memory.id),
+            )
+            .await?;
+        Ok::<_, Error>((captured, staged))
+    };
+    let done = capture(admitted).await?;
+    if !(held && done.0.is_merge()) {
+        return Ok(done);
+    }
+    let mut bare = candidate.clone();
+    bare.parts.body.title = None;
+    bare.parts.body.media.clear();
+    match gate.evaluate(&bare) {
+        Verdict::Quarantine(bare, _) => capture(&bare).await,
+        Verdict::Admit(_) | Verdict::Refuse(_) => Err(Error::Integrity(
+            "the gate judged a memory it held back differently without its title".to_owned(),
+        )),
     }
 }
 
