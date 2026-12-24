@@ -37,6 +37,7 @@ establishes:
   - "crates/aicortex-api/tests/credentials.rs"
   - "apps/aicortex/src/credential_key.rs"
   - "apps/aicortex/tests/credential_preflight.rs"
+  - "crates/aicortex-ingest/tests/opener.rs"
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
@@ -49,6 +50,10 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "apps/aicortex/tests/grant_taken.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/run.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "apps/aicortex/src/ingest_surface.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "apps/aicortex/tests/ingest.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "standards/spec/constitution.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/031-conversation-and-archive-imports/spec.md" }, role: context }
@@ -369,6 +374,28 @@ consume this spec and belong to the spec that builds mail import (section
   bytes in a buffer that `zeroize` overwrites on drop, spare capacity included,
   so B-5's zeroing is met. D-12's other points stay open, and until they are
   closed no production code calls the module.
+- **D-16 (2026-12-24, the owner's decision of 2026-12-24, who may open).**
+  Opening a secret takes a capability that only the runner can make. This closes
+  the third point of D-12.
+  - *Built in two parts* (this build's choice). `OpenerGrant` has no public way
+    to be built or copied and is given out once in a process, when the cell is
+    composed, to the ingest runner. `RunOpener` takes that grant and a run that
+    is going on and that the scope's owner started; `CredentialRepo::open` takes
+    a `RunOpener`. So a run's id opens nothing without the grant, and the grant
+    opens nothing without a run.
+  - *The first caller gets it.* `OpenerGrant::take` is public, so the cell must
+    be the first to call it. Its first composition in a process takes the grant
+    and later ones reuse it. When the first finds it gone, something else has
+    it, and the cell does not start: `serve` stops with `opener_grant_taken`.
+  - *A runner without the grant fails closed.* The runner's one way to a secret
+    is `Runner::run_opener`, which refuses with `credential_no_grant` when it was
+    given no grant. This and the boot refusal are two separate guards: routes are
+    composed before the boot refuses, and neither guard relies on the other.
+  - *What an opener reaches* is its run's scope and source. It is refused with
+    `credential_no_run` once the run has ended.
+  - *A second guard,* behind the types: a test reads the source and fails when a
+    crate other than `aicortex-ingest` asks for an opener, or when anything but
+    the cell's composition of the runner takes the grant.
 
 ## Verification
 

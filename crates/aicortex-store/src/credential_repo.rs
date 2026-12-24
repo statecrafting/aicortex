@@ -11,16 +11,16 @@
 //! bytes (B-2). The key arrives as a [`SealingKey`], which this crate never
 //! generates, stores or logs (B-3, FR-001).
 //!
-//! Two parts of the spec are not here yet (065 D-12):
+//! Opening one takes a [`RunOpener`]: the ingest runner's [`OpenerGrant`]
+//! together with a run that its scope's owner started (B-5).
 //!
-//! - **The Decisions of B-7.** No write, rotation, deletion or opening is
-//!   ledgered by this module. Writes and deletions are staged into the
-//!   caller's transaction so that the Decision can commit with them. No
-//!   caller outside the tests exists, and none may be added without it.
-//! - **Who may open.** [`CredentialRepo::open`] is for the ingest runner
-//!   alone (B-5), and nothing in this crate can enforce that.
+//! The Decisions of B-7 are not here yet (065 D-12). No write, rotation,
+//! deletion or opening is ledgered by this module. Writes and deletions are
+//! staged into the caller's transaction so that the Decision can commit with
+//! them. No caller outside the tests exists, and none may be added without it.
 
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use aicortex_types::{Scope, SourceSystem};
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
@@ -91,6 +91,10 @@ pub enum CredentialError {
     Tampered,
     /// The value is sealed under another key-encryption key (B-3).
     KeyMismatch,
+    /// No run that is going on, started by its scope's owner, has this id (B-5).
+    NoRun,
+    /// Whoever asked holds no [`OpenerGrant`] (065 D-16).
+    NoGrant,
     /// The store refused or failed.
     Store(Error),
 }
@@ -102,6 +106,8 @@ impl CredentialError {
         match self {
             Self::Tampered => "credential_tampered",
             Self::KeyMismatch => "credential_key_mismatch",
+            Self::NoRun => "credential_no_run",
+            Self::NoGrant => "credential_no_grant",
             Self::Store(error) => error.kind(),
         }
     }
@@ -111,7 +117,9 @@ impl fmt::Display for CredentialError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Store(error) => error.fmt(f),
-            Self::Tampered | Self::KeyMismatch => f.write_str(self.code()),
+            Self::Tampered | Self::KeyMismatch | Self::NoRun | Self::NoGrant => {
+                f.write_str(self.code())
+            }
         }
     }
 }
@@ -299,6 +307,101 @@ struct Sealed {
     bytes: Vec<u8>,
 }
 
+/// What the ingest runner holds and nothing else can get (B-5, 065 D-16).
+///
+/// A process gives out one, when the cell is composed. It opens nothing by
+/// itself: it is half of what a [`RunOpener`] takes. It cannot be copied or
+/// built:
+///
+/// ```compile_fail,E0599
+/// let grant = aicortex_store::OpenerGrant::take().unwrap();
+/// let second = grant.clone();
+/// ```
+///
+/// ```compile_fail,E0423
+/// let _ = aicortex_store::OpenerGrant(());
+/// ```
+#[derive(Debug)]
+pub struct OpenerGrant(());
+
+impl OpenerGrant {
+    /// The grant, the first time this is called in a process, and nothing
+    /// after that.
+    #[must_use]
+    pub fn take() -> Option<Self> {
+        static TAKEN: AtomicBool = AtomicBool::new(false);
+        (!TAKEN.swap(true, Ordering::AcqRel)).then_some(Self(()))
+    }
+}
+
+/// The right to open credentials for one run (B-5, 065 D-16).
+///
+/// It takes the runner's [`OpenerGrant`], and a run that is going on and that
+/// the owner of its scope started. It reaches that run's scope and source and
+/// nothing else, and it stops working when the run ends.
+///
+/// Knowing a run's id is not enough:
+///
+/// ```compile_fail,E0061
+/// async fn open(store: &rahi_store::StoreHandle) {
+///     let _ = aicortex_store::RunOpener::for_run(store, "a run").await;
+/// }
+/// ```
+///
+/// ```compile_fail,E0451
+/// let _ = aicortex_store::RunOpener {
+///     run_id: String::new(),
+///     scope_id: String::new(),
+///     source_id: String::new(),
+/// };
+/// ```
+#[derive(Debug)]
+pub struct RunOpener {
+    run_id: String,
+    scope_id: String,
+    source_id: String,
+}
+
+#[derive(Deserialize)]
+struct RunRow {
+    scope_id: String,
+    source_id: String,
+}
+
+impl RunOpener {
+    /// The right to open credentials for the run `run_id`.
+    ///
+    /// # Errors
+    ///
+    /// [`CredentialError::NoRun`] when no such run is going on, or someone
+    /// other than its scope's owner started it, and the store's error.
+    pub async fn for_run(
+        _grant: &OpenerGrant,
+        store: &StoreHandle,
+        run_id: &str,
+    ) -> Result<Self, CredentialError> {
+        Self::going_on(store, run_id).await
+    }
+
+    async fn going_on(store: &StoreHandle, run_id: &str) -> Result<Self, CredentialError> {
+        let rows: Vec<RunRow> = store
+            .query_consistent(
+                "SELECT ingest_run.scope_id, ingest_run.source_id FROM ingest_run
+                 JOIN scope ON scope.scope_id = ingest_run.scope_id
+                 WHERE ingest_run.run_id = ?1 AND ingest_run.state = 'running'
+                 AND ingest_run.started_by = scope.owner",
+                vec![Value::from(run_id)],
+            )
+            .await?;
+        let run = rows.into_iter().next().ok_or(CredentialError::NoRun)?;
+        Ok(Self {
+            run_id: run_id.to_owned(),
+            scope_id: run.scope_id,
+            source_id: run.source_id,
+        })
+    }
+}
+
 /// The row a sealed value belongs to.
 struct Place<'a> {
     scope_id: &'a str,
@@ -477,31 +580,40 @@ impl CredentialRepo {
         rows.into_iter().map(CredentialInfo::try_from).collect()
     }
 
-    /// Open one credential for a run its owner started (B-5).
+    /// Open one credential for the run `opener` was made for (B-5).
     ///
-    /// For the ingest runner alone. The opening is not yet recorded as B-7
-    /// requires (065 D-12), so no production path may call this until it is.
+    /// The scope and the source are the run's own. The opening is not yet
+    /// recorded as B-7 requires (065 D-12), so no production path may call
+    /// this until it is.
     ///
     /// # Errors
     ///
+    /// [`CredentialError::NoRun`] when the run has ended since,
     /// [`CredentialError::KeyMismatch`] when the row names another key,
     /// [`CredentialError::Tampered`] when the value does not verify for this
     /// row, and the store's error.
     pub async fn open(
         store: &StoreHandle,
-        scope: &Scope,
-        source: &SourceSystem,
+        opener: &RunOpener,
         label: &CredentialLabel,
         key: &SealingKey,
     ) -> Result<Option<SourceSecret>, CredentialError> {
+        let RunOpener {
+            run_id,
+            scope_id,
+            source_id,
+        } = RunOpener::going_on(store, &opener.run_id).await?;
         let rows: Vec<SealedRow> = store
             .query_consistent(
                 "SELECT scope_id, source_id, label, nonce, sealed, key_id FROM source_credentials
-                 WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3",
+                 WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3
+                 AND EXISTS (SELECT 1 FROM ingest_run
+                             WHERE scope_id = ?1 AND run_id = ?4 AND state = 'running')",
                 vec![
-                    Value::from(&ScopeId::of(scope)),
-                    Value::from(source.as_str()),
+                    Value::from(scope_id),
+                    Value::from(source_id),
                     Value::from(label.as_str()),
+                    Value::from(run_id),
                 ],
             )
             .await?;

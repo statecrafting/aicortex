@@ -17,7 +17,7 @@ use std::time::Duration;
 use aicortex_api::Events;
 use aicortex_api::capture::now;
 use aicortex_gate::Gate;
-use aicortex_store::ScopeId;
+use aicortex_store::{CredentialError, OpenerGrant, RunOpener, ScopeId};
 use aicortex_types::Scope;
 use rahi_kernel::{Egress, Governed};
 use rahi_ledger::Ledger;
@@ -465,6 +465,7 @@ pub struct Runner {
     pub(crate) policy: IngestPolicy,
     pub(crate) board: Arc<Board>,
     pub(crate) stale_after: Duration,
+    grant: Option<&'static OpenerGrant>,
 }
 
 impl Runner {
@@ -484,7 +485,33 @@ impl Runner {
             policy,
             board: Arc::new(Board::default()),
             stale_after: DEFAULT_STALE_AFTER,
+            grant: None,
         }
+    }
+
+    /// The same runner, holding the process's one right to ask for a source
+    /// credential to be opened (065 B-5). It never leaves the runner.
+    #[must_use]
+    pub const fn with_opener_grant(mut self, grant: &'static OpenerGrant) -> Self {
+        self.grant = Some(grant);
+        self
+    }
+
+    /// The right to open the credentials of the run `run_id` (065 B-5).
+    ///
+    /// The one way from a runner to a stored secret.
+    ///
+    /// # Errors
+    ///
+    /// [`CredentialError::NoGrant`] when this runner was given no grant,
+    /// whatever the run; otherwise what [`RunOpener::for_run`] refuses.
+    pub async fn run_opener(
+        &self,
+        store: &StoreHandle,
+        run_id: &str,
+    ) -> core::result::Result<RunOpener, CredentialError> {
+        let grant = self.grant.ok_or(CredentialError::NoGrant)?;
+        RunOpener::for_run(grant, store, run_id).await
     }
 
     /// The same runner, taking over a silent run after `stale_after`.

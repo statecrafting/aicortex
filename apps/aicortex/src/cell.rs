@@ -24,6 +24,7 @@ use std::sync::OnceLock;
 
 use aicortex_api::{Api, Events};
 use aicortex_curate::PromotionGrant;
+use aicortex_store::OpenerGrant;
 use axum::Router;
 use rahi_cli::{AppCheck, Cell, ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
@@ -64,17 +65,26 @@ pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
     embedding::mount(Router::new()).with_state(embedding::Embedding::new(state, env))
 }
 
-/// The process's one right to promote a memory (011 D-7), kept for a cell
-/// composed again in the same process.
-///
-/// The cell is the first to ask for it. When something else was, this is
+/// The process's grants, kept for a cell composed again in the same process.
+/// The cell is the first to ask for them; one that something else took stays
 /// absent for the life of the process.
-fn promotion_grant() -> Option<&'static PromotionGrant> {
-    static GRANT: OnceLock<Option<PromotionGrant>> = OnceLock::new();
-    GRANT.get_or_init(PromotionGrant::take).as_ref()
+struct Grants {
+    /// The right to open source credentials (065 B-5).
+    opener: Option<OpenerGrant>,
+    /// The right to promote a memory (011 D-7).
+    promotion: Option<PromotionGrant>,
 }
 
-/// Take the grants the composition needs, or refuse to start (011 D-7).
+fn grants() -> &'static Grants {
+    static GRANTS: OnceLock<Grants> = OnceLock::new();
+    GRANTS.get_or_init(|| Grants {
+        opener: OpenerGrant::take(),
+        promotion: PromotionGrant::take(),
+    })
+}
+
+/// Take the grants the composition needs, or refuse to start (065 D-16, 011
+/// D-7).
 ///
 /// [`Cell::services`] calls it, and `serve` stops on its error.
 ///
@@ -82,13 +92,19 @@ fn promotion_grant() -> Option<&'static PromotionGrant> {
 ///
 /// [`Error::Config`] when a grant was taken before the first composition.
 pub fn claim_grants() -> Result<()> {
-    promotion_grant().map(|_| ()).ok_or_else(|| {
-        Error::Config(
-            "promotion_grant_taken: something took the right to promote a memory before the \
-             cell was composed, so it does not start"
-                .to_owned(),
-        )
-    })
+    let taken = |code: &str, right: &str| {
+        Err(Error::Config(format!(
+            "{code}: something took the right to {right} before the cell was composed, so it \
+             does not start"
+        )))
+    };
+    match grants() {
+        Grants { opener: None, .. } => taken("opener_grant_taken", "open source credentials"),
+        Grants {
+            promotion: None, ..
+        } => taken("promotion_grant_taken", "promote a memory"),
+        Grants { .. } => Ok(()),
+    }
 }
 
 impl Cell for Aicortex {
@@ -127,6 +143,7 @@ impl Cell for Aicortex {
             &rahi_cli::process_env(),
             &staging,
             state.kernel().manifest(),
+            grants().opener.as_ref(),
         );
         let env = rahi_cli::process_env();
         let webhooks = aicortex_ingest::webhook::Webhooks::new(rahi_kernel::Secrets::new(
@@ -140,7 +157,7 @@ impl Cell for Aicortex {
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
-            .with_routes(aicortex_curate::routes::routes(promotion_grant()))
+            .with_routes(aicortex_curate::routes::routes(grants().promotion.as_ref()))
             .with_routes(aicortex_ingest::routes::routes(runner))
             .with_routes(aicortex_ingest::upload::routes(staging))
             .with_routes(aicortex_ingest::portable::route::routes())

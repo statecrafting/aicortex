@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use aicortex_ingest::upload::Staging;
 use aicortex_ingest::{INGEST_SERVICE, IngestPolicy, Registry, Runner};
+use aicortex_store::OpenerGrant;
 use rahi_kernel::{Manifest, ServiceName};
 use rahi_types::{EnvReader, Error};
 
@@ -39,16 +40,23 @@ pub fn policy<E: EnvReader + ?Sized>(env: &E) -> Result<IngestPolicy, Error> {
 ///
 /// An unreadable policy falls back to quarantining public sources, the safe
 /// side; `serve` has already refused to start on one ([`policy`]), and
-/// `aicortex preflight` reports it.
+/// `aicortex preflight` reports it. `grant` is the process's one right to open
+/// source credentials, which the runner keeps (065 B-5);
+/// a cell that has none does not start.
 #[must_use]
 pub fn runner<E: EnvReader + ?Sized>(
     env: &E,
     staging: &Arc<Staging>,
     manifest: &Manifest,
+    grant: Option<&'static OpenerGrant>,
 ) -> Runner {
-    Runner::new(
+    let runner = Runner::new(
         Arc::new(registry(staging, manifest)),
         None,
         policy(env).unwrap_or_default(),
-    )
+    );
+    match grant {
+        Some(grant) => runner.with_opener_grant(grant),
+        None => runner,
+    }
 }
