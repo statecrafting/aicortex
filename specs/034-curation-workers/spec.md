@@ -477,18 +477,22 @@ isolation (012 B-9).
   - No route configures a worker yet, so none can be enabled through the API,
     and nothing schedules one.
 - **D-31 (2026-12-24, build, the digest).** One memory per scope and period, for
-  B-6.
+  B-6 and FR-005.
   - Its body is the period, four counts and at most 50 memory ids under each of
     arrived, changed, waiting and contradicted. It has no title and no name of
     anything, because names come from text too. A memory in quarantine is
-    counted and not named. Rendering the quotes (FR-005) comes next.
+    counted and not named.
   - A period is 7 days, a guess that `digest_period_days` changes, counted from
     the epoch. Only the last whole one is told, and only once. One in which
     nothing arrived, changed, was contradicted or was raised for review gets no
     digest.
   - It names memories of its own scope only, and all of them are in its
     `derived_from`. So a cascade from any of them erases it (014 B-8). A plain
-    erase leaves an id.
+    erase leaves an id that no longer has a quote.
+  - `digest::quote` renders each named memory in an envelope of its own when the
+    digest is read (FR-005); no route serves it yet. It still reads a digest
+    that an undo expired: recall no longer finds that one, and its owner may
+    want to see what it said.
   - Its trust class is evidence when one of them is, or when it names none, and
     otherwise assertion. It is never an instruction, though it may name one
     (B-9).

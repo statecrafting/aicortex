@@ -1,18 +1,21 @@
 //! The digest (spec 034 B-6, D-31): what a scope received and changed in a
 //! period, as one memory that holds counts and ids and nothing anyone wrote.
 //!
-//! An erased memory therefore leaves no text here.
+//! [`quote`] renders the memories it names when it is read, each inside an
+//! envelope of its own, so an erased memory leaves no text here.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use aicortex_gate::{Candidate, Gate, Origin};
+use aicortex_recall::{EnvelopeInput, FramedMemories, frame_memories};
 use aicortex_store::curation_runs::{
     ActionKind, CurationRun, CurationState, RunAction, RunPlan, SubjectKind,
 };
 use aicortex_store::curation_tables::{DIGESTER, Position, Worker};
 use aicortex_store::{
-    Captured, CurationRepo, DecisionOutbox, DecisionRefRepo, Lifecycle, RefKind, ScopeId,
+    Captured, CurationRepo, DecisionOutbox, DecisionRefRepo, Lifecycle, MemoryRepo, RefKind,
+    ScopeId,
 };
 use aicortex_types::{
     Actor, ActorId, ExtractorVersion, Importance, Memory, MemoryBody, MemoryId, MemoryKind,
@@ -23,7 +26,7 @@ use rahi_store::{Envelope, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Revision, UnixSeconds};
 use serde::Deserialize;
 
-use crate::review::sql_seconds;
+use crate::review::{load, sql_seconds};
 use crate::worker::{
     Next, Pass, Planned, admit, commit, decision, end_abandoned, finish, lease_key, next_plan,
 };
@@ -112,6 +115,34 @@ impl Digest {
             }
         }
         text
+    }
+
+    /// Read a body [`Self::body`] wrote.
+    fn parse(text: &str) -> Option<Self> {
+        let mut lines = text.lines().peekable();
+        let (from, to) = lines
+            .next()?
+            .strip_prefix("digest from ")?
+            .split_once(" to ")?;
+        let mut digest = Self {
+            from: from.parse().ok()?,
+            to: to.parse().ok()?,
+            ..Self::default()
+        };
+        for (name, section) in [
+            ("arrived ", &mut digest.arrived),
+            ("changed ", &mut digest.changed),
+            ("waiting ", &mut digest.waiting),
+            ("contradicted ", &mut digest.contradicted),
+        ] {
+            section.count = lines.next()?.strip_prefix(name)?.parse().ok()?;
+            while let Some(id) = lines.next_if(|line| line.starts_with("- ")) {
+                section
+                    .memories
+                    .push(MemoryId::parse(id.strip_prefix("- ")?).ok()?);
+            }
+        }
+        lines.next().is_none().then_some(digest)
     }
 
     /// Every memory it names, once.
@@ -422,4 +453,45 @@ pub fn is_digest(memory: &Memory) -> bool {
         .extractor
         .as_ref()
         .is_some_and(|extractor| extractor.name == DIGESTER)
+}
+
+/// The digest `id` of `scope`, and every memory it names in an envelope of its
+/// own, as they are now (FR-005). One that was erased or quarantined since has
+/// no quote. `None` when the scope holds no such digest. One that expired, as
+/// after an undo, is still read here: its owner may want to see what it said.
+///
+/// # Errors
+///
+/// [`Error::Integrity`] for a digest that does not read back; the store's
+/// error.
+pub async fn quote(
+    store: &StoreHandle,
+    scope: &Scope,
+    id: MemoryId,
+) -> Result<Option<(Digest, FramedMemories)>, Error> {
+    let Some((memory, _)) = load(store, scope, id).await? else {
+        return Ok(None);
+    };
+    if !is_digest(&memory) || matches!(memory.status, Status::Erased | Status::Quarantined) {
+        return Ok(None);
+    }
+    let digest = Digest::parse(&memory.body.text)
+        .ok_or_else(|| Error::Integrity(format!("digest {id} does not read back")))?;
+    let mut quoted = Vec::new();
+    for id in digest.named() {
+        if let Some((memory, _)) = load(store, scope, id).await?
+            && !matches!(memory.status, Status::Erased | Status::Quarantined)
+        {
+            quoted.push(memory);
+        }
+    }
+    let ids: Vec<MemoryId> = quoted.iter().map(|memory| memory.id).collect();
+    let marked = MemoryRepo::new().origin_erased(store, scope, &ids).await?;
+    let framed = frame_memories(
+        quoted
+            .iter()
+            .map(|memory| EnvelopeInput::new(memory, marked.contains(&memory.id))),
+    )
+    .map_err(|_| Error::Integrity("a quoted memory could not be enveloped".to_owned()))?;
+    Ok(Some((digest, framed)))
 }
