@@ -162,11 +162,17 @@ pub enum ReasonCode {
     ReviewKind,
     /// A source credential was sealed again under a new key (065 B-7, B-8).
     CredentialReseal,
+    /// Its owner supplied a source credential (065 B-7).
+    CredentialWrite,
+    /// Its owner replaced a source credential's secret (065 B-7, B-8).
+    CredentialReplace,
+    /// Its owner deleted a source credential (065 B-6, B-7).
+    CredentialDelete,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 33] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -197,6 +203,9 @@ impl ReasonCode {
         Self::ReviewEnd,
         Self::ReviewKind,
         Self::CredentialReseal,
+        Self::CredentialWrite,
+        Self::CredentialReplace,
+        Self::CredentialDelete,
     ];
 
     /// The wire form a Decision carries.
@@ -233,6 +242,9 @@ impl ReasonCode {
             Self::ReviewEnd => "review_end",
             Self::ReviewKind => "review_kind",
             Self::CredentialReseal => "credential_reseal",
+            Self::CredentialWrite => "credential_write",
+            Self::CredentialReplace => "credential_replace",
+            Self::CredentialDelete => "credential_delete",
         }
     }
 

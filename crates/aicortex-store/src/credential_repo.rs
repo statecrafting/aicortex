@@ -468,6 +468,95 @@ pub struct CredentialInfo {
     pub rotated: Option<UnixSeconds>,
 }
 
+/// The account a credential is for: a scope holds at most one for each (B-1).
+#[derive(Clone, Copy, Debug)]
+pub struct CredentialAccount<'a> {
+    /// The scope that owns it.
+    pub scope: &'a Scope,
+    /// The adapter it unlocks.
+    pub source: &'a SourceSystem,
+    /// Which account of that source.
+    pub label: &'a CredentialLabel,
+}
+
+/// What [`CredentialRepo::put`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenCredential {
+    /// The credential's opaque id (065 D-8).
+    pub id: String,
+    /// Whether it took the place of an earlier secret, whose id it keeps.
+    pub replaced: bool,
+}
+
+/// How often a write starts again when the credential changed under it.
+const ATTEMPTS: u32 = 3;
+
+fn changed_meanwhile() -> Error {
+    Error::Conflict("the credential changed meanwhile; try again".to_owned())
+}
+
+/// A new opaque id, 16 random bytes in hex (065 D-13).
+fn new_id() -> Result<String, Error> {
+    let mut id = [0; 16];
+    SystemRandom::new()
+        .fill(&mut id)
+        .map_err(|_| Error::Integrity("a credential id could not be drawn".to_owned()))?;
+    Ok(crate::webhook_tables::hex(&id))
+}
+
+/// What an owner does to a credential, each recorded as a Decision (B-7).
+#[derive(Clone, Copy)]
+enum Change {
+    Write,
+    Replace,
+    Delete,
+}
+
+impl Change {
+    /// The Decision of this change. It names the credential by its id and
+    /// carries neither its label nor anything about its secret.
+    fn decision(self, scope: &Scope, by: &Sub, source: &str, id: &str, key_id: &str) -> Decision {
+        let (kind, code, reason) = match self {
+            Self::Write => (
+                "credential.write",
+                ReasonCode::CredentialWrite,
+                "a source credential was supplied",
+            ),
+            Self::Replace => (
+                "credential.replace",
+                ReasonCode::CredentialReplace,
+                "a source credential was replaced",
+            ),
+            Self::Delete => (
+                "credential.delete",
+                ReasonCode::CredentialDelete,
+                "a source credential was deleted",
+            ),
+        };
+        Decision::new(
+            DecisionId::new(format!("{kind}-{}", uuid::Uuid::now_v7().simple())),
+            DecisionKind::new(kind),
+            by.clone(),
+            Outcome::Allow,
+            reason,
+        )
+        .with_payload(serde_json::json!({
+            "scope": scope.to_string(),
+            "reason_code": code.label(),
+            "source_id": source,
+            "credential_id": id,
+            "key_id": key_id,
+        }))
+    }
+}
+
+#[derive(Deserialize)]
+struct IdRow {
+    credential_id: String,
+    source_id: String,
+    key_id: String,
+}
+
 /// What a reseal did (B-8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resealed {
@@ -541,72 +630,147 @@ impl TryFrom<InfoRow> for CredentialInfo {
 pub struct CredentialRepo;
 
 impl CredentialRepo {
-    /// Seal a secret and stage its row, replacing any earlier one (B-1, B-8).
+    /// Seal `secret` and keep it for `account`, replacing any earlier one (B-1,
+    /// B-8). `by` is recorded as the one who supplied it, in the same
+    /// transaction (B-7).
     ///
     /// # Errors
     ///
-    /// [`Error::Integrity`] when the system has no entropy for the nonce
-    /// or the id.
-    pub fn stage_put(
-        txn: &mut TxnBuilder,
-        scope: &Scope,
-        source: &SourceSystem,
-        label: &CredentialLabel,
+    /// [`Error::Integrity`] when the system has no entropy for the nonce or the
+    /// id, [`Error::Conflict`] when the credential kept changing meanwhile, and
+    /// the store's error. Then nothing was kept and nothing recorded.
+    pub async fn put(
+        store: &StoreHandle,
+        account: &CredentialAccount<'_>,
         secret: &SourceSecret,
         key: &SealingKey,
+        by: &Sub,
         now: UnixSeconds,
-    ) -> Result<(), Error> {
-        let scope_id = ScopeId::of(scope);
-        // Kept only when the row is new: a replacement is the same credential.
-        let mut credential_id = [0; 16];
-        SystemRandom::new()
-            .fill(&mut credential_id)
-            .map_err(|_| Error::Integrity("a credential id could not be drawn".to_owned()))?;
-        let sealed = key.seal(
-            &Place {
+    ) -> Result<WrittenCredential, Error> {
+        let scope_id = ScopeId::of(account.scope);
+        let (source, label) = (account.source.as_str(), account.label.as_str());
+        for _ in 0..ATTEMPTS {
+            let found: Vec<IdRow> = store
+                .query_consistent(
+                    "SELECT credential_id, source_id, key_id FROM source_credentials
+                     WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(source),
+                        Value::from(label),
+                    ],
+                )
+                .await?;
+            let earlier = found.into_iter().next().map(|row| row.credential_id);
+            let replaced = earlier.is_some();
+            let id = earlier.map_or_else(new_id, Ok)?;
+            let place = Place {
                 scope_id: scope_id.as_str(),
-                source_id: source.as_str(),
-                label: label.as_str(),
-            },
-            secret,
-        )?;
-        ScopeRepo::ensure(txn, scope, now);
-        txn.push(Statement::with_params(
-            "INSERT INTO source_credentials
-                 (scope_id, source_id, label, nonce, sealed, key_id, created, credential_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (scope_id, source_id, label) DO UPDATE SET
-                 nonce = excluded.nonce, sealed = excluded.sealed,
-                 key_id = excluded.key_id, rotated = excluded.created",
-            vec![
-                Value::from(&scope_id),
-                Value::from(source.as_str()),
-                Value::from(label.as_str()),
-                Value::Blob(sealed.nonce),
-                Value::Blob(sealed.bytes),
-                Value::from(key.id()),
-                Value::Integer(seconds_to_sql(now)),
-                Value::from(crate::webhook_tables::hex(&credential_id)),
-            ],
-        ));
-        Ok(())
+                source_id: source,
+                label,
+            };
+            let sealed = key.seal(&place, secret)?;
+            let change = if replaced {
+                Change::Replace
+            } else {
+                Change::Write
+            };
+            let decision = change.decision(account.scope, by, source, &id, key.id());
+            let recorded = DecisionOutbox::stage_if(
+                account.scope,
+                &decision,
+                now,
+                "EXISTS (SELECT 1 FROM source_credentials
+                         WHERE scope_id = ?1 AND credential_id = ?5 AND nonce = ?6)",
+                vec![Value::from(id.as_str()), Value::Blob(sealed.nonce.clone())],
+            )?;
+            // Nothing is written when the row came or went since it was read.
+            let sql = if replaced {
+                "UPDATE source_credentials
+                 SET nonce = ?4, sealed = ?5, key_id = ?6, rotated = ?7
+                 WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3 AND credential_id = ?8"
+            } else {
+                "INSERT INTO source_credentials
+                     (scope_id, source_id, label, nonce, sealed, key_id, created, credential_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (scope_id, source_id, label) DO NOTHING"
+            };
+            let mut txn = TxnBuilder::new();
+            ScopeRepo::ensure(&mut txn, account.scope, now);
+            txn.push(Statement::with_params(
+                sql,
+                vec![
+                    Value::from(&scope_id),
+                    Value::from(source),
+                    Value::from(label),
+                    Value::Blob(sealed.nonce),
+                    Value::Blob(sealed.bytes),
+                    Value::from(key.id()),
+                    Value::Integer(seconds_to_sql(now)),
+                    Value::from(id.as_str()),
+                ],
+            ));
+            txn.push(recorded);
+            let results = store.txn(txn.into_statements()).await?;
+            if results.last().is_some_and(|last| last.rows_affected == 1) {
+                return Ok(WrittenCredential { id, replaced });
+            }
+        }
+        Err(changed_meanwhile())
     }
 
-    /// Stage the deletion of one credential (B-6).
-    pub fn stage_delete(
-        txn: &mut TxnBuilder,
+    /// Delete the scope's credential `id`, recorded as `by`'s act in the same
+    /// transaction (B-6, B-7). False when the scope holds none by that id.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Conflict`] when the credential kept changing meanwhile, and the
+    /// store's error. Then it is still held and nothing was recorded.
+    pub async fn delete(
+        store: &StoreHandle,
         scope: &Scope,
-        source: &SourceSystem,
-        label: &CredentialLabel,
-    ) {
-        txn.push(Statement::with_params(
-            "DELETE FROM source_credentials WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3",
-            vec![
-                Value::from(&ScopeId::of(scope)),
-                Value::from(source.as_str()),
-                Value::from(label.as_str()),
-            ],
-        ));
+        id: &str,
+        by: &Sub,
+        now: UnixSeconds,
+    ) -> Result<bool, Error> {
+        let scope_id = ScopeId::of(scope);
+        for _ in 0..ATTEMPTS {
+            let found: Vec<IdRow> = store
+                .query_consistent(
+                    "SELECT credential_id, source_id, key_id FROM source_credentials
+                     WHERE scope_id = ?1 AND credential_id = ?2",
+                    vec![Value::from(&scope_id), Value::from(id)],
+                )
+                .await?;
+            let Some(row) = found.into_iter().next() else {
+                return Ok(false);
+            };
+            let decision = Change::Delete.decision(scope, by, &row.source_id, id, &row.key_id);
+            // The Decision goes first, while the row it is about still exists,
+            // and both ask for the key it names.
+            let recorded = DecisionOutbox::stage_if(
+                scope,
+                &decision,
+                now,
+                "EXISTS (SELECT 1 FROM source_credentials
+                         WHERE scope_id = ?1 AND credential_id = ?5 AND key_id = ?6)",
+                vec![Value::from(id), Value::from(row.key_id.as_str())],
+            )?;
+            let deleted = Statement::with_params(
+                "DELETE FROM source_credentials
+                 WHERE scope_id = ?1 AND credential_id = ?2 AND key_id = ?3",
+                vec![
+                    Value::from(&scope_id),
+                    Value::from(id),
+                    Value::from(row.key_id.as_str()),
+                ],
+            );
+            let results = store.txn(vec![recorded, deleted]).await?;
+            if results.last().is_some_and(|last| last.rows_affected == 1) {
+                return Ok(true);
+            }
+        }
+        Err(changed_meanwhile())
     }
 
     /// The scope's credentials, without anything sealed (B-4).

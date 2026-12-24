@@ -212,6 +212,6 @@ pub use webhook_tables::WebhookRepo;
 /// Credentials for outside sources, sealed at rest (spec 065).
 pub mod credential_repo;
 pub use credential_repo::{
-    CredentialError, CredentialInfo, CredentialLabel, CredentialRepo, KeyCounts, OpenerGrant,
-    Resealed, RunOpener, SealingKey, SourceSecret,
+    CredentialAccount, CredentialError, CredentialInfo, CredentialLabel, CredentialRepo, KeyCounts,
+    OpenerGrant, Resealed, RunOpener, SealingKey, SourceSecret, WrittenCredential,
 };

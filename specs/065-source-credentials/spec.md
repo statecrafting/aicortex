@@ -45,6 +45,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -439,6 +440,18 @@ consume this spec and belong to the spec that builds mail import (section
   - *It uses no opener.* The reseal opens for no run, so it takes no `RunOpener`
     (D-16). Its own way to open, `open_for_reseal`, is private to the module and
     returns no secret from the pass.
+- **D-19 (2026-12-24, build, a write and a deletion are recorded).** This closes
+  the first point of D-12 for what an owner does. `CredentialRepo::put` and
+  `CredentialRepo::delete` replace the staging calls, so the store has no way to
+  change a credential for its owner without its Decision.
+  - *The Decisions (B-7)* are of kind `credential.write`, `credential.replace`
+    and `credential.delete`, with the reason codes `credential_write`,
+    `credential_replace` and `credential_delete`. Each names the scope, source
+    id, credential id and key id, and its actor is the owner. It commits with the
+    change or neither does, and a deletion that found nothing leaves none.
+  - *A credential is deleted by its id,* which the listing gives.
+  - *They outlive the scope,* as its other Decisions do (014 D-24), and hold no
+    label.
 
 ## Verification
 

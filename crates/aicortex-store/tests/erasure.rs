@@ -2206,7 +2206,7 @@ const OF_NO_SCOPE: &[&str] = &[
 const REMAINS: &[(&str, u64)] = &[
     ("claim_history", 1),
     ("claim_tx_counter", 1),
-    ("decision_outbox", 3),
+    ("decision_outbox", 4),
     ("decision_ref", 2),
     ("erasure_journal", 2),
     ("erasure_receipt", 2),
@@ -2332,17 +2332,21 @@ async fn fill_every_table(node: &common::Node, scope: &Scope) -> Vec<String> {
     aicortex_store::WebhookRepo::browser_key(&store, scope, at)
         .await
         .expect("a browser key is minted");
-    let mut txn = TxnBuilder::new();
-    aicortex_store::CredentialRepo::stage_put(
-        &mut txn,
-        scope,
-        &aicortex_types::SourceSystem::new("mail").unwrap(),
-        &aicortex_store::CredentialLabel::new("inbox").unwrap(),
+    aicortex_store::CredentialRepo::put(
+        &store,
+        &aicortex_store::CredentialAccount {
+            scope,
+            source: &aicortex_types::SourceSystem::new("mail").unwrap(),
+            label: &aicortex_store::CredentialLabel::new("inbox").unwrap(),
+        },
         &aicortex_store::SourceSecret::new(b"an app password".to_vec()).unwrap(),
         &aicortex_store::SealingKey::derive(&[7; 32]).unwrap(),
+        &scope.owner,
         at,
     )
+    .await
     .unwrap();
+    let mut txn = TxnBuilder::new();
     txn.push(Statement::with_params(
         "INSERT INTO gate_override (refusal_decision, scope_id, key_id, memory_id, operator_sub,
              reason_code, justification, created)
