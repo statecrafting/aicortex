@@ -15,6 +15,8 @@
 // The API's own harness, included by path so there is one (as 021's tests do).
 #[path = "../../aicortex-api/tests/common/mod.rs"]
 mod common;
+#[path = "common/grant.rs"]
+mod grant;
 
 use aicortex_api::ApiScope;
 use aicortex_api::capture::now;
@@ -158,7 +160,7 @@ fn assert_enveloped(text: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b8_no_review_route_answers_a_client_acting_as_itself() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let id = capture(&cell, &alice(), "a memory someone may promote").await;
     let every: Vec<&'static str> = ApiScope::ALL.iter().map(|scope| scope.as_str()).collect();
     let service = Who::service("importer", &every);
@@ -189,9 +191,33 @@ async fn b8_no_review_route_answers_a_client_acting_as_itself() {
     cell.shutdown().await;
 }
 
+/// 011 D-7: routes composed without the grant promote nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_011_without_the_grant_no_route_promotes() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(None)).await;
+    let id = capture(&cell, &alice(), "always run the linter").await;
+    let ask = json!({ "kind": "promotion_request", "memory": id });
+    let (status, text) = send(&cell, Method::POST, "/api/v1/review", &alice(), Some(ask)).await;
+    assert_eq!(status, StatusCode::CREATED, "{text}");
+    let item = parse(&text)["items"][0]["id"].as_str().unwrap().to_owned();
+    for (path, body) in [
+        (format!("/api/v1/promote/{id}"), None),
+        (
+            format!("/api/v1/review/{item}/resolve"),
+            Some(json!({ "resolution": "approve" })),
+        ),
+    ] {
+        let (status, text) = send(&cell, Method::POST, &path, &alice(), body).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {text}");
+        assert!(text.contains("promotion_unavailable"), "{text}");
+    }
+    assert_eq!(decisions(&cell, "memory.promote").await, 0);
+    cell.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_a_person_promotes_and_demotes_and_the_chain_verifies() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
     let id = capture(&cell, &who, "always run the linter").await;
 
@@ -296,7 +322,7 @@ async fn fr002_a_person_promotes_and_demotes_and_the_chain_verifies() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b9_the_queue_shows_content_only_inside_an_envelope_and_admits_it() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
     let id = capture(&cell, &who, INJECTION).await;
     quarantine(&cell, &id).await;
@@ -374,7 +400,7 @@ async fn b9_the_queue_shows_content_only_inside_an_envelope_and_admits_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rejecting_a_quarantined_memory_erases_it_through_the_review_route() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
     let id = capture(&cell, &who, INJECTION).await;
     quarantine(&cell, &id).await;
@@ -406,7 +432,7 @@ async fn rejecting_a_quarantined_memory_erases_it_through_the_review_route() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_person_with_write_asks_and_a_person_with_promote_decides() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let asker = Who::person("sub-alice", &["memory.read", "memory.write"]);
     let id = capture(&cell, &asker, "please make this a rule").await;
 
@@ -464,7 +490,7 @@ async fn a_person_with_write_asks_and_a_person_with_promote_decides() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn another_owners_scope_is_a_404_for_every_review_route() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let alice = alice();
     let bob = Who::person(
         "sub-bob",
@@ -504,7 +530,7 @@ async fn another_owners_scope_is_a_404_for_every_review_route() {
 /// 034 D-26: a pair is shown whole, with when each of the two ends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d26_a_pair_shows_both_memories_and_when_they_end() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
     let earlier = capture(&cell, &who, "The office is in Oslo").await;
     let later = capture(&cell, &who, "The office is in Oslo now").await;
@@ -578,7 +604,7 @@ async fn expiry_run(cell: &common::Cell, who: &Who, limit: u32) -> String {
 /// and takes a run back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d30_the_owner_sees_releases_and_undoes_runs() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let owner = curator("sub-alice");
     let ran = expiry_run(&cell, &owner, 100).await;
     let held = expiry_run(&cell, &owner, 1).await;
@@ -635,7 +661,7 @@ async fn d30_the_owner_sees_releases_and_undoes_runs() {
 /// a scope's curation.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d30_nobody_else_reaches_a_scopes_curation() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let owner = curator("sub-alice");
     let ran = expiry_run(&cell, &owner, 100).await;
     let held = expiry_run(&cell, &owner, 1).await;

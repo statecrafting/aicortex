@@ -23,12 +23,13 @@ pub mod search_surface;
 use std::sync::OnceLock;
 
 use aicortex_api::{Api, Events};
+use aicortex_curate::PromotionGrant;
 use axum::Router;
 use rahi_cli::{AppCheck, Cell, ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
 use rahi_idp::BearerRoutes;
 use rahi_store::{Migration, MigrationSet};
-use rahi_types::{EnvReader, Result};
+use rahi_types::{EnvReader, Error, Result};
 
 /// The node's event bus (spec 020 B-6, D-15).
 ///
@@ -63,6 +64,33 @@ pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
     embedding::mount(Router::new()).with_state(embedding::Embedding::new(state, env))
 }
 
+/// The process's one right to promote a memory (011 D-7), kept for a cell
+/// composed again in the same process.
+///
+/// The cell is the first to ask for it. When something else was, this is
+/// absent for the life of the process.
+fn promotion_grant() -> Option<&'static PromotionGrant> {
+    static GRANT: OnceLock<Option<PromotionGrant>> = OnceLock::new();
+    GRANT.get_or_init(PromotionGrant::take).as_ref()
+}
+
+/// Take the grants the composition needs, or refuse to start (011 D-7).
+///
+/// [`Cell::services`] calls it, and `serve` stops on its error.
+///
+/// # Errors
+///
+/// [`Error::Config`] when a grant was taken before the first composition.
+pub fn claim_grants() -> Result<()> {
+    promotion_grant().map(|_| ()).ok_or_else(|| {
+        Error::Config(
+            "promotion_grant_taken: something took the right to promote a memory before the \
+             cell was composed, so it does not start"
+                .to_owned(),
+        )
+    })
+}
+
 impl Cell for Aicortex {
     fn manifest() -> &'static str {
         Self::MANIFEST
@@ -87,6 +115,10 @@ impl Cell for Aicortex {
     /// spec 023's review routes and spec 030's source run routes supplied
     /// through its extension seam (020 D-20, 023 D-2, 030 D-2), and spec
     /// 021's MCP server at `/mcp`, over one event bus.
+    ///
+    /// This cannot fail. When the grant was gone, the boot ends with its error
+    /// in [`Cell::services`], before anything listens, so what is composed here
+    /// without it never answers a request.
     fn routes(state: AppState) -> Router {
         let staging = std::sync::Arc::new(aicortex_ingest::upload::Staging::new(
             state.config().data_dir.join("uploads"),
@@ -108,7 +140,7 @@ impl Cell for Aicortex {
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
-            .with_routes(aicortex_curate::routes::routes())
+            .with_routes(aicortex_curate::routes::routes(promotion_grant()))
             .with_routes(aicortex_ingest::routes::routes(runner))
             .with_routes(aicortex_ingest::upload::routes(staging))
             .with_routes(aicortex_ingest::portable::route::routes())
@@ -156,6 +188,7 @@ impl Cell for Aicortex {
     /// so `serve` refuses to start rather than failing at first use, and so
     /// does an intake policy that names neither choice (spec 030 D-7).
     fn services(state: AppState, shutdown: ServiceShutdown) -> Result<Vec<ManagedService>> {
+        claim_grants()?;
         ingest_surface::policy(&rahi_cli::process_env())?;
         let mut services = embedding_service::compose(&state, &shutdown, &rahi_cli::process_env())?;
         services.extend(graph_service::compose(&state, &shutdown)?);

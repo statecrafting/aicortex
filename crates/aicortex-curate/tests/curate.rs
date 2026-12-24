@@ -25,7 +25,7 @@ use aicortex_store::curation_runs::{
 };
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
-use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
+use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
 use common::{add_memory, count, embed, node, person, scope, trace};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -84,7 +84,7 @@ async fn the_review_queue_reads_the_kinds_curation_raises() {
         let open = queue.open_count(&store, &alice, Some(kind)).await.unwrap();
         assert_eq!(open, 1);
         // No resolution of 023 answers one of these.
-        let refused = Reviewer::new(&store, &node.ledger)
+        let refused = Reviewer::new(&store, &node.ledger, common::grant::grant())
             .resolve(
                 &alice,
                 &item.id,
@@ -341,7 +341,7 @@ async fn b5_a_stale_memory_is_flagged_once_and_a_person_answers() {
     assert_eq!(memories(&store, &alice, "active").await, 4);
     assert_eq!(flag_stale(&store, &alice, now).await.unwrap(), Pass::Idle);
 
-    let reviewer = Reviewer::new(&store, &node.ledger);
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
     let answers = [Resolution::Keep, Resolution::Expire];
     for (item, answer) in items.iter().zip(&answers) {
         let by = person("alice");
@@ -468,7 +468,7 @@ async fn d22_a_memory_that_changed_since_is_not_answered_for() {
     enable(&store, &alice, Worker::Expire).await;
     let old = NOW - 200 * DAY;
     trace(&store, &alice, old, NOW + DAY, &[]).await;
-    let reviewer = Reviewer::new(&store, &node.ledger);
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
     let answers = [(Resolution::Keep, NOW), (Resolution::Expire, NOW + 5)];
     for (answer, changed) in answers {
         let (active, trust) = (Status::Active, TrustClass::Assertion);
@@ -582,7 +582,7 @@ async fn d26_a_person_answers_a_pair() {
     for (earlier, later) in [(0, 1), (0, 2), (1, 3)] {
         ask(&store, &alice, ids[earlier], ids[later]).await;
     }
-    let reviewer = Reviewer::new(&store, &node.ledger);
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
     let resolve = async |pair: String, answer: Resolution| {
         let id = format!("rvw-{pair}");
         let by = person("alice");
@@ -652,7 +652,7 @@ async fn d26_a_merge_decides_nothing_else() {
     let alice = scope("alice");
     let scope_id = ScopeId::of(&alice);
     let now = UnixSeconds::new(NOW);
-    let reviewer = Reviewer::new(&store, &node.ledger);
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
     let run = |sql: String| {
         let store = store.clone();
         async move { store.txn(vec![Statement::new(sql)]).await.unwrap() }
@@ -679,6 +679,7 @@ async fn d26_a_merge_decides_nothing_else() {
         if case == "instruction" {
             Promoter::new(&store, &node.ledger)
                 .promote(
+                    common::grant::grant(),
                     &alice,
                     ids[1],
                     &person("alice"),
@@ -818,7 +819,7 @@ async fn fr003_a_borderline_pair_is_asked_about_once() {
     let items = pairs(&store, &alice).await;
     assert_eq!(items.len(), 2);
     let queue = ReviewQueue::new();
-    let reviewer = Reviewer::new(&store, &node.ledger);
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
     for item in &items {
         let shown = queue.evidence(&store, &alice, item).await.unwrap();
         let flight = shown == ids[..2];
@@ -1319,8 +1320,7 @@ async fn fr005_a_digest_is_quoted_when_read_and_an_instruction_makes_it_an_asser
     let store = node.handle();
     let alice = scope("alice");
     let owner = person("alice");
-    let decision = DecisionRef::new("dec-1").unwrap();
-    let promoted = TrustClass::instruction(Promotion::new(owner.clone(), decision));
+    let promoted = common::promoted("alice", "dec-1");
     let rule = note(&store, &alice, "always feed the kite", promoted).await;
     let heron = note(&store, &alice, "a blue heron", TrustClass::Assertion).await;
     enable(&store, &alice, Worker::Digest).await;

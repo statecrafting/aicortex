@@ -20,7 +20,19 @@
     ],
     "implementingPaths": [
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/grant_taken.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/migrate.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/promotion_expiry.rs",
         "source": "spec-edge"
       },
       {
@@ -56,6 +68,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-curate/src/promotion.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-curate/src/review.rs",
         "source": "spec-edge"
       },
@@ -84,6 +100,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-curate/tests/common/grant.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-curate/tests/compile_fail/",
         "source": "spec-edge"
       },
@@ -100,7 +120,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-curate/tests/gate_override.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-curate/tests/history.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-curate/tests/no_promotion.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-curate/tests/review.rs",
         "source": "spec-edge"
       },
       {
@@ -112,7 +144,15 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/tests/portable/import.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-recall/src/filter.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-recall/tests/boundary.rs",
         "source": "spec-edge"
       },
       {
@@ -160,11 +200,44 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/lifecycle.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/schema.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/src/trust.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/tests/compile_fail/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/tests/model.rs",
         "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/grant_taken.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/grant_taken.rs"
+        }
+      },
       {
         "locations": [],
         "ownership": true,
@@ -303,6 +376,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-curate/tests/common/grant.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/common/grant.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-curate/tests/compile_fail/"
           }
         ],
@@ -420,6 +506,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/migrate.rs"
           }
         ],
@@ -428,6 +527,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/promotion_expiry.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/promotion_expiry.rs"
         }
       },
       {
@@ -472,6 +584,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-curate/src/promotion.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/promotion.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-curate/src/review.rs"
           }
         ],
@@ -511,6 +636,45 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-curate/tests/gate_override.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/gate_override.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-curate/tests/history.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/history.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-curate/tests/review.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/review.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-curate/tests/routes.rs"
           }
         ],
@@ -537,6 +701,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/tests/portable/import.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable/import.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-recall/src/filter.rs"
           }
         ],
@@ -545,6 +722,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-recall/src/filter.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-recall/tests/boundary.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/boundary.rs"
         }
       },
       {
@@ -641,6 +831,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/lifecycle.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/lifecycle.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/schema.rs"
           }
         ],
@@ -649,6 +852,58 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-types/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-types/src/trust.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/trust.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-types/tests/compile_fail/"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/tests/compile_fail/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-types/tests/model.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/tests/model.rs"
         }
       },
       {
@@ -682,5 +937,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "60c4201b41a2bf70bfedf2d1357a56d3b8bdfbf03fbfb548f39f5f85357f6ec8"
+  "shardHash": "96cb3125cfbe20490c61477225819bc3e69b903b335620b3cc049a0ab4b0b1df"
 }

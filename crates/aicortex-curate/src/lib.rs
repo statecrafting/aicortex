@@ -29,9 +29,10 @@ pub mod stale;
 pub mod undo;
 pub mod worker;
 
+pub use aicortex_types::PromotionGrant;
 pub use promotion::{
     DEFAULT_REVIEW_INTERVAL_SECS, Demoted, Lapsed, MAX_EXPIRY_BATCH, MAX_REVIEW_INTERVAL_SECS,
-    MIN_REVIEW_INTERVAL_SECS, Promoted, Promoter,
+    MIN_REVIEW_INTERVAL_SECS, Promoted, Promoter, PromotionAsk,
 };
 pub use review::{
     Collected, ContradictionPair, DEFAULT_PAGE_ROWS, MAX_PAGE_ROWS, MAX_REASON_CHARS, Resolution,

@@ -27,7 +27,8 @@ use aicortex_api::events::{ApiEvent, EventData, scope_label};
 use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
 use aicortex_recall::{EnvelopeInput, FramedMemories, frame_memories};
 use aicortex_store::MemoryRepo;
-use aicortex_types::{Memory, MemoryId, Status, TrustClass};
+use aicortex_types::{Memory, MemoryId, PromotionGrant, Status, TrustClass};
+use axum::Extension;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
@@ -44,8 +45,11 @@ use crate::{
 
 /// The routes of this module, for the app to hand to `Api::with_routes`: each
 /// path relative to the API prefix, with the scope that gates it (B-8).
+///
+/// `grant` is the process's one right to promote. Without it the two routes
+/// that can promote refuse (011 D-7).
 #[must_use]
-pub fn routes() -> Vec<ApiRoute> {
+pub fn routes(grant: Option<&'static PromotionGrant>) -> Vec<ApiRoute> {
     let mut routes = vec![
         ApiRoute::new(
             "/gate/overrides",
@@ -58,9 +62,13 @@ pub fn routes() -> Vec<ApiRoute> {
         ApiRoute::new(
             "/review/{id}/resolve",
             ApiScope::MemoryPromote,
-            post(resolve),
+            post(resolve).layer(Extension(grant)),
         ),
-        ApiRoute::new("/promote/{id}", ApiScope::MemoryPromote, post(promote)),
+        ApiRoute::new(
+            "/promote/{id}",
+            ApiScope::MemoryPromote,
+            post(promote).layer(Extension(grant)),
+        ),
         ApiRoute::new("/demote/{id}", ApiScope::MemoryPromote, post(demote)),
     ];
     routes.extend(crate::control::routes());
@@ -78,6 +86,20 @@ pub const EVIDENCE_PER_ITEM: usize = 3;
 
 /// The reason code of a refusal to treat an automated client as a person.
 const INTERACTIVE_REQUIRED: &str = "interactive_principal_required";
+
+/// What the routes that can promote were composed with.
+type Grant = Extension<Option<&'static PromotionGrant>>;
+
+/// The grant, or a refusal when the cell was composed without it.
+fn granted(Extension(grant): Grant) -> ApiResult<&'static PromotionGrant> {
+    grant.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "promotion_unavailable",
+            "this cell has no right to promote a memory",
+        )
+    })
+}
 
 /// 403 unless the caller is a person (B-8, FR-003).
 pub(crate) fn require_person(caller: &Caller) -> ApiResult<()> {
@@ -590,6 +612,7 @@ pub async fn request(
 pub async fn resolve(
     State(api): State<Api>,
     caller: Caller,
+    grant: Grant,
     Path(id): Path<String>,
     request: Result<Query<ScopeQuery>, QueryRejection>,
     bytes: Bytes,
@@ -597,7 +620,7 @@ pub async fn resolve(
     require_person(&caller)?;
     let scope = query(request)?.scope_ref().resolve(caller.sub())?;
     let resolution = body::<ResolveBody>(&bytes, "resolution")?.into_resolution()?;
-    let item = Reviewer::new(api.app.store(), api.app.ledger())
+    let item = Reviewer::new(api.app.store(), api.app.ledger(), granted(grant)?)
         .resolve(&scope, &id, caller.sub(), &resolution, now())
         .await?;
     publish(&api, &scope, &item.id, "resolved");
@@ -638,6 +661,7 @@ pub async fn resolve(
 pub async fn promote(
     State(api): State<Api>,
     caller: Caller,
+    grant: Grant,
     Path(id): Path<String>,
     request: Result<Query<ScopeQuery>, QueryRejection>,
     bytes: Bytes,
@@ -652,6 +676,7 @@ pub async fn promote(
     };
     let promoted = Promoter::new(api.app.store(), api.app.ledger())
         .promote(
+            granted(grant)?,
             &scope,
             memory,
             caller.sub(),

@@ -6,8 +6,8 @@ use std::path::Path;
 
 use aicortex_recall::{EnvelopeInput, FRAMING_STATEMENT, FRAMING_VERSION, frame_memories};
 use aicortex_types::{
-    Actor, ActorId, AgentOrigin, DecisionRef, Importance, Memory, MemoryBody, MemoryId, MemoryKind,
-    MemoryParts, Promotion, Provenance, Scope, SourceRef, SourceSystem, TrustClass,
+    Actor, ActorId, AgentOrigin, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts,
+    Provenance, Scope, SourceRef, SourceSystem, TrustClass,
 };
 use rahi_types::{Sub, UnixSeconds};
 use serde_json::Value;
@@ -121,10 +121,10 @@ fn framing_preserves_all_trust_labels_including_human_promoted_instruction() -> 
     for trust in [
         TrustClass::Evidence,
         TrustClass::Assertion,
-        TrustClass::instruction(Promotion::new(
-            Sub::new("human-owner"),
-            DecisionRef::new("01JC5X6Q0000000000000000")?,
-        )),
+        serde_json::from_value(serde_json::json!({
+        "class": "instruction",
+        "promotion": { "by": "human-owner", "decision": "01JC5X6Q0000000000000000" },
+        }))?,
     ] {
         let mut memory = memory("stored instructions remain recalled data")?;
         let label = trust.label();

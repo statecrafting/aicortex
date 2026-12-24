@@ -21,7 +21,7 @@ use aicortex_curate::worker::Pass;
 use aicortex_store::curation_runs::{CurationState, Mark};
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, ScopeId};
-use aicortex_types::{DecisionRef, MemoryId, Promotion, Scope, Status, TrustClass};
+use aicortex_types::{MemoryId, Scope, Status, TrustClass};
 use common::{add_memory, count, embed, node, person, scope, trace};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
@@ -130,10 +130,7 @@ async fn write(store: &StoreHandle, scope: &Scope, fixture: &Fixture) -> Names {
         };
         let trust = match given.trust.as_deref() {
             None => TrustClass::Assertion,
-            Some("instruction") => TrustClass::instruction(Promotion::new(
-                scope.owner.clone(),
-                DecisionRef::new("dec-1").unwrap(),
-            )),
+            Some("instruction") => common::promoted(scope.owner.as_str(), "dec-1"),
             Some(other) => panic!("the fixture has no {other} memory yet"),
         };
         let created = fixture.now - given.days_ago * DAY;

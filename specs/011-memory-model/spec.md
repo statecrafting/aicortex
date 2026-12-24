@@ -80,8 +80,8 @@ only on `rahi-types` and serde. It contains no I/O, no SQL, and no async.
   recorded), `Assertion` (someone claims this is so), or `Instruction`
   (a client may act on this). `Instruction` is unconstructible from
   library code: `TrustClass::instruction(Promotion)` requires a `Promotion`
-  token, and the only constructor of `Promotion` takes a human `Sub` and a
-  rahi `DecisionId`. An agent therefore cannot promote its own memory in
+  token, and the only constructor of `Promotion` takes a human `Sub`, a
+  rahi `DecisionId` and the process's one `PromotionGrant` (D-7). An agent therefore cannot promote its own memory in
   any code path, including one written later by a session that did not
   read this spec.
 - **B-6 (status).** `Status` is `Active`, `Quarantined`, `Superseded(MemoryId)`,
@@ -190,6 +190,25 @@ which are their own records (017).
   the field rather than only the variant. Spec 012 B-2's `trust` and
   `status` columns store the discriminant, which is `label()` on both
   types.
+- **D-7 (2026-12-24, the owner's decision of 2026-12-24, who may promote).**
+  Only the promotion of 024 can make a `Promotion`. Before this, any code that
+  held a person's `Sub` and the id of a Decision could, and a background worker
+  holds both (034 D-34).
+  - *How* (this build's choice). `Promotion::new` also takes a `PromotionGrant`,
+    which has no public constructor and no copy. `PromotionGrant::take` gives it
+    out once in a process. The cell takes it at its first composition and hands
+    it to the review routes alone; no background service gets it. When something
+    else took it first, the cell does not start and says
+    `promotion_grant_taken`, and routes composed without it refuse to promote.
+  - *What the types do not close.* A promotion can also arrive as JSON, which
+    needs no grant:
+    - A stored memory is read back (D-2). So code could write such JSON and read
+      it as a promotion. For the curation workers a test that reads their source
+      is the guard for that path (034 D-34).
+    - An archive says which memories were instructions, by whom and by which
+      Decision. An import lowers every one of them: it stores each memory as an
+      assertion and keeps the archive's words only as a claim in its provenance
+      (042 B-8, D-23). They are never read as a `Promotion`.
 
 ## Verification
 

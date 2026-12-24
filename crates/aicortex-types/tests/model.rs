@@ -27,7 +27,8 @@ use std::process::Command;
 use aicortex_types::{
     Actor, ActorId, AgentOrigin, DecisionRef, ExtractorVersion, Importance, MEMORY_SCHEMA_VERSION,
     MediaDigest, MediaRef, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, ProjectKey,
-    Promotion, Provenance, Scope, ShareKey, SourceRef, SourceSystem, Status, TrustClass, TypeError,
+    Promotion, PromotionGrant, Provenance, Scope, ShareKey, SourceRef, SourceSystem, Status,
+    TrustClass, TypeError,
 };
 use rahi_types::{Sub, UnixSeconds};
 
@@ -98,6 +99,16 @@ fn source(system: &str) -> Result<SourceRef, TypeError> {
 
 fn id(text: &str) -> Result<MemoryId, TypeError> {
     MemoryId::parse(text)
+}
+
+/// An instruction-grade trust as a stored row holds it.
+#[allow(clippy::unwrap_used)]
+fn promoted(by: &Sub) -> TrustClass {
+    serde_json::from_value(serde_json::json!({
+        "class": "instruction",
+        "promotion": { "by": by, "decision": "01JC5X6Q7ZQ9V0HT8MEXAMPLE" },
+    }))
+    .unwrap()
 }
 
 /// Every fixture, by the file it is written to.
@@ -174,10 +185,7 @@ fn fixtures() -> Result<Vec<(&'static str, Memory)>, TypeError> {
             body: MemoryBody::text("Use a colon or a semicolon; never an em dash."),
             actor: human()?,
             provenance: Provenance::captured(source("aicortex.api")?, captured, ingested),
-            trust: TrustClass::instruction(Promotion::new(
-                owner.clone(),
-                DecisionRef::new("01JC5X6Q7ZQ9V0HT8MEXAMPLE")?,
-            )),
+            trust: promoted(&owner),
             importance: Importance::new(1.0, ingested, 12)?,
             created: ingested,
         }),
@@ -504,7 +512,11 @@ fn b004_every_kind_round_trips_through_its_label() -> Outcome {
 fn b005_instruction_grade_requires_a_human_promotion() -> Outcome {
     let by = Sub::new("2f1b8c4e-0f6a-4b1e-9a2c-7d3e5f8a1b90");
     let decision = DecisionRef::new("01JC5X6Q7ZQ9V0HT8MEXAMPLE").map_err(|e| e.to_string())?;
-    let trust = TrustClass::instruction(Promotion::new(by.clone(), decision.clone()));
+    let grant = PromotionGrant::take().ok_or("the grant is gone")?;
+    if PromotionGrant::take().is_some() {
+        return Err("the grant was given out twice".to_owned());
+    }
+    let trust = TrustClass::instruction(Promotion::new(&grant, by.clone(), decision.clone()));
 
     if !trust.is_actionable() {
         return Err("an instruction-grade memory is not actionable".to_owned());

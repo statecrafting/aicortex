@@ -26,6 +26,8 @@ establishes:
   - "crates/aicortex-curate/tests/enrich.rs"
   - "crates/aicortex-curate/tests/no_promotion.rs"
   - "crates/aicortex-curate/tests/fixtures.rs"
+  - "crates/aicortex-curate/tests/common/grant.rs"
+  - "apps/aicortex/tests/grant_taken.rs"
   - "crates/aicortex-curate/tests/compile_fail/"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
@@ -51,6 +53,19 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/tests/audit.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/trust.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/tests/model.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/tests/compile_fail/", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/promotion.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "apps/aicortex/tests/promotion_expiry.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-curate/tests/history.rs", nature: additive }
+  - { spec: "068-operator-gate-override", unit: "crates/aicortex-curate/tests/gate_override.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import.rs", nature: additive }
+  - { spec: "019-untrusted-content-boundary", unit: "crates/aicortex-recall/tests/boundary.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/lifecycle.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
@@ -555,16 +570,22 @@ isolation (012 B-9).
     after it has passed, and a text may state other facts beside the date.
   - OPEN QUESTION for the owner ("034 kinds"): whether a change of kind is made
     or asked for. B-4 says made; nothing changes a kind yet.
-- **D-34 (2026-12-24, build, no promotion).** FR-007's compile-fail test shows
-  that a curator cannot name the instruction variant, and that a worker and its
-  run are no authority for a promotion. The types stop there: a worker also
-  holds the subject who configured it and the id of a Decision, and those two do
-  make a `Promotion`. The types alone would let a worker promote. So a second
-  test reads the crate's source and fails when any module but `promotion.rs`
-  makes one (B-9).
-  - OPEN QUESTION for the owner ("034 promotion"): "close it in the types", which
-    changes 011 so that only the promotion of 024 can make one, or "leave the
-    test".
+- **D-34 (2026-12-24, no promotion).** A worker holds the subject who configured
+  it and the id of a Decision, and those two used to be enough to make a
+  `Promotion`. By the owner's decision of 2026-12-24 this is closed in the types:
+  making one also takes the grant of 011 D-7, which no worker is given. FR-007's
+  compile-fail tests show that a worker with that subject and that Decision makes
+  none.
+  - *What the types do not close:* a stored promotion is read back from JSON, so
+    a worker could write one. A test reads the workers' source, every module but
+    those that act on a person's decision, and fails on a line that could (B-9):
+    one that names the grant or a stored trust class and its parts, in Rust, in
+    JSON or in SQL; that sets `trust` to anything but an assertion; or that
+    inserts a memory by hand. A second test shows that each form is caught.
+  - *What that test cannot see:* a name put together at run time or split over
+    lines, a trust class copied from another memory, a call into another module
+    or crate that writes one, and SQL that reaches the column without naming it.
+    Review is the guard there.
 - **D-35 (2026-12-24, build, the fixture).** FR-001's fixture is one scope and,
   for each pass over it, what the run recorded, what changed, which items a
   person has to answer and which memories are new. The test compares all of it,
