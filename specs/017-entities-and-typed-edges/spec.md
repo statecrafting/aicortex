@@ -135,6 +135,24 @@ gains an extraction job kind.
   same subject and predicate and different objects, both active and
   overlapping in validity, are recorded as a contradiction and surfaced to
   the review queue (023). The system does not silently pick a winner.
+- **B-11 (a name goes with its last memory; added by D-12).** A name, an alias,
+  or an edge's literal is text a memory contained. When an erasure leaves no
+  memory that is not erased stating it, that text is removed in the same
+  transaction. A memory states a name when one of its mentions of the entity,
+  or of the entity that absorbed it, says exactly that, or is a wiki link that
+  holds it (031 B-5); only a concept is named by a link. A name that the erased
+  memory does not hold stays. A proposal whose range does not say its surface
+  in this way is not stored.
+  What stays is the row: its id, kind, times and status, so that an edge, a
+  merge or a trace still resolves. An entity whose name goes takes a remaining
+  alias as its name: the one that most memories still state, counted to one
+  hundred, and among equals the first in byte order; with none left its name
+  is empty. An entity's vector is the embedding of the
+  text around one mention (D-4) and does not say which, so it goes when any
+  memory that mentions the entity is erased. The next mention that has an
+  embedding gives the entity a new one, and until then the entity is matched by
+  its names alone; the vector is used for nothing else. Extraction and
+  resolution never match a removed name.
 
 ## 4. Functional requirements
 
@@ -152,13 +170,18 @@ gains an extraction job kind.
   record and neither is deleted.
 - **FR-006.** Erasing a memory (014 B-7) removes its mentions and reduces
   the `derived_from` of its edges; an edge whose last source is erased is
-  marked `origin_erased`.
+  marked `origin_erased`. No table then holds a name, alias or literal that
+  only erased memories stated, or a vector taken from one (B-11).
 
 ## 5. Acceptance criteria
 
 - **AC-1.** `cargo test -p aicortex-graph --locked` passes.
 - **AC-2.** `aicortex preflight` reports entity and edge counts per scope
   and the extraction dead-letter count.
+- **AC-3.** Tests in `aicortex-store` prove FR-006's second half over a scope
+  with names that several memories state and names that one states: over an
+  entity that loses its name and keeps several aliases, over a merge that was
+  reversed, and over a cascade (added by D-12).
 
 ## 6. Out of scope
 
@@ -245,6 +268,32 @@ language over the graph, which no consumer needs.
   spec 056's entity page decodes the stored memory record of a mentioning
   memory, exactly as `aicortex-store` does for a read. No requirement of this
   spec changes.
+- **D-12 (2026-12-23, amendment and build, the owner's decision of 2026-12-23,
+  decisions item 128).** B-11 and AC-3 are added and FR-006 extended: erasing a
+  memory removes the names and values no remaining memory states (constitution
+  XIII). The row stays for the reason 014 D-1 keeps a
+  memory's tombstone. A mention keeps a byte range and no text, so the erasure
+  reads what the remaining mentions say from their memories. It runs where every
+  write waits, so it passes over a mention that cannot state the name before it
+  reads the memory, stops at the first that states it, and fixes the order of
+  its joins. It needs no new column. Measured on one machine, on the store, in
+  an optimised build, the removal of names adds most in two cases. For a
+  concept with a short name and 20,000 mentions, an erasure took 260 ms instead
+  of 15 ms: a link can hold the name in any longer range, so each memory is
+  read, and the time grows with the mentions. Another entity took at most 125
+  ms, when the name is as long as the other names. A cascade of 500 memories,
+  the cap (014), took 280 to 310 ms and 220 to 230 ms without B-11, so there
+  the cap is what costs. Rahi's maintainers advise less than 100 ms for one
+  apply, well inside the engine's election timeout of 250 to 500 ms; it is
+  guidance and not yet a Rahi spec. These cases exceed it. A smaller cascade
+  batch, or forgetting names as work after the erasure, would bring them under
+  it if that is ever needed. A memory
+  whose record does not read states nothing, so it cannot stop an erasure. A
+  mention that matches an entity stages its alias every time, because an
+  erasure can remove the alias after resolution read it. Rejected: a column
+  naming the memory a vector came from, which needs a migration to spare an
+  entity one missing vector. The repair verb the same decision asks
+  for is 014's and has its own change.
 
 ## Status
 

@@ -8,10 +8,11 @@
 //! erases a memory or a scope.
 //!
 //! Every graph row is derived. `mention` and `edge_source` are the only rows
-//! that name a memory, so they are the whole of what erasure removes per
-//! memory (017 FR-006); an edge whose last source is gone is marked
-//! `origin_erased` rather than deleted, so the record of what was believed
-//! survives without its evidence.
+//! that name a memory, so they are the rows erasure removes per memory (017
+//! FR-006); an edge whose last source is gone is marked `origin_erased` rather
+//! than deleted, so the record of what was believed survives without its
+//! evidence. A name or a literal that only erased memories stated goes with
+//! them, and its row stays (017 B-11).
 
 use aicortex_types::MemoryId;
 use rahi_store::{Migration, ProcessingKey, ReceiptKey, Statement, TxnBuilder, Value, Work};
@@ -185,14 +186,137 @@ pub fn stage_extraction(
     Ok(())
 }
 
-/// After a sweep: mark every edge left without a source `origin_erased`.
+/// The entities the memories of `?2` mention.
+macro_rules! touched {
+    () => {
+        "SELECT entity_id FROM mention WHERE scope_id = ?1
+            AND memory_id IN (SELECT value FROM json_each(?2))"
+    };
+}
+
+/// Those, and every entity one of them has absorbed: a mention of an absorbed
+/// entity is recorded on its survivor, and stays there when the merge is
+/// reversed.
+macro_rules! affected {
+    () => {
+        concat!(
+            touched!(),
+            " UNION SELECT absorbed FROM entity_merge WHERE scope_id = ?1 AND survivor IN (",
+            touched!(),
+            ")"
+        )
+    };
+}
+
+/// The entity of the alias `a`, and every survivor that has absorbed it.
+macro_rules! bearers {
+    () => {
+        "(SELECT a.entity_id UNION ALL
+          SELECT survivor FROM entity_merge WHERE scope_id = ?1 AND absorbed = a.entity_id)"
+    };
+}
+
+/// The mentions that state the alias `a`, by memories that are neither erased
+/// nor in `?2`. A mention keeps a byte range, so what it says is read from the
+/// memory: the name itself, or a wiki link around it (031 B-5). A record that
+/// is not JSON states nothing, and cannot stop an erasure.
+///
+/// This runs where every write waits. The join order is fixed, because the
+/// planner has no statistics and can choose to read the scope once per alias.
+/// A range that cannot state the name is passed over before its memory is
+/// read: one too short, and a longer one unless the entity, or one merged with
+/// it, is a concept. Only a concept is named by a link. The `+` keeps that
+/// check on the entity's id, not on an index over every concept of the scope.
+macro_rules! stating {
+    () => {
+        concat!(
+            "FROM (SELECT EXISTS (SELECT 1 FROM entity c
+                WHERE +c.scope_id = ?1 AND +c.kind = 'concept' AND c.entity_id IN (
+                    SELECT entity_id FROM entity WHERE +scope_id = ?1 AND entity_id IN ",
+            bearers!(),
+            " UNION ALL SELECT absorbed FROM entity_merge WHERE scope_id = ?1 AND survivor IN ",
+            bearers!(),
+            ")) AS linked) k
+             CROSS JOIN mention x INDEXED BY mention_entity CROSS JOIN memory m
+             WHERE x.scope_id = ?1 AND x.entity_id IN ",
+            bearers!(),
+            " AND (x.byte_end - x.byte_start = length(CAST(a.alias AS BLOB))
+                OR (k.linked AND x.byte_end - x.byte_start > length(CAST(a.alias AS BLOB))))
+              AND x.memory_id NOT IN (SELECT value FROM json_each(?2))
+              AND m.scope_id = x.scope_id AND m.id = x.memory_id AND m.status <> 'erased'
+              AND CASE WHEN json_valid(m.record) THEN (
+                SELECT said = CAST(a.alias AS BLOB) OR (substr(said, 1, 2) = CAST('[[' AS BLOB)
+                    AND instr(said, CAST(a.alias AS BLOB)) > 0)
+                FROM (SELECT substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
+                    x.byte_start + 1, x.byte_end - x.byte_start) AS said)) ELSE 0 END"
+        )
+    };
+}
+
+/// Only a name that the text of a memory in `?2` holds: another one is not
+/// this erasure's to remove, whoever wrote it.
+const FORGET_ALIASES_SQL: &str = concat!(
+    "DELETE FROM entity_alias AS a WHERE a.scope_id = ?1 AND a.entity_id IN (",
+    affected!(),
+    ") AND EXISTS (SELECT 1 FROM mention y INDEXED BY mention_entity CROSS JOIN memory g
+        WHERE y.scope_id = ?1 AND y.entity_id IN ",
+    bearers!(),
+    " AND y.memory_id IN (SELECT value FROM json_each(?2))
+          AND g.scope_id = y.scope_id AND g.id = y.memory_id
+          AND CASE WHEN json_valid(g.record) THEN
+            instr(CAST(json_extract(g.record, '$.body.text') AS BLOB),
+                CAST(a.alias AS BLOB)) > 0 ELSE 1 END)
+      AND NOT EXISTS (SELECT 1 ",
+    stating!(),
+    ")"
+);
+
+/// The alias most memories state, counted to a hundred, then the first in byte
+/// order.
+const RENAME_SQL: &str = concat!(
+    "UPDATE entity SET canonical = COALESCE((
+        SELECT a.alias FROM entity_alias a
+        WHERE a.scope_id = ?1 AND a.entity_id = entity.entity_id
+        ORDER BY (SELECT COUNT(*) FROM (SELECT DISTINCT x.memory_id ",
+    stating!(),
+    " LIMIT 100)) DESC, a.alias LIMIT 1), '')
+     WHERE scope_id = ?1 AND entity_id IN (",
+    affected!(),
+    ") AND NOT EXISTS (SELECT 1 FROM entity_alias k WHERE k.scope_id = ?1
+            AND k.entity_id = entity.entity_id AND k.alias = entity.canonical)"
+);
+
+const FORGET_VECTORS_SQL: &str = concat!(
+    "UPDATE entity SET vector_model = NULL, vector_revision = NULL, vector_dims = NULL,
+        vector_normalized = NULL, vector = NULL
+     WHERE scope_id = ?1 AND vector IS NOT NULL AND entity_id IN (",
+    touched!(),
+    ")"
+);
+
+/// Before the sweep of the memories in `memories`, a JSON list of ids: remove
+/// the names only they state, and the vectors of the entities they mention
+/// (017 B-11). It reads their mentions, so it precedes the sweep.
+pub fn stage_forget_names(txn: &mut TxnBuilder, scope_id: &str, memories: &str) {
+    for sql in [FORGET_ALIASES_SQL, RENAME_SQL, FORGET_VECTORS_SQL] {
+        txn.push(Statement::with_params(
+            sql,
+            vec![Value::from(scope_id), Value::from(memories)],
+        ));
+    }
+}
+
+/// After a sweep: mark every edge left without a source `origin_erased`, and
+/// remove its literal (017 B-11).
 ///
 /// An edge always has at least one source while it is `active` or
 /// `superseded`, so an edge with none lost its last one to erasure. The edge
 /// row is kept: neither side of a contradiction is ever deleted (017 FR-005).
+/// Its literal becomes empty, not NULL, since an edge has one object.
 pub fn stage_origin_erased(txn: &mut TxnBuilder, scope_id: &str) {
     txn.push(Statement::with_params(
-        "UPDATE edge SET status = 'origin_erased'
+        "UPDATE edge SET status = 'origin_erased',
+             object_literal = CASE WHEN object_literal IS NOT NULL THEN '' END
          WHERE scope_id = ?1 AND status <> 'origin_erased'
            AND NOT EXISTS (
              SELECT 1 FROM edge_source

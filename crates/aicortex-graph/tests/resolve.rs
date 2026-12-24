@@ -9,9 +9,12 @@
 
 mod common;
 
+use aicortex_graph::entity::stage_known;
 use aicortex_graph::{
-    EntityKind, MERGE_RETENTION_SECONDS, MentionRef, Resolution, Via, get, merge, resolve, unmerge,
+    EntityKind, Extraction, ExtractionConfig, Extractor, KnownEntity, MERGE_RETENTION_SECONDS,
+    MentionProposal, MentionRef, Resolution, Via, get, list, merge, resolve, unmerge,
 };
+use rahi_store::TxnBuilder;
 use rahi_types::UnixSeconds;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -180,5 +183,164 @@ async fn b2_a_merge_records_both_ids_and_is_reversible_inside_its_window() {
         unmerge(&store, &scope_id, &again, late).await.is_err(),
         "a merge is final once its window has closed"
     );
+    node.shutdown().await;
+}
+
+/// An extractor whose surfaces are not all what their ranges say.
+#[derive(Clone)]
+struct Loose;
+
+impl Extractor for Loose {
+    fn name(&self) -> &str {
+        "loose"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Extraction {
+        let at = |surface: &str, kind, said: &str| {
+            let start = text.find(said).unwrap();
+            MentionProposal {
+                surface: surface.to_owned(),
+                kind,
+                start,
+                end: start + said.len(),
+                confidence: 900,
+            }
+        };
+        Extraction {
+            mentions: vec![
+                at("Dana", EntityKind::Person, "Dana"),
+                at("Dana", EntityKind::Concept, "Dana"),
+                at("Apollo", EntityKind::Person, "[[Apollo|the plan]]"),
+                at("Apollo", EntityKind::Concept, "[[Apollo|the plan]]"),
+                at("Quinn Lee", EntityKind::Person, "Quinn"),
+            ],
+            edges: Vec::new(),
+        }
+    }
+}
+
+/// B-11: a name is stored only when the range of its mention says it, and one
+/// range gives one name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_surface_its_range_does_not_say_is_not_a_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana and Quinn read [[Apollo|the plan]].";
+    let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let config = ExtractionConfig::standard();
+    common::extract_with(&store, &scope_id, memory, Loose, config).await;
+    let entities = list(&store, &scope_id, None, None, 10).await.unwrap();
+    let mut names: Vec<_> = entities.iter().map(|e| (&*e.canonical, e.kind)).collect();
+    names.sort_unstable_by_key(|(name, _)| *name);
+    assert_eq!(
+        names,
+        [
+            ("Apollo", EntityKind::Concept),
+            ("Dana", EntityKind::Person)
+        ]
+    );
+    node.shutdown().await;
+}
+
+/// B-11: an entity whose vector an erasure removed takes the next mention's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_gives_an_entity_the_vector_an_erasure_took() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let extracted = async |text: &str, at, vector| {
+        let memory = common::add_memory(&store, &scope, text, at).await;
+        common::embed(&store, &scope_id, memory, text.len(), vector).await;
+        common::extract(&store, &scope_id, memory).await;
+    };
+    let write = async |sql: &'static str| {
+        store
+            .execute(sql, vec![scope_id.as_str().into()])
+            .await
+            .unwrap();
+    };
+    extracted("Dana Whitfield works on Apollo.", 1_700_000_000, [1.0, 0.0]).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    write(
+        "UPDATE entity SET vector_model = NULL, vector_revision = NULL, vector_dims = NULL,
+            vector_normalized = NULL, vector = NULL WHERE scope_id = ?1",
+    )
+    .await;
+    extracted(
+        "Dana Whitfield works on Apollo now.",
+        1_700_000_010,
+        [0.0, 1.0],
+    )
+    .await;
+    // The new context finds the entity, so the new vector is in place.
+    extracted(
+        "D. Whitfield works on Apollo.",
+        1_700_000_020,
+        [0.0141, 0.9999],
+    )
+    .await;
+    let found = common::entity_named(&store, &scope_id, "D. Whitfield").await;
+    assert_eq!(found, dana);
+    node.shutdown().await;
+}
+
+/// B-11: an entity whose alias went after resolution read it gets the alias
+/// and a name from the mention.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_gives_an_entity_the_alias_an_erasure_took() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    common::extract(&store, &scope_id, memory).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let write = async |sql: &'static str| {
+        store
+            .execute(sql, vec![scope_id.as_str().into()])
+            .await
+            .unwrap();
+    };
+    write("DELETE FROM entity_alias WHERE scope_id = ?1").await;
+    write("UPDATE entity SET canonical = '' WHERE scope_id = ?1").await;
+    let mut txn = TxnBuilder::new();
+    stage_known(&mut txn, &scope_id, &dana, "Dana", None);
+    stage_known(&mut txn, &scope_id, &dana, "D. W.", None);
+    store.txn(txn.into_statements()).await.unwrap();
+    let entity = get(&store, &scope_id, &dana).await.unwrap().unwrap();
+    assert_eq!(entity.canonical, "Dana");
+    assert_eq!(entity.aliases, ["D. W."]);
+    node.shutdown().await;
+}
+
+/// B-11: an alias an absorbed entity has is not copied to its survivor.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_mention_of_an_absorbed_name_does_not_copy_the_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    for text in [
+        "Dana Whitfield works on Apollo.",
+        "Lee Park works on Apollo.",
+    ] {
+        let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+        common::extract(&store, &scope_id, memory).await;
+    }
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let lee = common::entity_named(&store, &scope_id, "Lee Park").await;
+    let now = UnixSeconds::new(1_700_000_200);
+    merge(&store, &scope_id, &dana, &lee, now).await.unwrap();
+    let mut txn = TxnBuilder::new();
+    stage_known(&mut txn, &scope_id, &dana, "Lee Park", None);
+    store.txn(txn.into_statements()).await.unwrap();
+    let aliases =
+        "SELECT COUNT(*) AS count FROM entity_alias WHERE scope_id = ?1 AND entity_id = ?2";
+    let params = vec![scope_id.as_str().into(), dana.as_str().into()];
+    assert_eq!(common::count(&store, aliases, params).await, 1);
     node.shutdown().await;
 }

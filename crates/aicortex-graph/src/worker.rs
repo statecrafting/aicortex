@@ -11,7 +11,7 @@
 //! mentions, and commits entities, mentions, edges, contradictions, and the
 //! completion of the job in one transaction.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use aicortex_index::{decode, normalize as normalize_vector};
@@ -28,10 +28,10 @@ use serde::Deserialize;
 
 use crate::edge::{EdgeRun, EntityRef, PlannedEdge, plan_edges};
 use crate::entity::{
-    EntityId, NewEntity, derived_id, normalize, stage_alias, stage_entity, stage_seen,
+    EntityId, NewEntity, derived_id, normalize, stage_entity, stage_known, stage_seen,
 };
-use crate::extract::{Extractor, KnownEntity, ObjectProposal, validate};
-use crate::resolve::{ContextVector, MentionRef, Resolution, Via, resolve};
+use crate::extract::{Extractor, KnownEntity, MentionProposal, ObjectProposal, validate};
+use crate::resolve::{ContextVector, MentionRef, Resolution, resolve};
 use crate::vocabulary::EntityKind;
 
 /// The most mentions one memory may record.
@@ -324,7 +324,13 @@ impl<E: Extractor> ExtractionWorker<E> {
             "DELETE FROM mention WHERE scope_id = ?1 AND memory_id = ?2",
             vec![Value::from(scope_id), Value::from(memory_id.to_string())],
         ));
-        for mention in validated.mentions.iter().take(MAX_MENTIONS) {
+        let mut ranges = BTreeSet::new();
+        // A name is only what the memory says where its mention points, so an
+        // erasure can tell whether another memory still says it (B-11).
+        let said = validated.mentions.iter().filter(|mention| {
+            states(&memory.body.text, mention) && ranges.insert((mention.start, mention.end))
+        });
+        for mention in said.take(MAX_MENTIONS) {
             let key = (mention.kind, normalize(&mention.surface));
             let entity = if let Some(found) = cache.get(&key) {
                 found.clone()
@@ -342,10 +348,9 @@ impl<E: Extractor> ExtractionWorker<E> {
                 )
                 .await?;
                 let id = match resolution {
-                    Resolution::Existing { entity, via } => {
-                        if via != Via::Alias {
-                            stage_alias(&mut txn, scope_id, &entity, &mention.surface);
-                        }
+                    Resolution::Existing { entity, .. } => {
+                        let vector = context.as_ref();
+                        stage_known(&mut txn, scope_id, &entity, &mention.surface, vector);
                         entity
                     }
                     Resolution::New => {
@@ -445,6 +450,18 @@ impl<E: Extractor> ExtractionWorker<E> {
         store.txn(txn.into_statements()).await?;
         Ok(Outcome::Completed { rejected })
     }
+}
+
+/// Whether the range of `mention` says its surface: it is the surface, or a
+/// wiki link around it, which only a concept has (031 B-5).
+fn states(text: &str, mention: &MentionProposal) -> bool {
+    text.get(mention.start..mention.end).is_some_and(|said| {
+        !mention.surface.is_empty()
+            && (said == mention.surface
+                || (mention.kind == EntityKind::Concept
+                    && said.starts_with("[[")
+                    && said.contains(&mention.surface)))
+    })
 }
 
 fn elapsed(origin: UnixSeconds, started: Instant) -> UnixSeconds {
