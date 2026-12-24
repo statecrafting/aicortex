@@ -66,6 +66,8 @@ const METRICS_BUDGET: Duration = Duration::from_secs(10);
 pub const DEAD_LETTERS: &str = "aicortex_embedding_dead_letters";
 /// Pending gauge name.
 pub const PENDING: &str = "aicortex_embedding_pending";
+/// Held gauge name: work of a re-embedding pass that waits at its cost cap.
+pub const HELD: &str = "aicortex_embedding_held";
 /// Oldest-pending-age gauge name.
 pub const OLDEST_PENDING_AGE: &str = "aicortex_embedding_oldest_pending_age_seconds";
 
@@ -78,11 +80,12 @@ const SETTINGS: ServiceSettings = ServiceSettings {
     shutdown_grace: Duration::from_secs(5),
 };
 
-/// The three queue gauges.
+/// The four queue gauges.
 #[derive(Clone, Debug)]
 pub struct Gauges {
     dead: IntGauge,
     pending: IntGauge,
+    held: IntGauge,
     oldest: IntGauge,
 }
 
@@ -105,9 +108,13 @@ impl Gauges {
                 PENDING,
                 "Embedding work pending, claimed, or retrying, across all scopes",
             )?,
+            held: gauge(
+                HELD,
+                "Embedding work of a re-embedding pass waiting at its cost cap, across all scopes",
+            )?,
             oldest: gauge(
                 OLDEST_PENDING_AGE,
-                "Age in seconds of the oldest unfinished embedding work",
+                "Age in seconds of the oldest unfinished embedding work that is not held",
             )?,
         })
     }
@@ -118,7 +125,7 @@ impl Gauges {
     ///
     /// [`Error::Config`] when a name is already registered.
     pub fn register(&self, registry: &Registry) -> Result<()> {
-        for gauge in [&self.dead, &self.pending, &self.oldest] {
+        for gauge in [&self.dead, &self.pending, &self.held, &self.oldest] {
             registry
                 .register(Box::new(gauge.clone()))
                 .map_err(|e| Error::Config(e.to_string()))?;
@@ -130,6 +137,7 @@ impl Gauges {
         let to_i64 = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         self.dead.set(to_i64(report.queue.dead));
         self.pending.set(to_i64(report.queue.pending));
+        self.held.set(to_i64(report.queue.held));
         self.oldest
             .set(to_i64(report.queue.oldest_pending_age_seconds.unwrap_or(0)));
     }
@@ -144,6 +152,12 @@ impl Gauges {
     #[must_use]
     pub fn pending(&self) -> i64 {
         self.pending.get()
+    }
+
+    /// The current held value.
+    #[must_use]
+    pub fn held(&self) -> i64 {
+        self.held.get()
     }
 }
 
