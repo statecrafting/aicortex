@@ -23,7 +23,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use aicortex_embed::{EmbeddingProvider, ModelId, Vector};
+use aicortex_embed::{Billing, EmbeddingProvider, ModelId, Vector};
 use aicortex_recall::delivery::Companion;
 use aicortex_recall::{
     Clock, Delivery, DeliveryConfig, DeliveryError, DeliveryRequest, EnvelopeInput, Extra, Filter,
@@ -120,6 +120,12 @@ impl EmbeddingProvider for SharedEmbedder {
             vectors.push(inner.embed(text).await?);
         }
         Ok(vectors)
+    }
+
+    /// A query embedder does not say whether it is billed, so no re-embedding
+    /// pass may run through this one (049 D-23).
+    fn billing(&self) -> Billing {
+        Billing::Remote(None)
     }
 }
 

@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aicortex_embed::operator::{preview_scope, reembed_scope};
+use aicortex_embed::operator::{CostCap, preview_scope, reembed_scope, request_pass};
 use aicortex_embed::{
     BatchPrice, Billing, ChunkConfig, Chunker, CostEstimate, DeclaredPrice, EMBEDDING_NAMESPACE,
     Embedded, EmbeddingConfig, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry,
@@ -23,7 +23,7 @@ use aicortex_embed::{
     embedding_processor, preview_reembedding, queue_health, stage_live_embedding,
 };
 use aicortex_store::{
-    Authorized, CAP_REACHED, EmbeddingSpendRepo, NOT_AUTHORIZED, SpendGrant, SpendStatus,
+    Authorized, CAP_REACHED, EmbeddingSpendRepo, NOT_AUTHORIZED, ScopeId, SpendGrant, SpendStatus,
 };
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
@@ -75,6 +75,10 @@ impl EmbeddingProvider for Recorder {
             .unwrap()
             .push(batch.iter().map(|text| (*text).to_owned()).collect());
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 
@@ -265,6 +269,11 @@ fn remote(extra: &[(&str, &str)]) -> Result<EmbeddingConfig, Error> {
 const BYTES: (&str, &str) = ("AICORTEX_EMBED_BYTES_PER_TOKEN", "4");
 const PRICE: (&str, &str) = ("AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS", "2500000");
 const CURRENCY: (&str, &str) = ("AICORTEX_EMBED_PRICE_CURRENCY", "USD");
+const MAXIMUM: (&str, &str) = (
+    "AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS",
+    "3000000",
+);
+const OVERHEAD: (&str, &str) = ("AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS", "7");
 
 /// Run the real pass: stage the scope, then drain it into `provider`.
 async fn run_pass(store: &StoreHandle, provider: &Recorder) {
@@ -497,8 +506,12 @@ fn declared_prices_are_whole_micro_units_and_costs_round_up() {
         (CURRENCY.0, ""),
         (BYTES.0, "0"),
         (BYTES.0, "3.5"),
+        (MAXIMUM.0, "-1"),
+        (MAXIMUM.0, "2499999"),
+        (OVERHEAD.0, "-1"),
+        (OVERHEAD.0, "0.5"),
     ] {
-        let error = remote(&[BYTES, PRICE, CURRENCY, (key, value)])
+        let error = remote(&[BYTES, PRICE, CURRENCY, MAXIMUM, OVERHEAD, (key, value)])
             .expect_err("a malformed declaration is refused");
         assert!(error.to_string().contains(key), "{key}={value}: {error}");
     }
@@ -889,5 +902,271 @@ async fn claims_that_expire_after_a_raise_still_use_up_the_budget() {
     assert_eq!(claims.len(), 1);
     let report = drain(&store, &provider, "one", 100).await;
     assert_eq!((report.dead, report.held, report.completed), (1, 0, 0));
+    fixture.shutdown().await;
+}
+
+#[test]
+fn b5_a_batch_has_a_price_only_when_all_of_it_is_declared() {
+    let all = [BYTES, PRICE, CURRENCY, MAXIMUM, OVERHEAD];
+    let price = |extra: &[(&str, &str)]| match remote(extra).expect("parses") {
+        EmbeddingConfig::Remote(remote) => remote.batch_price(),
+        other => panic!("not remote: {other:?}"),
+    };
+    let declared = price(&all).expect("all of it is declared");
+    // Seven tokens a request and three for nine bytes, at the maximum price.
+    assert_eq!(declared.ceiling_micros(&[SHORT]).expect("fits"), 30);
+    for missing in [BYTES, MAXIMUM, OVERHEAD] {
+        let rest: Vec<_> = all.into_iter().filter(|pair| *pair != missing).collect();
+        let why = price(&rest).expect_err("nothing is assumed");
+        assert!(why.contains(missing.0), "{why}");
+    }
+}
+
+fn cap(micros: u64, currency: &str) -> CostCap {
+    CostCap {
+        micros,
+        currency: currency.to_owned(),
+    }
+}
+
+/// The payloads of the authorization Decisions staged so far, oldest first.
+async fn approvals(store: &StoreHandle) -> Vec<serde_json::Value> {
+    let rows: Vec<NameRow> = store
+        .query_consistent(
+            "SELECT decision AS name FROM decision_outbox ORDER BY decision_id",
+            vec![],
+        )
+        .await
+        .expect("the outbox reads");
+    rows.iter()
+        .map(|row| serde_json::from_str(&row.name).expect("a Decision"))
+        .collect()
+}
+
+/// B-4, B-6; FR-002, FR-006: nothing of a remote pass is staged or recorded
+/// without a cap an operator approved, and each approval is one Decision.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr002_fr006_a_remote_pass_needs_a_cap_and_each_cap_is_one_decision() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let provider = Recorder::default();
+    activate_provider(&store, &provider, UnixSeconds::new(3))
+        .await
+        .expect("activates");
+    let scope = Scope::personal(Sub::new("owner"));
+    let id = ScopeId::of(&scope).as_str().to_owned();
+    store
+        .execute(
+            "INSERT INTO scope (scope_id, owner, kind, key, created)
+             VALUES (?1, 'owner', 'personal', '', 1)",
+            vec![Value::from(id.as_str())],
+        )
+        .await
+        .expect("the scope inserts");
+    for _ in 0..2 {
+        insert(&store, &id, "active", SHORT).await;
+    }
+    let priced = remote(&[BYTES, PRICE, CURRENCY, MAXIMUM, OVERHEAD]).expect("parses");
+    let by = Sub::new("operator-1");
+    let ask = async |config: &EmbeddingConfig, cap: Option<&CostCap>, cursor: Option<&str>| {
+        let approved = cap.map(|cap| (cap, &by));
+        let pass = (id.as_str(), cursor, 1);
+        request_pass(
+            &store,
+            config,
+            &chunker(),
+            pass,
+            approved,
+            UnixSeconds::new(10),
+        )
+        .await
+    };
+
+    let before = row_counts(&store).await;
+    for (what, extra) in [
+        ("no price", vec![BYTES, OVERHEAD]),
+        ("no maximum", vec![BYTES, PRICE, CURRENCY, OVERHEAD]),
+        ("no overhead", vec![BYTES, PRICE, CURRENCY, MAXIMUM]),
+        ("no counting", vec![PRICE, CURRENCY, MAXIMUM, OVERHEAD]),
+    ] {
+        let config = remote(&extra).expect("parses");
+        let error = ask(&config, Some(&cap(100, "USD")), None).await;
+        let error = error.expect_err(what).to_string();
+        assert!(error.contains("pricing unknown"), "{what}: {error}");
+    }
+    for (cursor, limit) in [(Some("nothing"), 1), (None, 0), (None, 100_000)] {
+        let approved = cap(100, "USD");
+        let pass = (id.as_str(), cursor, limit);
+        let approved = Some((&approved, &by));
+        let at = UnixSeconds::new(10);
+        request_pass(&store, &priced, &chunker(), pass, approved, at)
+            .await
+            .expect_err("a request that can stage nothing approves nothing");
+    }
+    for refused in [None, Some(cap(0, "USD")), Some(cap(100, "EUR"))] {
+        ask(&priced, refused.as_ref(), None)
+            .await
+            .expect_err("the request is refused");
+    }
+    assert_eq!(
+        row_counts(&store).await,
+        before,
+        "a refusal wrote something"
+    );
+
+    let first = ask(&priced, Some(&cap(100, "USD")), None)
+        .await
+        .expect("the pass is authorized");
+    assert_eq!(first.staged, 1);
+    // The next page belongs to the pass that was approved.
+    let next = first.cursor.as_ref().map(ToString::to_string);
+    let second = ask(&priced, None, next.as_deref()).await.expect("goes on");
+    assert_eq!(second.staged, 1);
+
+    for refused in [99, 100] {
+        let error = ask(&priced, Some(&cap(refused, "USD")), None).await;
+        let error = error.expect_err("not a raise").to_string();
+        assert!(
+            error.contains("100 USD") && error.contains("0 are spent"),
+            "{error}"
+        );
+    }
+    ask(&priced, Some(&cap(150, "USD")), None)
+        .await
+        .expect("a raise");
+
+    let decisions = approvals(&store).await;
+    assert_eq!(decisions.len(), 2, "{decisions:?}");
+    for (decision, micros) in decisions.iter().zip([100, 150]) {
+        assert_eq!(decision["actor"], "operator-1");
+        let payload = &decision["payload"];
+        assert_eq!(payload["scope"], scope.to_string());
+        assert_eq!(payload["model_revision"], 1);
+        assert_eq!(
+            (&payload["cap_micros"], &payload["currency"]),
+            (&micros.into(), &"USD".into())
+        );
+        assert_eq!(payload["preview"]["memories"], 2);
+        assert_eq!(payload["preview"]["chunks_to_embed"], 2);
+        assert_eq!(payload["preview"]["estimated_cost_micros"], 15);
+    }
+    let status = EmbeddingSpendRepo::new().status(&store, &id, 1).await;
+    assert_eq!(status.unwrap().unwrap().authorized_micros, 150);
+    assert!(provider.calls().is_empty());
+    fixture.shutdown().await;
+}
+
+/// D-20: a later page carries no cap, and is staged only under an open
+/// authorization of its own scope and revision in the provider's currency. One
+/// that does carry a cap is a raise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_later_page_needs_the_authorization_and_its_cap_is_a_raise() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    activate_provider(&store, &Recorder::default(), UnixSeconds::new(3))
+        .await
+        .expect("activates");
+    let scopes = ["owner", "other"].map(|owner| {
+        let scope = Scope::personal(Sub::new(owner));
+        (owner, ScopeId::of(&scope).as_str().to_owned())
+    });
+    for (owner, id) in &scopes {
+        store
+            .execute(
+                "INSERT INTO scope (scope_id, owner, kind, key, created)
+                 VALUES (?1, ?2, 'personal', '', 1)",
+                vec![Value::from(id.as_str()), Value::from(*owner)],
+            )
+            .await
+            .expect("the scope inserts");
+        for _ in 0..4 {
+            insert(&store, id, "active", SHORT).await;
+        }
+    }
+    let [(_, id), (_, other)] = &scopes;
+    let priced = remote(&[BYTES, PRICE, CURRENCY, MAXIMUM, OVERHEAD]).expect("parses");
+    let euros = [BYTES, PRICE, (CURRENCY.0, "EUR"), MAXIMUM, OVERHEAD];
+    let euros = remote(&euros).expect("parses");
+    let unpriced = remote(&[BYTES, OVERHEAD]).expect("parses");
+    let by = Sub::new("operator-1");
+    let ask = async |config: &EmbeddingConfig, id: &str, cursor: &str, cap: Option<&CostCap>| {
+        let approved = cap.map(|cap| (cap, &by));
+        let pass = (id, Some(cursor).filter(|cursor| !cursor.is_empty()), 1);
+        request_pass(
+            &store,
+            config,
+            &chunker(),
+            pass,
+            approved,
+            UnixSeconds::new(10),
+        )
+        .await
+    };
+    let recorded = async || {
+        let status = EmbeddingSpendRepo::new().status(&store, id, 1).await;
+        let status = status.unwrap().unwrap();
+        (status.authorized_micros, approvals(&store).await.len())
+    };
+
+    let first = ask(&priced, id, "", Some(&cap(100, "USD"))).await;
+    let page = first
+        .expect("authorized")
+        .cursor
+        .expect("a cursor")
+        .to_string();
+    let before = row_counts(&store).await;
+
+    // Another scope, another currency, or no price: not this authorization.
+    for (what, config, scope) in [
+        ("another scope", &priced, other),
+        ("another currency", &euros, id),
+        ("no price", &unpriced, id),
+    ] {
+        let answer = ask(config, scope, &page, None).await;
+        assert!(answer.is_err(), "{what}: {answer:?}");
+    }
+    // A cap on a later page is a raise, or it is refused.
+    for micros in [99, 100] {
+        let answer = ask(&priced, id, &page, Some(&cap(micros, "USD"))).await;
+        assert!(answer.is_err(), "{micros}: {answer:?}");
+    }
+    assert_eq!(
+        row_counts(&store).await,
+        before,
+        "a refusal wrote something"
+    );
+    assert_eq!(recorded().await, (100, 1));
+
+    let second = ask(&priced, id, &page, None).await.expect("goes on");
+    let page = second.cursor.expect("a cursor").to_string();
+
+    // A paused pass stages no page until a raise, which carries on from there.
+    store
+        .execute(
+            "UPDATE embedding_spend SET paused = 1 WHERE scope_id = ?1 AND batch_id = ''",
+            vec![Value::from(id.as_str())],
+        )
+        .await
+        .expect("pauses");
+    let before = row_counts(&store).await;
+    ask(&priced, id, &page, None)
+        .await
+        .expect_err("it is paused");
+    assert_eq!(row_counts(&store).await, before);
+    let raised = ask(&priced, id, &page, Some(&cap(150, "USD"))).await;
+    assert_eq!(raised.expect("a raise").staged, 1);
+    assert_eq!(recorded().await, (150, 2));
+
+    // Another revision is another pass.
+    store
+        .execute(
+            "UPDATE embedding_spend SET model_revision = 2 WHERE scope_id = ?1",
+            vec![Value::from(id.as_str())],
+        )
+        .await
+        .expect("moves the authorization");
+    ask(&priced, id, &page, None)
+        .await
+        .expect_err("this revision has none");
     fixture.shutdown().await;
 }

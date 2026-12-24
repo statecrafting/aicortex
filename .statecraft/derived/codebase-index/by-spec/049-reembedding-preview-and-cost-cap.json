@@ -33,6 +33,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/search.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-embed/src/activation.rs",
         "source": "spec-edge"
       },
@@ -46,6 +50,10 @@
       },
       {
         "path": "crates/aicortex-embed/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-embed/src/local.rs",
         "source": "spec-edge"
       },
       {
@@ -86,6 +94,22 @@
       },
       {
         "path": "crates/aicortex-embed/tests/worker.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/runner.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/tests/runner.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-recall/tests/common/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/decision_ref.rs",
         "source": "spec-edge"
       },
       {
@@ -130,6 +154,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/schema.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "fixtures/external-host",
         "source": "spec-edge"
       }
     ],
@@ -228,6 +256,19 @@
       {
         "locations": [
           {
+            "file": "fixtures/external-host"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "id": "aicortex-external-host-fixture",
+          "kind": "crate"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/src/cell.rs"
           }
         ],
@@ -306,6 +347,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/search.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/search.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-embed/src/activation.rs"
           }
         ],
@@ -353,6 +407,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-embed/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-embed/src/local.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/local.rs"
         }
       },
       {
@@ -444,6 +511,58 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-embed/tests/worker.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/runner.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-eval/src/runner.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/tests/runner.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-eval/tests/runner.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-recall/tests/common/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/common/mod.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/decision_ref.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
         }
       },
       {
@@ -568,5 +687,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "b530ab13e0f783c8285da19036d025ce097998d929b4502a27469e5c234f241f"
+  "shardHash": "2e3dbc08463a2b5ea6dc4f95f69ae8d6c3fc16d123352dac4102fe6c67c84bfd"
 }

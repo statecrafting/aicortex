@@ -16,7 +16,7 @@
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 
-use aicortex_embed::{EmbeddingProvider, ModelId, Vector};
+use aicortex_embed::{Billing, EmbeddingProvider, ModelId, Vector};
 use aicortex_index::text::{ChunkText, stage_chunk};
 use aicortex_index::tokenize::TokenizerConfig;
 use aicortex_recall::{FixedClock, Recall, RecallConfig};
@@ -142,6 +142,10 @@ impl EmbeddingProvider for Keyword {
             .iter()
             .map(|text| Vector::new(embed_text(text).to_vec()))
             .collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 

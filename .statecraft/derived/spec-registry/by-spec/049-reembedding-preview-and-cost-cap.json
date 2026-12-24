@@ -185,6 +185,62 @@
       },
       {
         "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/local.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "018-retrieval-and-recall-trace",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/search.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-eval/src/runner.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-eval/tests/runner.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "053-host-library-mode",
+        "unit": {
+          "id": "aicortex-external-host-fixture",
+          "kind": "crate"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "010-chassis-adoption-and-workspace",
         "unit": {
           "kind": "file",
@@ -264,15 +320,15 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "1894b3c52f6f8c1e61e0f1cccb8c31f6569937fbd2de7683f7be9f144f260aa2",
+      "049-reembedding-preview-and-cost-cap": "f095c17796be5deaa475031cda56b26a280ad98315b38dbfc2d67e762916dd33",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
       "2-territory": "f013985b3f9bd423963a70d0048df77258084deea2c78e31ca6e0d3690726d17",
       "3-behavior": "3d6494d6ccf0a000f6614a39397cee9295937efd57baa6def9a6f64e573ab253",
       "4-functional-requirements": "a2838305a3375d9b9cce8ae215ca986955b35c071654dd86c4fbdefc3b0281b4",
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
-      "7-resolved-decisions": "1101877cd4a3b116b1587dac6f20fc0ca57cec630174ba945e3607a4f730b4da",
-      "status-2026-12-22-in-progress": "fe9221e1ff5440d50b1f53b7a90cdaed999ce10c39508c7bde6f42fdcebb6b8e",
+      "7-resolved-decisions": "7f370ffff1b40f37c474aeae1a8089238dac6362c3b2af226afb1db6b5b7b2e6",
+      "status-2026-12-22-in-progress": "757582e69a0439d703c01e39766f04182f3e4ea066c5737fb5f999423c945ece",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -292,6 +348,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "b530ab13e0f783c8285da19036d025ce097998d929b4502a27469e5c234f241f",
+  "shardHash": "2e3dbc08463a2b5ea6dc4f95f69ae8d6c3fc16d123352dac4102fe6c67c84bfd",
   "specVersion": "1.11.0"
 }

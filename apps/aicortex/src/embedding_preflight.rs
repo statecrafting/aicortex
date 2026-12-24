@@ -22,7 +22,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use aicortex_embed::{EmbeddingConfig, EmbeddingPreflight, ModelId, unix_now};
-use aicortex_store::ReadStore;
+use aicortex_store::{EmbeddingSpendRepo, ReadStore};
 use rahi_cli::{AppCheck, AppVerdict, PreflightContext, StoreView};
 use rahi_kernel::Manifest;
 use rahi_store::Value;
@@ -139,6 +139,24 @@ pub async fn verdict<E: EnvReader + Sync>(
         "queue: pending={} dead={} quarantined={} held={} oldest_pending_seconds={oldest}",
         state.queue.pending, state.queue.dead, state.queue.quarantined, state.queue.held
     ));
+    match EmbeddingSpendRepo::new().totals(store).await {
+        Ok(totals) => report.extend(totals.iter().map(|total| {
+            format!(
+                "re-embedding spend: currency={} passes={} paused={} authorized_micros={} \
+                 spent_micros={} remaining_micros={}",
+                total.currency,
+                total.passes,
+                total.paused,
+                total.authorized_micros,
+                total.spent_micros,
+                total.remaining_micros
+            )
+        })),
+        Err(error) => {
+            return AppVerdict::fail(format!("cannot read re-embedding spend: {error}"))
+                .with_report(report);
+        }
+    }
     report.push(format!("live memories: {}", state.live_memories));
     if state.coverage.is_empty() {
         report.push("coverage: no model revision recorded".to_owned());

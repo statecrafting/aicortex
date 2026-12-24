@@ -21,15 +21,17 @@
 //! two admissions can never both be judged against the same remainder,
 //! whatever node or worker sends them. No lock in this process is involved.
 //!
-//! The embedding worker admits and settles. No production code authorizes yet
-//! (049 D-12). The Decision of B-4 is the caller's to stage into [`EmbeddingSpendRepo::authorize`].
+//! The embedding worker admits and settles. An operator authorizes, through
+//! [`EmbeddingSpendRepo::approve`], which stages the Decision of B-4 into [`EmbeddingSpendRepo::authorize`].
 
+use aicortex_types::Scope;
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
-use crate::ReadStore;
-use crate::scope_repo::seconds_to_sql;
+use crate::scope_repo::{ScopeId, seconds_to_sql};
+use crate::{DecisionOutbox, ReadStore, ReasonCode};
 
 /// The schema version of `embedding_spend` (049 section 2).
 pub const VERSION: u32 = crate::credential_repo::VERSION + 1;
@@ -162,6 +164,21 @@ const STATUS_SQL: &str = "SELECT cap.model_revision AS revision, cap.currency AS
     WHERE cap.scope_id = ?1 AND cap.batch_id = ''
     ORDER BY cap.model_revision";
 
+/// The decision kind of an authorization and of a raise.
+const KIND_AUTHORIZE: &str = "embedding.authorize_spend";
+
+const TOTALS_SQL: &str = "SELECT currency, COUNT(*) AS passes, SUM(paused) AS paused,
+        SUM(authorized) AS authorized_micros, SUM(spent) AS spent_micros,
+        SUM(MAX(authorized - spent, 0)) AS remaining_micros
+    FROM (SELECT cap.currency AS currency, cap.paused AS paused,
+            cap.authorized_micros AS authorized,
+            (SELECT COALESCE(SUM(COALESCE(reported_micros, ceiling_micros)), 0)
+             FROM embedding_spend AS debit
+             WHERE debit.scope_id = cap.scope_id AND debit.model_revision = cap.model_revision
+               AND debit.batch_id <> '') AS spent
+          FROM embedding_spend AS cap WHERE cap.batch_id = '')
+    GROUP BY currency ORDER BY currency";
+
 const DEBIT_SQL: &str = "SELECT batch_id, ceiling_micros, reported_micros FROM embedding_spend
     WHERE scope_id = ?1 AND model_revision = ?2 AND batch_id = ?3 AND batch_id <> ''";
 
@@ -181,6 +198,46 @@ pub struct SpendGrant {
     pub cap_micros: u64,
     /// Three uppercase letters.
     pub currency: String,
+}
+
+/// What an operator approved, and what they saw when they did (B-4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Approval {
+    /// The operator, by their subject.
+    pub by: Sub,
+    /// The target model.
+    pub model_id: String,
+    /// The target model revision.
+    pub revision: u32,
+    /// The total cap, not an increment.
+    pub cap_micros: u64,
+    /// Three uppercase letters.
+    pub currency: String,
+    /// The preview: live memories of the scope.
+    pub memories: u64,
+    /// The preview: chunks the pass would send.
+    pub chunks_to_embed: u64,
+    /// The preview: estimated input tokens.
+    pub input_tokens: Option<u64>,
+    /// The preview: the estimated cost.
+    pub estimated_micros: u64,
+}
+
+/// The passes of the whole deployment in one currency (B-7). It names no scope.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct SpendTotals {
+    /// The currency of the amounts.
+    pub currency: String,
+    /// Passes with an authorization.
+    pub passes: u64,
+    /// Of these, how many are paused at their cap.
+    pub paused: u64,
+    /// The sum of the caps.
+    pub authorized_micros: u64,
+    /// The sum of what was spent.
+    pub spent_micros: u64,
+    /// The sum of what each pass has left.
+    pub remaining_micros: u64,
 }
 
 /// The ceiling of one batch, to be debited before it is dispatched (B-5).
@@ -354,6 +411,64 @@ impl EmbeddingSpendRepo {
             }
             (Err(error), _) => Err(error),
         }
+    }
+
+    /// [`Self::authorize`] on an operator's approval: the cap and the Decision
+    /// that names the operator, the scope, the target, the cap and the preview
+    /// commit together (B-4, B-6). A refused cap leaves no Decision (FR-006).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::authorize`].
+    pub async fn approve(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        approval: &Approval,
+        now: UnixSeconds,
+    ) -> Result<Authorized, Error> {
+        let grant = SpendGrant {
+            scope_id: ScopeId::of(scope).as_str().to_owned(),
+            revision: approval.revision,
+            cap_micros: approval.cap_micros,
+            currency: approval.currency.clone(),
+        };
+        let decision = Decision::new(
+            DecisionId::new(format!(
+                "{KIND_AUTHORIZE}-{}",
+                uuid::Uuid::now_v7().simple()
+            )),
+            DecisionKind::new(KIND_AUTHORIZE),
+            approval.by.clone(),
+            Outcome::Allow,
+            "an operator authorized what a re-embedding pass may cost in total",
+        )
+        .with_payload(serde_json::json!({
+            "scope": scope.to_string(),
+            "reason_code": ReasonCode::EmbeddingSpend.label(),
+            "model_id": approval.model_id,
+            "model_revision": approval.revision,
+            "cap_micros": approval.cap_micros,
+            "currency": approval.currency,
+            "preview": {
+                "memories": approval.memories,
+                "chunks_to_embed": approval.chunks_to_embed,
+                "estimated_input_tokens": approval.input_tokens,
+                "estimated_cost_micros": approval.estimated_micros,
+            },
+        }));
+        let mut with = TxnBuilder::new();
+        with.push(DecisionOutbox::stage(scope, &decision, now)?);
+        self.authorize(store, &grant, with, now).await
+    }
+
+    /// The totals of every pass of the deployment, by currency (B-7).
+    ///
+    /// # Errors
+    ///
+    /// Store errors.
+    pub async fn totals(&self, store: &impl ReadStore) -> Result<Vec<SpendTotals>, Error> {
+        store.query_consistent(TOTALS_SQL, vec![]).await
     }
 
     /// Debit a batch's ceiling against what remains, or pause the pass (B-5).
