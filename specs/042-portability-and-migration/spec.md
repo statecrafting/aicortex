@@ -457,6 +457,12 @@ which would create two authorities.
     principal who imports, with the reason `cascaded_origin` and the erasure it
     follows, because that principal's import carries it out. The alternative is
     the subject of that earlier erasure, who decided it but did not act now.
+- **D-37 (2026-12-24, build).** This instance's own extraction can make an
+  entity of a name after the import looked the name up (D-29) and before the
+  import stores its entity. The import's transaction then stops with a conflict,
+  and the next call finds the entity, so the name has one. 017 D-14 has the same
+  rule for the extraction. Entities that the same archive keeps apart still stay
+  apart.
 - **D-38 (2026-12-24, build).** The export route, where B-3 and B-9 are silent.
   - The `{id}` of the path is `personal`, `project:<key>`, or `shared:<key>`,
     always of the caller: 020 D-4 names a scope by its kind and key, and no
@@ -488,6 +494,11 @@ which would create two authorities.
     `memory.write` alone, which would let a client remove memories in this one
     case without the permission to delete. When a later spec grants others
     access to a scope, importing stays with its owner until that spec decides.
+- **D-41 (2026-12-24, build).** B-3 streams the archive to the caller, and the
+  streamed body of axum takes a type that implements `futures-core`'s trait. It
+  becomes a direct dependency of `aicortex-ingest`. The chassis's edge and axum
+  already lock it, so nothing new is pulled in. The entry lands ahead of the
+  route (spec 044 section 3.3).
 
 ## Verification
 

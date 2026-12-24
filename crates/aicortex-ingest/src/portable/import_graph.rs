@@ -625,6 +625,18 @@ impl Run<'_> {
         if names.len() > MAX_NAMES || own.len() > MAX_NAMES {
             return self.leave_out(at, id, &local, Note::OverLimit).await;
         }
+        // What the batch gives a name to is not read yet. What was read above
+        // still rests on the count of erasures from before.
+        let forms: BTreeSet<String> = names.iter().map(|name| normalize(name)).collect();
+        let forms: Vec<String> = forms.into_iter().collect();
+        let named_keys = forms
+            .iter()
+            .map(|form| format!("{}\u{1f}{form}", kind.label()));
+        keys.extend(named_keys);
+        let erasures = self.erasures;
+        self.settle(&keys).await?;
+        self.erasures = erasures;
+        let others = self.repo.named(self.store, kind.label(), &forms).await?;
         let known = self.known_as(&scope, kind, &names).await?;
         if known.len() > 1 {
             return self.leave_out(at, id, &local, Note::Ambiguous).await;
@@ -678,7 +690,13 @@ impl Run<'_> {
         }
         self.repo
             .stage_graph(&mut item, KIND.label(), &id.key, &mapped, false);
-        self.stage(at, item, keys).await
+        // First: what the item adds here must not count.
+        let mut guarded = TxnBuilder::new();
+        guarded.push(self.repo.guard_named(kind.label(), &forms, others)?);
+        for statement in item.into_statements() {
+            guarded.push(statement);
+        }
+        self.stage(at, guarded, keys).await
     }
 
     /// Drop an entity and its mentions. What refers to it no longer resolves.
