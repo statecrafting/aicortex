@@ -149,8 +149,8 @@ pub use host::{
 };
 pub use host_preflight::{host_schema_preflight, reserved_schema_names};
 pub use import_tables::{
-    ClaimedCapture, ImportPosition, ImportRepo, ImportTotals, MAX_NOTED_ROWS, Mapped, NotedRecord,
-    Seen,
+    ClaimedCapture, ImportPosition, ImportRepo, ImportTotals, MAX_NOTED_ROWS, Mapped, MappedGraph,
+    NotedRecord, Seen, Surface,
 };
 pub use ingest_tables::{INGEST_VERSION, ingest_migration};
 pub use lifecycle::{Captured, Expired, Lifecycle, MAX_EXPIRY_BATCH, lifecycle_lease_key};
