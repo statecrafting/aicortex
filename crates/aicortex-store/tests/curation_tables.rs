@@ -1,4 +1,5 @@
-//! The curation tables (spec 034 D-10): the upgrade from version 20, and scope erasure.
+//! The curation tables (spec 034 B-8, B-10, B-11, D-10): off by default, the
+//! upgrade from version 20, and scope erasure.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -8,12 +9,74 @@
 
 mod common;
 
-use aicortex_store::{Authority, CURATION_VERSION, Eraser, RefKind, ScopeId};
+use std::collections::BTreeMap;
+
+use aicortex_store::curation_tables::{Valve, Worker, WorkerConfig};
+use aicortex_store::{Authority, CURATION_VERSION, CurationRepo, Eraser, RefKind, ScopeId};
 use rahi_store::{Statement, StoreHandle, Value};
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
 const NOW: UnixSeconds = UnixSeconds::new(1_800_000_000);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_every_worker_is_off_with_the_specified_defaults_until_configured() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    for worker in Worker::ALL {
+        let config = CurationRepo::config(&store, &alice, *worker).await.unwrap();
+        assert!(!config.enabled, "{} is on", worker.label());
+        assert_eq!(config.valve.retirement_limit, 100);
+        assert_eq!(config.valve.window_secs, 24 * 60 * 60);
+        assert_eq!(config.valve.share_percent, 20);
+        assert_eq!(config.valve.share_floor, 25);
+    }
+
+    let wanted = WorkerConfig {
+        enabled: true,
+        valve: Valve {
+            retirement_limit: 7,
+            ..Valve::default()
+        },
+        thresholds: BTreeMap::from([("similarity_permille".to_owned(), 950)]),
+    };
+    let who = common::sub("alice");
+    CurationRepo::configure(&store, &alice, Worker::Atomize, &wanted, &who, NOW)
+        .await
+        .unwrap();
+    let read = |scope, worker| CurationRepo::config(&store, scope, worker);
+    assert_eq!(read(&alice, Worker::Atomize).await.unwrap(), wanted);
+    assert!(!read(&alice, Worker::Digest).await.unwrap().enabled);
+    assert!(!read(&bob, Worker::Atomize).await.unwrap().enabled);
+
+    for bad in [
+        WorkerConfig {
+            valve: Valve {
+                share_percent: 101,
+                ..Valve::default()
+            },
+            ..WorkerConfig::default()
+        },
+        WorkerConfig {
+            valve: Valve {
+                window_secs: 0,
+                ..Valve::default()
+            },
+            ..WorkerConfig::default()
+        },
+        WorkerConfig {
+            thresholds: BTreeMap::from([("Dana works at Acme".to_owned(), 1)]),
+            ..WorkerConfig::default()
+        },
+    ] {
+        let refused =
+            CurationRepo::configure(&store, &alice, Worker::Atomize, &bad, &who, NOW).await;
+        assert!(matches!(refused, Err(Error::Validation(_))), "{refused:?}");
+    }
+    assert_eq!(read(&alice, Worker::Atomize).await.unwrap(), wanted);
+    node.shutdown().await;
+}
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Item {
