@@ -63,22 +63,35 @@ async fn an_edge_keeps_only_the_sources_that_support_it() {
     erase(&node, &bob, gone).await;
     memories[3]["status"] = "quarantined".into();
     memories[4] = record(6, "Someone left Acme.");
+    let speaks = mention(6, "Someone left Acme.", "acme", "Acme");
+    graph[1].1.push(speaks);
     // A literal must be in the text of each source.
     let all = [1, 2, 3, 4, 5, 6];
     graph[2].1.push(edge("all", "acme", literal("Acme"), &all));
     graph[2].1.push(edge("some", "acme", literal("left"), &all));
+    // One and six are here. One does not speak of Cay, nor six of Ann.
+    graph[2].1.push(edge("cay", "Cay", to("acme"), &[1]));
+    graph[2].1.push(edge("ann", "acme", to("Ann"), &all));
+    graph[2].1.push(edge("same", "Ann", to("acme"), &[6]));
+    graph[2].1.push(edge("left", "Ann", literal("left"), &[6]));
+    let old = json!({"status": "superseded"});
+    graph[2]
+        .1
+        .push(with(edge("old", "acme", to("Ann"), &[1, 6]), old));
     let report = take(&node, &bob, &build(&memories, &graph)).await;
 
     let left = [
         "Acme \"Acme\" active 2",
         "Acme \"left\" active 1",
+        "Acme Ann active 1",
+        "Acme Ann superseded 2",
         "Ann Acme active 1",
     ];
     assert_eq!(edges(&node, &bob).await, left);
     let erased = noted(&node, &bob, &report, Note::ErasedHere).await;
-    // The two edges that name the erased memory, it, and its two mentions.
+    // The three edges that name the erased memory, it, and its two mentions.
     let places = erased.iter().filter(|record| *record != &uuid(3)).count();
-    assert_eq!((erased.len(), places), (5, 4), "{erased:?}");
+    assert_eq!((erased.len(), places), (6, 5), "{erased:?}");
     node.shutdown().await;
 }
 
@@ -143,6 +156,11 @@ async fn edges_written_to_do_harm_do_none() {
         bobs("sure", with(to("acme"), json!({"confidence": 1001}))),
         bobs("long", literal(&"x".repeat(600))),
         edge("late", "Cay", with(to("acme"), late), &[1]),
+        // It would end before it begins.
+        bobs(
+            "ends",
+            with(literal("work"), json!({"valid_until": T0 - 50})),
+        ),
     ];
     let people = ["Bob", "Cay"];
     let mut all = people.map(|name| entity(name, "person", &[name])).to_vec();
@@ -152,11 +170,15 @@ async fn edges_written_to_do_harm_do_none() {
     let graph = [("entities", all), ("mentions", found), ("edges", list)];
     let report = take(&node, &bob, &build(&[record(1, text)], &graph)).await;
 
-    let left = ["Bob Acme active 1", "Cay Acme active 1"];
+    let left = [
+        "Bob \"work\" active 1",
+        "Bob Acme active 1",
+        "Cay Acme active 1",
+    ];
     assert_eq!(edges(&node, &bob).await, left);
     let all = whole(&node, &bob).await;
-    let late = (NOW + 50).to_string();
-    for never in ["OWNER", foreign.as_str(), "confirmed", &late] {
+    let (late, early) = ((NOW + 50).to_string(), (T0 - 50).to_string());
+    for never in ["OWNER", foreign.as_str(), "confirmed", &late, &early] {
         assert!(!all.iter().any(|row| row.contains(never)), "{never}");
     }
     let labels = "SELECT DISTINCT extractor AS row FROM edge WHERE scope_id = ?1";
@@ -166,7 +188,7 @@ async fn edges_written_to_do_harm_do_none() {
         ("duplicate", 1),
         ("malformed", 6),
         ("over_limit", 1),
-        ("time_adjusted", 1),
+        ("time_adjusted", 2),
         ("unresolved", 2),
         ("unsupported", 3),
         ("version_adjusted", 1),
@@ -269,6 +291,7 @@ async fn a_fact_known_here_gains_a_source_and_one_that_disagrees_is_asked_about(
             vec![
                 mention(1, texts[0], "dana", "Dana Whitfield"),
                 mention(1, texts[0], "acme", "Acme Corp"),
+                mention(2, texts[1], "dana", "Dana Whitfield"),
                 mention(2, texts[1], "ini", "Initech"),
             ],
         ),
@@ -306,6 +329,7 @@ async fn a_contradiction_that_was_decided_there_is_open_here() {
     let found = vec![
         mention(1, texts[0], "ann", "Ann"),
         mention(1, texts[0], "acme", "Acme"),
+        mention(2, texts[1], "ann", "Ann"),
         mention(2, texts[1], "ini", "Initech"),
     ];
     let old = edge("c", "ann", to("acme"), &[1]);
@@ -347,11 +371,12 @@ async fn an_edge_with_more_sources_than_are_kept_fits_a_transaction() {
     erase(&node, &bob, id).await;
     let text = |n: u32| format!("Acme, note {n}.");
     let memories: Vec<Json> = (100..4_300).map(|n| record(n, &text(n))).collect();
+    let mentions = (100..4_300).map(|n| mention(n, &text(n), "acme", "Acme"));
     let mut sources: Vec<u32> = (100..4_300).collect();
     sources.push(gone);
     let graph = [
         ("entities", vec![entity("acme", "organization", &["Acme"])]),
-        ("mentions", vec![mention(100, &text(100), "acme", "Acme")]),
+        ("mentions", mentions.collect()),
         ("edges", vec![edge("e", "acme", literal("Acme"), &sources)]),
     ];
     let report = take(&node, &bob, &build(&memories, &graph)).await;

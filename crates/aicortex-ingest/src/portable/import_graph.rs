@@ -4,8 +4,8 @@
 //! memories that say the same here. Three rules follow.
 //!
 //! **A memory this import stored must say it.** A mention points into the text
-//! of one, a name is what such a mention points at, and a literal is in the
-//! text of each source that is kept. A memory that is not here, is erased or
+//! of one, a name is what such a mention points at, and each source that is
+//! kept has the literal in its text and mentions the ends of an active edge. A memory that is not here, is erased or
 //! held back, or was here before, supports nothing.
 //!
 //! **What is here is not changed on an archive's word.** A name that is known
@@ -844,7 +844,15 @@ impl Run<'_> {
             .collect();
         let whole = named.len() == record.sources.len();
         let named: Vec<String> = named.into_iter().collect();
-        let mut kept = self.repo.supporters(self.store, &named, literal).await?;
+        // 017 makes an edge only from a memory it stores mentions of both ends
+        // for. A later version may have replaced those of a superseded edge.
+        let mut ends: Vec<&str> = Vec::new();
+        if active {
+            ends.push(&from.local);
+            ends.extend(to);
+        }
+        let supporters = self.repo.supporters(self.store, &named, literal, &ends);
+        let mut kept = supporters.await?;
         let mut item = TxnBuilder::new();
         if !whole || kept.len() < named.len() {
             let note = self.unsupported(&named).await?;
@@ -864,6 +872,7 @@ impl Run<'_> {
         } else {
             None
         };
+        let valid_from = self.past(record.valid_from);
         let edge = Edge {
             id: self.local("edg", &scope, &id.key),
             scope: scope.as_str(),
@@ -874,8 +883,8 @@ impl Run<'_> {
             confidence: record.confidence,
             extractor: extractor(&record.extractor),
             version: record.extractor_version.min(self.extractor_version),
-            valid_from: self.past(record.valid_from),
-            valid_until: record.valid_until.map(|until| until.min(LAST_SECOND)),
+            valid_from,
+            valid_until: (record.valid_until).map(|until| until.clamp(valid_from, LAST_SECOND)),
             status: &record.status,
             created: self.past(record.created),
         };

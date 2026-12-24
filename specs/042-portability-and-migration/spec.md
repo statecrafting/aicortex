@@ -416,8 +416,14 @@ which would create two authorities.
   instance runs, and a lowered one is reported. 017 B-7 compares versions without
   the extractor's name, so a higher one would outlast this instance's own
   extraction; with this bound the next version supersedes it as it does an edge
-  made here. A lower one is superseded by the first
-  extraction of its memory here.
+  made here. A lower one is superseded by the first extraction of its memory
+  here.
+  A source of an active edge must also mention both its ends, as every source of
+  an edge of 017 does, or it is dropped (D-27); that holds for a fact already
+  active here too. A superseded edge is only history, and a later extraction may
+  have replaced the mentions it was made from, so its sources are kept without
+  them. An edge does not end before it begins: such an end is moved to the
+  beginning and reported (D-24).
 - **D-36 (2026-12-24, build).** What an import does after a cascade, which 014
   D-23 leaves to this spec. A memory derived from one that a cascading erasure
   removed is not imported. The import learns of an origin only after it stored

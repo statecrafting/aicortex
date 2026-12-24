@@ -961,7 +961,9 @@ impl ImportRepo {
 
     /// The memories among `originals` that speak for the archive's graph: this
     /// import stored them, and they are neither erased nor held back. With
-    /// `literal`, only those whose text has it. Local ids, sorted.
+    /// `literal`, only those whose text has it; with `ends`, only those with a
+    /// mention of each of these entities here, or of what one was merged with.
+    /// Local ids, sorted.
     ///
     /// # Errors
     ///
@@ -971,6 +973,7 @@ impl ImportRepo {
         store: &StoreHandle,
         originals: &[String],
         literal: Option<&str>,
+        ends: &[&str],
     ) -> Result<Vec<String>, Error> {
         let mut found = BTreeSet::new();
         for some in originals.chunks(1000) {
@@ -979,11 +982,19 @@ impl ImportRepo {
                     format!(
                         "SELECT m.id AS id FROM {SUPPORTER}
                             AND i.original_id IN (SELECT value FROM json_each(?3))
-                            AND (?4 IS NULL OR instr({TEXT}, CAST(?4 AS BLOB)) > 0)"
+                            AND (?4 IS NULL OR instr({TEXT}, CAST(?4 AS BLOB)) > 0)
+                            AND NOT EXISTS (SELECT 1 FROM json_each(?5) JOIN entity named
+                                ON named.scope_id = ?1 AND named.entity_id = value
+                                WHERE NOT EXISTS (SELECT 1 FROM mention x JOIN entity e
+                                    ON e.scope_id = x.scope_id AND e.entity_id = x.entity_id
+                                    WHERE x.scope_id = ?1 AND x.memory_id = m.id
+                                        AND COALESCE(e.merged_into, e.entity_id)
+                                            = COALESCE(named.merged_into, named.entity_id)))"
                     ),
                     self.params(vec![
                         Value::from(list(some)?),
                         Value::from(literal.map(str::to_owned)),
+                        Value::from(list(ends)?),
                     ]),
                 )
                 .await?;
