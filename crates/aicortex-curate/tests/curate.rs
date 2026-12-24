@@ -11,7 +11,7 @@
 mod common;
 
 use aicortex_curate::consolidate::consolidate;
-use aicortex_curate::digest::{NAMED, digest};
+use aicortex_curate::digest::{NAMED, digest, quote};
 use aicortex_curate::expire::expire;
 use aicortex_curate::promotion::Promoter;
 use aicortex_curate::stale::flag_stale;
@@ -25,7 +25,7 @@ use aicortex_store::curation_runs::{
 };
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
-use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
+use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
 use common::{add_memory, count, node, person, scope};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -1316,5 +1316,60 @@ async fn d31_a_digest_that_names_nothing_costs_one_unit() {
     assert!(!written.body.text.contains("\n- "));
     let used = "SELECT used AS count FROM curation_budget WHERE scope_id = ?1";
     assert_eq!(count(&store, &alice, used).await, 1);
+    node.shutdown().await;
+}
+
+/// FR-005, B-9: a digest quotes each memory it names in an envelope of its own,
+/// as it is when read. One made of assertions is an assertion, and so is one
+/// that names an instruction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr005_a_digest_is_quoted_when_read_and_an_instruction_makes_it_an_assertion() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let owner = person("alice");
+    let decision = DecisionRef::new("dec-1").unwrap();
+    let promoted = TrustClass::instruction(Promotion::new(owner.clone(), decision));
+    let rule = note(&store, &alice, "always feed the kite", promoted).await;
+    let heron = note(&store, &alice, "a blue heron", TrustClass::Assertion).await;
+    enable(&store, &alice, Worker::Digest).await;
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    let written = digested(&store, &alice).await;
+    assert_eq!(written.trust, TrustClass::Assertion);
+
+    let shown = async |id: MemoryId| {
+        let (said, quoted) = quote(&store, &alice, id).await.unwrap().unwrap();
+        assert_eq!((said.from, said.to), (WEEK, WEEK + 7 * DAY));
+        assert_eq!((said.arrived.count, said.arrived.memories.len()), (2, 2));
+        serde_json::to_string(&quoted).unwrap()
+    };
+    let both = shown(written.id).await;
+    assert_eq!(both.matches("<<<AICORTEX_MEMORY ").count(), 2);
+    assert!(both.contains("feed the kite") && both.contains("blue heron"));
+
+    // An erased memory has no quote, and one in quarantine neither.
+    for (id, state, left) in [(rule, "erased", 1), (heron, "quarantined", 0)] {
+        let gone = Statement::with_params(
+            "UPDATE memory SET status = ?2, record = json_set(record, '$.status',
+                 json_object('state', ?2)) WHERE id = ?1",
+            vec![Value::from(id.to_string()), Value::from(state)],
+        );
+        store.txn(vec![gone]).await.unwrap();
+        let quoted = shown(written.id).await;
+        assert_eq!(
+            quoted.matches("<<<AICORTEX_MEMORY ").count(),
+            left,
+            "{state}"
+        );
+    }
+
+    // Taken back, it can still be read; any other memory is no digest, and
+    // neither is one of another scope.
+    let done = undo(&store, &alice, &run.id, &owner, AFTER).await.unwrap();
+    assert_eq!(done.withdrawn, 1);
+    shown(written.id).await;
+    assert!(quote(&store, &alice, heron).await.unwrap().is_none());
+    let bob = scope("bob");
+    assert!(quote(&store, &bob, written.id).await.unwrap().is_none());
     node.shutdown().await;
 }
