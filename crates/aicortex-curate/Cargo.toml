@@ -33,6 +33,8 @@ rahi-ledger = { workspace = true }
 rahi-store = { workspace = true }
 rahi-types = { workspace = true }
 axum = { workspace = true }
+# 034 B-4: the calendar behind a date that a text states.
+chrono = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }

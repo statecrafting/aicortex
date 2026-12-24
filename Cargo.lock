@@ -235,6 +235,7 @@ dependencies = [
  "aicortex-types",
  "axum",
  "base64 0.23.1",
+ "chrono",
  "rahi-edge",
  "rahi-idp",
  "rahi-kernel",
