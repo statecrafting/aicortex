@@ -14,6 +14,7 @@ use aicortex_curate::consolidate::consolidate;
 use aicortex_curate::expire::expire;
 use aicortex_curate::promotion::Promoter;
 use aicortex_curate::stale::flag_stale;
+use aicortex_curate::undo::{KIND_UNDO, UNDO_WINDOW_SECS, undo};
 use aicortex_curate::worker::Pass;
 use aicortex_curate::{
     Resolution, ReviewFilter, ReviewItem, ReviewKind, ReviewQueue, ReviewState, Reviewer,
@@ -919,5 +920,95 @@ async fn d28_a_memory_with_an_open_question_is_not_merged() {
         assert_eq!((done.state, done.retired), (CurationState::Completed, 0));
         assert_eq!(memories(&store, &scope, "active").await, 2);
     }
+    node.shutdown().await;
+}
+
+/// B-7, FR-004: an undo brings back what a run retired, records itself, and
+/// the workers do not do the same again by themselves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_fr004_an_undo_restores_what_a_run_retired() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let owner = person("alice");
+    let at = UnixSeconds::new;
+    let ids = due(&store, &alice, 3, NOW - 1).await;
+    enable(&store, &alice, Worker::Expire).await;
+    let run = ran(expire(&store, &alice, at(NOW)).await.unwrap());
+    // One was erased after the run, so it stays gone.
+    let gone = Statement::with_params(
+        "UPDATE memory SET status = 'erased',
+             record = json_set(record, '$.status', json('{\"state\":\"erased\"}'))
+         WHERE id = ?1",
+        vec![Value::from(ids[2].to_string())],
+    );
+    store.txn(vec![gone]).await.unwrap();
+
+    let other = undo(&store, &alice, &run.id, &person("bob"), at(NOW + 5)).await;
+    assert!(matches!(other, Err(Error::Unauthorized(_))), "{other:?}");
+    let late = at(NOW + UNDO_WINDOW_SECS + 1);
+    let late = undo(&store, &alice, &run.id, &owner, late).await;
+    assert!(matches!(late, Err(Error::Conflict(_))), "{late:?}");
+    let elsewhere = undo(&store, &scope("bob"), &run.id, &person("bob"), at(NOW)).await;
+    assert!(
+        matches!(elsewhere, Err(Error::NotFound(_))),
+        "{elsewhere:?}"
+    );
+    assert_eq!(memories(&store, &alice, "active").await, 0);
+
+    let done = undo(&store, &alice, &run.id, &owner, at(NOW + 5))
+        .await
+        .unwrap();
+    assert_eq!((done.restored, &done.left), (2, &vec![ids[2].to_string()]));
+    for id in &ids[..2] {
+        assert_eq!(read(&store, &alice, *id).await.status, Status::Active);
+    }
+    let counted = "SELECT count FROM scope_counter
+        WHERE scope_id = ?1 AND status = 'active' AND kind = 'observation'";
+    assert_eq!(count(&store, &alice, counted).await, 2);
+    // Repeating it finds nothing left to do.
+    let again = undo(&store, &alice, &run.id, &owner, at(NOW + 6))
+        .await
+        .unwrap();
+    assert_eq!((again.restored, again.left.len()), (0, 1));
+    assert_eq!(node.decisions(KIND_UNDO).await, 1);
+
+    // It does not expire again at the end it already had, only at a later one.
+    let pass = expire(&store, &alice, at(NOW + 10)).await.unwrap();
+    assert_eq!(pass, Pass::Idle);
+    let mut txn = TxnBuilder::new();
+    Lifecycle::set_valid_until(&mut txn, &alice, ids[0], Some(at(NOW + 20)));
+    store.txn(txn.into_statements()).await.unwrap();
+    let run = ran(expire(&store, &alice, at(NOW + 30)).await.unwrap());
+    assert_eq!(run.retired, 1);
+    node.shutdown().await;
+}
+
+/// B-7, D-29: a merge is undone, and the pair is a person's from then on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d29_an_undone_merge_is_not_made_again() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let same = [("Oslo is cold", [1.0, 0.0]), ("Oslo is cold.", [1.0, 0.0])];
+    let ids = embedded(&store, &alice, &same).await;
+    enable(&store, &alice, Worker::Consolidate).await;
+    let run = ran(consolidate(&store, &alice, now).await.unwrap());
+    assert_eq!(run.retired, 1);
+    let done = undo(&store, &alice, &run.id, &person("alice"), now).await;
+    assert_eq!(done.unwrap().restored, 1);
+    assert_eq!(read(&store, &alice, ids[1]).await.status, Status::Active);
+    let successor = Lifecycle::new().successor(&store, &alice, ids[1]).await;
+    assert_eq!(successor.unwrap(), None);
+
+    let start = "UPDATE curation_position SET at = 0, id = ''";
+    store.txn(vec![Statement::new(start)]).await.unwrap();
+    let run = ran(consolidate(&store, &alice, now).await.unwrap());
+    assert_eq!(run.retired, 0);
+    assert_eq!(pairs(&store, &alice).await.len(), 1);
+    // That run changed nothing, so there is nothing to undo.
+    let empty = undo(&store, &alice, &run.id, &person("alice"), now).await;
+    assert!(matches!(empty, Err(Error::Conflict(_))), "{empty:?}");
     node.shutdown().await;
 }
