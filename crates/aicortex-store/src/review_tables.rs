@@ -73,19 +73,63 @@ pub fn review_migration() -> Migration {
     .additive()
 }
 
-/// Before the sweep of the memories in `memories`, a JSON list of ids: remove
-/// what a reviewer wrote about a contradiction that one of them states (014
-/// D-25). It reads their edges, so it precedes the sweep. The resolution, who
-/// made it, and its Decision stay.
-pub fn stage_forget_reasons(txn: &mut TxnBuilder, scope_id: &str, memories: &str) {
+/// The schema version of `review_source`.
+pub const REVIEW_SOURCE_VERSION: u32 = crate::import_tables::CASCADED_VERSION + 1;
+
+/// The memories that stated a contradiction when it was resolved (014 D-26),
+/// by id. For what was resolved before, the ones its edges name now.
+///
+/// Not additive (spec 046 B-2): an older binary would resolve without writing
+/// the list, and erase a memory without reading it.
+#[must_use]
+pub fn review_source_migration() -> Migration {
+    Migration::new(
+        REVIEW_SOURCE_VERSION,
+        "aicortex memories of a resolved contradiction",
+        "CREATE TABLE review_source (
+            scope_id TEXT NOT NULL,
+            item_id TEXT NOT NULL,
+            memory_id TEXT NOT NULL,
+            PRIMARY KEY (scope_id, item_id, memory_id)
+        );
+        CREATE INDEX review_source_memory ON review_source (scope_id, memory_id);
+        INSERT INTO review_source (scope_id, item_id, memory_id)
+            SELECT DISTINCT r.scope_id, r.item_id, s.memory_id FROM review_item r
+            JOIN contradiction c ON c.contradiction_id = r.subject AND c.scope_id = r.scope_id
+            JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
+            WHERE r.kind = 'contradiction' AND r.state = 'resolved' AND r.reason IS NOT NULL",
+    )
+}
+
+/// List the memories that state the contradiction of `item_id`, in the
+/// transaction that resolves it.
+pub fn stage_review_sources(txn: &mut TxnBuilder, scope_id: &str, item_id: &str) {
     txn.push(Statement::with_params(
-        "UPDATE review_item SET reason = NULL
-         WHERE scope_id = ?1 AND state = 'resolved' AND kind = 'contradiction'
-            AND reason IS NOT NULL
-            AND EXISTS (SELECT 1 FROM contradiction c CROSS JOIN edge_source s
-                WHERE c.contradiction_id = review_item.subject AND c.scope_id = ?1
-                    AND s.scope_id = ?1 AND s.edge_id IN (c.edge_a, c.edge_b)
-                    AND s.memory_id IN (SELECT value FROM json_each(?2)))",
-        vec![Value::from(scope_id), Value::from(memories)],
+        "INSERT INTO review_source (scope_id, item_id, memory_id)
+         SELECT DISTINCT ?1, r.item_id, s.memory_id FROM review_item r
+            JOIN contradiction c ON c.contradiction_id = r.subject AND c.scope_id = ?1
+            JOIN edge_source s ON s.scope_id = ?1 AND s.edge_id IN (c.edge_a, c.edge_b)
+         WHERE r.item_id = ?2 AND r.scope_id = ?1",
+        vec![Value::from(scope_id), Value::from(item_id)],
     ));
+}
+
+/// Remove what a reviewer wrote about a contradiction that one of the memories
+/// in `memories`, a JSON list of ids, stated when it was resolved, and then the
+/// list of that item, which serves nothing else (014 D-25, D-26). The
+/// resolution, who made it, and its Decision stay.
+pub fn stage_forget_reasons(txn: &mut TxnBuilder, scope_id: &str, memories: &str) {
+    for sql in [
+        "UPDATE review_item SET reason = NULL WHERE scope_id = ?1 AND item_id IN (
+            SELECT item_id FROM review_source WHERE scope_id = ?1
+                AND memory_id IN (SELECT value FROM json_each(?2)))",
+        "DELETE FROM review_source WHERE scope_id = ?1 AND item_id IN (
+            SELECT item_id FROM review_source WHERE scope_id = ?1
+                AND memory_id IN (SELECT value FROM json_each(?2)))",
+    ] {
+        txn.push(Statement::with_params(
+            sql,
+            vec![Value::from(scope_id), Value::from(memories)],
+        ));
+    }
 }

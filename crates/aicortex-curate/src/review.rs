@@ -20,7 +20,7 @@ use std::str::FromStr;
 use aicortex_store::{
     Authority, Counters, DecisionOutbox, DecisionRefRepo, EMBEDDING_NAMESPACE, EmbeddingTarget,
     Eraser, Erasure, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
-    stage_active_embedding, validate_decision,
+    stage_active_embedding, stage_review_sources, validate_decision,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, Scope, Status, TrustClass};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
@@ -1044,6 +1044,7 @@ impl<'a> Reviewer<'a> {
                 Value::Integer(at),
             ],
         ));
+        stage_review_sources(&mut txn, closing.scope_id.as_str(), closing.item_id);
         txn.push(close_contradiction(closing.scope_id, &item.subject));
         txn.push(closing.statement(decision.id.as_str())?);
         self.store.txn(txn.into_statements()).await?;
@@ -1116,6 +1117,7 @@ impl<'a> Reviewer<'a> {
                 Value::Integer(meet),
             ],
         ));
+        stage_review_sources(&mut txn, closing.scope_id.as_str(), closing.item_id);
         txn.push(close_contradiction(closing.scope_id, &item.subject));
         txn.push(closing.statement(decision.id.as_str())?);
         self.store.txn(txn.into_statements()).await?;
