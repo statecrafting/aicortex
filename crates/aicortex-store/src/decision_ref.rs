@@ -132,6 +132,8 @@ pub enum ReasonCode {
     ReviewAcknowledge,
     /// A reviewer resolved a contradiction.
     ReviewContradiction,
+    /// A reviewer kept or expired a stale memory (034 D-22).
+    ReviewStale,
     /// A person promoted a memory to instruction grade.
     Promotion,
     /// A person returned a memory to assertion grade.
@@ -155,7 +157,7 @@ pub enum ReasonCode {
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -172,6 +174,7 @@ impl ReasonCode {
         Self::ReviewDecline,
         Self::ReviewAcknowledge,
         Self::ReviewContradiction,
+        Self::ReviewStale,
         Self::Promotion,
         Self::Demotion,
         Self::PromotionLapsed,
@@ -203,6 +206,7 @@ impl ReasonCode {
             Self::ReviewDecline => "review_decline",
             Self::ReviewAcknowledge => "review_acknowledge",
             Self::ReviewContradiction => "review_contradiction",
+            Self::ReviewStale => "review_stale",
             Self::Promotion => "promotion",
             Self::Demotion => "demotion",
             Self::PromotionLapsed => "promotion_lapsed",
