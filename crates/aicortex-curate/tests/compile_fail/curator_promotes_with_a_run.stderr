@@ -1,0 +1,13 @@
+error[E0308]: arguments to this function are incorrect
+ --> tests/compile_fail/curator_promotes_with_a_run.rs:8:29
+  |
+8 |     TrustClass::instruction(Promotion::new(run.worker, run.id.clone()))
+  |                             ^^^^^^^^^^^^^^ ----------  -------------- expected `DecisionRef`, found `String`
+  |                                            |
+  |                                            expected `Sub`, found `Worker`
+  |
+note: associated function defined here
+ --> $WORKSPACE/crates/aicortex-types/src/trust.rs
+  |
+  |     pub const fn new(by: Sub, decision: DecisionRef) -> Self {
+  |                  ^^^
