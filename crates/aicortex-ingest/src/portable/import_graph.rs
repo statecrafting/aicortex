@@ -9,9 +9,8 @@
 //!
 //! **What is here is not changed on an archive's word.** A name that is known
 //! here means who it means here, by 017's own resolver. An entity that would
-//! bring a new name to one of these is left out, and merges are made only
-//! between entities this import made. What is left out is read again from the
-//! memories, by this instance's own extraction.
+//! bring a new name to one of these is left out. What is left out is read again
+//! from the memories, by this instance's own extraction.
 //!
 //! **An archive speaks for no person.** The extractor of every row says that it
 //! came from an archive.
@@ -20,18 +19,18 @@
 //!
 //! 5. the entities, by id only: their names wait for something that says them;
 //! 6. the mentions;
-//! 7. the entities again, now with the names their mentions say;
-//! 8. the merges.
+//! 7. the entities again, now with the names their mentions say.
 //!
-//! Edges and contradictions are not imported yet.
+//! Merges, edges, and contradictions are not imported yet. An entity that the
+//! archive says was merged is kept apart and reported.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use aicortex_graph::entity::{stage_alias, stage_entity, stage_seen};
 use aicortex_graph::{
-    CONFIDENCE_FLOOR, EntityId, EntityKind, MERGE_RETENTION_SECONDS, MentionRef, NewEntity,
-    Resolution, derived_id, normalize, resolve,
+    CONFIDENCE_FLOOR, EntityId, EntityKind, MentionRef, NewEntity, Resolution, derived_id,
+    normalize, resolve,
 };
 use aicortex_store::{MappedGraph, ReadStore, ScopeId};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -40,15 +39,14 @@ use ring::digest::{SHA256, digest};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::export::{hex, int};
+use super::export::hex;
 use super::import::{ImportError, Note, PHASE_DONE, PHASE_ENTITIES, Run, STEP, canonical, place};
 use super::read::{Position, Verified};
-use super::{EntityMergeRecord, EntityRecord, Kind, MentionRecord};
+use super::{EntityRecord, Kind, MentionRecord};
 use crate::sources::vault::wiki_links;
 
 const PHASE_MENTIONS: u32 = PHASE_ENTITIES + 1;
 const PHASE_NAMES: u32 = PHASE_ENTITIES + 2;
-const PHASE_MERGES: u32 = PHASE_ENTITIES + 3;
 
 /// The longest name, in bytes.
 const MAX_NAME_BYTES: usize = 512;
@@ -58,10 +56,6 @@ const MAX_NAMES: usize = 256;
 
 /// The most mentions one memory has, as 017's worker keeps.
 const MAX_MENTIONS: i64 = aicortex_graph::worker::MAX_MENTIONS as i64;
-
-/// The most mentions of a surviving entity looked at for the names of one that
-/// was merged into it.
-const MAX_LENT: i64 = 1000;
 
 /// What marks the extractor of a row that came from an archive.
 const EXTRACTOR: &str = "archive:";
@@ -163,11 +157,9 @@ const SAID_SQL: &str = "SELECT surface, MIN(created) AS first, MAX(created) AS l
         SELECT CAST(substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
                 x.byte_start + 1, x.byte_end - x.byte_start) AS TEXT) AS surface,
             m.created AS created
-        FROM (SELECT * FROM mention WHERE scope_id = ?1 AND entity_id = ?2
-            ORDER BY memory_id, byte_start LIMIT ?3) x
-        JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
-        WHERE m.status NOT IN ('erased', 'quarantined'))
-    GROUP BY surface ORDER BY first, surface LIMIT ?4";
+        FROM mention x JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
+        WHERE x.scope_id = ?1 AND x.entity_id = ?2 AND m.status NOT IN ('erased', 'quarantined'))
+    GROUP BY surface ORDER BY first, surface LIMIT ?3";
 
 /// What is needed of a mention.
 struct Mention {
@@ -253,9 +245,6 @@ impl Run<'_> {
                 }
                 PHASE_NAMES => {
                     phase!(self, archive, source, EntityRecord, entity);
-                }
-                PHASE_MERGES => {
-                    phase!(self, archive, source, EntityMergeRecord, merge);
                     let unjoined = self.repo.note_unjoined(Note::Unresolved.label());
                     self.batch.statements.push(unjoined);
                 }
@@ -427,7 +416,7 @@ impl Run<'_> {
 
     // ---- phase 7: the entities, by name ----
 
-    async fn said(&self, entity: &str, mentions: i64) -> Result<Vec<SaidRow>, Error> {
+    async fn said(&self, entity: &str) -> Result<Vec<SaidRow>, Error> {
         let most = i64::try_from(MAX_NAMES + 1).unwrap_or(i64::MAX);
         self.store
             .query_consistent(
@@ -435,7 +424,6 @@ impl Run<'_> {
                 vec![
                     Value::from(&ScopeId::of(self.scope)),
                     Value::from(entity),
-                    Value::Integer(mentions),
                     Value::Integer(most),
                 ],
             )
@@ -477,25 +465,21 @@ impl Run<'_> {
         let Some(kind) = EntityKind::parse(&record.kind) else {
             return Ok(());
         };
-        let mut keys = vec![id.key.clone()];
-        keys.extend(into.clone().filter(|into| *into != id.key));
-        self.settle(&keys).await?;
+        self.settle(std::slice::from_ref(&id.key)).await?;
         let scope = ScopeId::of(self.scope);
         let local = self.local("ent", &scope, &id.key);
-        let mut found = self
-            .mapped(KIND, &keys.iter().map(String::as_str).collect::<Vec<_>>())
-            .await?
-            .into_iter();
         // Only the first record of an id counts, and it is done once.
-        let waiting = found.next().flatten();
-        if waiting.is_none_or(|waiting| waiting.created || waiting.local != local) {
+        let waiting = self.mapped(KIND, &[&id.key]).await?.into_iter().next();
+        if waiting
+            .flatten()
+            .is_none_or(|waiting| waiting.created || waiting.local != local)
+        {
             return Ok(());
         }
-        let survivor = found.next().flatten();
 
         self.look().await?;
-        let own = self.said(&local, -1).await?;
-        let mut names: BTreeSet<String> = own
+        let own = self.said(&local).await?;
+        let names: BTreeSet<String> = own
             .iter()
             .filter_map(|row| name_of(kind, &row.surface))
             .collect();
@@ -505,12 +489,6 @@ impl Run<'_> {
             .chain(&record.aliases)
             .map(String::as_str)
             .collect();
-        // A mention of a merged entity is recorded on the one it went into.
-        if let Some(survivor) = survivor {
-            let lent = self.said(&survivor.local, MAX_LENT).await?;
-            let lent = lent.iter().filter_map(|row| name_of(kind, &row.surface));
-            names.extend(lent.filter(|name| named.contains(name.as_str())));
-        }
         let said: BTreeSet<String> = names
             .iter()
             .filter(|name| named.contains(name.as_str()))
@@ -584,7 +562,7 @@ impl Run<'_> {
         }
         self.repo
             .stage_graph(&mut item, KIND.label(), &id.key, &mapped, false);
-        self.stage(at, item, keys).await
+        self.stage(at, item, vec![id.key]).await
     }
 
     /// Drop an entity and its mentions. What refers to it no longer resolves.
@@ -604,89 +582,6 @@ impl Run<'_> {
         self.repo
             .stage_graph_dropped(&mut item, kind.label(), &id.key);
         self.note(&mut item, kind, &id.record, note);
-        self.stage(at, item, vec![id.key]).await
-    }
-
-    // ---- phase 8: the merges ----
-
-    async fn merge(&mut self, at: Position, record: EntityMergeRecord) -> Result<(), ImportError> {
-        const KIND: Kind = Kind::EntityMerges;
-        let id = Original::new(&record.id, at);
-        if self.repeated(KIND, &id).await? {
-            return self.only(at, KIND, &place(at), Note::Duplicate).await;
-        }
-        let (survivor, absorbed) = (key(&record.survivor), key(&record.absorbed));
-        let found = self.mapped(Kind::Entities, &[&survivor, &absorbed]).await?;
-        let [Some(into), Some(from)] = found.as_slice() else {
-            return self.only(at, KIND, &id.record, Note::Unresolved).await;
-        };
-        // Both must say the same: the merge, and the entity.
-        let standing = record.reversed_at.is_none();
-        if survivor == absorbed
-            || !(into.created && from.created)
-            || (standing && from.awaits.as_ref() != Some(&survivor))
-        {
-            return self.only(at, KIND, &id.record, Note::Unresolved).await;
-        }
-        let merged = self.past(record.merged_at);
-        let latest = merged.saturating_add(MERGE_RETENTION_SECONDS);
-        let retain = record.retain_until.clamp(merged, latest);
-        let reversed = record.reversed_at.map(|time| self.past(time).max(merged));
-        let scope = ScopeId::of(self.scope);
-        let mut item = TxnBuilder::new();
-        if standing {
-            // As 017's own merge: neither is merged, and what goes has taken
-            // in no other, so there is no circle and no chain.
-            item.push(Statement::with_params(
-                "UPDATE entity SET merged_into = ?3, merged_at = ?4
-                 WHERE scope_id = ?1 AND entity_id = ?2 AND merged_into IS NULL
-                    AND EXISTS (SELECT 1 FROM entity WHERE scope_id = ?1 AND entity_id = ?3
-                        AND merged_into IS NULL)
-                    AND NOT EXISTS (SELECT 1 FROM entity WHERE scope_id = ?1
-                        AND merged_into = ?2)",
-                vec![
-                    Value::from(&scope),
-                    Value::from(from.local.as_str()),
-                    Value::from(into.local.as_str()),
-                    int(merged),
-                ],
-            ));
-        }
-        let local = self.local("mrg", &scope, &id.key);
-        item.push(Statement::with_params(
-            "INSERT INTO entity_merge (merge_id, scope_id, survivor, absorbed, merged_at,
-                retain_until, reversed_at)
-             SELECT ?2, ?1, ?3, ?4, ?5, ?6, ?7 WHERE ?7 IS NOT NULL OR changes() > 0",
-            vec![
-                Value::from(&scope),
-                Value::from(local.as_str()),
-                Value::from(into.local.as_str()),
-                Value::from(from.local.as_str()),
-                int(merged),
-                int(retain),
-                Value::from(reversed.map(int)),
-            ],
-        ));
-        let mapped = MappedGraph {
-            local,
-            created: true,
-            awaits: None,
-        };
-        self.repo
-            .stage_graph(&mut item, KIND.label(), &id.key, &mapped, true);
-        self.repo.stage_note_unchanged(
-            &mut item,
-            KIND.label(),
-            &id.record,
-            Note::Unresolved.label(),
-        );
-        if standing {
-            self.repo.stage_joined(&mut item, &absorbed, &id.key);
-        }
-        if (merged, retain, reversed) != (record.merged_at, record.retain_until, record.reversed_at)
-        {
-            self.note(&mut item, KIND, &id.record, Note::TimeAdjusted);
-        }
         self.stage(at, item, vec![id.key]).await
     }
 }

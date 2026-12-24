@@ -340,11 +340,11 @@ which would create two authorities.
   every limit, and 2164567 bytes for the largest record there can be, because
   the store takes no value above 1 MiB. The test asserts that it stays under a
   third of the limit.
-- **D-27 (2026-12-23, build).** An import has four more phases after those of
-  D-22: the entities by id, the mentions, the entities by name, the merges.
-  Only after these is it finished. This replaces what D-22 says of the graph.
-  Edges with their sources, contradictions, typed claims, vectors, and the
-  route are not imported yet. The graph is derived, so a memory must say what
+- **D-27 (2026-12-23, build).** An import has three more phases after those of
+  D-22: the entities by id, the mentions, the entities by name. Only after
+  these is it finished. This replaces what D-22 says of the graph. Merges, edges
+  with their sources, contradictions, typed claims, vectors, and the route are
+  not imported yet. The graph is derived, so a memory must say what
   the archive says of it: one this import stored, not erased and not held
   back. A memory that was here before supports nothing, because the archive
   brings nothing into it (D-23). A mention without support is dropped and
@@ -353,8 +353,7 @@ which would create two authorities.
 - **D-28 (2026-12-23, build).** A name is content, so the archive only selects
   names and never supplies one. The names of an entity are what its mentions
   point at in the stored text, or for a concept the target of the wiki link
-  they point at (017 B-11, 031 B-5). Those of a merged entity may be what mentions of its survivor
-  point at, because 017 records them there. A name the archive gives and no
+  they point at (017 B-11, 031 B-5). A name the archive gives and no
   text says is left out; an entity without any name is dropped with its
   mentions. The export finds a name in a wiki link of a concept too.
 - **D-29 (2026-12-23, build).** Each name is resolved by 017's own resolver. An
@@ -365,11 +364,9 @@ which would create two authorities.
   are left out and reported as ambiguous. Extraction here reads the memories
   itself. Two entities the archive keeps apart stay apart, also when they
   share a name.
-- **D-30 (2026-12-23, build).** A merge is made only between two entities this
-  import made, when the merge and the entity agree, neither is merged, and the
-  absorbed one has absorbed none, as 017 requires. So there is no circle, no
-  chain, and nothing outside the scope. Its window for reversal is at most
-  017's. A merge that is not made is reported, and the two stay apart.
+- **D-30 (2026-12-23, build).** Merges are not imported yet. An entity that the
+  archive says was merged into another is imported apart from it, as D-29 says,
+  and reported as unresolved.
 - **D-31 (2026-12-23, build).** What an import reads from a memory is stored
   only if no memory of the scope was erased since. Otherwise the transaction
   stops with a conflict, and the next call goes on.

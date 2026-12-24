@@ -24,8 +24,8 @@
 //! 4. the lifecycle events, of which only the references to the source's
 //!    ledger matter: the store derives the others from the states.
 //!
-//! The phases of the graph follow. Edges, typed claims, and vectors are
-//! not imported yet.
+//! The phases of the graph follow. Merges, edges, typed claims, and vectors
+//! are not imported yet.
 //!
 //! No error or report repeats what a record says. A record is named by its
 //! original id, which has a form that can say nothing or is not shown, or by
@@ -86,7 +86,7 @@ const PHASE_PROVENANCE: u32 = 1;
 const PHASE_STATES: u32 = 2;
 const PHASE_LIFECYCLE: u32 = 3;
 pub(super) const PHASE_ENTITIES: u32 = 4;
-pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 4;
+pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 3;
 
 macro_rules! notes {
     ($($(#[$meta:meta])* $name:ident => $label:literal,)*) => {
