@@ -23,6 +23,7 @@ establishes:
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
+  - "crates/aicortex-curate/tests/enrich.rs"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
   - "crates/aicortex-store/src/curation_runs.rs"
@@ -512,6 +513,38 @@ isolation (012 B-9).
 - **D-32 (2026-12-24, build, dependency).** `aicortex-curate` depends on
   `chrono`, the workspace's entry and the version already locked, to read a date
   that a memory's text states (B-4). It lands before the code that uses it.
+- **D-33 (2026-12-24, build, stated ends).** The first part of B-4: the end a
+  memory's own text states. Entities and edges, and a change of kind, come
+  later.
+  - It is off even where the worker is enabled, until the threshold
+    `enrich_stated_ends` is 1.
+  - Read as an end is only "valid until" or "expires on" right before a date
+    written as 2027-03-01, when it is the only such date in the text, the text
+    has no negation, and the day is not over. Another wording gives no end.
+  - The end is the first second after that day, in UTC. Nothing else about the
+    memory changes: not its body, and not the time it last changed.
+  - Left alone are an instruction, a conversation turn, a digest, and a memory
+    that has an end already.
+  - A run records an end as a created item of kind `derived`, `<memory
+    id>:end`. It has no date, because the curation tables hold no memory
+    content, a stated date included.
+  - Undoing the run reads the date again from the text. It removes the end while
+    that is still the date, and the answer counts it as `withdrawn`. When the
+    text gives none or another, or the end was moved, it stays and is listed
+    under `left`. The memory's status stays too, since an expiry is a run of its
+    own.
+  - No end is set again on a memory where a person removed one. Today that
+    means the undo of the run, because no route sets or clears an end. Such an
+    undo does not keep the consolidator from merging the memory.
+  - Recall does not look at an end. Only an expiry pass acts on it, and no
+    schedule runs one yet.
+  - A memory is read once, and again after it changed. One that an import
+    brings in with older times than the last one read is passed over.
+  - OPEN QUESTION for the owner ("034 dates"): whether a stated date ends the
+    memory, asks a person, or is ignored. A passport's date is worth recalling
+    after it has passed, and a text may state other facts beside the date.
+  - OPEN QUESTION for the owner ("034 kinds"): whether a change of kind is made
+    or asked for. B-4 says made; nothing changes a kind yet.
 
 ## Verification
 

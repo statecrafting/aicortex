@@ -130,7 +130,8 @@ pub struct UndoResponse {
     pub decision_id: String,
     /// How many memories came back now.
     pub restored: u32,
-    /// How many memories the run had made are expired now.
+    /// How much of what the run had made is taken back now: memories that
+    /// expired, and ends that were removed.
     pub withdrawn: u32,
     /// The ids of what stayed as it is.
     pub left: Vec<String>,
