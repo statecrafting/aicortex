@@ -703,6 +703,7 @@ impl Eraser {
         let mut txn = TxnBuilder::new();
         // Spec 017 B-11: outside every counted span, like the uncount.
         crate::graph_tables::stage_forget_names(&mut txn, scope_id.as_str(), &erased);
+        crate::review_tables::stage_forget_reasons(&mut txn, scope_id.as_str(), &erased);
         let sweep = self.stage_sweep(&mut txn, &scope_id, &shells);
         let keys_at = txn.len();
         for shell in &shells {
