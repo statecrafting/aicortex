@@ -448,6 +448,12 @@ impl Run<'_> {
                 )
                 .into());
             }
+            if matches!(error, Error::Conflict(_)) {
+                return Err(Error::Conflict(
+                    "what the import had read has changed since; import again to go on".to_owned(),
+                )
+                .into());
+            }
             return Err(error.into());
         }
         self.at = to;

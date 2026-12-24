@@ -1079,6 +1079,59 @@ impl ImportRepo {
         Ok(!rows.is_empty())
     }
 
+    fn named_params(&self, kind: &str, names: &[String]) -> Result<Vec<Value>, Error> {
+        Ok(self.params(vec![Value::from(kind), Value::from(list(names)?)]))
+    }
+
+    /// How many entities of `kind` that this import did not make have one of
+    /// `names`, which are normalized. It is read before the names are resolved.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn named(
+        &self,
+        store: &StoreHandle,
+        kind: &str,
+        names: &[String],
+    ) -> Result<u32, Error> {
+        #[derive(Deserialize)]
+        struct Count {
+            count: u32,
+        }
+        let rows: Vec<Count> = store
+            .query_consistent(
+                format!("SELECT ({NAMED}) AS count"),
+                self.named_params(kind, names)?,
+            )
+            .await?;
+        Ok(rows.first().map_or(0, |row| row.count))
+    }
+
+    /// Abort the transaction if [`Self::named`], which gave `count`, would give
+    /// another now: the names may mean someone else since (D-37).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Integrity`] when the names do not serialize.
+    pub fn guard_named(
+        &self,
+        kind: &str,
+        names: &[String],
+        count: u32,
+    ) -> Result<Statement, Error> {
+        let mut params = self.named_params(kind, names)?;
+        params.push(Value::from(count));
+        Ok(Statement::with_params(
+            format!(
+                "INSERT INTO import_run (scope_id, archive, started_by, started, touched, phase,
+                    part, line)
+                 SELECT NULL, NULL, '', 0, 0, 0, 0, 0 WHERE ?5 <> ({NAMED})"
+            ),
+            params,
+        ))
+    }
+
     /// Record what an original id of the graph became. With `if_changed`, only
     /// if the statement before this one changed a row.
     pub fn stage_graph(
@@ -1254,6 +1307,14 @@ const SUPPORTER: &str =
     "import_map i JOIN memory m ON m.scope_id = i.scope_id AND m.id = i.local_id
     WHERE i.scope_id = ?1 AND i.archive = ?2 AND i.kind = 'memories' AND i.created = 1
         AND m.status NOT IN ('erased', 'quarantined')";
+
+/// The entities of kind `?3` with a normalized name in `?4`, without those the
+/// import made.
+const NAMED: &str = "SELECT COUNT(DISTINCT e.entity_id) FROM entity_alias a JOIN entity e
+        ON e.scope_id = a.scope_id AND e.entity_id = a.entity_id
+    WHERE a.scope_id = ?1 AND e.kind = ?3 AND a.normalized IN (SELECT value FROM json_each(?4))
+        AND NOT EXISTS (SELECT 1 FROM import_map i WHERE i.scope_id = ?1 AND i.archive = ?2
+            AND i.kind = 'entities' AND i.local_id = e.entity_id AND i.created = 1)";
 
 /// The text of a memory `m`, as the bytes a range counts.
 const TEXT: &str = "CAST(json_extract(m.record, '$.body.text') AS BLOB)";

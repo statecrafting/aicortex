@@ -50,9 +50,18 @@ pub(super) async fn read_from(
     bytes: &[u8],
     loads: usize,
 ) -> Result<ImportReport, ImportError> {
-    let archive = verify(bytes).unwrap();
     let inner = Cursor::new(bytes.to_vec());
-    let mut source = Cut { inner, loads };
+    read_through(node, scope, bytes, Cut { inner, loads }).await
+}
+
+/// Import `bytes` as `source` gives them.
+pub(super) async fn read_through(
+    node: &Node,
+    scope: &Scope,
+    bytes: &[u8],
+    mut source: impl Read + Seek + Send,
+) -> Result<ImportReport, ImportError> {
+    let archive = verify(bytes).unwrap();
     let (gate, now) = (Gate::standard(), UnixSeconds::new(NOW));
     let store = node.handle();
     import(
