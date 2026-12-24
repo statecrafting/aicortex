@@ -457,7 +457,8 @@ pub struct EraseResponse {
     pub keys_destroyed: u64,
     /// Derived memories marked `origin_erased`.
     pub marked: u64,
-    /// Derived memories erased with it, when the erasure cascaded.
+    /// Derived memories erased with it: its parts, when the atomizer had split
+    /// it, and everything derived from it when the erasure cascaded.
     pub cascaded: Vec<MemoryId>,
     /// Older memories the erased ones had superseded. Search does not show
     /// them, and they keep their content until they are erased themselves

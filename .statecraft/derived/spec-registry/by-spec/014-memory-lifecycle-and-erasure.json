@@ -84,6 +84,14 @@
       },
       {
         "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/dto.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "034-curation-workers",
         "unit": {
           "kind": "file",
@@ -204,14 +212,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "014-lifecycle": "12e1d8f0d2b9deca496ef100e040080b25acaea08eb75ab4e6c0f53953b2236e",
+      "014-lifecycle": "1211a0780506598334c412a352f49bb9afe0d40ef8418e666e77401f6ff91ce9",
       "1-purpose": "e92fd2c2b9dff859293607f2223a4e1e0043857528660d70ebf899ad1e165873",
       "2-territory": "14fa0db0d197eaaad7477946f4313a264e2f9273631c5a4125b8d81851ea1dee",
-      "3-behavior": "5f09badbc366fbcecb58bbe592a13405716c5b2cf17d2cc94146ac9fc7c61e01",
+      "3-behavior": "d6b3a94456f5f65fdf65468b5cf0e41cc828d96237bb04d24492ff72c0a1ee9a",
       "4-functional-requirements": "592e3b9f27b0475262b28fe74ddebe16058ed27824801e694949f5c501a6845b",
       "5-acceptance-criteria": "cbca38c21ddea4b218f2299146b3e3d93869a27e266d5f71bd3749bfe0a90235",
       "6-out-of-scope": "e63bcaeb07fa3bb0e09b9884e76197a589453fa61648b113130d5858c6015d3f",
-      "7-resolved-decisions": "1a9b0ed291a31406186b3f82db85e3d27b0fba1d51a0883f1f7cf6da69d2f0b3",
+      "7-resolved-decisions": "2c2159297b7238d8e454e7a18dbfe7861060ad2de57d999c749a46012aa78aa5",
       "verification": "f0d11b7350e1951bc6f1d8ce072c5b11ce8bd5e724c2b72143247c2568c91c79"
     },
     "sectionHeadings": [
@@ -230,6 +238,6 @@
     "summary": "A memory store that can only append becomes wrong over time and then confidently recalls the wrong thing. This spec gives a memory the rest of its life: an exact fingerprint that merges a repeated capture instead of duplicating it, supersession that keeps the old row readable but unretrievable, correction that records who said the old value was wrong, expiry for memories that were true until a date, and erasure that removes content, chunks, embeddings, and index entries in one transaction while the ledger records only that it happened.\n",
     "title": "Lifecycle: supersession, correction, expiry, deduplication, and erasure that reaches the vectors"
   },
-  "shardHash": "70f7413bdb1d1075fa986848c623f2f8b23ec13048413765387854c779612143",
+  "shardHash": "d5d2adeadc13e9884d1344c5f99afa11248ababf421addca12a9a7270d42a76c",
   "specVersion": "1.11.0"
 }
