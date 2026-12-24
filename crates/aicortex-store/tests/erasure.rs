@@ -1853,6 +1853,50 @@ async fn ac2_literal_cli_verifies_a_real_erased_fixture() {
 /// A finished scope erasure is replayed only while the scope is still empty
 /// (B-9, D-17). A row written afterwards without a memory or a digest key,
 /// such as a webhook key, is removed by the next request too.
+/// 049 B-8: erasing a memory removes its markers under every revision, and
+/// no other memory's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasing_a_memory_removes_its_pass_markers() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let scope_id = ScopeId::of(&alice);
+    let gone = capture(&node, &common::memory(&alice, "goes", 1_700_000_000)).await;
+    let kept = capture(&node, &common::memory(&alice, "stays", 1_700_000_001)).await;
+    let mut txn = TxnBuilder::new();
+    for memory in [gone, kept] {
+        for revision in [2, 3] {
+            let model = aicortex_store::ActiveEmbedding {
+                model_id: "test-local".to_owned(),
+                revision,
+            };
+            aicortex_store::stage_pass_marker(&mut txn, scope_id.as_str(), memory, &model).unwrap();
+        }
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    let marked = async |memory| {
+        let mut marked = Vec::new();
+        for revision in [2, 3] {
+            let read = aicortex_store::is_pass_work(&store, scope_id.as_str(), memory, revision);
+            marked.push(read.await.unwrap());
+        }
+        marked
+    };
+    assert_eq!(marked(gone).await, [true, true]);
+
+    Eraser::new()
+        .erase(
+            &store,
+            &node.ledger,
+            &Erasure::new(&alice, gone, &authority(), UnixSeconds::new(1_700_100_000)),
+        )
+        .await
+        .expect("the erasure runs");
+    assert_eq!(marked(gone).await, [false, false]);
+    assert_eq!(marked(kept).await, [true, true]);
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
     let node = common::node().await;
@@ -1952,6 +1996,11 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
             "model_revision, batch_id, authorized_micros, currency, paused, created, updated,
              scope_id",
             "1, '', 1, 'USD', 0, 1, 1, $1",
+        ),
+        (
+            "embedding_pass_marker",
+            "memory_id, model_revision, scope_id",
+            "'m', 1, $1",
         ),
     ] {
         let id = || vec![Value::from(&ScopeId::of(&alice))];

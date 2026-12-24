@@ -18,6 +18,8 @@ establishes:
   - "crates/aicortex-embed/tests/preview.rs"
   - "crates/aicortex-store/src/embedding_spend_table.rs"
   - "crates/aicortex-store/tests/embedding_spend.rs"
+  - "crates/aicortex-store/src/embedding_pass_table.rs"
+  - "crates/aicortex-store/tests/embedding_pass.rs"
 extends:
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/lib.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/operator.rs", nature: additive }
@@ -34,6 +36,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/lifecycle.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 amends:
   - "015-embedding-pipeline"
@@ -303,7 +306,8 @@ operator configuration.
 ## Status (2026-12-22, in progress)
 
 Built: B-2 and B-3, with FR-001 and the preview half of FR-005, and the spend
-record with its store operations (D-8), which nothing calls (D-12). Not built:
+record and the pass marker with their store operations (D-8, D-15), which no
+worker calls (D-12). Not built:
 B-4 to B-7 and what B-1 takes from them, with FR-002 to FR-004 and FR-006 to
 FR-008, including the overrun exposure B-5 asks the preview to state. Until
 they land, a re-embed request that is not a dry run is staged as 015 stages it,
@@ -325,6 +329,19 @@ no such pass can call one.
   capture that repeats a memory whose pass work is pending removes the marker
   in its own transaction. The memory is then embedded as a new capture is, and
   its cost is outside the cap.
+- **D-15 (2026-12-23, build, how a marker is written and erased).** The marker
+  table is `embedding_pass_marker`, in `aicortex-store`, and its migration is
+  not additive (046 B-2): an older binary would end or erase work and leave
+  the marker. "No queue row exists yet" is judged for the exact identity under
+  which the work is staged and for a row in any state, by the statement that
+  writes the marker. That statement comes before the one that stages the work;
+  after it, it would see the row just staged and never mark. A retry is not an
+  end and keeps the marker; a dead item that is put back later is ordinary
+  work. Erasing a scope runs in batches, and each batch removes the markers of
+  the memories that are erased or absent. A memory not yet reached keeps its
+  marker, because its work is still queued and unmarked it would escape the
+  cap. Capture and erasure remove markers now; the worker does not write or
+  read them yet, so there are none.
 
 ## Verification
 

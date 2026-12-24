@@ -501,6 +501,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM review_item WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM embedding_pass_marker WHERE scope_id = ?1
 ) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
@@ -683,6 +684,7 @@ impl Eraser {
         // Spec 042 D-18: what an import mapped to these memories, likewise.
         crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
         let erased = serde_json::to_string(&ids).map_err(json_error)?;
+        crate::embedding_pass_table::stage_memories_unmarked(&mut txn, scope_id.as_str(), &erased);
         // Spec 051 B-2: what a proposal holds of these memories.
         crate::ClaimProposalRepo::stage_forget(&mut txn, &scope_id, &erased);
         let mark_at = txn.len();
@@ -1098,6 +1100,7 @@ impl Eraser {
         crate::curation_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::embedding_pass_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         for statement in [
             "DELETE FROM claim_relation WHERE scope_id = ?1",
             "DELETE FROM claim_retraction WHERE scope_id = ?1",
@@ -2075,6 +2078,53 @@ mod tests {
         assert_eq!(stats.by_status.get(StatusFilter::Erased.label()), Some(&1));
         node.shutdown().await;
     }
+
+    /// 049 B-8: an interrupted scope erasure leaves the queued work of the
+    /// memories it has not reached marked, and the rerun removes the rest.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_scope_batch_keeps_the_pass_markers_of_memories_it_has_not_reached() {
+        let node = common::node().await;
+        let store = node.handle();
+        let scope = common::scope("alice");
+        let scope_id = ScopeId::of(&scope);
+        let revision_two = crate::ActiveEmbedding {
+            model_id: "test-local".to_owned(),
+            revision: 2,
+        };
+        let mut txn = TxnBuilder::new();
+        for number in 0..3 {
+            let memory = seed(&node, &scope, number, false).await;
+            crate::stage_pass_marker(&mut txn, scope_id.as_str(), memory.id, &revision_two)
+                .unwrap();
+        }
+        store.txn(txn.into_statements()).await.unwrap();
+
+        let who = Authority::of(scope.owner.clone());
+        let now = UnixSeconds::new(1_700_100_000);
+        let interrupted = Eraser {
+            fault: Some(Fault::AfterCommit),
+            ..Eraser::new()
+        };
+        interrupted
+            .erase_scope(&store, &node.ledger, &scope, &who, 1, now)
+            .await
+            .expect_err("the erasure stops after its first batch");
+        let markers = "SELECT COUNT(*) AS count FROM embedding_pass_marker WHERE scope_id = ?1";
+        let of_live = "SELECT COUNT(*) AS count FROM embedding_pass_marker AS marker
+            JOIN memory ON memory.scope_id = marker.scope_id AND memory.id = marker.memory_id
+            WHERE marker.scope_id = ?1 AND memory.status <> 'erased'";
+        let id = || vec![Value::from(&scope_id)];
+        assert_eq!(common::count(&node, markers, id()).await, 2);
+        assert_eq!(common::count(&node, of_live, id()).await, 2);
+
+        Eraser::new()
+            .erase_scope(&store, &node.ledger, &scope, &who, 1, now)
+            .await
+            .expect("the erasure finishes");
+        assert_eq!(common::count(&node, markers, id()).await, 0);
+        node.shutdown().await;
+    }
+
     async fn seed(node: &common::Node, scope: &Scope, number: usize, with_key: bool) -> Memory {
         let memory = common::memory(
             scope,
