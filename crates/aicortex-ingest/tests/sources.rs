@@ -597,7 +597,7 @@ async fn b5_a_vault_maps_files_to_typed_memories() {
 fn b5_wiki_links_become_related_to_edges_between_concepts() {
     let text = "# Harbor Ledger\n\nOwner: [[Dana Whitfield]]. Plan: [[Billing#Plan|the billing plan]].\n\
                 Again [[dana whitfield]], self [[Harbor Ledger]], embed ![[diagram.png]].\n```\n[[Not A Link]]\n```\n";
-    let validated = validate(vault::WikiLinkExtractor.extract(text, &[]));
+    let validated = validate(vault::WikiLinkExtractor.extract(text, &[]).unwrap());
     assert!(validated.rejected.is_empty(), "{:?}", validated.rejected);
     let edges: Vec<_> = validated
         .edges
@@ -618,7 +618,11 @@ fn b5_wiki_links_become_related_to_edges_between_concepts() {
     );
     assert!(edges[0].2.contains("Dana Whitfield"));
     assert!(edges[1].2.contains("Billing"));
-    let none = validate(vault::WikiLinkExtractor.extract("No heading here [[Orphan]]", &[]));
+    let none = validate(
+        vault::WikiLinkExtractor
+            .extract("No heading here [[Orphan]]", &[])
+            .unwrap(),
+    );
     assert!(none.edges.is_empty(), "no subject, no edge");
 }
 
@@ -883,8 +887,9 @@ fn b5_a_tilde_fence_hides_links_and_headings_as_a_backtick_fence_does() {
         .map(|(target, _, _)| target)
         .collect();
     assert_eq!(links, vec!["Shown".to_owned()]);
-    let extraction =
-        vault::WikiLinkExtractor.extract(&format!("{note}# Real title\n[[Shown]]\n"), &[]);
+    let extraction = vault::WikiLinkExtractor
+        .extract(&format!("{note}# Real title\n[[Shown]]\n"), &[])
+        .unwrap();
     assert!(
         extraction
             .edges

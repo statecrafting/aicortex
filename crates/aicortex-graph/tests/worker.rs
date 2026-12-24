@@ -18,7 +18,7 @@ use aicortex_graph::{
     Extraction, ExtractionConfig, Extractor, KnownEntity, PatternExtractor, read_scope, schedule,
 };
 use rahi_store::{RetryPolicy, Statement, Value};
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b7_a_failing_job_is_retried_then_dead_lettered_and_preflight_counts_it() {
@@ -171,7 +171,7 @@ impl Extractor for AtOnce {
         self.version
     }
 
-    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error> {
         if self.waits.swap(false, Ordering::SeqCst) {
             self.other.wait();
         }
