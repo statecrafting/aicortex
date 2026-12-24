@@ -33,6 +33,7 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -392,6 +393,14 @@ isolation (012 B-9).
   does not count against the valve. As in D-22, both answers are refused, and
   the item withdrawn, when one of the two changed since the person was asked or
   is no longer active. This is what D-15 left to the worker.
+  - The answer says only that two texts say the same, so `merge` decides
+    nothing else. It is refused, and says why, while the later one is an
+    instruction (023 B-6 demotes it first), while either has an open
+    contradiction, while a promotion of the later one waits for an answer, and
+    when the two are of different kinds (B-3). `distinct` needs none of this.
+  - The reviewer sees both texts whole, with their titles, sources, actor
+    kinds, trust classes and `valid_until`. Where those differ, the reviewer
+    decides whether the earlier one can stand for both.
 
 ## Verification
 

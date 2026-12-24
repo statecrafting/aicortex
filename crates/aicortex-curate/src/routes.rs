@@ -19,6 +19,8 @@
 //! not returned by the listing: it is free text a person typed, and the
 //! listing is what a client puts in front of a model (019 B-6).
 
+use std::collections::BTreeMap;
+
 use aicortex_api::capture::now;
 use aicortex_api::dto::{ScopeQuery, ScopeRef};
 use aicortex_api::events::{ApiEvent, EventData, scope_label};
@@ -219,6 +221,10 @@ pub struct ReviewItemView {
     /// The memories the reviewer decides on, whose envelopes are in this
     /// response.
     pub memories: Vec<MemoryId>,
+    /// For a pair of near-duplicates, when each of the two stops being true,
+    /// by memory id. One that names no end is left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub valid_until: BTreeMap<String, i64>,
     /// The two edges, for a contradiction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contradiction: Option<ContradictionView>,
@@ -448,6 +454,11 @@ async fn present(
                 shown.push(memory);
             }
         }
+        let valid_until = if item.kind == ReviewKind::NearDuplicate {
+            queue.ends(api.app.store(), scope, &ids).await?
+        } else {
+            BTreeMap::new()
+        };
         views.push(ReviewItemView {
             id: item.id,
             kind: item.kind.label().to_owned(),
@@ -460,6 +471,7 @@ async fn present(
             resolution: item.resolution,
             decision_id: item.decision_id,
             memories: ids,
+            valid_until,
             contradiction,
             trust: trust.map(|class| class.label().to_owned()),
         });
@@ -530,7 +542,7 @@ pub async fn count(
     let store = api.app.store();
     let queue = ReviewQueue::new();
     queue.collect(store, &scope, now()).await?;
-    let mut by_kind = std::collections::BTreeMap::new();
+    let mut by_kind = BTreeMap::new();
     let mut open = 0_u64;
     for kind in ReviewKind::ALL {
         let waiting = queue.open_count(store, &scope, Some(kind)).await?;

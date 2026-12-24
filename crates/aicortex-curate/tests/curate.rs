@@ -11,6 +11,7 @@
 mod common;
 
 use aicortex_curate::expire::expire;
+use aicortex_curate::promotion::Promoter;
 use aicortex_curate::stale::flag_stale;
 use aicortex_curate::worker::Pass;
 use aicortex_curate::{
@@ -617,5 +618,89 @@ async fn d26_a_person_answers_a_pair() {
     let gone = queue.collect(&store, &alice, now).await.unwrap();
     assert_eq!(gone.withdrawn, 2);
     assert!(pairs(&store, &alice).await.is_empty());
+    node.shutdown().await;
+}
+
+/// D-26: an answer that two texts say the same does not take an instruction
+/// out of recall, nor decide a contradiction or a promotion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d26_a_merge_decides_nothing_else() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let scope_id = ScopeId::of(&alice);
+    let now = UnixSeconds::new(NOW);
+    let reviewer = Reviewer::new(&store, &node.ledger);
+    let run = |sql: String| {
+        let store = store.clone();
+        async move { store.txn(vec![Statement::new(sql)]).await.unwrap() }
+    };
+    for case in ["instruction", "kind", "contradiction", "request", "race"] {
+        let mut ids = Vec::new();
+        for text in ["a", "b"] {
+            let (active, trust) = (Status::Active, TrustClass::Assertion);
+            ids.push(add_memory(&store, &alice, text, active, trust, NOW - 9).await);
+        }
+        ask(&store, &alice, ids[0], ids[1]).await;
+        let id = format!("rvw-{}+{}", ids[0], ids[1]);
+        let contradiction = format!(
+            "INSERT INTO contradiction
+                 (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+             VALUES ('c-{case}', '{scope_id}', 'e-{case}', 'other', 's', 'owns', {NOW})"
+        );
+        run(format!(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+             VALUES ('{scope_id}', 'e-{case}', '{}')",
+            ids[0]
+        ))
+        .await;
+        if case == "instruction" {
+            Promoter::new(&store, &node.ledger)
+                .promote(
+                    &alice,
+                    ids[1],
+                    &person("alice"),
+                    None,
+                    UnixSeconds::new(NOW - 5),
+                )
+                .await
+                .unwrap();
+        }
+        run(match case {
+            "instruction" => "SELECT 1".to_owned(),
+            "kind" => format!(
+                "UPDATE memory SET kind = 'task', record = json_set(record, '$.kind', 'task')
+                 WHERE id = '{}'",
+                ids[1]
+            ),
+            "contradiction" => contradiction,
+            "request" => format!(
+                "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+                 VALUES ('p', '{scope_id}', 'promotion_request', '{}', {NOW}, 'open')",
+                ids[1]
+            ),
+            _ => format!(
+                "CREATE TRIGGER raced AFTER INSERT ON decision_outbox BEGIN {contradiction}; END"
+            ),
+        })
+        .await;
+        let by = person("alice");
+        let merged = reviewer
+            .resolve(&alice, &id, &by, &Resolution::Merge, now)
+            .await;
+        assert!(
+            matches!(merged, Err(Error::Conflict(_))),
+            "{case}: {merged:?}"
+        );
+        if case == "race" {
+            run("DROP TRIGGER raced".to_owned()).await;
+        }
+        assert_eq!(read(&store, &alice, ids[1]).await.status, Status::Active);
+        // Keeping both decides nothing, so it is always possible.
+        let kept = reviewer
+            .resolve(&alice, &id, &by, &Resolution::Distinct, now)
+            .await;
+        assert!(kept.is_ok(), "{case}: {kept:?}");
+    }
     node.shutdown().await;
 }

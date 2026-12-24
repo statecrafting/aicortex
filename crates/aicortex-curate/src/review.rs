@@ -14,6 +14,7 @@
 //! from the receipt that transaction wrote (D-9). The Decision names ids and
 //! reason codes. It never carries a body (constitution XIV).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -748,6 +749,35 @@ impl ReviewQueue {
         }
     }
 
+    /// When each of `ids` stops being true; one that names no end is left out.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn ends(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        ids: &[MemoryId],
+    ) -> Result<BTreeMap<String, i64>, Error> {
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let rows: Vec<EndRow> = store
+            .query_consistent(
+                "SELECT id, valid_until FROM memory
+                 WHERE scope_id = ?1 AND valid_until IS NOT NULL
+                   AND id IN (SELECT value FROM json_each(?2))",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(serde_json::json!(ids).to_string()),
+                ],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.id, row.valid_until))
+            .collect())
+    }
+
     /// The two edges of the contradiction `id`, or `None`.
     ///
     /// # Errors
@@ -962,19 +992,12 @@ impl<'a> Reviewer<'a> {
         resolution: &Resolution,
     ) -> Result<(), Error> {
         let (earlier, later) = pair_of(&item.subject)?;
-        let mut read = None;
-        for id in [earlier, later] {
-            read = load(self.store, scope, id).await?;
-            let same = read.as_ref().is_some_and(|(memory, _)| {
-                memory.status == Status::Active && memory.updated < item.created
-            });
-            if !same {
-                return Err(Error::Conflict(format!(
-                    "memory {id} is no longer as it was when the pair was put up for review"
-                )));
-            }
-        }
+        let (first, _) = self.as_asked(scope, item, earlier).await?;
+        let (second, record) = self.as_asked(scope, item, later).await?;
         let merge = *resolution == Resolution::Merge;
+        if merge {
+            self.may_merge(closing.scope_id, &first, &second).await?;
+        }
         let reason = if merge {
             "two near-duplicates were merged"
         } else {
@@ -993,9 +1016,16 @@ impl<'a> Reviewer<'a> {
         for id in [earlier, later] {
             txn.push(as_shown(closing.scope_id, id, item.created)?);
         }
-        // The one read last is the later one.
-        if let Some((memory, record)) = read.filter(|_| merge) {
-            stage_supersede(&mut txn, scope, memory, &record, earlier, closing.now)?;
+        if merge {
+            txn.push(Statement::with_params(
+                format!(
+                    "UPDATE memory SET status = CASE WHEN {CONTRADICTED} OR {REQUESTED} THEN NULL
+                         ELSE status END
+                     WHERE scope_id = ?1 AND id = ?3"
+                ),
+                pair_params(closing.scope_id, earlier, later),
+            ));
+            stage_supersede(&mut txn, scope, second, &record, earlier, closing.now)?;
         }
         for id in [earlier, later] {
             DecisionRefRepo::stage(
@@ -1010,6 +1040,56 @@ impl<'a> Reviewer<'a> {
         txn.push(closing.statement(decision.id.as_str())?);
         self.store.txn(txn.into_statements()).await?;
         Ok(())
+    }
+
+    /// A memory of the pair `item`, unless it changed since a person was asked.
+    async fn as_asked(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        id: MemoryId,
+    ) -> Result<(Memory, String), Error> {
+        load(self.store, scope, id)
+            .await?
+            .filter(|(memory, _)| memory.status == Status::Active && memory.updated < item.created)
+            .ok_or_else(|| {
+                Error::Conflict(format!(
+                    "memory {id} is no longer as it was when the pair was put up for review"
+                ))
+            })
+    }
+
+    /// Refuse a merge that would decide more than whether two memories say the
+    /// same (034 D-26).
+    async fn may_merge(
+        &self,
+        scope_id: &ScopeId,
+        earlier: &Memory,
+        later: &Memory,
+    ) -> Result<(), Error> {
+        let open: Vec<OpenRow> = self
+            .store
+            .query_consistent(
+                format!("SELECT {CONTRADICTED} AS contradicted, {REQUESTED} AS requested"),
+                pair_params(scope_id, earlier.id, later.id),
+            )
+            .await?;
+        let is_open = |of: fn(&OpenRow) -> i64| open.iter().any(|row| of(row) != 0);
+        let why = if matches!(later.trust, TrustClass::Instruction { .. }) {
+            "the later one is an instruction; demote it first"
+        } else if earlier.kind != later.kind {
+            "they are of different kinds"
+        } else if is_open(|row| row.contradicted) {
+            "one of them has an open contradiction; resolve it first"
+        } else if is_open(|row| row.requested) {
+            "a promotion of the later one is waiting for an answer; give it first"
+        } else {
+            return Ok(());
+        };
+        Err(Error::Conflict(format!(
+            "memories {} and {} cannot be merged: {why}",
+            earlier.id, later.id
+        )))
     }
 
     /// Quarantine, admit (B-3, FR-001).
@@ -1397,6 +1477,30 @@ fn open_statement(
     )
 }
 
+/// Whether an open contradiction rests on the memory `?2` or `?3`.
+const CONTRADICTED: &str = "EXISTS (SELECT 1 FROM contradiction c
+    JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
+    WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id IN (?2, ?3))";
+
+/// Whether a promotion of the memory `?3` waits for an answer.
+const REQUESTED: &str = "EXISTS (SELECT 1 FROM review_item r
+    WHERE r.scope_id = ?1 AND r.state = 'open' AND r.kind = 'promotion_request'
+      AND r.subject = ?3)";
+
+#[derive(Debug, Deserialize)]
+struct OpenRow {
+    contradicted: i64,
+    requested: i64,
+}
+
+fn pair_params(scope_id: &ScopeId, earlier: MemoryId, later: MemoryId) -> Vec<Value> {
+    vec![
+        Value::from(scope_id),
+        Value::from(earlier.to_string()),
+        Value::from(later.to_string()),
+    ]
+}
+
 /// Abort the transaction unless `id` is active and has not changed since a
 /// person was asked about it at `asked`: a NULL status is refused. It repeats
 /// the reader's check where nothing can come between.
@@ -1488,6 +1592,12 @@ pub(crate) fn memory_update(
             Value::from(memory.id.to_string()),
         ],
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct EndRow {
+    id: String,
+    valid_until: i64,
 }
 
 #[derive(Debug, Deserialize)]
