@@ -26,7 +26,7 @@ use aicortex_store::curation_runs::{
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
 use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
-use common::{add_memory, count, node, person, scope};
+use common::{add_memory, count, embed, node, person, scope, trace};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 
@@ -253,27 +253,44 @@ async fn b10_fr006_a_spent_budget_stops_the_run_and_an_abandoned_run_is_ended() 
     node.shutdown().await;
 }
 
-const DAY: u64 = 86_400;
+/// FR-006: a pass that is stopped in the middle keeps what it committed, and the
+/// next one does the rest and nothing twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr006_a_pass_stopped_in_the_middle_is_finished_by_the_next() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Expire).await;
+    let ids = due(&store, &alice, 4, NOW - 1).await;
+    // As when another pass takes the lease over: the run ends after two changes.
+    let taken = "CREATE TRIGGER taken AFTER INSERT ON curation_action
+         WHEN (SELECT COUNT(*) FROM curation_action) = 2 BEGIN
+             UPDATE curation_run SET state = 'failed', finished = started
+             WHERE run_id = NEW.run_id; END";
+    store.txn(vec![Statement::new(taken)]).await.unwrap();
+    let stopped = expire(&store, &alice, now).await;
+    assert!(matches!(stopped, Err(Error::Conflict(_))), "{stopped:?}");
+    assert_eq!(memories(&store, &alice, "expired").await, 2);
+    store
+        .txn(vec![Statement::new("DROP TRIGGER taken")])
+        .await
+        .unwrap();
 
-/// A trace recorded at `at`, kept until `until`, that returned `memories`.
-async fn trace(store: &StoreHandle, scope: &Scope, at: u64, until: u64, memories: &[MemoryId]) {
-    let fused: Vec<_> = memories
-        .iter()
-        .map(|id| serde_json::json!({ "memory_id": id.to_string() }))
-        .collect();
-    let trace = serde_json::json!({ "fused": fused }).to_string();
-    let insert = Statement::with_params(
-        "INSERT INTO recall_trace (trace_id, scope_id, query_hash, recorded_at, expires_at, trace)
-         VALUES ('t' || ?2, ?1, 'q', ?2, ?3, ?4)",
-        vec![
-            Value::from(&ScopeId::of(scope)),
-            Value::Integer(i64::try_from(at).unwrap()),
-            Value::Integer(i64::try_from(until).unwrap()),
-            Value::from(trace),
-        ],
-    );
-    store.txn(vec![insert]).await.unwrap();
+    let run = ran(expire(&store, &alice, now).await.unwrap());
+    assert_eq!((run.planned_retirements, run.retired), (2, 2));
+    assert_eq!(memories(&store, &alice, "expired").await, 4);
+    for id in ids {
+        let once = format!(
+            "SELECT COUNT(*) AS count FROM curation_action WHERE scope_id = ?1 AND subject = '{id}'"
+        );
+        assert_eq!(count(&store, &alice, once).await, 1);
+    }
+    assert_eq!(expire(&store, &alice, now).await.unwrap(), Pass::Idle);
+    node.shutdown().await;
 }
+
+const DAY: u64 = 86_400;
 
 async fn stale_items(store: &StoreHandle, scope: &Scope) -> Vec<ReviewItem> {
     let filter = ReviewFilter {
@@ -712,10 +729,6 @@ async fn d26_a_merge_decides_nothing_else() {
 
 /// Memories created a second apart, each with its vector.
 async fn embedded(store: &StoreHandle, scope: &Scope, all: &[(&str, [f32; 2])]) -> Vec<MemoryId> {
-    let model =
-        "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
-         VALUES ('test', 1, 2, 1, 1, 1) ON CONFLICT DO NOTHING";
-    store.txn(vec![Statement::new(model)]).await.unwrap();
     let mut ids = Vec::new();
     for (index, (text, vector)) in all.iter().enumerate() {
         let (active, trust) = (Status::Active, TrustClass::Assertion);
@@ -725,28 +738,6 @@ async fn embedded(store: &StoreHandle, scope: &Scope, all: &[(&str, [f32; 2])]) 
         ids.push(id);
     }
     ids
-}
-
-async fn embed(store: &StoreHandle, scope: &Scope, id: MemoryId, vector: [f32; 2], at: u64) {
-    let bytes: Vec<u8> = vector
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect();
-    let (scope_id, id) = (ScopeId::of(scope), id.to_string());
-    let chunk = Statement::with_params(
-        "INSERT INTO chunk VALUES ('c-' || ?2, ?1, ?2, 1, 0, 0, 1)",
-        vec![Value::from(&scope_id), Value::from(id.as_str())],
-    );
-    let row = Statement::with_params(
-        "INSERT INTO embedding VALUES (?1, ?2, 'test', 1, 0, 2, 1, ?3, ?4)",
-        vec![
-            Value::from(&scope_id),
-            Value::from(id),
-            Value::Blob(bytes),
-            Value::Integer(i64::try_from(at).unwrap()),
-        ],
-    );
-    store.txn(vec![chunk, row]).await.unwrap();
 }
 
 /// B-3, FR-002: three memories that say the same leave the earliest one, with
