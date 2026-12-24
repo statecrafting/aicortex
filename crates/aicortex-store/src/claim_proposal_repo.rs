@@ -63,6 +63,10 @@ impl ClaimProposalRepo {
     /// memory the claim cites, in `derived_from` or by a span, is erased: the
     /// document column is NOT NULL.
     ///
+    /// Nothing in the product calls this yet. Before the first caller, add a
+    /// table of citations: without one, every erasure reads all proposals of
+    /// its scope (spec 051 D-10, Q-7).
+    ///
     /// # Errors
     ///
     /// [`Error::Validation`] when the proposal does not serialize.
