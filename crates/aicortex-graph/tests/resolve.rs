@@ -233,7 +233,12 @@ async fn b11_a_surface_its_range_does_not_say_is_not_a_name() {
     let text = "Dana and Quinn read [[Apollo|the plan]].";
     let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
     let config = ExtractionConfig::standard();
-    common::extract_with(&store, &scope_id, memory, Loose, config).await;
+    let report = common::extract_with(&store, &scope_id, memory, Loose, config).await;
+    // The link typed as a person, and the surname the range does not hold. The
+    // second name of one range is not counted.
+    assert_eq!(report.dropped_mentions, 2);
+    let shown = aicortex_graph::preflight::read_scope(&store, &scope_id);
+    assert_eq!(shown.await.unwrap().dropped_mentions, 2);
     let entities = list(&store, &scope_id, None, None, 10).await.unwrap();
     let mut names: Vec<_> = entities.iter().map(|e| (&*e.canonical, e.kind)).collect();
     names.sort_unstable_by_key(|(name, _)| *name);

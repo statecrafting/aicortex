@@ -85,6 +85,9 @@ pub struct DrainReport {
     pub quarantined: u64,
     /// Edges the vocabulary or the floor refused, across the drain.
     pub rejected_edges: u64,
+    /// Mentions not stored because their range does not say their surface,
+    /// across the drain (017 B-11).
+    pub dropped_mentions: u64,
 }
 
 /// A worker bound to one extractor.
@@ -97,7 +100,7 @@ pub struct ExtractionWorker<E> {
 }
 
 enum Outcome {
-    Completed { rejected: u64 },
+    Completed { rejected: u64, dropped: u64 },
     Quarantined,
 }
 
@@ -218,9 +221,10 @@ impl<E: Extractor> ExtractionWorker<E> {
                 continue;
             }
             match self.process(store, &claim, now, started).await {
-                Ok(Outcome::Completed { rejected }) => {
+                Ok(Outcome::Completed { rejected, dropped }) => {
                     report.completed = report.completed.saturating_add(1);
                     report.rejected_edges = report.rejected_edges.saturating_add(rejected);
+                    report.dropped_mentions = report.dropped_mentions.saturating_add(dropped);
                 }
                 Ok(Outcome::Quarantined) => {
                     self.fail(store, &claim, "quarantined", true, elapsed(now, started))
@@ -284,7 +288,10 @@ impl<E: Extractor> ExtractionWorker<E> {
         let mut txn = TxnBuilder::new();
         Work::complete(&mut txn, claim, now);
         store.txn(txn.into_statements()).await?;
-        Ok(Outcome::Completed { rejected: 0 })
+        Ok(Outcome::Completed {
+            rejected: 0,
+            dropped: 0,
+        })
     }
 
     async fn process(
@@ -324,12 +331,17 @@ impl<E: Extractor> ExtractionWorker<E> {
             "DELETE FROM mention WHERE scope_id = ?1 AND memory_id = ?2",
             vec![Value::from(scope_id), Value::from(memory_id.to_string())],
         ));
-        let mut ranges = BTreeSet::new();
         // A name is only what the memory says where its mention points, so an
         // erasure can tell whether another memory still says it (B-11).
-        let said = validated.mentions.iter().filter(|mention| {
-            states(&memory.body.text, mention) && ranges.insert((mention.start, mention.end))
-        });
+        let (said, dropped): (Vec<_>, Vec<_>) = validated
+            .mentions
+            .iter()
+            .partition(|mention| states(&memory.body.text, mention));
+        let dropped = u64::try_from(dropped.len()).unwrap_or(u64::MAX);
+        let mut ranges = BTreeSet::new();
+        let said = said
+            .into_iter()
+            .filter(|mention| ranges.insert((mention.start, mention.end)));
         for mention in said.take(MAX_MENTIONS) {
             let key = (mention.kind, normalize(&mention.surface));
             let entity = if let Some(found) = cache.get(&key) {
@@ -433,10 +445,12 @@ impl<E: Extractor> ExtractionWorker<E> {
             txn.push(statement);
         }
         txn.push(Statement::with_params(
-            "INSERT INTO extraction (scope_id, memory_id, extractor, extractor_version, rejected, at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO extraction
+             (scope_id, memory_id, extractor, extractor_version, rejected, at, dropped_mentions)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT (scope_id, memory_id, extractor_version)
-             DO UPDATE SET rejected = excluded.rejected, at = excluded.at",
+             DO UPDATE SET rejected = excluded.rejected, at = excluded.at,
+                dropped_mentions = excluded.dropped_mentions",
             vec![
                 Value::from(scope_id),
                 Value::from(memory_id.to_string()),
@@ -444,11 +458,12 @@ impl<E: Extractor> ExtractionWorker<E> {
                 Value::Integer(i64::from(self.extractor.version())),
                 Value::Integer(i64::try_from(rejected).unwrap_or(i64::MAX)),
                 Value::Integer(i64::try_from(now.get()).unwrap_or(i64::MAX)),
+                Value::Integer(i64::try_from(dropped).unwrap_or(i64::MAX)),
             ],
         ));
         Work::complete(&mut txn, claim, now);
         store.txn(txn.into_statements()).await?;
-        Ok(Outcome::Completed { rejected })
+        Ok(Outcome::Completed { rejected, dropped })
     }
 }
 

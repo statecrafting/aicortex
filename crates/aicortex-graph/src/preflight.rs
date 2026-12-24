@@ -25,6 +25,8 @@ pub struct ScopeGraph {
     pub open_contradictions: u64,
     /// Edges the vocabulary or the floor refused, over every extraction.
     pub rejected_edges: u64,
+    /// Mentions whose range does not say their surface, over every extraction.
+    pub dropped_mentions: u64,
     /// Extraction jobs pending, claimed, or retrying.
     pub pending: u64,
     /// Extraction jobs that exhausted their attempts.
@@ -115,6 +117,13 @@ pub async fn read_scope(store: &impl ReadStore, scope_id: &str) -> Result<ScopeG
         rejected_edges: count(
             store,
             "SELECT COALESCE(SUM(rejected), 0) AS count FROM extraction WHERE scope_id = ?1",
+            scope_id,
+        )
+        .await?,
+        dropped_mentions: count(
+            store,
+            "SELECT COALESCE(SUM(dropped_mentions), 0) AS count FROM extraction
+             WHERE scope_id = ?1",
             scope_id,
         )
         .await?,

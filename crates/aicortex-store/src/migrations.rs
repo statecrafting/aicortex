@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = crate::embedding_pass_table::VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = crate::graph_tables::DROPPED_MENTIONS_VERSION;
 
 /// Durable Decision delivery, additive for binaries that never read it.
 pub const DECISION_OUTBOX_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VERSION + 1;
@@ -529,7 +529,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 25]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 26]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -701,5 +701,8 @@ static LIST: std::sync::LazyLock<[Migration; 25]> = std::sync::LazyLock::new(|| 
         // Not declared additive: an older binary would end or erase work and
         // leave its marker (spec 049 B-8, D-15).
         crate::embedding_pass_table::migration(),
+        // Additive: an older binary neither writes nor reads the column, whose
+        // default is zero (spec 017 D-13).
+        crate::graph_tables::dropped_mentions_migration(),
     ]
 });

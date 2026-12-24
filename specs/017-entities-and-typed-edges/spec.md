@@ -282,7 +282,7 @@ language over the graph, which no consumer needs.
   of 15 ms: a link can hold the name in any longer range, so each memory is
   read, and the time grows with the mentions. Another entity took at most 125
   ms, when the name is as long as the other names. A cascade of 500 memories,
-  the cap (014), took 280 to 310 ms and 220 to 230 ms without B-11, so there
+  the cap (014), took 280 to 320 ms and 220 to 230 ms without B-11, so there
   the cap is what costs. Rahi's maintainers advise less than 100 ms for one
   apply, well inside the engine's election timeout of 250 to 500 ms; it is
   guidance and not yet a Rahi spec. These cases exceed it. A smaller cascade
@@ -294,6 +294,14 @@ language over the graph, which no consumer needs.
   naming the memory a vector came from, which needs a migration to spare an
   entity one missing vector. The repair verb the same decision asks
   for is 014's and has its own change.
+- **D-13 (2026-12-23, build, dropped mentions are counted).** A mention that
+  is not stored because its range does not say its surface (B-11) is counted,
+  like a rejected edge: per drain in the worker's report, per memory and
+  extractor version in `extraction.dropped_mentions`, and per scope in
+  `aicortex preflight`. The shipped extractors give none. An extractor that
+  changes the case or the spaces of a name would lose every such mention, and
+  this is where it shows. A second name for one range is not counted. The
+  column is an additive migration (046 B-2).
 
 ## Status
 
