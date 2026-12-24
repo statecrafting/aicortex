@@ -24,8 +24,7 @@ use aicortex_store::{
     ScopeId, StatusFilter, fingerprint, lifecycle_lease_key,
 };
 use aicortex_types::{
-    AicortexTime, DecisionRef, MediaDigest, MediaRef, MemoryBody, MemoryId, MemoryKind, Promotion,
-    Status, TrustClass,
+    AicortexTime, MediaDigest, MediaRef, MemoryBody, MemoryId, MemoryKind, Status,
 };
 use rahi_store::{LEASE_TTL_SECONDS, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
@@ -680,10 +679,11 @@ async fn b4_a_correction_that_does_not_correct_is_refused() {
         aicortex_types::ActorId::new("agent:summarizer").expect("a legal actor id"),
         aicortex_types::AgentOrigin::default(),
     );
-    by_agent.trust = TrustClass::instruction(Promotion::new(
-        common::sub("alice"),
-        DecisionRef::new("01JC5X6Q0000000000000000").expect("a legal decision id"),
-    ));
+    by_agent.trust = serde_json::from_value(serde_json::json!({
+    "class": "instruction",
+    "promotion": { "by": common::sub("alice"), "decision": "01JC5X6Q0000000000000000" },
+    }))
+    .expect("a stored promotion reads");
     assert!(by_agent.trust.is_actionable());
     let admitted = common::admit(&by_agent);
     let work = common::work(&by_agent);
@@ -1086,6 +1086,35 @@ async fn redigest_resumes_after_reopen_and_converges_across_multiple_batches() {
                 .await
                 .is_err()
         );
+    }
+    node.shutdown().await;
+}
+
+/// D-27: a batch of large memories commits in several.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d27_a_redigest_batch_is_bounded_by_bytes_too() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    for (index, kib) in [900_i64, 900, 900, 900, 1].into_iter().enumerate() {
+        let memory = common::memory(&alice, &format!("note {index}"), 1_700_000_000);
+        capture(&node, &memory).await;
+        // Larger than a capture may be, so that five are enough.
+        node.handle()
+            .txn(vec![rahi_store::Statement::with_params(
+                "UPDATE memory SET record = json_set(record, '$.body.text',
+                     'note ' || ?2 || replace(hex(zeroblob(?3)), '00', 'x')) WHERE id = ?1",
+                vec![
+                    Value::from(memory.id.to_string()),
+                    Value::from(index.to_string()),
+                    Value::Integer(kib * 1024),
+                ],
+            )])
+            .await
+            .unwrap();
+    }
+    for expected in [2, 3, 0] {
+        let changed = Lifecycle::new().redigest(&node.handle(), &alice, 100).await;
+        assert_eq!(changed.unwrap(), expected);
     }
     node.shutdown().await;
 }

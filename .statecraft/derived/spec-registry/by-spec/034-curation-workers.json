@@ -36,6 +36,14 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-curate/src/undo.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/src/control.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-curate/src/enrich.rs"
       },
       {
@@ -49,6 +57,30 @@
       {
         "kind": "file",
         "path": "crates/aicortex-curate/tests/curate.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/enrich.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/no_promotion.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/fixtures.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/common/grant.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/grant_taken.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-curate/tests/compile_fail/"
       },
       {
         "kind": "file",
@@ -122,6 +154,46 @@
       },
       {
         "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/routes.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "016-vector-index-and-scan",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-index/src/scan.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "018-retrieval-and-recall-trace",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/src/filter.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "018-retrieval-and-recall-trace",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/trace.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "012-store-schema-and-repositories",
         "unit": {
           "kind": "file",
@@ -175,6 +247,110 @@
           "kind": "file",
           "path": "crates/aicortex-store/tests/audit.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/trust.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/tests/model.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/tests/compile_fail/"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/promotion.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/review.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "023-review-and-promotion",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/promotion_expiry.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "024-decision-and-audit-references",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/history.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "068-operator-gate-override",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/tests/gate_override.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "042-portability-and-migration",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable/import.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "019-untrusted-content-boundary",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/boundary.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/lifecycle.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -201,14 +377,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "a298a429a1ecdecf9151a72c7ea283c68139ddd28c443b6c03eba666ffb8f216",
+      "034-curation": "68a3006b0e1559876a45c33417340209f52143d4691fffc8274da731a6997fc7",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "1b067f3f6ef6aca54f08be7bd8368a87898f06aa253d9fb360b518a695a55b6f",
-      "4-functional-requirements": "e8e5f67e419fb8919668a6cec6ccde1bc68034def88e7bae99ca70e748ab4a32",
+      "4-functional-requirements": "b990edfb3f0d8cf22cff208960ad2cebad5bea87d7ca824e89c89bb73b18f041",
       "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "3f4036985089b87f496ef0f39c209dc4ca0bae3a437ae51c398972d7c1d84fae",
+      "7-resolved-decisions": "a6e607084633e966c377e307275b1a52e47fa8c4049b035177e7035c081e3ca5",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -227,6 +403,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "cdbe06ea6c740e508eaaf80128db65d0515a8d767ca1f5927b15c3f3523b52a5",
+  "shardHash": "2303b7ba72475dd0c98268c4fc831876eb99b80185799e39bb868e095b6dfcc3",
   "specVersion": "1.11.0"
 }

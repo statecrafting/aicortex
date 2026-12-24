@@ -38,10 +38,12 @@ const TRUSTS: [&str; 3] = ["evidence", "assertion", "instruction"];
 /// Actor kind labels a filter may name.
 const ACTOR_KINDS: [&str; 4] = ["human", "agent", "system", "import"];
 
-/// What a query admits beyond its scope. Empty sets admit everything.
+/// What a query admits beyond its scope. Empty sets admit everything, with the
+/// one exception `kinds` names.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Filter {
-    /// Memory kind labels.
+    /// Memory kind labels. Naming none admits every memory but a curator's
+    /// digests, which naming `reference` admits (034 D-31).
     pub kinds: Vec<String>,
     /// Trust class labels: `evidence`, `assertion`, `instruction`.
     pub trusts: Vec<String>,
@@ -112,6 +114,8 @@ impl Filter {
             entities: self.entities.clone(),
             created_from: self.created_from.map(UnixSeconds::get),
             created_to: self.created_to.map(UnixSeconds::get),
+            // A list of ids answers no question; asking for references gets it.
+            without_digests: self.kinds.is_empty(),
         }
     }
 

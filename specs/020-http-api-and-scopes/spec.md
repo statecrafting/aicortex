@@ -236,6 +236,8 @@ documents.
   build: no admin route is in B-4, and the coordination routes are 035's and
   045's. Only a scope some mounted route requires is published in
   `scopes_supported`, because a gate publishes its scope when it is built.
+  Since then `memory.admin` gates `POST /gate/overrides` (068 B-2) and the
+  curation routes that change something (034 D-30).
 - **D-7 (2026-10-29, this spec, build).** The idempotency record of B-8 lives
   in the chassis's replicated cache for 24 hours, keyed by a digest of the
   subject, the client, and the key, and bound to a digest of the request
@@ -388,6 +390,18 @@ documents.
   `cascade_too_large` when the cascade is over the bound of 014 D-19. Its
   detail says that nothing was erased and names derived memories to erase
   first.
+- **D-24 (2026-12-24, build, what an erasure leaves).** A memory that another
+  one superseded keeps its own content (014 B-3), and search does not show it.
+  Whoever erases the newer one may not know that it is there. The answer to
+  `DELETE /memories/{id}` therefore names, in `kept_superseded`, the memories
+  that the erased ones had superseded, directly or through another one, at
+  most 100. Nothing more is erased: 014 says what an erasure removes, and this
+  only reports it. Repeating the request reads the list again, so it names
+  what is left once some of them are erased.
+  - The list is in the order of the ids. One of exactly 100 may be incomplete.
+  - It is read after the erasure has committed. When that read fails, the
+    answer is an error although the erasure stands, and repeating the request
+    is safe: it returns the recorded erasure and the list.
 
 ## Status
 

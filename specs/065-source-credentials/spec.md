@@ -45,6 +45,8 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 references:
@@ -360,6 +362,9 @@ consume this spec and belong to the spec that builds mail import (section
     again unless something new arrived, so a credential now counts as
     something new; without that, one supplied after an erasure would survive
     the next. The erasure's row totals do not count credentials.
+- **D-14 (2026-12-24, build, dependency).** The dependency D-10 decided:
+  `aicortex-store` depends on `zeroize`, at the version already locked. It lands
+  before the code that uses it (044 section 3.3).
 
 ## Verification
 

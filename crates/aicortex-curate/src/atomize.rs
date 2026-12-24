@@ -8,7 +8,7 @@ use aicortex_gate::{Candidate, Gate, Origin, Verdict};
 use aicortex_store::curation_runs::{
     ActionKind, CurationRun, CurationState, Retirement, RunAction, RunPlan, SubjectKind,
 };
-use aicortex_store::curation_tables::Worker;
+use aicortex_store::curation_tables::{ATOMIZER, DIGESTER, Worker};
 use aicortex_store::{
     Captured, Counters, CurationRepo, DecisionOutbox, DecisionRefRepo, Lifecycle, MemoryRepo,
     RefKind, ScopeId, fingerprint,
@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use crate::review::{load, memory_update, sql_seconds};
 use crate::split::split;
+use crate::undo::{NOT_OF_ENRICH, undone};
 use crate::worker::{
     Next, Pass, Planned, SETTLED, admit, decision, end_abandoned, finish, lease_key, next_plan,
     still_settled,
@@ -34,18 +35,15 @@ pub const ATOMIZE_BATCH: u32 = 25;
 /// The most memories one pass looks at to fill its batch.
 const MAX_READ: usize = 200;
 
-/// The extractor every part names (011 B-6).
-pub const ATOMIZER: &str = "curate.atomize";
-
 /// The memories a split could help (D-23), with [`SETTLED`] and an order that
 /// only grows still to follow.
 const LONG_SQL: &str = "SELECT id, valid_until FROM memory
-    WHERE scope_id = ?1 AND status = 'active' AND trust <> 'instruction'
+    WHERE scope_id = ?1 AND status = 'active' AND trust IN ('evidence', 'assertion')
       AND kind <> 'correction' AND body_bytes > ?2
       AND (valid_until IS NULL OR valid_until > ?3)
       AND json_extract(record, '$.provenance.conversation') IS NULL
       AND COALESCE(json_array_length(record, '$.body.media'), 0) = 0
-      AND COALESCE(json_extract(record, '$.provenance.extractor.name'), '') <> ?4
+      AND COALESCE(json_extract(record, '$.provenance.extractor.name'), '') NOT IN (?4, ?6)
       AND id > ?5";
 
 #[derive(Deserialize)]
@@ -83,7 +81,14 @@ struct Split {
     memory: Memory,
     record: String,
     valid_until: Option<UnixSeconds>,
-    parts: Vec<Candidate>,
+    parts: Vec<Part>,
+}
+
+enum Part {
+    /// A memory to make.
+    New(Box<Candidate>),
+    /// An active memory that says the same already.
+    Held(MemoryId),
 }
 
 struct Splits {
@@ -171,13 +176,17 @@ async fn long(
     while splits.len() < limit && read < MAX_READ {
         let rows: Vec<LongRow> = store
             .query_consistent(
-                format!("{LONG_SQL} AND {SETTLED} ORDER BY id LIMIT 50"),
+                format!(
+                    "{LONG_SQL} AND {SETTLED} AND NOT {} ORDER BY id LIMIT 50",
+                    undone(NOT_OF_ENRICH)
+                ),
                 vec![
                     Value::from(&ScopeId::of(scope)),
                     Value::Integer(sizes.over),
                     Value::Integer(sql_seconds(now)?),
                     Value::from(ATOMIZER),
                     Value::from(after.as_str()),
+                    Value::from(DIGESTER),
                 ],
             )
             .await?;
@@ -241,7 +250,7 @@ async fn parts_of(
     memory: &Memory,
     sizes: &Sizes,
     now: UnixSeconds,
-) -> Result<Option<(Vec<Candidate>, u32)>, Error> {
+) -> Result<Option<(Vec<Part>, u32)>, Error> {
     // B-9: what a client may act on is never rewritten by a curator.
     if memory.status != Status::Active || matches!(memory.trust, TrustClass::Instruction { .. }) {
         return Ok(None);
@@ -279,8 +288,11 @@ async fn parts_of(
         if !matches!(gate.evaluate(&candidate), Verdict::Admit(_)) {
             return Ok(None);
         }
-        match repo.fingerprint_holder(store, scope, &digest).await? {
-            None => new = new.saturating_add(1),
+        let part = match repo.fingerprint_holder(store, scope, &digest).await? {
+            None => {
+                new = new.saturating_add(1);
+                Part::New(Box::new(candidate))
+            }
             Some(held) => {
                 let active = load(store, scope, held)
                     .await?
@@ -288,9 +300,10 @@ async fn parts_of(
                 if !active || held == memory.id {
                     return Ok(None);
                 }
+                Part::Held(held)
             }
-        }
-        parts.push(candidate);
+        };
+        parts.push(part);
     }
     Ok((!parts.is_empty()).then_some((parts, new)))
 }
@@ -312,6 +325,14 @@ async fn split_one(
     txn.push(still_settled(&scope_id, split.memory.id));
     let mut first = None;
     for part in &split.parts {
+        let part = match part {
+            Part::New(part) => part,
+            Part::Held(id) => {
+                txn.push(still_active(&scope_id, *id));
+                first.get_or_insert(*id);
+                continue;
+            }
+        };
         let verdict = gate.evaluate(part);
         let Some(admitted) = verdict.admitted() else {
             return Ok(());
@@ -328,20 +349,21 @@ async fn split_one(
             Err(Error::Conflict(_)) => return Ok(()),
             other => other?,
         };
-        first.get_or_insert(captured.id());
-        // A memory that was here before is not this run's to undo.
-        if let Captured::Inserted(id) = captured {
-            Lifecycle::set_valid_until(&mut txn, scope, id, split.valid_until);
-            let action = RunAction {
-                action: ActionKind::Create,
-                subject_kind: SubjectKind::Memory,
-                subject: id.to_string(),
-                prior: None,
-                new: Status::Active.into(),
-            };
-            CurationRepo::stage_action(&mut txn, scope, &run.id, &action, now)?;
-            reference(&mut txn, scope, id, decision, now);
-        }
+        // A memory with this text came since the plan: planned again later.
+        let Captured::Inserted(id) = captured else {
+            return Ok(());
+        };
+        first.get_or_insert(id);
+        Lifecycle::set_valid_until(&mut txn, scope, id, split.valid_until);
+        let action = RunAction {
+            action: ActionKind::Create,
+            subject_kind: SubjectKind::Memory,
+            subject: id.to_string(),
+            prior: None,
+            new: Status::Active.into(),
+        };
+        CurationRepo::stage_action(&mut txn, scope, &run.id, &action, now)?;
+        reference(&mut txn, scope, id, decision, now);
     }
     let Some(first) = first else { return Ok(()) };
     let mut memory = split.memory;
@@ -374,6 +396,16 @@ async fn split_one(
     };
     CurationRepo::stage_action(&mut txn, scope, &run.id, &action, now)?;
     crate::worker::commit(store, scope, run, txn).await
+}
+
+/// Refuse the transaction when a memory that stands for a part is no longer
+/// active.
+fn still_active(scope_id: &ScopeId, id: MemoryId) -> Statement {
+    Statement::with_params(
+        "UPDATE memory SET status = CASE WHEN status = 'active' THEN status END
+         WHERE scope_id = ?1 AND id = ?2",
+        vec![Value::from(scope_id), Value::from(id.to_string())],
+    )
 }
 
 fn reference(

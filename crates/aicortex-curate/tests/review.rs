@@ -14,19 +14,35 @@
 mod common;
 
 use aicortex_curate::{
-    DEFAULT_REVIEW_INTERVAL_SECS, MAX_REASON_CHARS, MAX_REVIEW_INTERVAL_SECS, Promoter, Resolution,
-    ReviewFilter, ReviewItem, ReviewKind, ReviewQueue, ReviewState, Reviewer,
+    DEFAULT_REVIEW_INTERVAL_SECS, MAX_REASON_CHARS, MAX_REVIEW_INTERVAL_SECS, Promoter,
+    PromotionAsk, Resolution, ReviewFilter, ReviewItem, ReviewKind, ReviewQueue, ReviewState,
+    Reviewer,
 };
 use aicortex_store::MemoryRepo;
 use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
 use common::{Node, add_contradiction, add_edge, add_memory, count, edge, node, person, scope};
 use rahi_store::Statement;
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 
 const T0: u64 = 1_800_000_000;
 
 fn at(offset: u64) -> UnixSeconds {
     UnixSeconds::new(T0 + offset)
+}
+
+const fn ask<'a>(
+    scope: &'a Scope,
+    memory: MemoryId,
+    by: &'a Sub,
+    now: UnixSeconds,
+) -> PromotionAsk<'a> {
+    PromotionAsk {
+        scope,
+        memory,
+        by,
+        interval_secs: None,
+        now,
+    }
 }
 
 async fn read(node: &Node, scope: &Scope, id: MemoryId) -> Memory {
@@ -92,7 +108,7 @@ async fn fr001_a_quarantined_memory_is_admitted_as_an_assertion_and_never_higher
 
     let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
     assert_eq!(item.subject, memory.to_string());
-    let resolved = Reviewer::new(&node.handle(), &node.ledger)
+    let resolved = Reviewer::new(&node.handle(), &node.ledger, common::grant::grant())
         .resolve(
             &scope,
             &item.id,
@@ -147,7 +163,7 @@ async fn admission_stages_the_embedding_work_when_a_model_is_active() {
     let memory = quarantined(&node, &scope, "origin unknown").await;
     let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
 
-    Reviewer::new(&node.handle(), &node.ledger)
+    Reviewer::new(&node.handle(), &node.ledger, common::grant::grant())
         .resolve(
             &scope,
             &item.id,
@@ -180,7 +196,7 @@ async fn ac2_rejecting_a_quarantined_memory_erases_it_and_the_chain_verifies() {
     let memory = quarantined(&node, &scope, "origin unknown").await;
     let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
 
-    let resolved = Reviewer::new(&node.handle(), &node.ledger)
+    let resolved = Reviewer::new(&node.handle(), &node.ledger, common::grant::grant())
         .resolve(
             &scope,
             &item.id,
@@ -213,7 +229,7 @@ async fn d9_a_rejection_erases_and_closes_together_or_does_neither() {
     let memory = quarantined(&node, &scope, "origin unknown").await;
     let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     // Any failure of the close statement stands for the second half failing.
     handle
         .txn(vec![Statement::new(
@@ -295,7 +311,7 @@ async fn a_resolution_must_answer_the_items_kind_and_an_item_resolves_once() {
     quarantined(&node, &scope, "origin unknown").await;
     let item = the_open_item(&node, &scope, ReviewKind::Quarantine).await;
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
 
     let wrong = reviewer
         .resolve(
@@ -362,7 +378,7 @@ async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
     assert_eq!(evidence, vec![source], "the memories both edges came from");
 
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     for (survivor, reason) in [
         ("edg-nope", "not one of the pair".to_owned()),
         ("edg-a", "   ".to_owned()),
@@ -467,7 +483,7 @@ async fn keep_edge_keeps_an_earlier_end_and_refuses_an_edge_no_longer_active() {
     add_contradiction(&node.handle(), &scope, "edg-a", "edg-b").await;
     let item = the_open_item(&node, &scope, ReviewKind::Contradiction).await;
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     let keep_b = Resolution::KeepEdge {
         survivor: "edg-b".to_owned(),
         reason: "the newer note supersedes the older".to_owned(),
@@ -545,7 +561,7 @@ async fn a_disjoint_boundary_never_leaves_an_edge_without_duration() {
     add_contradiction(&node.handle(), &scope, "edg-a", "edg-b").await;
     let item = the_open_item(&node, &scope, ReviewKind::Contradiction).await;
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     let at_boundary = |boundary| Resolution::Disjoint {
         boundary: UnixSeconds::new(boundary),
         reason: "the periods meet here".to_owned(),
@@ -585,7 +601,7 @@ async fn fr005_two_disjoint_periods_leave_two_active_edges_that_do_not_overlap()
     add_contradiction(&node.handle(), &scope, "edg-a", "edg-b").await;
     let item = the_open_item(&node, &scope, ReviewKind::Contradiction).await;
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
 
     // Before the later edge begins, the periods would still overlap.
     for boundary in [100, 150, 199] {
@@ -640,7 +656,7 @@ async fn fr002_a_promotion_writes_one_decision_and_the_memory_carries_its_id() {
     let alice = person("alice");
 
     let promoted = Promoter::new(&node.handle(), &node.ledger)
-        .promote(&scope, memory, &alice, None, at(10))
+        .promote(common::grant::grant(), &scope, memory, &alice, None, at(10))
         .await
         .unwrap();
 
@@ -667,7 +683,7 @@ async fn fr002_a_promotion_writes_one_decision_and_the_memory_carries_its_id() {
     );
     // Promoting again is refused and appends nothing.
     let again = Promoter::new(&node.handle(), &node.ledger)
-        .promote(&scope, memory, &alice, None, at(11))
+        .promote(common::grant::grant(), &scope, memory, &alice, None, at(11))
         .await;
     assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
     assert_eq!(node.decisions("memory.promote").await, 1);
@@ -689,14 +705,28 @@ async fn a_promotion_that_cannot_be_made_appends_no_decision() {
     let promoter = Promoter::new(&handle, &node.ledger);
 
     let held = promoter
-        .promote(&scope, waiting, &alice, None, at(10))
+        .promote(
+            common::grant::grant(),
+            &scope,
+            waiting,
+            &alice,
+            None,
+            at(10),
+        )
         .await;
     assert!(
         matches!(held, Err(Error::Conflict(_))),
         "quarantined: {held:?}"
     );
     let absent = promoter
-        .promote(&scope, MemoryId::now_v7(), &alice, None, at(10))
+        .promote(
+            common::grant::grant(),
+            &scope,
+            MemoryId::now_v7(),
+            &alice,
+            None,
+            at(10),
+        )
         .await;
     assert!(
         matches!(absent, Err(Error::NotFound(_))),
@@ -704,7 +734,14 @@ async fn a_promotion_that_cannot_be_made_appends_no_decision() {
     );
     for interval in [0, 59 * 60, MAX_REVIEW_INTERVAL_SECS + 1] {
         let bad = promoter
-            .promote(&scope, live, &alice, Some(interval), at(10))
+            .promote(
+                common::grant::grant(),
+                &scope,
+                live,
+                &alice,
+                Some(interval),
+                at(10),
+            )
             .await;
         assert!(
             matches!(bad, Err(Error::Validation(_))),
@@ -714,6 +751,7 @@ async fn a_promotion_that_cannot_be_made_appends_no_decision() {
     // Another owner cannot promote in this scope.
     let foreign = promoter
         .promote(
+            common::grant::grant(),
             &self::scope("mallory"),
             live,
             &person("mallory"),
@@ -740,6 +778,7 @@ async fn an_approval_of_an_item_closed_meanwhile_promotes_nothing() {
     let node = node().await;
     let scope = scope("alice");
     let memory = active(&node, &scope, "approve me late").await;
+    let alice = person("alice");
     let queue = ReviewQueue::new();
     let request = queue
         .request_promotion(
@@ -752,7 +791,7 @@ async fn an_approval_of_an_item_closed_meanwhile_promotes_nothing() {
         .await
         .unwrap();
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     reviewer
         .resolve(
             &scope,
@@ -765,7 +804,11 @@ async fn an_approval_of_an_item_closed_meanwhile_promotes_nothing() {
         .unwrap();
     // The approval read the item as open before the decline committed.
     let late = Promoter::new(&handle, &node.ledger)
-        .promote_for_item(&scope, memory, &person("alice"), None, at(6), &request.id)
+        .promote_for_item(
+            common::grant::grant(),
+            ask(&scope, memory, &alice, at(6)),
+            &request.id,
+        )
         .await;
     assert!(late.is_err(), "{late:?}");
     assert!(!read(&node, &scope, memory).await.trust.is_actionable());
@@ -789,18 +832,19 @@ async fn an_approval_of_an_item_closed_meanwhile_promotes_nothing() {
         .await
         .unwrap();
     let borrowed = Promoter::new(&handle, &node.ledger)
-        .promote_for_item(&scope, memory, &person("alice"), None, at(6), &others.id)
+        .promote_for_item(
+            common::grant::grant(),
+            ask(&scope, memory, &alice, at(6)),
+            &others.id,
+        )
         .await;
     assert!(borrowed.is_err(), "{borrowed:?}");
     assert!(!read(&node, &scope, memory).await.trust.is_actionable());
     // An item id the scope does not hold promotes nothing either.
     let unknown = Promoter::new(&handle, &node.ledger)
         .promote_for_item(
-            &scope,
-            memory,
-            &person("alice"),
-            None,
-            at(7),
+            common::grant::grant(),
+            ask(&scope, memory, &alice, at(7)),
             "no-such-item",
         )
         .await;
@@ -844,7 +888,7 @@ async fn approving_a_request_promotes_and_declining_leaves_the_memory_alone() {
     );
 
     let handle = node.handle();
-    let reviewer = Reviewer::new(&handle, &node.ledger);
+    let reviewer = Reviewer::new(&handle, &node.ledger, common::grant::grant());
     let alice = person("alice");
     let done = reviewer
         .resolve(
@@ -902,7 +946,7 @@ async fn demotion_returns_the_memory_to_assertion_and_the_ledger_keeps_both_reco
     assert_eq!(node.decisions("memory.demote").await, 0);
 
     promoter
-        .promote(&scope, memory, &alice, None, at(10))
+        .promote(common::grant::grant(), &scope, memory, &alice, None, at(10))
         .await
         .unwrap();
     let demoted = promoter
@@ -928,7 +972,7 @@ async fn demotion_returns_the_memory_to_assertion_and_the_ledger_keeps_both_reco
     );
     // Promotion is reversible: it can be made again.
     promoter
-        .promote(&scope, memory, &alice, None, at(30))
+        .promote(common::grant::grant(), &scope, memory, &alice, None, at(30))
         .await
         .unwrap();
     aicortex_store::DecisionOutbox::drain(&node.handle(), &node.ledger, at(100_000), 100)
@@ -947,7 +991,14 @@ async fn a_lapse_that_cannot_commit_leaves_no_decision_on_the_chain() {
     let handle = node.handle();
     let promoter = Promoter::new(&handle, &node.ledger);
     promoter
-        .promote(&scope, memory, &person("alice"), Some(3_600), at(0))
+        .promote(
+            common::grant::grant(),
+            &scope,
+            memory,
+            &person("alice"),
+            Some(3_600),
+            at(0),
+        )
         .await
         .unwrap();
     node.handle()
@@ -984,7 +1035,14 @@ async fn fr004_a_lapsed_promotion_returns_to_assertion_and_opens_a_review_item()
     let handle = node.handle();
     let promoter = Promoter::new(&handle, &node.ledger);
     promoter
-        .promote(&scope, memory, &alice, Some(3_600), at(0))
+        .promote(
+            common::grant::grant(),
+            &scope,
+            memory,
+            &alice,
+            Some(3_600),
+            at(0),
+        )
         .await
         .unwrap();
 
@@ -1024,7 +1082,14 @@ async fn a_sweep_only_touches_its_own_scope() {
     let bob_scope = scope("bob");
     let theirs = active(&node, &bob_scope, "bob's rule").await;
     Promoter::new(&node.handle(), &node.ledger)
-        .promote(&bob_scope, theirs, &person("bob"), Some(3_600), at(0))
+        .promote(
+            common::grant::grant(),
+            &bob_scope,
+            theirs,
+            &person("bob"),
+            Some(3_600),
+            at(0),
+        )
         .await
         .unwrap();
     let swept = Promoter::new(&node.handle(), &node.ledger)
@@ -1177,7 +1242,7 @@ async fn admit_and_promotion_commit_during_ledger_outage_and_deliver_after_heali
             }
         }));
     let before = ledger.count().await.unwrap();
-    Reviewer::new(&node.handle(), &ledger)
+    Reviewer::new(&node.handle(), &ledger, common::grant::grant())
         .resolve(
             &scope,
             &item.id,
@@ -1188,7 +1253,14 @@ async fn admit_and_promotion_commit_during_ledger_outage_and_deliver_after_heali
         .await
         .unwrap();
     Promoter::new(&node.handle(), &ledger)
-        .promote(&scope, memory, &person("alice"), None, at(11))
+        .promote(
+            common::grant::grant(),
+            &scope,
+            memory,
+            &person("alice"),
+            None,
+            at(11),
+        )
         .await
         .unwrap();
     assert!(read(&node, &scope, memory).await.trust.is_actionable());

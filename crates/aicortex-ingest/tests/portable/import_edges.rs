@@ -210,7 +210,7 @@ impl Extractor for Newer {
         PatternExtractor::VERSION + 1
     }
 
-    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error> {
         PatternExtractor.extract(text, known)
     }
 }

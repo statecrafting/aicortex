@@ -232,9 +232,10 @@ async fn d10_the_upgrade_from_version_twenty_keeps_items_references_and_indexes(
     fixture.shutdown().await;
 }
 
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 7] = [
     "curation_worker",
     "curation_budget",
+    "curation_position",
     "curation_run",
     "curation_action",
     "curation_held_plan",
@@ -246,6 +247,7 @@ fn rows_of(scope_id: &ScopeId) -> Vec<Statement> {
     [
         "INSERT INTO curation_worker VALUES (?1, 'enrich', 1, 100, 86400, 20, 25, '{}', 'who', 1)",
         "INSERT INTO curation_budget VALUES (?1, 10, 86400, 1, 1)",
+        "INSERT INTO curation_position VALUES (?1, 'enrich', 1, 'm')",
         "INSERT INTO curation_run (run_id, scope_id, worker, state, hold_reason, plan_digest,
              partial, planned_retirements, planned_creations, window_used, valve_limit,
              live_outputs, started, finished)

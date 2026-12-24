@@ -18,10 +18,18 @@ establishes:
   - "crates/aicortex-curate/src/split.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
+  - "crates/aicortex-curate/src/undo.rs"
+  - "crates/aicortex-curate/src/control.rs"
   - "crates/aicortex-curate/src/enrich.rs"
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
+  - "crates/aicortex-curate/tests/enrich.rs"
+  - "crates/aicortex-curate/tests/no_promotion.rs"
+  - "crates/aicortex-curate/tests/fixtures.rs"
+  - "crates/aicortex-curate/tests/common/grant.rs"
+  - "apps/aicortex/tests/grant_taken.rs"
+  - "crates/aicortex-curate/tests/compile_fail/"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
   - "crates/aicortex-store/src/curation_runs.rs"
@@ -34,6 +42,11 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/scan.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/filter.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/tests/trace.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -41,6 +54,19 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/tests/audit.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/trust.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/tests/model.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/tests/compile_fail/", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/promotion.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "apps/aicortex/tests/promotion_expiry.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-curate/tests/history.rs", nature: additive }
+  - { spec: "068-operator-gate-override", unit: "crates/aicortex-curate/tests/gate_override.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import.rs", nature: additive }
+  - { spec: "019-untrusted-content-boundary", unit: "crates/aicortex-recall/tests/boundary.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/lifecycle.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
@@ -181,8 +207,11 @@ Five worker modules, the scheduler, and their fixtures inside
 - **FR-009.** An enrichment re-run whose extractor returns no entities for
   a memory that still has live edges is held; the same re-run after the
   memory is superseded retires the edges.
-- **FR-010.** A batch interrupted by budget exhaustion creates its outputs
-  and retires nothing.
+- **FR-010.** A run reserves every budget unit it needs before it changes
+  anything, or changes nothing: a scope whose budget cannot pay for the run
+  keeps every memory as it was, and the run says it is exhausted. A run marked
+  partial (B-13) creates what it produced and retires nothing. (Amended
+  2026-12-24, D-36.)
 
 ## 5. Acceptance criteria
 
@@ -383,11 +412,11 @@ isolation (012 B-9).
 - **D-23 (2026-12-24, build, what the atomizer splits).** An active memory over
   `atomize_over_bytes` (default 1200). Left alone are memories that a split
   would damage: an instruction (B-9), a correction, a conversation turn (its
-  neighbours are its context), one with media, one that is due to expire, and
-  the atomizer's own output. So is a memory one of whose parts the gate would
-  not admit, or whose text the scope holds in a memory that is no longer
-  active, because the split would take that claim out of recall. That also
-  keeps a split that was undone from being made again.
+  neighbours are its context), one with media, one that is due to expire, what
+  the atomizer or the digester made, and a memory whose split a person undid. So
+  is a memory one of whose parts the gate would not admit, or whose text the
+  scope holds in a memory that is no longer active, because the split would take
+  that claim out of recall.
   A memory also waits while an open review item or an open contradiction is
   about it: a person is deciding on that text, and the parts would be recalled
   without the question.
@@ -402,9 +431,222 @@ isolation (012 B-9).
   memories that name the original in `derived_from`. A part keeps the
   original's kind, actor, source, title, trust class, importance, time and
   `valid_until`, and names `curate.atomize` as its extractor. When the scope
-  already holds a part's text in an active memory, that memory gains the
-  source instead of a second one being made. It is not recorded as created by
-  the run, so an undo will not retire it.
+  already holds a part's text in an active memory, no second one is made and
+  that memory stays exactly as it is: it gains no source and does not name the
+  original. An undo does not retire it, and an erasure of the original neither
+  removes nor marks it. What a reader loses is the link: nothing on that memory
+  says that the original repeated it, and the set found through `derived_from`
+  lacks that part.
+  - The parts are erased with the original (014 D-28). They are stored in the
+    transaction that supersedes it, which fails unless the original is active
+    and unchanged, so no part of an erased memory is stored. A memory is split
+    once: a superseded one is not planned, nor one whose split was undone.
+  - Each split is one transaction, and a run reserves every unit it needs before
+    it writes. A spent budget therefore changes nothing, for this worker as for the
+    others (FR-010, D-36).
+- **D-25 (2026-12-24, build, a worker's position).** B-1 asks for progress that
+  can be resumed. A worker that reads the whole scope keeps how far it came in
+  `curation_position` (migration 29), written by its open run. The migration
+  is not additive: an older binary would erase a scope and leave its positions.
+- **D-26 (2026-12-24, build, the pair as a review item).** The subject of a
+  near-duplicate item is the earlier memory's id and the later one's, joined by
+  `+`, and both are shown to the reviewer. A person answers `merge`, which
+  supersedes the later memory by the earlier one, or `distinct`. The store
+  records a `review.duplicate` Decision either way, and the pair is not asked
+  about again. A merge by a person is one act on one pair, so it is no run and
+  does not count against the valve. As in D-22, both answers are refused, and
+  the item withdrawn, when one of the two changed since the person was asked or
+  is no longer active. This is what D-15 left to the worker.
+  - The answer says only that two texts say the same, so `merge` decides
+    nothing else. It is refused, and says why, while the later one is an
+    instruction (023 B-6 demotes it first), while either has an open
+    contradiction, while a promotion of the later one waits for an answer, and
+    when the two are of different kinds (B-3). `distinct` needs none of this.
+  - The reviewer sees both texts whole, with their titles, sources, actor
+    kinds, trust classes and `valid_until`. Where those differ, the reviewer
+    decides whether the earlier one can stand for both.
+- **D-27 (2026-12-24, build, what the consolidator compares).** Each active
+  memory is compared once with every vector of the scope, in the order the
+  vectors were written. Its position (D-25) is written with what the run asked.
+  A new embedding model writes new vectors, which are compared again. Only
+  memories that fit one vector take part; the atomizer brings longer ones
+  there. Left out are instructions (B-9), corrections, conversation turns and
+  memories with media. A vector waits a minute before it is compared, so that
+  one written in the same second is not passed over.
+- **D-28 (2026-12-24, build, when two memories are one).** A pair is looked at
+  when both are of one kind and their similarity is at least
+  `consolidate_similar_permille` (default 950). It is merged when both have the
+  same title, trust class and `valid_until`, and the same words in the same
+  order. Every other pair goes to review. That is strict on purpose (D-1):
+  "flight to Oslo" and "flight from Oslo" differ by one small word.
+  - Two actors do not keep a pair apart. B-3 asks for one kind only, and the
+    same fact noted by two clients is the ordinary duplicate. The later memory
+    keeps its own actor and source.
+  - A word is what stands between whitespace, so the amount and kind of
+    whitespace does not count. Not counted either are upper and lower case, the
+    words "a", "an" and "the", and these marks at the start or end of a word:
+    full stop, comma, semicolon, colon, question and exclamation mark, quotes,
+    apostrophes and round brackets. Nothing else is evened out: a sign, a
+    currency, a hyphen or a mark inside a word counts, and so do two Unicode
+    forms of one letter, which send the pair to review.
+    A bare "A" that means something, as in "vitamin A", is dropped with the
+    article, so "vitamin A" and "vitamin" count as the same.
+  - `consolidate_confirm_permille` (default 1000) is the share of words two
+    texts must have in common, in order. Lowering it is configuration of the
+    worker, which only the scope's owner may write (B-8); the route that
+    writes it must check that. A number or a negation in only one of the texts
+    still sends the pair to review. The negations it knows are English only.
+  - While an open review item or an open contradiction is about one of the two,
+    they are not merged but go to review: a person is deciding on that text.
+  - A merge is recorded as an action of its run with the status before and
+    after (D-13), which is what B-7's undo reverses
+    (D-29).
+  - The similarity is a guess to be measured.
+- **D-29 (2026-12-24, build, what an undo does).** The scope's owner undoes a
+  run, as with a held plan (D-12), within 30 days of its start; the number is a
+  guess. Each memory comes back in its own transaction, the last change first,
+  so repeating an interrupted undo finishes it. The Decision is
+  `curation.undo`, one per run.
+  - A memory comes back only while it is as the run left it. One that was
+    erased or changed since stays as it is and is named in the answer. When
+    the earlier memory of a merge was erased in between, the later one still
+    comes back active, with its own text and source: the owner asked for it.
+  - Without more, the next pass would do the same again. An expired memory
+    that came back therefore expires only at an end later than the undo, and a
+    memory a person brought back is never merged automatically: its pairs go to
+    review.
+  - What a run retired still counts in the valve's window after an undo, so
+    the undo of a bad run does not make room for another one.
+  - A memory the run created expires, if nobody changed it since, and the answer
+    counts it as `withdrawn`.
+- **D-30 (2026-12-24, build, the routes to see, release and undo).** This spec
+  names what an owner does and no route for it.
+  - `GET /curation` shows each worker's configuration and the latest 50 runs;
+    `POST /curation/{run}/undo` and `POST /curation/{run}/release` act on one.
+    They return ids, labels, numbers and times, and no memory's text.
+  - All three are for a person who owns the scope. The chassis refuses a client
+    credentials token for the whole prefix; anyone else gets a 404, for the
+    scope as for a run of another scope. Who acts is the token's subject, and
+    these routes read no body.
+  - The read needs `memory.read`. The other two need `memory.admin`, which
+    today gates `POST /gate/overrides` (068 B-2): each lets a person set aside
+    what an automatic check or worker decided.
+  - No route configures a worker yet, so none can be enabled through the API,
+    and nothing schedules one.
+- **D-31 (2026-12-24, build, the digest).** One memory per scope and period, for
+  B-6 and FR-005.
+  - Its body is the period, four counts and at most 50 memory ids under each of
+    arrived, changed, waiting and contradicted. It has no title and no name of
+    anything, because names come from text too. A memory in quarantine is
+    counted and not named.
+  - A period is 7 days, a guess that `digest_period_days` changes, counted from
+    the epoch. Only the last whole one is told, and only once. One in which
+    nothing arrived, changed, was contradicted or was raised for review gets no
+    digest.
+  - It names memories of its own scope only, and all of them are in its
+    `derived_from`. So a cascade from any of them erases it (014 B-8). A plain
+    erase leaves an id that no longer has a quote.
+  - `digest::quote` renders each named memory in an envelope of its own when the
+    digest is read (FR-005); no route serves it yet. It still reads a digest
+    that an undo expired: recall no longer finds that one, and its owner may
+    want to see what it said.
+  - Its trust class is evidence when one of them is, or when it names none, and
+    otherwise assertion. It is never an instruction, though it may name one
+    (B-9).
+  - Writing one retires nothing, so it does not count in the valve (B-11); the
+    period bounds how many there are. It does spend budget, one unit per memory
+    it names and at least one.
+  - Undoing the run expires the digest (D-29), and the period is not told again.
+  - A digest is known by the extractor in its provenance, the one constant
+    `DIGESTER`, in search as in the consolidator. The kind alone decides
+    nothing.
+  - It is embedded like every memory (015), but no search finds it unless the
+    query asks for the kind `reference`: a list of ids answers no question, and
+    would take the place of a memory that does. Other references are found as
+    before.
+  - That is a build decision beside 018 B-1, whose filter covers the memory kind
+    and does not say what a query that names none admits, and beside 016 B-2,
+    which wants such a condition in the SQL. It changes no result in a scope
+    without digests.
+  - No other worker acts on one by itself. The consolidator passes over it, the
+    staleness pass looks at other kinds, and the expiry pass finds no end on it
+    unless a person sets one. The atomizer must pass over it too when it lands.
+  - Under each heading the oldest memories come first, by the time they were
+    created, so the newest are the ones it may leave out (2026-12-24; until then
+    they came in the order of their ids).
+- **D-32 (2026-12-24, build, dependency).** `aicortex-curate` depends on
+  `chrono`, the workspace's entry and the version already locked, to read a date
+  that a memory's text states (B-4). It lands before the code that uses it.
+- **D-33 (2026-12-24, build, stated ends).** The first part of B-4: the end a
+  memory's own text states. Entities and edges, and a change of kind, come
+  later.
+  - It is off even where the worker is enabled, until the threshold
+    `enrich_stated_ends` is 1.
+  - Read as an end is only "valid until" or "expires on" right before a date
+    written as 2027-03-01, when it is the only such date in the text, the text
+    has no negation, and the day is not over. Another wording gives no end.
+  - The end is the first second after that day, in UTC. Nothing else about the
+    memory changes: not its body, and not the time it last changed.
+  - Left alone are an instruction, a conversation turn, a digest, and a memory
+    that has an end already.
+  - A run records an end as a created item of kind `derived`, `<memory
+    id>:end`. It has no date, because the curation tables hold no memory
+    content, a stated date included.
+  - Undoing the run reads the date again from the text. It removes the end while
+    that is still the date, and the answer counts it as `withdrawn`. When the
+    text gives none or another, or the end was moved, it stays and is listed
+    under `left`. The memory's status stays too, since an expiry is a run of its
+    own.
+  - No end is set again on a memory where a person removed one. Today that
+    means the undo of the run, because no route sets or clears an end. Such an
+    undo does not keep the consolidator from merging the memory.
+  - Recall does not look at an end. Only an expiry pass acts on it, and no
+    schedule runs one yet.
+  - A memory is read once, and again after it changed. One that an import
+    brings in with older times than the last one read is passed over.
+  - OPEN QUESTION for the owner ("034 dates"): whether a stated date ends the
+    memory, asks a person, or is ignored. A passport's date is worth recalling
+    after it has passed, and a text may state other facts beside the date.
+  - OPEN QUESTION for the owner ("034 kinds"): whether a change of kind is made
+    or asked for. B-4 says made; nothing changes a kind yet.
+- **D-34 (2026-12-24, no promotion).** A worker holds the subject who configured
+  it and the id of a Decision, and those two used to be enough to make a
+  `Promotion`. By the owner's decision of 2026-12-24 this is closed in the types:
+  making one also takes the grant of 011 D-7, which no worker is given. FR-007's
+  compile-fail tests show that a worker with that subject and that Decision makes
+  none.
+  - *What the types do not close:* a stored promotion is read back from JSON, so
+    a worker could write one. A test reads the workers' source, every module but
+    those that act on a person's decision, and fails on a line that could (B-9):
+    one that names the grant or a stored trust class and its parts, in Rust, in
+    JSON or in SQL; that sets `trust` to anything but an assertion; or that
+    inserts a memory by hand. A second test shows that each form is caught.
+  - *What that test cannot see:* a name put together at run time or split over
+    lines, a trust class copied from another memory, a call into another module
+    or crate that writes one, and SQL that reaches the column without naming it.
+    Review is the guard there.
+- **D-35 (2026-12-24, build, the fixture).** FR-001's fixture is one scope and,
+  for each pass over it, what the run recorded, what changed, which items a
+  person has to answer and which memories are new. The test compares all of it,
+  so a transition that is not recorded fails too. Each pass has a scope of its
+  own.
+- **D-36 (2026-12-24, amendment, the owner's decision of 2026-12-24, "amend
+  it").** FR-010 said that a batch interrupted by budget exhaustion creates its
+  outputs and retires nothing. No batch can be interrupted that way: a run
+  spends its units before the work they pay for, and only if the whole request
+  fits (D-14). FR-010 now says what holds, in two halves.
+  - *A spent budget changes nothing.* The store's
+    `b10_a_scope_spends_its_budget_once_per_period_across_workers` shows that a
+    request is paid whole or not at all.
+    `b10_fr006_a_spent_budget_stops_the_run_and_an_abandoned_run_is_ended` shows
+    it for expiry, and `d31_a_digest_that_names_nothing_costs_one_unit` for the
+    digest.
+  - *A partial run retires nothing.* The store's
+    `b12_b13_an_unproven_empty_result_is_held_and_a_partial_one_retires_nothing`
+    shows it, and that such a run still creates what it planned. No worker marks
+    a run partial yet.
+  - B-13 stands as it is, the rule for any batch that is cut short. It also names
+    the budget, which cuts no batch short today.
 
 ## Verification
 

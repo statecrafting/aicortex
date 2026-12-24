@@ -44,6 +44,8 @@ serde_json = { workspace = true }
 ring = { workspace = true }
 uuid = { workspace = true }
 base64 = { workspace = true }
+# Spec 065 B-5: a source secret's buffer is zeroed when it is dropped.
+zeroize = { workspace = true }
 
 # The tests open rahi's single-voter node in a throwaway directory (FR-001)
 # and need a multi-thread runtime to drive it.

@@ -359,6 +359,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
                 | aicortex_store::import_tables::VERSION
                 | aicortex_store::embedding_pass_table::VERSION
                 | aicortex_store::REVIEW_SOURCE_VERSION
+                | aicortex_store::CURATION_POSITION_VERSION
         );
         assert_eq!(
             migration.additive, expected,

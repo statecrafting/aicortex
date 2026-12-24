@@ -10,11 +10,12 @@
 mod common;
 
 use aicortex_graph::{
-    EdgeRun, EdgeStatus, EntityId, EntityRef, ExtractionConfig, HopEnd, PlannedEdge, Predicate,
-    WalkOptions, contradictions, derived_id, edges_of, neighbors, plan_edges,
+    EdgeRun, EdgeStatus, EntityId, EntityRef, Extraction, ExtractionConfig, Extractor, HopEnd,
+    KnownEntity, PlannedEdge, Predicate, WalkOptions, contradictions, derived_id, edges_of,
+    neighbors, plan_edges,
 };
 use common::Versioned;
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_re_extraction_supersedes_the_prior_version_and_keeps_the_count() {
@@ -402,5 +403,59 @@ async fn fr005_two_contradicting_edges_make_one_record_and_neither_is_deleted() 
         .unwrap();
     assert_eq!(edges.len(), 2);
     assert!(edges.iter().any(|e| e.derived_from.len() == 2));
+    node.shutdown().await;
+}
+
+/// A newer version that cannot read the text.
+#[derive(Clone)]
+struct Down;
+
+impl Extractor for Down {
+    fn name(&self) -> &str {
+        "down"
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn extract(&self, _text: &str, _known: &[KnownEntity]) -> Result<Extraction, Error> {
+        Err(Error::Io("the extractor did not answer".to_owned()))
+    }
+}
+
+/// D-15: when a newer version fails on a memory, what the older one found in it
+/// stays, and the job is dead-lettered rather than recorded as done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d15_a_failed_re_extraction_leaves_what_was_found_before() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let standard = ExtractionConfig::standard();
+    common::extract_with(&store, &scope_id, m, Versioned(1), standard).await;
+    let counts = async || {
+        let mut found = Vec::new();
+        for sql in [
+            "SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1 AND status = 'active'
+                AND extractor_version = 1",
+            "SELECT COUNT(*) AS count FROM edge_source WHERE scope_id = ?1",
+            "SELECT COUNT(*) AS count FROM mention WHERE scope_id = ?1
+                AND extractor_version = 1",
+            "SELECT COUNT(*) AS count FROM extraction WHERE scope_id = ?1",
+        ] {
+            found.push(common::count(&store, sql, vec![scope_id.as_str().into()]).await);
+        }
+        found
+    };
+    let before = counts().await;
+    assert!(before.iter().all(|count| *count > 0), "{before:?}");
+
+    let mut once = ExtractionConfig::standard();
+    once.retry.max_attempts = 1;
+    let report = common::extract_with(&store, &scope_id, m, Down, once).await;
+    assert_eq!((report.claimed, report.completed, report.dead), (1, 0, 1));
+    assert_eq!(counts().await, before);
     node.shutdown().await;
 }

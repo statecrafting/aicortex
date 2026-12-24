@@ -19,7 +19,7 @@ use aicortex_graph::{
     EdgeProposal, EntityKind, Extraction, Extractor, KnownEntity, MentionProposal, ObjectProposal,
 };
 use aicortex_types::MemoryKind;
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 use serde_json::{Value, json};
 
 use super::{Loaded, page_of, time_of};
@@ -452,10 +452,10 @@ impl Extractor for WikiLinkExtractor {
         Self::VERSION
     }
 
-    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Result<Extraction, Error> {
         let mut out = Extraction::default();
         let Some((start, end, title)) = first_heading(text) else {
-            return out;
+            return Ok(out);
         };
         out.mentions.push(MentionProposal {
             surface: title.to_owned(),
@@ -489,6 +489,6 @@ impl Extractor for WikiLinkExtractor {
                 });
             }
         }
-        out
+        Ok(out)
     }
 }

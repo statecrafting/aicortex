@@ -69,6 +69,11 @@ pub(crate) async fn end_abandoned(
 pub(crate) trait Planned {
     /// The plan the valve judges.
     fn plan(&self) -> &RunPlan;
+
+    /// Whether a pass has nothing to do.
+    fn is_idle(&self) -> bool {
+        self.plan().retirements.is_empty()
+    }
 }
 
 /// Whether a pass has something to run.
@@ -109,7 +114,7 @@ where
         CurationRepo::withdraw(store, scope, &held.plan, now).await?;
     }
     let plan = make(batch).await?;
-    Ok(if plan.plan().retirements.is_empty() {
+    Ok(if plan.is_idle() {
         Next::End(Pass::Idle)
     } else {
         Next::Plan(plan, batch)
@@ -119,6 +124,9 @@ where
 /// Commit one unit of `run`. A conflict means that a memory changed, which is
 /// no failure, or that the run was ended by whoever holds the lease now, which
 /// stops this pass.
+///
+/// Every guard here refuses by writing NULL where the schema forbids it. The
+/// store reports that as [`Error::Conflict`] too, as it does a lost race.
 pub(crate) async fn commit(
     store: &StoreHandle,
     scope: &Scope,
@@ -203,9 +211,10 @@ pub(crate) fn decision(scope: &Scope, run: &CurationRun, configured_by: &Sub) ->
 
 /// The condition that nothing about the row `memory` of scope `?1` waits for a
 /// person: no open review item names it, alone or in a pair, and no open
-/// contradiction rests on an edge it is a source of (D-23).
+/// contradiction rests on an edge it is a source of (D-28).
 pub(crate) const SETTLED: &str = "NOT EXISTS (SELECT 1 FROM review_item r
-        WHERE r.scope_id = ?1 AND r.state = 'open' AND instr(r.subject, memory.id) > 0)
+        WHERE r.scope_id = ?1 AND r.state = 'open'
+          AND instr('+' || r.subject || '+', '+' || memory.id || '+') > 0)
     AND NOT EXISTS (SELECT 1 FROM contradiction c
         JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
         WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id = memory.id)";

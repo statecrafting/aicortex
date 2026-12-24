@@ -333,7 +333,7 @@ impl<E: Extractor> ExtractionWorker<E> {
             Error::Integrity(format!("live memory {memory_id} has no decodable record"))
         })?;
         let known = known_entities(store, scope_id).await?;
-        let validated = validate(self.extractor.extract(&memory.body.text, &known));
+        let validated = validate(self.extractor.extract(&memory.body.text, &known)?);
         let rejected = u64::try_from(validated.rejected.len()).unwrap_or(u64::MAX);
         let seen = memory.created;
 

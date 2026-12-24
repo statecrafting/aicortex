@@ -13,6 +13,8 @@
     clippy::panic
 )]
 
+pub mod grant;
+
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 
@@ -26,6 +28,13 @@ use rahi_store::{
     EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets, TxnBuilder, Value,
 };
 use rahi_types::{Sub, UnixSeconds};
+
+/// An instruction-grade trust as a stored row holds it.
+pub fn promoted(by: &str, decision: &str) -> TrustClass {
+    let promotion = serde_json::json!({ "by": by, "decision": decision });
+    serde_json::from_value(serde_json::json!({ "class": "instruction", "promotion": promotion }))
+        .unwrap()
+}
 
 /// A node and its chain, stopped when the fixture is shut down.
 pub struct Node {
@@ -190,6 +199,16 @@ pub async fn add_memory(
             Value::from(serde_json::to_string(&memory).unwrap()),
         ],
     ));
+    // As every capture does: no memory is without its provenance.
+    txn.push(Statement::with_params(
+        "INSERT INTO provenance (memory_id, scope_id, source_system, captured_at, ingested_at)
+         VALUES (?1, ?2, 'test', ?3, ?3)",
+        vec![
+            Value::from(memory.id.to_string()),
+            Value::from(&scope_id),
+            Value::Integer(i64::try_from(created).unwrap()),
+        ],
+    ));
     Counters::increment(&mut txn, &scope_id, memory.kind, &memory.status);
     store
         .txn(txn.into_statements())
@@ -289,4 +308,51 @@ pub async fn count(store: &StoreHandle, scope: &Scope, sql: impl Into<String>) -
         .await
         .expect("the count reads");
     rows.into_iter().next().expect("a count row").count
+}
+
+/// A trace recorded at `at`, kept until `until`, that returned `memories`.
+pub async fn trace(store: &StoreHandle, scope: &Scope, at: u64, until: u64, memories: &[MemoryId]) {
+    let fused: Vec<_> = memories
+        .iter()
+        .map(|id| serde_json::json!({ "memory_id": id.to_string() }))
+        .collect();
+    let trace = serde_json::json!({ "fused": fused }).to_string();
+    let insert = Statement::with_params(
+        "INSERT INTO recall_trace (trace_id, scope_id, query_hash, recorded_at, expires_at, trace)
+         VALUES ('t' || ?2 || ?1, ?1, 'q', ?2, ?3, ?4)",
+        vec![
+            Value::from(&ScopeId::of(scope)),
+            Value::Integer(i64::try_from(at).unwrap()),
+            Value::Integer(i64::try_from(until).unwrap()),
+            Value::from(trace),
+        ],
+    );
+    store.txn(vec![insert]).await.unwrap();
+}
+
+/// Give `id` one vector of a model of two numbers, written at `at`.
+pub async fn embed(store: &StoreHandle, scope: &Scope, id: MemoryId, vector: [f32; 2], at: u64) {
+    let bytes: Vec<u8> = vector
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    let (scope_id, id) = (ScopeId::of(scope), id.to_string());
+    let chunk = Statement::with_params(
+        "INSERT INTO chunk VALUES ('c-' || ?2, ?1, ?2, 1, 0, 0, 1)",
+        vec![Value::from(&scope_id), Value::from(id.as_str())],
+    );
+    let row = Statement::with_params(
+        "INSERT INTO embedding VALUES (?1, ?2, 'test', 1, 0, 2, 1, ?3, ?4)",
+        vec![
+            Value::from(&scope_id),
+            Value::from(id),
+            Value::Blob(bytes),
+            Value::Integer(i64::try_from(at).unwrap()),
+        ],
+    );
+    let model = Statement::new(
+        "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
+         VALUES ('test', 1, 2, 1, 1, 1) ON CONFLICT DO NOTHING",
+    );
+    store.txn(vec![model, chunk, row]).await.unwrap();
 }

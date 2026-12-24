@@ -1,0 +1,91 @@
+{
+  "now": 1800000000,
+  "memories": [
+    { "name": "kite", "text": "The kite needs a new tail.", "days_ago": 5, "vector": [1.0, 0.0] },
+    { "name": "kite-again", "text": "The kite needs new tail", "days_ago": 4, "vector": [1.0, 0.0] },
+    { "name": "kite-red", "text": "The kite needs a red tail.", "days_ago": 3, "vector": [0.96, 0.28] },
+    { "name": "kite-not", "text": "The kite needs no new tail.", "days_ago": 2, "vector": [1.0, 0.0] },
+    { "name": "kite-rule", "text": "The kite needs a new tail.", "trust": "instruction", "days_ago": 5, "vector": [1.0, 0.0] },
+    { "name": "badge", "text": "The visitor badge is valid until 2027-03-01.", "days_ago": 20 },
+    { "name": "badge-not", "text": "The staff badge is not valid until 2027-03-01.", "days_ago": 20 },
+    { "name": "card-held", "text": "The pool card expires on 2027-03-01.", "status": "quarantined", "days_ago": 3, "vector": [1.0, 0.0] },
+    { "name": "pass-over", "text": "The parking pass is green.", "days_ago": 20, "ends_in_days": -1 },
+    { "name": "pass-open", "text": "The train pass is blue.", "days_ago": 20, "ends_in_days": 30 },
+    { "name": "gate-old", "text": "The garden gate squeaks.", "days_ago": 200 },
+    { "name": "gate-recalled", "text": "The garden gate is oak.", "days_ago": 200 },
+    { "name": "gate-fact", "text": "The garden gate was hung in 1999.", "kind": "fact", "days_ago": 200 },
+    { "name": "diary", "text": "On Monday the roof of the boat house was repaired by two people from the village across the bay. The bill for that work is in the blue folder on the second shelf of the small office. Nobody has yet asked the harbour master whether the new roof needs a permit of its own this year.", "kind": "fact", "days_ago": 20 }
+  ],
+  "traces": [
+    { "days_ago": 190, "kept_days": 300, "returned": [] },
+    { "days_ago": 10, "kept_days": 90, "returned": ["gate-recalled"] }
+  ],
+  "passes": [
+    {
+      "pass": "atomize",
+      "actions": [
+        "create memory new-1: active",
+        "create memory new-2: active",
+        "create memory new-3: active",
+        "supersede memory diary: active to superseded by new-1"
+      ],
+      "changes": ["diary superseded by new-1"],
+      "reviews": [],
+      "created": [
+        ["fact assertion active", "from diary", "On Monday the roof of the boat house was repaired by two people from the village across the bay."],
+        ["fact assertion active", "from diary", "The bill for that work is in the blue folder on the second shelf of the small office."],
+        ["fact assertion active", "from diary", "Nobody has yet asked the harbour master whether the new roof needs a permit of its own this year."]
+      ]
+    },
+    {
+      "pass": "consolidate",
+      "actions": ["supersede memory kite-again: active to superseded by kite"],
+      "changes": ["kite-again superseded by kite"],
+      "reviews": ["near_duplicate kite+kite-not", "near_duplicate kite+kite-red", "near_duplicate kite-red+kite-not"],
+      "created": []
+    },
+    {
+      "pass": "enrich",
+      "actions": ["create derived badge:end: set"],
+      "changes": ["badge ends 1803945600"],
+      "reviews": [],
+      "created": []
+    },
+    {
+      "pass": "expire",
+      "actions": ["expire memory pass-over: active to expired"],
+      "changes": ["pass-over expired"],
+      "reviews": [],
+      "created": []
+    },
+    {
+      "pass": "flag stale",
+      "actions": [],
+      "changes": [],
+      "reviews": ["stale_memory gate-old"],
+      "created": []
+    },
+    {
+      "pass": "digest",
+      "actions": ["create memory new-1: active"],
+      "changes": [],
+      "reviews": [],
+      "created": [
+        [
+          "reference assertion active",
+          "from kite, kite-again, kite-red, kite-not, kite-rule",
+          "digest from 1799280000 to 1799884800",
+          "arrived 6",
+          "- kite",
+          "- kite-rule",
+          "- kite-again",
+          "- kite-red",
+          "- kite-not",
+          "changed 0",
+          "waiting 0",
+          "contradicted 0"
+        ]
+      ]
+    }
+  ]
+}

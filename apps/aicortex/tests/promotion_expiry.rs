@@ -6,8 +6,8 @@ use aicortex::{Aicortex, promotion_expiry_service};
 use aicortex_curate::{MIN_REVIEW_INTERVAL_SECS, Promoter, ReviewFilter, ReviewQueue};
 use aicortex_store::{Counters, MemoryRepo, ScopeId};
 use aicortex_types::{
-    Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
-    Scope, SourceRef, SourceSystem, Status, TrustClass,
+    Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts,
+    PromotionGrant, Provenance, Scope, SourceRef, SourceSystem, Status, TrustClass,
 };
 use rahi_cli::Cell;
 use rahi_edge::AppState;
@@ -185,6 +185,7 @@ async fn expires_two_scopes_once_and_stops_promptly() {
     )]))
     .expect("config parses");
     let state = AppState::new(kernel, store.clone(), ledger.clone(), config);
+    let grant = PromotionGrant::take().expect("the first to ask");
     let promoter = Promoter::new(&store, &ledger);
     let mut memories = Vec::new();
     for owner in ["alice", "bob"] {
@@ -200,6 +201,7 @@ async fn expires_two_scopes_once_and_stops_promptly() {
         .await;
         promoter
             .promote(
+                &grant,
                 &scope,
                 memory,
                 &Sub::new(owner),

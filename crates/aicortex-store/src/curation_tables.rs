@@ -17,10 +17,14 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 use crate::ScopeId;
+use crate::curation_runs::check_id;
 use crate::scope_repo::seconds_to_sql;
 
 /// The curation schema version (034 D-10).
 pub const CURATION_VERSION: u32 = crate::webhook_tables::VERSION + 1;
+
+/// The version that adds a worker's position (034 D-25).
+pub const CURATION_POSITION_VERSION: u32 = crate::review_tables::REVIEW_SOURCE_VERSION + 1;
 
 /// Units a scope may spend per period when it configured none (B-10, D-14).
 pub const DEFAULT_BUDGET_UNITS: u32 = 10_000;
@@ -177,6 +181,34 @@ pub fn curation_migration() -> Migration {
     Migration::new(CURATION_VERSION, "aicortex curation runs", CURATION_TABLES)
 }
 
+/// The table of how far a worker has come (D-25).
+///
+/// Not additive (spec 046 B-2): an older binary would erase a scope and leave
+/// its position.
+#[must_use]
+pub fn curation_position_migration() -> Migration {
+    Migration::new(
+        CURATION_POSITION_VERSION,
+        "aicortex curation positions",
+        "CREATE TABLE curation_position (
+            scope_id TEXT NOT NULL,
+            worker TEXT NOT NULL,
+            at INTEGER NOT NULL,
+            id TEXT NOT NULL,
+            PRIMARY KEY (scope_id, worker)
+        )",
+    )
+}
+
+/// The last item a worker has dealt with, in the order it reads them (B-1).
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+pub struct Position {
+    /// The item's time.
+    pub at: i64,
+    /// Its id.
+    pub id: String,
+}
+
 /// A closed vocabulary stored as text.
 macro_rules! labels {
     ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $variant:ident => $label:literal,)+ }) => {
@@ -220,6 +252,14 @@ labels! {
         Digest => "digest",
     }
 }
+
+/// The extractor every digest names (034 B-6), by which search and the other
+/// workers know one.
+pub const DIGESTER: &str = "curate.digest";
+
+/// The extractor every part of a split memory names (034 B-2), by which an
+/// erasure of the memory finds them (014 B-8).
+pub const ATOMIZER: &str = "curate.atomize";
 
 /// The retirement valve of one `(scope, worker)` (B-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,6 +370,56 @@ impl CurationRepo {
         Ok(())
     }
 
+    /// How far `worker` has come in the scope, the start when it never ran.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn position(
+        store: &StoreHandle,
+        scope: &Scope,
+        worker: Worker,
+    ) -> Result<Position, Error> {
+        let rows: Vec<Position> = store
+            .query_consistent(
+                "SELECT at, id FROM curation_position WHERE scope_id = ?1 AND worker = ?2",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(worker.label()),
+                ],
+            )
+            .await?;
+        Ok(rows.into_iter().next().unwrap_or_default())
+    }
+
+    /// Stage that the worker of `run` has come to `position`. A run that has
+    /// ended yields no worker, which aborts the transaction.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] for a value that is not an id.
+    pub fn stage_position(
+        txn: &mut TxnBuilder,
+        scope: &Scope,
+        run: &str,
+        position: &Position,
+    ) -> Result<(), Error> {
+        check_id(&position.id)?;
+        txn.push(Statement::with_params(
+            "INSERT INTO curation_position (scope_id, worker, at, id)
+             VALUES (?1, (SELECT worker FROM curation_run
+                 WHERE scope_id = ?1 AND run_id = ?2 AND state = 'running'), ?3, ?4)
+             ON CONFLICT (scope_id, worker) DO UPDATE SET at = excluded.at, id = excluded.id",
+            vec![
+                Value::from(&ScopeId::of(scope)),
+                Value::from(run),
+                Value::Integer(position.at),
+                Value::from(position.id.as_str()),
+            ],
+        ));
+        Ok(())
+    }
+
     /// One worker's configuration; absent means off, with the defaults (B-8).
     ///
     /// # Errors
@@ -432,6 +522,7 @@ pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
     for table in [
         "curation_worker",
         "curation_budget",
+        "curation_position",
         "curation_action",
         "curation_held_plan",
         "curation_run",

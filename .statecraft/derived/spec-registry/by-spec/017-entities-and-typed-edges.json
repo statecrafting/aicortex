@@ -202,6 +202,30 @@
       },
       {
         "nature": "additive",
+        "spec": "031-conversation-and-archive-imports",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/vault.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "031-conversation-and-archive-imports",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/sources.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "042-portability-and-migration",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable/import_edges.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "015-embedding-pipeline",
         "unit": {
           "kind": "file",
@@ -241,14 +265,14 @@
     "kind": "kernel",
     "risk": "high",
     "sectionDigests": {
-      "017-entities-and-typed-edges": "57bbcb084c9dea8f994eef1bcf636144cb860e93106f52a96f2517acc6c3fe21",
+      "017-entities-and-typed-edges": "15bd489107c0de1287c1019a5dbed3f5468e2dc573c3fe3892c3a935063b7b80",
       "1-purpose": "9544997bff705b1ab1dd1b67c738aaa08c7698b80e113bc1f2902f6893ebcd15",
       "2-territory": "10d5edb6b016c95da7d191314c3cf05e88882319d7f27f4e9b49e64fe465de9f",
       "3-behavior": "f087bb5d69d7a22b1c49c7ae2ec245ed28177f5921b8a49d7cc33acadb7a2c82",
       "4-functional-requirements": "22e250f052a0bc5b5f15372f857582aa33b0d0a685336301acd9748a44e35807",
       "5-acceptance-criteria": "9a45fb43ed53e816a643e71d8c5a0958df9ca5d11db088ed0e7a11b148476470",
       "6-out-of-scope": "b8563666f9cb5a76c216f8922a42241440c28dbf101fbc7a0874a1b2fe8776c7",
-      "7-resolved-decisions": "8506231f49ff26bf7c50da04a696cd522f917891cd2aafe721966195cab02c53",
+      "7-resolved-decisions": "110047fe527b6238e1b6f7bd542002fa2e3b9da4e668dc83a531e28294166d39",
       "status": "4167758ffe2b7a36e6406b2f4744f7bc6c6b4dea530b1a92e8a625aa1425fde6",
       "verification": "4e1d123b7188f4626457fbabf733b0666e353519ca401e3c7da342f5293b42f9"
     },
@@ -269,6 +293,6 @@
     "summary": "Similarity alone answers \"what looks like this\", not \"what do I know about this person\". Entities give recall a second axis: people, projects, organizations, places, and artifacts, resolved to canonical records with aliases, connected by typed edges from a closed vocabulary. Every entity and every edge names the memory it was derived from and the extractor version that produced it, and a derived assertion never outranks the memory it came from. Extraction is a job on the same outbox as embedding, so it inherits the retry and dead-letter discipline rather than inventing its own.\n",
     "title": "Entities and typed edges: a closed predicate vocabulary, derived facts that never outrank their source"
   },
-  "shardHash": "79848ca9dfa7a352ab1ae6b270cc48f12831ab2bc2fe653956910e019d169862",
+  "shardHash": "9778f2a830e2c0603b62abdce4dd98b3af7a9068f06269342d2fb39ecdc0b759",
   "specVersion": "1.11.0"
 }

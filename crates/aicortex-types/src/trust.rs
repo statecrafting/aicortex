@@ -10,16 +10,21 @@
 //! So `Instruction` is not checked, it is unconstructible. The variant is
 //! `#[non_exhaustive]`, so no crate but this one can name it; the only way to
 //! obtain one is [`TrustClass::instruction`], which demands a [`Promotion`];
-//! and the only way to obtain a `Promotion` is [`Promotion::new`], which
-//! demands the [`Sub`] of a human and the id of a decision in rahi's ledger.
-//! An agent has no `Sub` of its own (see [`crate::actor::Actor`]), so there
-//! is no code path, present or future, on which it promotes its own memory.
+//! and the only way to make a `Promotion` is [`Promotion::new`], which
+//! demands the [`Sub`] of a human, the id of a decision in rahi's ledger, and
+//! the [`PromotionGrant`] that a process gives out once (D-7).
+//! An agent has no `Sub` of its own (see [`crate::actor::Actor`]), and a
+//! background worker that knows a person's `Sub` has no grant.
+//!
+//! A stored promotion is read back from JSON, and that needs no grant. The
+//! types do not stop code from writing such JSON itself.
 //!
 //! What this crate cannot do is confirm that the named decision exists in the
 //! chain: that is a ledger read, and this crate holds no handle to anything.
 //! Spec 024 owns that check at the boundary where the ledger is reachable.
 
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use rahi_types::Sub;
 use serde::ser::SerializeStruct;
@@ -75,6 +80,27 @@ impl<'de> Deserialize<'de> for DecisionRef {
     }
 }
 
+/// The right to make a [`Promotion`], which one holder in a process has.
+///
+/// ```compile_fail,E0423
+/// let _ = aicortex_types::PromotionGrant(());
+/// ```
+///
+/// ```compile_fail,E0599
+/// let _ = aicortex_types::PromotionGrant::take().unwrap().clone();
+/// ```
+#[derive(Debug)]
+pub struct PromotionGrant(());
+
+impl PromotionGrant {
+    /// The process's one grant, for the first caller; `None` after that.
+    #[must_use]
+    pub fn take() -> Option<Self> {
+        static TAKEN: AtomicBool = AtomicBool::new(false);
+        (!TAKEN.swap(true, Ordering::SeqCst)).then_some(Self(()))
+    }
+}
+
 /// The authority to call a memory instruction grade.
 ///
 /// Both fields are private and there is no `Default`, so the struct literal
@@ -98,8 +124,15 @@ impl Promotion {
     /// [`crate::actor::Actor`] with [`crate::actor::ActorKind::Agent`] and
     /// carries an [`crate::actor::ActorId`], which is a different type; it
     /// cannot be passed here.
+    ///
+    /// ```compile_fail,E0061
+    /// use aicortex_types::{DecisionRef, Promotion};
+    /// fn raise(person: rahi_types::Sub, decision: DecisionRef) -> Promotion {
+    ///     Promotion::new(person, decision)
+    /// }
+    /// ```
     #[must_use]
-    pub const fn new(by: Sub, decision: DecisionRef) -> Self {
+    pub const fn new(_grant: &PromotionGrant, by: Sub, decision: DecisionRef) -> Self {
         Self { by, decision }
     }
 
@@ -131,7 +164,10 @@ struct PromotionWire {
 impl<'de> Deserialize<'de> for Promotion {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> core::result::Result<Self, D::Error> {
         let wire = PromotionWire::deserialize(deserializer)?;
-        Ok(Self::new(wire.by, wire.decision))
+        Ok(Self {
+            by: wire.by,
+            decision: wire.decision,
+        })
     }
 }
 

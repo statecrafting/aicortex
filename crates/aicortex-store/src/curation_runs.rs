@@ -634,6 +634,28 @@ impl CurationRepo {
             .transpose()
     }
 
+    /// The scope's latest runs, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`].
+    pub async fn latest_runs(
+        store: &StoreHandle,
+        scope: &Scope,
+        limit: u32,
+    ) -> Result<Vec<CurationRun>, Error> {
+        let rows: Vec<RunRow> = store
+            .query_consistent(
+                format!(
+                    "SELECT {RUN_COLUMNS} FROM curation_run WHERE scope_id = ?1
+                     ORDER BY started DESC, run_id DESC LIMIT ?2"
+                ),
+                vec![Value::from(&ScopeId::of(scope)), Value::from(limit)],
+            )
+            .await?;
+        rows.into_iter().map(CurationRun::try_from).collect()
+    }
+
     /// The runs of `worker` still open, oldest first, at most 100: what a
     /// new lease holder resumes or fails, since each still reserves its plan.
     ///
@@ -952,7 +974,7 @@ impl CurationRepo {
 
 /// Refuse anything that could be prose where an id belongs. The value is not
 /// echoed, because it may be what must not be stored.
-fn check_id(text: &str) -> Result<(), Error> {
+pub(crate) fn check_id(text: &str) -> Result<(), Error> {
     let legal = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte);
     if (1..=128).contains(&text.len()) && text.bytes().all(legal) {
         return Ok(());

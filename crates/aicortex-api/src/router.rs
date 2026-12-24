@@ -40,6 +40,9 @@ pub const REVIEW_PREFIX: &str = "/api/v1/review";
 /// The demotion subtree, a person's token only (023 B-6, B-8).
 pub const DEMOTE_PREFIX: &str = "/api/v1/demote";
 
+/// The curation subtree, a person's token only (034 B-8).
+pub const CURATION_PREFIX: &str = "/api/v1/curation";
+
 /// The default ceiling on candidates per capture (B-9).
 pub const DEFAULT_MAX_BATCH: usize = 100;
 
@@ -63,6 +66,7 @@ pub fn bearer_routes() -> BearerRoutes {
         .route(PROMOTE_PREFIX)
         .route(REVIEW_PREFIX)
         .route(DEMOTE_PREFIX)
+        .route(CURATION_PREFIX)
 }
 
 /// The tunable limits of this surface.

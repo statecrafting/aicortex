@@ -18,6 +18,7 @@ use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
 use crate::review::{load, memory_update, sql_seconds};
+use crate::undo::undone;
 use crate::worker::{
     Next, Pass, Planned, admit, commit, decision, end_abandoned, finish, lease_key, next_plan,
 };
@@ -26,8 +27,7 @@ use crate::worker::{
 pub const EXPIRE_BATCH: u32 = 100;
 
 const DUE_SQL: &str = "SELECT id FROM memory
-    WHERE scope_id = ?1 AND status = 'active' AND valid_until IS NOT NULL AND valid_until <= ?2
-    ORDER BY valid_until, id LIMIT ?3";
+    WHERE scope_id = ?1 AND status = 'active' AND valid_until IS NOT NULL AND valid_until <= ?2";
 
 #[derive(Deserialize)]
 struct DueRow {
@@ -108,7 +108,11 @@ async fn due(
 ) -> Result<RunPlan, Error> {
     let rows: Vec<DueRow> = store
         .query_consistent(
-            DUE_SQL,
+            // One that a person brought back expires only at a later end.
+            format!(
+                "{DUE_SQL} AND NOT {} ORDER BY valid_until, id LIMIT ?3",
+                undone("AND d.created >= memory.valid_until")
+            ),
             vec![
                 Value::from(&ScopeId::of(scope)),
                 Value::Integer(sql_seconds(now)?),

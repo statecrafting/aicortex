@@ -30,7 +30,7 @@ use aicortex_types::{
 use rahi_store::{
     EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets, TxnBuilder, Value,
 };
-use rahi_types::{Sub, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 /// A node in a temporary directory.
@@ -62,7 +62,7 @@ impl Extractor for Versioned {
         self.0
     }
 
-    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error> {
         PatternExtractor.extract(text, known)
     }
 }
