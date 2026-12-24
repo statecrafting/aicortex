@@ -189,6 +189,22 @@ const MARK_ORIGIN_ERASED_SQL: &str = "UPDATE memory SET origin_erased = 1
         WHERE memory_derivation.scope_id = ?1 AND memory_derivation.memory_id = ?2
             AND parent.status = 'erased')";
 
+/// Abort the storing transaction when a parent went in a cascading erasure,
+/// as its target or with it (spec 014 D-23). `ready` is NOT NULL. The receipt
+/// of the erasure is the record that it cascaded, and it is kept.
+const REFUSE_CASCADED_ORIGIN_SQL: &str = "UPDATE erasure_receipt SET ready = NULL
+    WHERE scope_id = ?1 AND EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN memory AS parent ON parent.scope_id = memory_derivation.scope_id
+            AND parent.id = memory_derivation.parent_id
+        WHERE memory_derivation.scope_id = ?1 AND memory_derivation.memory_id = ?2
+            AND parent.status = 'erased')
+    AND json_extract(decision, '$.payload.cascade') = 1 AND EXISTS (
+        SELECT 1 FROM memory_derivation
+        WHERE memory_derivation.scope_id = ?1 AND memory_derivation.memory_id = ?2
+            AND (parent_id = erasure_receipt.target OR parent_id IN (
+                SELECT value FROM json_each(erasure_receipt.decision, '$.payload.cascaded'))))";
+
 const INSERT_SQL: &str = "INSERT INTO memory (
         id, scope_id, status, superseded_by, kind, trust, fingerprint,
         schema_version, body_bytes, created, updated, record
@@ -269,6 +285,9 @@ impl MemoryRepo {
     /// not be composed with the caller's other work, and one that executed
     /// directly would land the row before the work that depends on it.
     ///
+    /// That transaction fails with [`Error::Conflict`] when the memory is
+    /// derived from one that a cascading erasure removed (014 D-23).
+    ///
     /// `provenance` is the row that is written; it must be the memory's own.
     /// The record of 011 carries its provenance inline, and a signature that
     /// took a second one without checking would be a way to store a memory
@@ -335,10 +354,12 @@ impl MemoryRepo {
         ));
         ProvenanceRepo::stage(txn, &scope_id, memory.id, provenance)?;
         if !provenance.derived_from.is_empty() {
-            txn.push(Statement::with_params(
-                MARK_ORIGIN_ERASED_SQL,
-                vec![Value::from(&scope_id), Value::from(memory.id.to_string())],
-            ));
+            for sql in [REFUSE_CASCADED_ORIGIN_SQL, MARK_ORIGIN_ERASED_SQL] {
+                txn.push(Statement::with_params(
+                    sql,
+                    vec![Value::from(&scope_id), Value::from(memory.id.to_string())],
+                ));
+            }
         }
         stage_source(txn, &scope_id, memory.id, provenance)?;
         Counters::increment(txn, &scope_id, memory.kind, &memory.status);

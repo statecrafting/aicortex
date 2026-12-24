@@ -2221,6 +2221,65 @@ async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
     node.shutdown().await;
 }
 
+/// D-23: when the erasure cascaded, what is derived later is refused, whether
+/// it names the memory the erasure was asked for or one that went with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_memory_derived_from_a_cascaded_erasure_is_refused() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let derived = |text, parents| {
+        common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            parents,
+        )
+    };
+    let target = common::memory(&alice, "erased with what is derived", 1_700_000_000);
+    let kept = common::memory(&alice, "kept", 1_700_000_000);
+    let child = derived("a summary that goes too", vec![target.id]);
+    for memory in [&target, &kept, &child] {
+        capture(&node, memory).await;
+    }
+    let authority = authority();
+    let now = UnixSeconds::new(1_700_100_000);
+    let request = Erasure::new(&alice, target.id, &authority, now).cascading();
+    let done = Eraser::new()
+        .erase(&node.handle(), &node.ledger, &request)
+        .await
+        .expect("the erasure succeeds");
+    assert_eq!(done.cascaded, [child.id]);
+
+    for (text, parents) in [
+        ("late, from the target", vec![target.id]),
+        ("late, from what went with it", vec![kept.id, child.id]),
+    ] {
+        let late = derived(text, parents);
+        let mut txn = TxnBuilder::new();
+        Lifecycle::new()
+            .capture(
+                &node.handle(),
+                &mut txn,
+                &common::admit(&late),
+                &common::work(&late),
+            )
+            .await
+            .unwrap();
+        let refused = node.handle().txn(txn.into_statements()).await;
+        assert!(
+            matches!(refused, Err(rahi_types::Error::Conflict(_))),
+            "{refused:?}"
+        );
+        let sql = "SELECT COUNT(*) AS count FROM memory WHERE id = ?1";
+        let rows = common::count(&node, sql, vec![Value::from(late.id.to_string())]);
+        assert_eq!(rows.await, 0, "{text}");
+    }
+    // Another memory's derivatives are none of its business.
+    capture(&node, &derived("a summary of the kept one", vec![kept.id])).await;
+    node.shutdown().await;
+}
+
 /// B-8, D-21: a memory derived from one that is already erased is marked when
 /// it is stored, as it would have been had it come first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

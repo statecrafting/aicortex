@@ -13,12 +13,15 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use aicortex_gate::{KIND_QUARANTINE, KIND_REFUSE};
 use aicortex_ingest::{
-    CancelOutcome, IngestPolicy, ItemRepo, PublicPolicy, RawItem, RunCounts, RunFailure, RunId,
-    RunLimits, RunState, SourceId, SourceKind, preflight,
+    AdapterContext, AdapterResult, BoxFuture, CancelOutcome, Candidate, Cursor, IngestPolicy,
+    ItemRepo, Page, Probe, PublicPolicy, RawItem, Registry, RunCounts, RunFailure, RunId,
+    RunLimits, RunState, Runner, SourceAdapter, SourceId, SourceKind, preflight,
 };
 use aicortex_store::{Authority, Eraser, Erasure};
 use common::{Faults, Stub, fixture, node, quick, request, runner, scope, text};
@@ -1222,6 +1225,127 @@ async fn erasing_a_memory_takes_its_mapping_and_a_reimport_does_not_revive_it() 
         .unwrap();
     assert_ne!(fresh.memory, row.memory, "the tombstone is not revived");
     node.shutdown().await;
+}
+
+/// A source whose item `child` is derived from the item `parent`, and which
+/// has `parent` erased with a cascade while it maps the item after `child`.
+struct ErasesTheParent {
+    stub: Arc<Stub>,
+    node: Arc<common::Node>,
+    maps_of_child: AtomicUsize,
+}
+
+impl SourceAdapter for ErasesTheParent {
+    fn id(&self) -> SourceId {
+        self.stub.id()
+    }
+
+    fn kind(&self) -> SourceKind {
+        self.stub.kind()
+    }
+
+    fn probe<'a>(&'a self, ctx: &'a AdapterContext) -> BoxFuture<'a, AdapterResult<Probe>> {
+        self.stub.probe(ctx)
+    }
+
+    fn page<'a>(
+        &'a self,
+        ctx: &'a AdapterContext,
+        cursor: Option<&'a Cursor>,
+    ) -> BoxFuture<'a, AdapterResult<Page>> {
+        self.stub.page(ctx, cursor)
+    }
+
+    fn map(&self, item: &RawItem) -> AdapterResult<Candidate> {
+        let mapped = self.stub.map(item)?;
+        if item.external_id == "child" {
+            self.maps_of_child.fetch_add(1, Ordering::SeqCst);
+            let extractor = aicortex_types::ExtractorVersion::new("fixture", "1").unwrap();
+            return Ok(mapped.derived_from_item("parent", extractor));
+        }
+        if item.external_id == "after" && self.maps_of_child.load(Ordering::SeqCst) == 1 {
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(self.erase_parent());
+            });
+        }
+        Ok(mapped)
+    }
+}
+
+impl ErasesTheParent {
+    async fn erase_parent(&self) {
+        let (alice, authority) = (scope("alice"), Authority::of(Sub::new("alice")));
+        let parent = ItemRepo::lookup(&self.node.handle(), &alice, &self.id(), "parent")
+            .await
+            .unwrap()
+            .unwrap();
+        let at = UnixSeconds::new(1_800_000_000);
+        let erasure = Erasure::new(&alice, parent.memory, &authority, at).cascading();
+        Eraser::new()
+            .erase(&self.node.handle(), &self.node.ledger, &erasure)
+            .await
+            .expect("the erasure runs");
+    }
+}
+
+/// 014 D-23: a page that holds a memory derived from one a cascade has just
+/// removed is stored without that memory, and the run completes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_parent_erased_while_its_page_is_staged_costs_only_its_derivative() {
+    let node = Arc::new(node().await);
+    let alice = scope("alice");
+    let runtime = node.runtime();
+    let item = |id: &str| {
+        let text = serde_json::json!({ "text": format!("the item {id}") });
+        RawItem::new(id, UnixSeconds::new(1_700_000_000), text)
+    };
+    let first = Stub::new("notes", SourceKind::Authenticated, vec![item("parent")]);
+    runner(&[first], IngestPolicy::default())
+        .run(&runtime, request(&alice, "notes"))
+        .await
+        .unwrap();
+
+    let items = vec![item("before"), item("child"), item("after")];
+    let raced = Arc::new(ErasesTheParent {
+        stub: Stub::new("notes", SourceKind::Authenticated, items),
+        node: Arc::clone(&node),
+        maps_of_child: AtomicUsize::new(0),
+    });
+    let mut registry = Registry::new();
+    registry
+        .register_under(
+            raced.clone(),
+            &common::manifest(&[]),
+            &common::ingest_service(),
+        )
+        .unwrap();
+    let runner = Runner::new(Arc::new(registry), None, IngestPolicy::default());
+    let report = runner
+        .run(&runtime, request(&alice, "notes"))
+        .await
+        .unwrap();
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 3,
+            admitted: 2,
+            unmapped: 1,
+            ..RunCounts::default()
+        }
+    );
+    // Its transaction was refused once, and it was judged again once.
+    assert_eq!(raced.maps_of_child.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        node.bodies(&alice, "active").await,
+        ["the item after", "the item before"]
+    );
+    assert_eq!(node.cursor(&alice, "notes").await, None);
+    drop((runner, raced));
+    Arc::into_inner(node)
+        .expect("nothing else holds it")
+        .shutdown()
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
