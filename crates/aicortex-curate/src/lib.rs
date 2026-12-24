@@ -21,6 +21,7 @@ pub mod migrations;
 pub mod promotion;
 pub mod review;
 pub mod routes;
+pub mod stale;
 pub mod worker;
 
 pub use promotion::{

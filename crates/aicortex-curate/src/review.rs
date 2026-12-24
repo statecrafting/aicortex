@@ -324,6 +324,11 @@ pub enum Resolution {
     Decline,
     /// Gate override: note it and close the item.
     Acknowledge,
+    /// Stale memory: it still holds; leave it, and do not ask again for
+    /// another period (034 D-22).
+    Keep,
+    /// Stale memory: it no longer holds; expire it (034 D-22).
+    Expire,
 }
 
 impl Resolution {
@@ -335,6 +340,7 @@ impl Resolution {
             Self::KeepEdge { .. } | Self::Disjoint { .. } => ReviewKind::Contradiction,
             Self::Approve { .. } | Self::Decline => ReviewKind::PromotionRequest,
             Self::Acknowledge => ReviewKind::GateOverride,
+            Self::Keep | Self::Expire => ReviewKind::StaleMemory,
         }
     }
 
@@ -349,6 +355,8 @@ impl Resolution {
             Self::Approve { .. } => "approve",
             Self::Decline => "decline",
             Self::Acknowledge => "acknowledge",
+            Self::Keep => "keep",
+            Self::Expire => "expire",
         }
     }
 
@@ -362,6 +370,7 @@ impl Resolution {
             Self::Approve { .. } => ReasonCode::Promotion,
             Self::Decline => ReasonCode::ReviewDecline,
             Self::Acknowledge => ReasonCode::ReviewAcknowledge,
+            Self::Keep | Self::Expire => ReasonCode::ReviewStale,
         }
     }
 
@@ -372,7 +381,9 @@ impl Resolution {
             | Self::Reject
             | Self::Approve { .. }
             | Self::Decline
-            | Self::Acknowledge => None,
+            | Self::Acknowledge
+            | Self::Keep
+            | Self::Expire => None,
         }
     }
 }
@@ -864,10 +875,78 @@ impl<'a> Reviewer<'a> {
                 )
                 .await?;
             }
+            Resolution::Keep | Resolution::Expire => {
+                self.stale(scope, &item, &closing, resolution).await?;
+            }
         }
         item_in(self.store, &scope_id, id).await?.ok_or_else(|| {
             Error::Integrity(format!("review item {id} disappeared while being resolved"))
         })
+    }
+
+    /// Stale memory, keep or expire: a person's act on the memory they were
+    /// shown, so no run and no valve (034 D-22).
+    async fn stale(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        closing: &Closing<'_>,
+        resolution: &Resolution,
+    ) -> Result<(), Error> {
+        let id = subject_memory(item)?;
+        let Some((mut memory, record)) = load(self.store, scope, id).await? else {
+            return Err(Error::NotFound(format!("memory {id} is not in this scope")));
+        };
+        if memory.status != Status::Active || memory.updated >= item.created {
+            return Err(Error::Conflict(format!(
+                "memory {id} is no longer as it was when it was put up for review"
+            )));
+        }
+        let expire = *resolution == Resolution::Expire;
+        let reason = if expire {
+            "a stale memory was expired"
+        } else {
+            "a stale memory was kept"
+        };
+        let decision = decide("review.stale", item, scope, closing.by, reason, resolution)?;
+        let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
+        // The check above, repeated where nothing can come between: a NULL
+        // status aborts the transaction.
+        txn.push(Statement::with_params(
+            "UPDATE memory SET status = CASE WHEN status = 'active' AND updated < ?3
+                 THEN status END
+             WHERE scope_id = ?1 AND id = ?2",
+            vec![
+                Value::from(closing.scope_id),
+                Value::from(id.to_string()),
+                Value::Integer(sql_seconds(item.created)?),
+            ],
+        ));
+        if expire {
+            let active = memory.status;
+            memory.status = Status::Expired;
+            memory.updated = closing.now;
+            txn.push(memory_update(
+                closing.scope_id,
+                &memory,
+                active.label(),
+                &record,
+            )?);
+            Counters::adjust(&mut txn, closing.scope_id, memory.kind, &active, -1);
+            Counters::adjust(&mut txn, closing.scope_id, memory.kind, &memory.status, 1);
+        }
+        DecisionRefRepo::stage(
+            &mut txn,
+            scope,
+            id,
+            decision.id.as_str(),
+            RefKind::Curate,
+            closing.now,
+        );
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
     }
 
     /// Quarantine, admit (B-3, FR-001).
@@ -1205,7 +1284,7 @@ fn require_active_edge(scope_id: &ScopeId, edge: &str) -> Statement {
 /// Withdraw open items whose subject no longer needs a person (D-4), one
 /// statement per kind that can lapse. Each binds the scope as `?1` and the
 /// withdrawal time as `?2`, which it records as `resolved_at`.
-const WITHDRAW_SQL: [&str; 3] = [
+const WITHDRAW_SQL: [&str; 4] = [
     "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
      WHERE scope_id = ?1 AND state = 'open' AND kind = 'quarantine'
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
@@ -1219,6 +1298,11 @@ const WITHDRAW_SQL: [&str; 3] = [
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
                        AND m.id = review_item.subject AND m.status = 'active'
                        AND m.trust <> 'instruction')",
+    "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
+     WHERE scope_id = ?1 AND state = 'open' AND kind = 'stale_memory'
+       AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
+                       AND m.id = review_item.subject AND m.status = 'active'
+                       AND m.updated < review_item.created)",
 ];
 
 fn open_statement(

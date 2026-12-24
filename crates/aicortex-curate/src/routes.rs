@@ -275,8 +275,8 @@ pub struct DecisionResponse {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ResolveBody {
-    /// `admit`, `reject`, `keep_edge`, `disjoint`, `approve`, `decline`, or
-    /// `acknowledge`.
+    /// `admit`, `reject`, `keep_edge`, `disjoint`, `approve`, `decline`,
+    /// `acknowledge`, `keep`, or `expire`.
     pub resolution: String,
     /// `keep_edge`: the edge that stays active.
     #[serde(default)]
@@ -314,14 +314,14 @@ impl ResolveBody {
             ("review_interval_secs", review_interval_secs.is_some()),
         ];
         let takes: &[&str] = match resolution.as_str() {
-            "admit" | "reject" | "decline" | "acknowledge" => &[],
+            "admit" | "reject" | "decline" | "acknowledge" | "keep" | "expire" => &[],
             "keep_edge" => &["edge", "reason"],
             "disjoint" => &["boundary", "reason"],
             "approve" => &["review_interval_secs"],
             other => {
                 return Err(ApiError::invalid(format!(
                     "resolution must be one of admit, reject, keep_edge, disjoint, approve, \
-                     decline, acknowledge; got {other:?}"
+                     decline, acknowledge, keep, expire; got {other:?}"
                 )));
             }
         };
@@ -343,6 +343,8 @@ impl ResolveBody {
             "reject" => Resolution::Reject,
             "decline" => Resolution::Decline,
             "acknowledge" => Resolution::Acknowledge,
+            "keep" => Resolution::Keep,
+            "expire" => Resolution::Expire,
             "keep_edge" => Resolution::KeepEdge {
                 survivor: need("edge", edge)?,
                 reason: need("reason", reason)?,

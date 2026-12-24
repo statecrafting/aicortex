@@ -14,6 +14,7 @@ depends_on:
 establishes:
   - "crates/aicortex-curate/src/worker.rs"
   - "crates/aicortex-curate/src/expire.rs"
+  - "crates/aicortex-curate/src/stale.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
   - "crates/aicortex-curate/src/enrich.rs"
@@ -30,6 +31,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/Cargo.toml", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -339,7 +341,7 @@ isolation (012 B-9).
 - **D-19 (2026-12-24, build, expiry).** The pass of 014 B-5 as a run: at most
   100 memories, the longest due first, each in its own transaction. A memory
   that changed since it was read, or is no longer due, is left for the next
-  pass. The staleness pass of B-5 is not built yet.
+  pass.
 - **D-20 (2026-12-24, build; open, for the owner).** What happens when more
   memories are due than the valve allows. B-11 holds "a run whose plan would
   cross either limit" and does not say how large a plan a worker should make.
@@ -352,6 +354,31 @@ isolation (012 B-9).
   retirement before it happens. The alternative is a plan of at most what the
   window still allows: a backlog then expires 25 a day by itself, and so do
   many wrong dates, without anyone being asked.
+- **D-21 (2026-12-24, build; open, for the owner).** Which memories go stale.
+  B-5 names memories "whose class has a natural half-life" and does not say
+  which. Built as a default that a scope can change, until the owner answers:
+  `Observation` after 180 days and `Task` after 90, because these two say how
+  something was at a time and the other kinds are meant to stay true.
+  Recommended: keep this. The alternatives are every kind, which would ask
+  about lasting facts and preferences too, or none until a scope names its own.
+  Both periods are guesses to be measured.
+  - The worker is off until a scope enables it (B-8), and a flag only opens a
+    review item. No memory expires because of this reading.
+  - The periods are thresholds of the expiry worker, `observation_stale_days`
+    and `task_stale_days`; 0 means never.
+  - A memory is stale when it was not changed in the period and no trace of the
+    period returned it. A trace that is older than the period and still kept
+    shows that the period is covered (D-7). Traces switched off for a while
+    within it leave no sign, so a memory recalled only then can be flagged.
+  - The pass has the expiry worker's lease and budget.
+- **D-22 (2026-12-24, build, answering a stale item).** A person answers `keep`
+  or `expire`; the store records a `review.stale` Decision either way. A kept
+  memory is not flagged again for another period. Expiring one is a person's
+  act on one memory, so it is no run and does not count against the valve. The
+  answer is about the memory as the person was shown it: when it changed since
+  the item was opened, both answers are refused, in the transaction that would
+  record them. Such an item, and one whose memory is no longer active, is
+  withdrawn. This is what D-15 left to the worker.
 
 ## Verification
 
