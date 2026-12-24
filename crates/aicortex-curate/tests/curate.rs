@@ -1288,3 +1288,33 @@ async fn d31_a_digest_is_bounded_and_an_empty_period_has_none() {
     );
     node.shutdown().await;
 }
+
+/// B-10, D-31: a digest that only counts names nothing and still costs a unit,
+/// so a spent budget stops it too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_that_names_nothing_costs_one_unit() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let (held, trust) = (Status::Quarantined, TrustClass::Assertion);
+    add_memory(&store, &alice, "held back", held, trust, WEEK + DAY).await;
+    enable(&store, &alice, Worker::Digest).await;
+    let week = u32::try_from(7 * DAY).unwrap();
+    CurationRepo::set_budget(&store, &alice, 0, week)
+        .await
+        .unwrap();
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    assert_eq!((run.state, run.created), (CurationState::Exhausted, 0));
+
+    CurationRepo::set_budget(&store, &alice, 1, week)
+        .await
+        .unwrap();
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    assert_eq!((run.state, run.created), (CurationState::Completed, 1));
+    let written = digested(&store, &alice).await;
+    assert!(written.body.text.contains("\narrived 1\n"));
+    assert!(!written.body.text.contains("\n- "));
+    let used = "SELECT used AS count FROM curation_budget WHERE scope_id = ?1";
+    assert_eq!(count(&store, &alice, used).await, 1);
+    node.shutdown().await;
+}

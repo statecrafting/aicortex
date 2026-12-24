@@ -493,7 +493,7 @@ isolation (012 B-9).
     (B-9).
   - Writing one retires nothing, so it does not count in the valve (B-11); the
     period bounds how many there are. It does spend budget, one unit per memory
-    it names.
+    it names and at least one.
   - Undoing the run expires the digest (D-29), and the period is not told again.
   - A digest is known by the extractor in its provenance, the one constant
     `DIGESTER`, in search as in the consolidator. The kind alone decides
