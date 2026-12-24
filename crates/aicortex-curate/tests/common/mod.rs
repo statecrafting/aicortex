@@ -190,6 +190,16 @@ pub async fn add_memory(
             Value::from(serde_json::to_string(&memory).unwrap()),
         ],
     ));
+    // As every capture does: no memory is without its provenance.
+    txn.push(Statement::with_params(
+        "INSERT INTO provenance (memory_id, scope_id, source_system, captured_at, ingested_at)
+         VALUES (?1, ?2, 'test', ?3, ?3)",
+        vec![
+            Value::from(memory.id.to_string()),
+            Value::from(&scope_id),
+            Value::Integer(i64::try_from(created).unwrap()),
+        ],
+    ));
     Counters::increment(&mut txn, &scope_id, memory.kind, &memory.status);
     store
         .txn(txn.into_statements())

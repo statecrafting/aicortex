@@ -253,6 +253,10 @@ labels! {
     }
 }
 
+/// The extractor every digest names (034 B-6), by which search and the other
+/// workers know one.
+pub const DIGESTER: &str = "curate.digest";
+
 /// The retirement valve of one `(scope, worker)` (B-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Valve {

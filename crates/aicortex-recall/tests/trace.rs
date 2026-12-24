@@ -245,6 +245,36 @@ async fn every_filter_field_narrows_every_channel() {
     node.shutdown().await;
 }
 
+/// 034 D-31: a curator's digest is a list of ids and answers no question, so
+/// no channel finds one unless references are asked for. Any other reference
+/// is found as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_is_found_only_when_references_are_asked_for() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (alice, alice_id) = scope("alice");
+    for n in [1, 2] {
+        let mut doc = Doc::new(n, "apple orchard", 1);
+        doc.kind = aicortex_types::MemoryKind::Reference;
+        add(&store, &alice, &doc).await;
+    }
+    let both = [common::memory_id(1), common::memory_id(2)];
+    common::add_entity(&store, &alice_id, "ent-orchard", "orchard", &both).await;
+    let digest = "UPDATE memory SET record = json_set(record, '$.provenance.extractor',
+            json('{\"name\":\"curate.digest\",\"version\":\"1\"}')) WHERE id = ?1";
+    let params = vec![rahi_store::Value::from(both[1].to_string())];
+    store.execute(digest, params).await.unwrap();
+
+    let mut query = Query::new(alice, "apple orchard", 10);
+    let found = recall(&node).recall(&query).await.unwrap();
+    assert_eq!(numbers(&found), vec![1]);
+    query.filter.kinds = vec!["reference".to_owned()];
+    let mut found = numbers(&recall(&node).recall(&query).await.unwrap());
+    found.sort_unstable();
+    assert_eq!(found, vec![1, 2]);
+    node.shutdown().await;
+}
+
 /// 018 B-6: a trace is stored against its scope, keyed by its query hash, read
 /// back inside its retention window and not after it, and never holds a body.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

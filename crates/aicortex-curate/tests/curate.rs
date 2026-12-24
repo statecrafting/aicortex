@@ -19,7 +19,9 @@ use aicortex_curate::worker::Pass;
 use aicortex_curate::{
     Resolution, ReviewFilter, ReviewItem, ReviewKind, ReviewQueue, ReviewState, Reviewer,
 };
-use aicortex_store::curation_runs::{Admission, CurationRun, CurationState, RunPlan};
+use aicortex_store::curation_runs::{
+    ActionKind, Admission, CurationRun, CurationState, RunAction, RunPlan, SubjectKind,
+};
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
 use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
@@ -1010,5 +1012,100 @@ async fn d29_an_undone_merge_is_not_made_again() {
     // That run changed nothing, so there is nothing to undo.
     let empty = undo(&store, &alice, &run.id, &person("alice"), now).await;
     assert!(matches!(empty, Err(Error::Conflict(_))), "{empty:?}");
+    node.shutdown().await;
+}
+
+/// D-31: no other worker acts on a digest, though two of them say the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_the_other_workers_leave_digests_alone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let same = [("arrived 3", [1.0, 0.0]), ("arrived 3.", [1.0, 0.0])];
+    let ids = embedded(&store, &alice, &same).await;
+    let digests = "UPDATE memory SET kind = 'reference', record = json_set(record,
+            '$.kind', 'reference', '$.provenance.extractor',
+            json('{\"name\":\"curate.digest\",\"version\":\"1\"}'))";
+    store.txn(vec![Statement::new(digests)]).await.unwrap();
+    for worker in [Worker::Consolidate, Worker::Expire] {
+        enable(&store, &alice, worker).await;
+    }
+    // Long after, with traces that never recalled anything.
+    let later = NOW + 400 * DAY;
+    trace(&store, &alice, NOW, later + DAY, &[]).await;
+    let later = UnixSeconds::new(later);
+    assert_eq!(
+        ran(consolidate(&store, &alice, later).await.unwrap()).retired,
+        0
+    );
+    expire(&store, &alice, later).await.unwrap();
+    flag_stale(&store, &alice, later).await.unwrap();
+    assert!(pairs(&store, &alice).await.is_empty());
+    assert!(stale_items(&store, &alice).await.is_empty());
+    for id in ids {
+        assert_eq!(read(&store, &alice, id).await.status, Status::Active);
+    }
+    node.shutdown().await;
+}
+
+/// B-7, D-29: undoing a run expires what it made, except what somebody changed
+/// since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d29_an_undo_withdraws_what_a_run_made() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Digest).await;
+    let plan = RunPlan {
+        worker: Worker::Digest,
+        retirements: std::collections::BTreeSet::new(),
+        creations: 2,
+        partial: false,
+        unproven_empty: false,
+    };
+    let Admission::Running(run) = CurationRepo::begin(&store, &alice, &plan, now)
+        .await
+        .unwrap()
+    else {
+        panic!("the plan is admitted");
+    };
+    let mut made = Vec::new();
+    for text in ["one", "two"] {
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let id = add_memory(&store, &alice, text, active, trust, NOW).await;
+        let action = RunAction {
+            action: ActionKind::Create,
+            subject_kind: SubjectKind::Memory,
+            subject: id.to_string(),
+            prior: None,
+            new: Status::Active.into(),
+        };
+        let mut txn = TxnBuilder::new();
+        CurationRepo::stage_action(&mut txn, &alice, &run.id, &action, now).unwrap();
+        store.txn(txn.into_statements()).await.unwrap();
+        made.push(id);
+    }
+    CurationRepo::finish(&store, &alice, &run.id, CurationState::Completed, now)
+        .await
+        .unwrap();
+    let touched = Statement::with_params(
+        "UPDATE memory SET updated = updated + 5,
+             record = json_set(record, '$.updated', updated + 5) WHERE id = ?1",
+        vec![Value::from(made[1].to_string())],
+    );
+    store.txn(vec![touched]).await.unwrap();
+
+    let owner = person("alice");
+    let later = UnixSeconds::new(NOW + 60);
+    let done = undo(&store, &alice, &run.id, &owner, later).await.unwrap();
+    assert_eq!((done.restored, done.withdrawn), (0, 1));
+    assert_eq!(done.left, vec![made[1].to_string()]);
+    assert_eq!(read(&store, &alice, made[0]).await.status, Status::Expired);
+    assert_eq!(read(&store, &alice, made[1]).await.status, Status::Active);
+    // The counters moved with it, which this checks too.
+    assert_eq!(memories(&store, &alice, "expired").await, 1);
+    let again = undo(&store, &alice, &run.id, &owner, later).await.unwrap();
+    assert_eq!((again.withdrawn, again.left.len()), (0, 1));
     node.shutdown().await;
 }
