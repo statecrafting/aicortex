@@ -469,9 +469,12 @@ which would create two authorities.
     failure breaks the response off, so a client sees an incomplete download;
     there is no manifest either.
   - A subject has at most 4 exports under way on a node, the number of streams
-    the chassis allows an identity; the next one gets a 429. That is one of the
-    general limits B-9 names. An export whose reader takes nothing for 5
-    minutes ends, so its place comes free.
+    the chassis allows an identity; the next one gets a 429. This build reads
+    that as one of the general limits B-9 names. An export whose reader takes
+    nothing for 5 minutes ends, so its place comes free.
+  - The limit, the reader that stops, and the broken-off download are tested by
+    `d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off` in
+    `tests/export_route.rs`.
 - **D-39 (2026-12-24, build).** Open, for the owner, and not built: the route
   for an import and who may use it. B-4 describes the import and names neither.
   - Proposed: `POST /scopes/{id}/import` with the id of a file staged through
