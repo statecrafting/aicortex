@@ -339,8 +339,19 @@ isolation (012 B-9).
 - **D-19 (2026-12-24, build, expiry).** The pass of 014 B-5 as a run: at most
   100 memories, the longest due first, each in its own transaction. A memory
   that changed since it was read, or is no longer due, is left for the next
-  pass. With the default valve the floor of 25 per day is what expires without
-  a release (D-11). The staleness pass of B-5 is not built yet.
+  pass. The staleness pass of B-5 is not built yet.
+- **D-20 (2026-12-24, build; open, for the owner).** What happens when more
+  memories are due than the valve allows. B-11 holds "a run whose plan would
+  cross either limit" and does not say how large a plan a worker should make.
+  Built as the cautious reading: the plan is everything due, up to 100, and
+  one over the allowance is held whole. With the default valve (D-11), 26
+  memories due at once wait for the owner and nothing expires until then. A
+  released plan uses up the window, so what is still due after it is held
+  again. A scope that wants less asking raises its floor.
+  Recommended: keep this. B-11 is there so that a person sees a large
+  retirement before it happens. The alternative is a plan of at most what the
+  window still allows: a backlog then expires 25 a day by itself, and so do
+  many wrong dates, without anyone being asked.
 
 ## Verification
 

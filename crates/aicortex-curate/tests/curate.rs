@@ -265,3 +265,40 @@ async fn d17_a_held_plan_that_changed_ends_its_wait() {
     assert_eq!(count(&store, &alice, left).await, 0);
     node.shutdown().await;
 }
+
+/// D-16, D-19: a change that must not happen any more aborts as a conflict. A
+/// memory no longer due is passed over; a run that was ended stops the pass.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d19_what_changes_during_a_run_is_not_expired() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Expire).await;
+    let ids = due(&store, &alice, 3, NOW - 1).await;
+    // The run is planned and open when the memory is given a later end.
+    let extended = format!(
+        "CREATE TRIGGER extended AFTER INSERT ON curation_run BEGIN
+             UPDATE memory SET valid_until = {} WHERE id = '{}'; END",
+        NOW + 60,
+        ids[1]
+    );
+    store.txn(vec![Statement::new(extended)]).await.unwrap();
+    let run = ran(expire(&store, &alice, now).await.unwrap());
+    assert_eq!((run.state, run.retired), (CurationState::Completed, 2));
+    assert_eq!(memories(&store, &alice, "active").await, 1);
+
+    // The run is ended by another pass after its first change.
+    let ended = "CREATE TRIGGER ended AFTER UPDATE OF retired ON curation_run BEGIN
+        UPDATE curation_run SET state = 'failed', finished = 1 WHERE run_id = NEW.run_id; END";
+    let drop = "DROP TRIGGER extended";
+    store
+        .txn(vec![Statement::new(drop), Statement::new(ended)])
+        .await
+        .unwrap();
+    due(&store, &alice, 2, NOW - 2).await;
+    let stopped = expire(&store, &alice, now).await;
+    assert!(matches!(stopped, Err(Error::Conflict(_))), "{stopped:?}");
+    assert_eq!(memories(&store, &alice, "expired").await, 3);
+    node.shutdown().await;
+}
