@@ -460,6 +460,11 @@ which would create two authorities.
   and the next call finds the entity, so the name has one. 017 D-14 has the same
   rule for the extraction. Entities that the same archive keeps apart still stay
   apart.
+- **D-41 (2026-12-24, build).** B-3 streams the archive to the caller, and the
+  streamed body of axum takes a type that implements `futures-core`'s trait. It
+  becomes a direct dependency of `aicortex-ingest`. The chassis's edge and axum
+  already lock it, so nothing new is pulled in. The entry lands ahead of the
+  route (spec 044 section 3.3).
 
 ## Verification
 
