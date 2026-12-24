@@ -1,5 +1,5 @@
-//! Importing the memories of an archive (spec 042 B-4, B-5, B-8, D-17 to
-//! D-26).
+//! Importing an archive (spec 042 B-4, B-5, B-8, D-17 to D-33): its memories
+//! here, and its graph in `import_graph.rs`.
 //!
 //! An archive is a file anyone can edit, and an import must be able to stop
 //! anywhere. Both follow from two rules.
@@ -24,10 +24,12 @@
 //! 4. the lifecycle events, of which only the references to the source's
 //!    ledger matter: the store derives the others from the states.
 //!
-//! The graph, typed claims, and vectors are not imported yet.
+//! The phases of the graph follow. Merges, edges, typed claims, and vectors
+//! are not imported yet.
 //!
 //! No error or report repeats what a record says. A record is named by its
-//! original id, which is a UUID or is not shown, or by `part:line`.
+//! original id, which has a form that can say nothing or is not shown, or by
+//! `part:line`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -77,13 +79,14 @@ const MAX_PARENTS: usize = 4096;
 const LAST_SECOND: u64 = 253_402_300_799;
 
 /// How many rows one step of phases 3 and 4 looks at.
-const STEP: u32 = 100;
+pub(super) const STEP: u32 = 100;
 
 const PHASE_MEMORIES: u32 = 0;
 const PHASE_PROVENANCE: u32 = 1;
 const PHASE_STATES: u32 = 2;
 const PHASE_LIFECYCLE: u32 = 3;
-const PHASE_DONE: u32 = 4;
+pub(super) const PHASE_ENTITIES: u32 = 4;
+pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 3;
 
 macro_rules! notes {
     ($($(#[$meta:meta])* $name:ident => $label:literal,)*) => {
@@ -134,6 +137,14 @@ notes! {
     NoProvenance => "no_provenance",
     /// A second record of the same thing. The first counts.
     Duplicate => "duplicate",
+    /// No memory that this import stored says it, so it, or the names of it
+    /// that none says, are left out of the graph (D-27).
+    Unsupported => "unsupported",
+    /// An entity some of whose names are known here and others are not, or
+    /// are of someone else. It is left out (D-29).
+    Ambiguous => "ambiguous",
+    /// Longer, or more, than an import keeps in the graph (D-32).
+    OverLimit => "over_limit",
     /// About a memory the archive does not have.
     UnknownMemory => "unknown_memory",
     /// Not a record this build can import.
@@ -197,7 +208,8 @@ pub struct ImportReport {
     pub notes: BTreeMap<Note, Noted>,
 }
 
-/// Import the memories of `archive` into `scope` on `principal`'s authority.
+/// Import the memories and the entities of `archive` into `scope` on
+/// `principal`'s authority.
 ///
 /// The caller has already decided that the principal may write to the scope.
 /// `source` is a copy of the archive that was verified. An import that was
@@ -234,6 +246,7 @@ pub async fn import<S: Read + Seek + Send>(
         repo,
         at,
         batch: Batch::default(),
+        erasures: None,
     };
     if run.at.phase == PHASE_MEMORIES {
         for item in archive.records::<MemoryRecord, _>(&mut *source, run.resume()) {
@@ -275,8 +288,9 @@ pub async fn import<S: Read + Seek + Send>(
             }
             run.lifecycle(step).await?;
         }
-        run.enter(PHASE_DONE).await?;
+        run.enter(PHASE_ENTITIES).await?;
     }
+    run.graph(archive, source).await?;
     let totals = run.repo.totals(store).await?;
     let notes = Note::ALL.iter().filter_map(|note| {
         let (records, occurrences) = *totals.notes.get(note.label())?;
@@ -300,11 +314,11 @@ fn invalid(error: aicortex_types::TypeError) -> ImportError {
 
 /// The one spelling of an original id. Whatever is not a UUID is not an id of
 /// the format, and could be anything, so it is not kept or shown.
-fn canonical(id: &str) -> Option<String> {
+pub(super) fn canonical(id: &str) -> Option<String> {
     MemoryId::parse(id).ok().map(|id| id.to_string())
 }
 
-fn place(at: Position) -> String {
+pub(super) fn place(at: Position) -> String {
     format!("{}:{}", at.part, at.lines)
 }
 
@@ -314,8 +328,8 @@ fn text(value: &Json) -> String {
 
 /// One transaction being built.
 #[derive(Default)]
-struct Batch {
-    statements: Vec<Statement>,
+pub(super) struct Batch {
+    pub(super) statements: Vec<Statement>,
     bytes: usize,
     through: Position,
     /// What its items read or wrote: an item that touches one of these must be
@@ -337,22 +351,25 @@ fn bytes(statement: &Statement) -> usize {
     16 + statement.sql.len() + params.sum::<usize>()
 }
 
-struct Run<'a> {
-    store: &'a StoreHandle,
+pub(super) struct Run<'a> {
+    pub(super) store: &'a StoreHandle,
     gate: &'a Gate,
-    scope: &'a Scope,
+    pub(super) scope: &'a Scope,
     principal: &'a Sub,
-    now: UnixSeconds,
-    digest: &'a str,
+    pub(super) now: UnixSeconds,
+    pub(super) digest: &'a str,
     actor: ActorId,
-    repo: ImportRepo,
+    pub(super) repo: ImportRepo,
     /// Where the last commit left the import.
-    at: ImportPosition,
-    batch: Batch,
+    pub(super) at: ImportPosition,
+    pub(super) batch: Batch,
+    /// How many memories were erased before the first read this batch rests
+    /// on, if it holds only while no other is (D-31).
+    pub(super) erasures: Option<u32>,
 }
 
 impl Run<'_> {
-    const fn resume(&self) -> Position {
+    pub(super) const fn resume(&self) -> Position {
         Position {
             part: self.at.part,
             lines: self.at.line,
@@ -360,7 +377,10 @@ impl Run<'_> {
     }
 
     /// Commit what is staged and move on to the start of `phase`.
-    async fn enter(&mut self, phase: u32) -> Result<(), ImportError> {
+    pub(super) async fn enter(&mut self, phase: u32) -> Result<(), ImportError> {
+        if self.batch.statements.is_empty() {
+            self.erasures = None;
+        }
         let to = ImportPosition {
             phase,
             ..ImportPosition::default()
@@ -382,7 +402,9 @@ impl Run<'_> {
 
     async fn commit(&mut self, to: ImportPosition) -> Result<(), ImportError> {
         let batch = std::mem::take(&mut self.batch);
+        let erasures = self.erasures.take();
         let mut statements = vec![self.repo.guard(self.at)];
+        statements.extend(erasures.map(|count| self.repo.guard_erasures(count)));
         if !batch.stores.is_empty() {
             statements.push(self.repo.guard_erased(&batch.stores)?);
         }
@@ -396,6 +418,15 @@ impl Run<'_> {
                 )
                 .into());
             }
+            if let Some(count) = erasures
+                && self.repo.erasures(self.store).await? != count
+            {
+                return Err(Error::Conflict(
+                    "a memory was erased while its graph was imported; import again to go on"
+                        .to_owned(),
+                )
+                .into());
+            }
             return Err(error.into());
         }
         self.at = to;
@@ -403,7 +434,7 @@ impl Run<'_> {
     }
 
     /// Commit first if the batch touched any of `keys`.
-    async fn settle(&mut self, keys: &[String]) -> Result<(), ImportError> {
+    pub(super) async fn settle(&mut self, keys: &[String]) -> Result<(), ImportError> {
         if keys.iter().any(|key| self.batch.touched.contains(key)) {
             self.flush().await?;
         }
@@ -412,7 +443,7 @@ impl Run<'_> {
 
     /// Add an item that touches `keys` to the batch, or commit and begin a new
     /// one with it.
-    async fn stage(
+    pub(super) async fn stage(
         &mut self,
         through: Position,
         item: TxnBuilder,
@@ -420,7 +451,10 @@ impl Run<'_> {
     ) -> Result<(), ImportError> {
         let size = GUARD_BYTES + item.statements().iter().map(bytes).sum::<usize>();
         if !self.batch.statements.is_empty() && self.batch.bytes + size > BATCH_BYTES {
+            // What this item rests on was read before.
+            let erasures = self.erasures;
             self.flush().await?;
+            self.erasures = erasures;
         }
         self.batch.bytes += size;
         self.batch.statements.extend(item.into_statements());
@@ -429,13 +463,13 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn note(&self, item: &mut TxnBuilder, kind: Kind, record: &str, note: Note) {
+    pub(super) fn note(&self, item: &mut TxnBuilder, kind: Kind, record: &str, note: Note) {
         self.repo
             .stage_note(item, kind.label(), record, note.label());
     }
 
     /// A record that is only noted.
-    async fn only(
+    pub(super) async fn only(
         &mut self,
         at: Position,
         kind: Kind,
@@ -448,7 +482,7 @@ impl Run<'_> {
     }
 
     /// A time of the past, held to the present.
-    fn past(&self, time: u64) -> u64 {
+    pub(super) fn past(&self, time: u64) -> u64 {
         time.min(self.now.get())
     }
 

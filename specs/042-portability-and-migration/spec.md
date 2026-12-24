@@ -18,11 +18,13 @@ establishes:
   - "crates/aicortex-ingest/src/portable/vectors.rs"
   - "crates/aicortex-ingest/src/portable/read.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
+  - "crates/aicortex-ingest/src/portable/import_graph.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
   - "crates/aicortex-ingest/tests/portable/import.rs"
+  - "crates/aicortex-ingest/tests/portable/import_graph.rs"
   - "crates/aicortex-store/src/import_tables.rs"
   - "crates/aicortex-store/tests/import_tables.rs"
 extends:
@@ -338,8 +340,53 @@ which would create two authorities.
   every limit, and 2164567 bytes for the largest record there can be, because
   the store takes no value above 1 MiB. The test asserts that it stays under a
   third of the limit.
+- **D-27 (2026-12-23, build).** An import has three more phases after those of
+  D-22: the entities by id, the mentions, the entities by name. Only after
+  these is it finished. This replaces what D-22 says of the graph. Merges, edges
+  with their sources, contradictions, typed claims, vectors, and the route are
+  not imported yet. The graph is derived, so a memory must say what
+  the archive says of it: one this import stored, not erased and not held
+  back. A memory that was here before supports nothing, because the archive
+  brings nothing into it (D-23). A mention without support is dropped and
+  reported, as erased here when its memory was. What a person admits later
+  gets its graph from this instance's own extraction.
+- **D-28 (2026-12-23, build).** A name is content, so the archive only selects
+  names and never supplies one. The names of an entity are what its mentions
+  point at in the stored text, or for a concept the target of the wiki link
+  they point at (017 B-11, 031 B-5). A name the archive gives and no
+  text says is left out; an entity without any name is dropped with its
+  mentions. The export finds a name in a wiki link of a concept too.
+- **D-29 (2026-12-23, build).** Each name is resolved by 017's own resolver. An
+  entity all of whose names are unknown here is made. One all of whose names
+  mean one entity here is that entity, which gets the mentions and spellings
+  that resolve to it already. In any other case the archive would give an
+  entity of this scope a new name, or join two, so the entity and its mentions
+  are left out and reported as ambiguous. Extraction here reads the memories
+  itself. Two entities the archive keeps apart stay apart, also when they
+  share a name.
+- **D-30 (2026-12-23, build).** Merges are not imported yet. An entity that the
+  archive says was merged into another is imported apart from it, as D-29 says,
+  and reported as unresolved.
+- **D-31 (2026-12-23, build).** What an import reads from a memory is stored
+  only if no memory of the scope was erased since. Otherwise the transaction
+  stops with a conflict, and the next call goes on.
+- **D-32 (2026-12-23, build).** Limits: a name has 512 bytes, an entity 256
+  names, and a memory 500 mentions, as in 017. More is reported. The ids of
+  the graph can be any text, so an id that is neither a UUID nor of this
+  software's own form is stored as its digest and reported by file and line.
+  Local ids are derived from the scope, the archive, and the original id.
+  Times follow D-24.
+- **D-33 (2026-12-23, build).** Open, for the owner; the most careful choice is
+  built. The extractor of an imported row is stored as `archive:` and its
+  name, or `archive:unnamed` when that is not one word, so no archive can
+  claim to be this instance's extractor or a person. B-5 excepts the actor,
+  and this is read as one. The alternative keeps the name as it is and needs
+  another place for the origin. Extraction here still reads every imported
+  memory, after the import is finished or was not called for a day, because an
+  archive cannot vouch that its graph is complete. The cost is one extraction
+  per memory; the alternative trusts the archive's graph.
 - **D-34 (2026-12-23, build).** The ground for importing an archive's graph;
-  the import itself comes in the next change, with D-27 to D-33. (1) The export
+  the import itself is D-27 to D-33. (1) The export
   counts a name as said when a wiki link of a concept holds it, as 017 B-11
   does, and not only when a mention is exactly the name. (2) 017's scheduler
   does not extract a memory that an unfinished import stored, for a day after
@@ -348,8 +395,8 @@ which would create two authorities.
   original id of the graph became, and for a merged entity what it waits for.
   They give the text at a mention only for a memory the same import stored that
   is neither erased nor held back, and a transaction can be made to stop if a
-  memory of the scope was erased since the text was read. No import calls these
-  yet.
+  memory of the scope was erased since the text was read. The import of D-27
+  uses them.
 
 ## Verification
 

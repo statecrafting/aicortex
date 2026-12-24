@@ -18,7 +18,7 @@ use aicortex_types::{
 use super::reading::{Files, file, good, ndjson};
 use super::*;
 
-const NOW: u64 = T0 + 10_000;
+pub(super) const NOW: u64 = T0 + 10_000;
 
 /// A copy of an archive that can be read `loads` files far.
 struct Cut {
@@ -42,7 +42,7 @@ impl Seek for Cut {
     }
 }
 
-async fn read_from(
+pub(super) async fn read_from(
     node: &Node,
     scope: &Scope,
     bytes: &[u8],
@@ -65,19 +65,24 @@ async fn read_from(
     .await
 }
 
-async fn take(node: &Node, scope: &Scope, bytes: &[u8]) -> ImportReport {
+pub(super) async fn take(node: &Node, scope: &Scope, bytes: &[u8]) -> ImportReport {
     read_from(node, scope, bytes, usize::MAX).await.unwrap()
 }
 
 /// The notes of a report, as (label, records, occurrences).
-fn notes(report: &ImportReport) -> Vec<(&'static str, u64, u64)> {
+pub(super) fn notes(report: &ImportReport) -> Vec<(&'static str, u64, u64)> {
     let each = report.notes.iter();
     each.map(|(note, noted)| (note.label(), noted.records, noted.occurrences))
         .collect()
 }
 
 /// The records that carry a note.
-async fn noted(node: &Node, scope: &Scope, report: &ImportReport, note: Note) -> Vec<String> {
+pub(super) async fn noted(
+    node: &Node,
+    scope: &Scope,
+    report: &ImportReport,
+    note: Note,
+) -> Vec<String> {
     let repo = ImportRepo::new(scope, &report.archive);
     let store = node.handle();
     let rows: Vec<NotedRecord> = repo
@@ -88,7 +93,7 @@ async fn noted(node: &Node, scope: &Scope, report: &ImportReport, note: Note) ->
 }
 
 /// The one live memory with this text.
-async fn said(node: &Node, scope: &Scope, text: &str) -> Memory {
+pub(super) async fn said(node: &Node, scope: &Scope, text: &str) -> Memory {
     let mut found = node.memories(scope).await;
     found.retain(|memory| memory.body.text == text);
     assert_eq!(found.len(), 1, "{text}");
@@ -108,25 +113,25 @@ async fn rows(node: &Node, scope: &Scope, table: &str) -> u64 {
         .await
 }
 
-fn uuid(number: u32) -> String {
+pub(super) fn uuid(number: u32) -> String {
     format!("00000000-0000-7000-8000-{number:012}")
 }
 
 /// A memory of a hand-written archive.
-fn record(number: u32, text: &str) -> Json {
+pub(super) fn record(number: u32, text: &str) -> Json {
     json!({"schema_version": 1, "id": uuid(number), "kind": "fact", "status": "active",
         "created": T0, "updated": T0, "origin_erased": false, "history_truncated": false,
         "text": text})
 }
 
-fn with(mut record: Json, fields: Json) -> Json {
+pub(super) fn with(mut record: Json, fields: Json) -> Json {
     for (name, value) in fields.as_object().unwrap() {
         record[name] = value.clone();
     }
     record
 }
 
-fn origin_of(number: u32, ordinal: u32) -> Json {
+pub(super) fn origin_of(number: u32, ordinal: u32) -> Json {
     json!({"schema_version": 1, "memory_id": uuid(number), "ordinal": ordinal,
         "source": {"system": "notes"}, "captured_at": T0, "ingested_at": T0})
 }
@@ -136,12 +141,16 @@ fn event(number: u32, event: &str) -> Json {
 }
 
 fn archive(memories: &[Json], provenance: &[Json], lifecycle: &[Json]) -> Vec<u8> {
-    let mut files: Files = Vec::new();
-    for (kind, records) in [
+    archive_of(&[
         ("provenance", provenance),
         ("lifecycle", lifecycle),
         ("memories", memories),
-    ] {
+    ])
+}
+
+pub(super) fn archive_of(kinds: &[(&str, &[Json])]) -> Vec<u8> {
+    let mut files: Files = Vec::new();
+    for (kind, records) in kinds {
         if !records.is_empty() {
             files.push(file(&format!("{kind}/000001.ndjson"), ndjson(records)));
         }
@@ -1051,7 +1060,7 @@ async fn what_the_gate_holds_back_changes_no_memory_that_is_here() {
     node.shutdown().await;
 }
 
-async fn marked(node: &Node, scope: &Scope, text: &str) -> bool {
+pub(super) async fn marked(node: &Node, scope: &Scope, text: &str) -> bool {
     let id = said(node, scope, text).await.id;
     let marked = MemoryRepo::new()
         .origin_erased(&node.handle(), scope, &[id])
