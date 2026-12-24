@@ -667,7 +667,11 @@ impl Eraser {
             }
         }
 
+        let ids: Vec<String> = shells.iter().map(|shell| shell.id.to_string()).collect();
+        let erased = serde_json::to_string(&ids).map_err(json_error)?;
         let mut txn = TxnBuilder::new();
+        // Spec 017 B-11: outside every counted span, like the uncount.
+        crate::graph_tables::stage_forget_names(&mut txn, scope_id.as_str(), &erased);
         let sweep = self.stage_sweep(&mut txn, &scope_id, &shells);
         let keys_at = txn.len();
         for shell in &shells {
@@ -679,11 +683,9 @@ impl Eraser {
         // Spec 030 B-4, D-4: the source mappings of these memories, in one
         // statement outside every counted span. Not a `DERIVATIVES` entry,
         // which costs a statement per memory per table.
-        let ids: Vec<String> = shells.iter().map(|shell| shell.id.to_string()).collect();
         crate::ingest_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids);
         // Spec 042 D-18: what an import mapped to these memories, likewise.
         crate::import_tables::stage_memory_erasure(&mut txn, scope_id.as_str(), &ids)?;
-        let erased = serde_json::to_string(&ids).map_err(json_error)?;
         crate::embedding_pass_table::stage_memories_unmarked(&mut txn, scope_id.as_str(), &erased);
         // Spec 051 B-2: what a proposal holds of these memories.
         crate::ClaimProposalRepo::stage_forget(&mut txn, &scope_id, &erased);
