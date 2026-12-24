@@ -54,6 +54,8 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/run.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "apps/aicortex/src/ingest_surface.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "apps/aicortex/tests/ingest.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "standards/spec/constitution.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/031-conversation-and-archive-imports/spec.md" }, role: context }
@@ -396,6 +398,23 @@ consume this spec and belong to the spec that builds mail import (section
   - *A second guard,* behind the types: a test reads the source and fails when a
     crate other than `aicortex-ingest` asks for an opener, or when anything but
     the cell's composition of the runner takes the grant.
+- **D-17 (2026-12-24, build, the key and its preflight check).** A deployment
+  sets `credential_kek` as `AICORTEX_CREDENTIAL_KEK` and
+  `credential_kek_previous` as `AICORTEX_CREDENTIAL_KEK_PREVIOUS`, each 32 bytes
+  in padded base64. The manifest grants both to one service, `credentials`.
+  - *The check* is `app.credentials`. It reads the variables itself, after
+    checking that the manifest grants them, because a preflight check is given
+    no kernel. It counts credentials by key id, one scope at a time (012 B-3),
+    and opens none, so the rule of D-12 holds. Credentials under another key, or
+    held with no key set, are a warning. So is a count that ran out of time: it
+    is a lower bound, and the check says so.
+  - *A value that is not a key* is a state of its own and never counts as
+    absent, so nothing is sealed or opened as if no key had been meant. The
+    check fails and names the secret, not the value or its length. B-3 covers
+    only an absent key.
+  - *The owner's decision of 2026-12-24:* with a value that is not a key the
+    cell boots, preflight fails, and credential operations refuse. It is the
+    same for both secrets.
 
 ## Verification
 

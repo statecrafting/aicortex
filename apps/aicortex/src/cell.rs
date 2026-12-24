@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod credential_key;
 pub mod decision_outbox_service;
 mod embedding;
 pub mod embedding_fetch;
@@ -195,6 +196,7 @@ impl Cell for Aicortex {
             graph_preflight::check(),
             decision_outbox_service::check(),
             ingest_preflight::check(),
+            credential_key::check(),
         ]
     }
 
