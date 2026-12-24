@@ -576,9 +576,16 @@ isolation (012 B-9).
   making one also takes the grant of 011 D-7, which no worker is given. FR-007's
   compile-fail tests show that a worker with that subject and that Decision makes
   none.
-  - *What the types do not close:* a stored promotion is read back from JSON. A
-    test reads the source of the workers and fails when one names the grant or
-    the parts of a stored trust class (B-9).
+  - *What the types do not close:* a stored promotion is read back from JSON, so
+    a worker could write one. A test reads the workers' source, every module but
+    those that act on a person's decision, and fails on a line that could (B-9):
+    one that names the grant or a stored trust class and its parts, in Rust, in
+    JSON or in SQL; that sets `trust` to anything but an assertion; or that
+    inserts a memory by hand. A second test shows that each form is caught.
+  - *What that test cannot see:* a name put together at run time or split over
+    lines, a trust class copied from another memory, a call into another module
+    or crate that writes one, and SQL that reaches the column without naming it.
+    Review is the guard there.
 - **D-35 (2026-12-24, build, the fixture).** FR-001's fixture is one scope and,
   for each pass over it, what the run recorded, what changed, which items a
   person has to answer and which memories are new. The test compares all of it,

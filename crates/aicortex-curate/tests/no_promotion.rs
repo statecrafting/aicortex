@@ -27,20 +27,63 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines of `path` that are not comments and hold one of `words`.
-fn naming(path: &Path, words: &[&str]) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .unwrap()
+/// The lines of `source` that are not comments and that `found` picks.
+fn lines(source: &str, found: impl Fn(&str) -> bool) -> Vec<&str> {
+    source
         .lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .filter(|line| words.iter().any(|word| line.contains(word)))
-        .map(|line| format!("{}: {}", path.display(), line.trim()))
+        .map(str::trim)
+        .filter(|line| !line.starts_with("//") && found(line))
         .collect()
 }
 
+/// Whether `line` could make a stored promotion: in Rust, in the JSON of a
+/// record, or in SQL over the record or the `trust` column.
+fn promotes(line: &str) -> bool {
+    const RUST: [&str; 5] = [
+        "Promotion::new",
+        "PromotionGrant",
+        "TrustClass::instruction",
+        "TrustClass>",
+        "Promotion>",
+    ];
+    // The name of the class however it is quoted, and the parts of a record.
+    // No worker has another use for them; `TrustClass::Instruction`, by which
+    // one passes over an instruction, is not among them.
+    const STORED: [&str; 8] = [
+        "instruction",
+        "\"class\"",
+        "'class'",
+        "\"promotion\"",
+        "'promotion'",
+        "$.trust",
+        "\"trust\"",
+        "'trust'",
+    ];
+    RUST.iter().chain(&STORED).any(|word| line.contains(word)) || writes_trust(line)
+}
+
+/// Whether `line` sets a `trust`, which only the assertion class may be given,
+/// or inserts a memory by hand.
+fn writes_trust(line: &str) -> bool {
+    let line = line.to_lowercase();
+    let sets = line.match_indices("trust").any(|(at, word)| {
+        line.get(at + word.len()..)
+            .unwrap_or_default()
+            .trim_start_matches(['"', '`', ']', ' '])
+            .strip_prefix('=')
+            .is_some_and(|value| {
+                !value.starts_with('=') && value.trim() != "trustclass::assertion;"
+            })
+    });
+    let inserts = ["into memory ", "into memory("]
+        .iter()
+        .any(|words| line.contains(words) || line.ends_with(words.trim_end()));
+    sets || inserts
+}
+
 /// B-9: a stored promotion is read back from JSON, and the types cannot stop a
-/// worker from writing such JSON itself. So no worker names the grant, or the
-/// parts of a stored trust class.
+/// worker from writing such JSON or such a row itself. So no worker's source
+/// has a line that [`promotes`].
 #[test]
 fn b9_no_worker_builds_a_stored_promotion() {
     let mut found = Vec::new();
@@ -51,20 +94,42 @@ fn b9_no_worker_builds_a_stored_promotion() {
     found.retain(|path| !FOR_A_PERSON.iter().any(|name| path.ends_with(name)));
     assert!(found.len() >= 6, "only {} modules were read", found.len());
     for path in found {
-        let named = naming(
-            &path,
-            &[
-                "Promotion::new",
-                "PromotionGrant",
-                "TrustClass::instruction",
-                "TrustClass>",
-                "Promotion>",
-                "\"class\"",
-                "\"promotion\"",
-                "\"instruction\"",
-            ],
-        );
-        assert!(named.is_empty(), "{named:?}");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let named = lines(&source, promotes);
+        assert!(named.is_empty(), "{}: {named:?}", path.display());
+    }
+}
+
+/// The guard above catches each way a worker would take, and lets pass what
+/// the workers do.
+#[test]
+fn b9_the_guard_sees_sql_json_and_rust() {
+    for caught in [
+        "let class = TrustClass::instruction(Promotion::new(grant, by, decision));",
+        "let class: TrustClass = serde_json::from_str::<TrustClass>(text)?;",
+        r#"let stored = json!({"class": class, "promotion": promotion});"#,
+        r#"record["trust"] = stored;"#,
+        "UPDATE memory SET trust = 'instruction' WHERE id = ?1",
+        "UPDATE memory SET status = 'active', trust=?2 WHERE id = ?1",
+        r#"UPDATE memory SET "trust" = ?2 WHERE id = ?1"#,
+        "update memory set TRUST = ?2 where id = ?1",
+        "SET record = json_set(record, '$.trust.class', 'instruction')",
+        "SET record = json_set(record, '$.trust', json(?2))",
+        "SET record = json_patch(record, json_object('trust', json(?2)))",
+        "INSERT INTO memory (id, scope_id, record) VALUES (?1, ?2, ?3)",
+        "INSERT OR REPLACE INTO memory",
+    ] {
+        assert_eq!(lines(caught, promotes), [caught]);
+    }
+    for passes in [
+        "// UPDATE memory SET trust = 'instruction'",
+        "if matches!(memory.trust, TrustClass::Instruction { .. }) {",
+        "&& earlier.memory.trust == later.memory.trust",
+        "draft.trust = TrustClass::Assertion;",
+        "UPDATE memory SET valid_until = ?3 WHERE scope_id = ?1 AND id = ?2",
+        "INSERT INTO memory_source (memory_id, scope_id) VALUES (?1, ?2)",
+    ] {
+        assert!(lines(passes, promotes).is_empty(), "{passes}");
     }
 }
 
@@ -73,7 +138,7 @@ fn b9_no_worker_builds_a_stored_promotion() {
 fn d7_only_the_cell_takes_the_grant() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = Vec::new();
-    for folder in ["crates", "apps"] {
+    for folder in ["crates", "apps", "fixtures"] {
         for entry in std::fs::read_dir(root.join(folder)).unwrap() {
             let src = entry.unwrap().path().join("src");
             if src.is_dir() {
@@ -84,7 +149,13 @@ fn d7_only_the_cell_takes_the_grant() {
     assert!(found.len() > 50, "only {} files were read", found.len());
     let takes: Vec<String> = found
         .iter()
-        .flat_map(|path| naming(path, &["PromotionGrant::take"]))
+        .flat_map(|path| {
+            let source = std::fs::read_to_string(path).unwrap();
+            lines(&source, |line| line.contains("PromotionGrant::take"))
+                .iter()
+                .map(|line| format!("{}: {line}", path.display()))
+                .collect::<Vec<_>>()
+        })
         .collect();
     assert!(
         takes.len() == 1 && takes.iter().all(|line| line.contains("cell.rs")),

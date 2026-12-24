@@ -200,10 +200,15 @@ which are their own records (017).
     it to the review routes alone; no background service gets it. When something
     else took it first, the cell does not start and says
     `promotion_grant_taken`, and routes composed without it refuse to promote.
-  - *What the types do not close.* A stored promotion is read back from JSON,
-    without the grant (D-2). So code could write such JSON and read it as a
-    promotion. For the curation workers a test that reads their source is the
-    guard for that path (034 D-34).
+  - *What the types do not close.* A promotion can also arrive as JSON, which
+    needs no grant:
+    - A stored memory is read back (D-2). So code could write such JSON and read
+      it as a promotion. For the curation workers a test that reads their source
+      is the guard for that path (034 D-34).
+    - An archive says which memories were instructions, by whom and by which
+      Decision. An import lowers every one of them: it stores each memory as an
+      assertion and keeps the archive's words only as a claim in its provenance
+      (042 B-8, D-23). They are never read as a `Promotion`.
 
 ## Verification
 
