@@ -394,7 +394,8 @@ which would create two authorities.
   another place for the origin. Extraction here still reads every imported
   memory, after the import is finished or was not called for a day, because an
   archive cannot vouch that its graph is complete. The cost is one extraction
-  per memory; the alternative trusts the archive's graph.- **D-34 (2026-12-23, build).** The ground for importing an archive's graph;
+  per memory; the alternative trusts the archive's graph.
+- **D-34 (2026-12-23, build).** The ground for importing an archive's graph;
   the import itself is D-27 to D-33. (1) The export
   counts a name as said when a wiki link of a concept holds it, as 017 B-11
   does, and not only when a mention is exactly the name. (2) 017's scheduler
