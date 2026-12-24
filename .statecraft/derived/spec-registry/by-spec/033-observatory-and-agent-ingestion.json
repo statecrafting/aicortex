@@ -60,6 +60,22 @@
           "kind": "file",
           "path": "apps/aicortex/src/cell.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/manifest.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -79,14 +95,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "033-machine-intake": "8ed80e59b80396a2496d3136d9081bf9f912f3a6641259aaaa2d3d29bd04d35f",
+      "033-machine-intake": "d5cead0e75b8416e7de7704b36c2f64c3dc0a551212e1c3be8487f7a245789a9",
       "1-purpose": "e362ded7d0c39f1b14c2c2835cc59f3393e9bc1f21b09c2a18126c393cd0e150",
       "2-territory": "285bd9c2deccb0e896a6461b79ef268dda7417c5ae6205ef2b5a0c85d5fe4dd4",
       "3-behavior": "d4c5a778da4fe1ba545bee3c8c31875357c1015f9d75a215accb37c34015a9d5",
       "4-functional-requirements": "caed37e8533b14593840985b032fca02d3159ccbf0f11f88d9541721d8abdbaa",
       "5-acceptance-criteria": "dc8f19c436abaf8d195548582fd94d4ecb0dc410512e7275f66dea80d8027e0d",
       "6-out-of-scope": "5e7e8e29e0c7b700fad090a87cc320a48c7c4942c317965321c603273242fe1b",
-      "7-resolved-decisions": "2a15a8020d4a0952b51b49c9f2d05639c807c87d9a6df377aadad9a4b71286b8",
+      "7-resolved-decisions": "eff6c2860367c943846b5ad0e0a8998f9aed4ffc920a1d48723df8bb75117f14",
       "status": "377ff5993a9f46191be0856aaed23f3d10587b63c6abd3b87497389edf7410d6",
       "verification": "ec984961f88ab859151a5680799b02ea5e4d1f232d58c7e1cc1fed706a5f1642"
     },
@@ -107,6 +123,6 @@
     "summary": "The most valuable memories in a software team are the decisions made inside driven sessions and then forgotten when the session ends. This spec accepts them: a generic session-event ingestion contract that any orchestrator or agent runtime can post to, with statecraft-cli as its first producer, and a decision feed that turns sealed session decisions into memories. It is deliberately not Claude-specific, and it is deliberately a push into a documented schema rather than a reader of any particular tool's private files.\n",
     "title": "Machine intake: session decisions from the orchestrator and memories written by agents"
   },
-  "shardHash": "de299631e2896ee0258a1ea0db06a2283a68f78ab1c37feb3d14df68b0658371",
+  "shardHash": "8573bdf34653ac7688f64edcdef8b177e9d5ff5030f16c1779369209e1dfd59d",
   "specVersion": "1.11.0"
 }

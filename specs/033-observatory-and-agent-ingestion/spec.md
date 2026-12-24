@@ -22,6 +22,8 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/mod.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
 summary: >
@@ -187,6 +189,11 @@ as a design position.
   is granted, because 021 D-14 already includes that scope. The producer can
   neither read, delete nor promote with that token. What it posts is still an
   assertion by the actor it names (B-3).
+- **D-7 (2026-12-23, build, the native client of D-6).** The manifest
+  declares `statecraft-cli` with `device_code`, `refresh_token` and
+  `memory.write`. The lifetimes are rahi's defaults (038 B-4). A native client
+  is part of the declared ceiling, so the manifest's hash moves and an existing
+  deployment adopts it when it migrates (046 B-4).
 
 ## Status
 

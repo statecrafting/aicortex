@@ -431,6 +431,28 @@ fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome
         manifest.resources.egress.is_empty(),
         "B-4: egress starts empty"
     );
+    let clients: Vec<(&str, Vec<&str>)> = manifest
+        .auth
+        .native_clients
+        .iter()
+        .map(|client| {
+            (
+                client.id.as_str(),
+                client.scopes.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        clients,
+        [
+            (
+                "aicortex-cli",
+                vec!["memory.read", "memory.write", "memory.delete"]
+            ),
+            ("statecraft-cli", vec!["memory.write"]),
+        ],
+        "021 D-14, 033 D-6: each native client holds its own scopes and no more"
+    );
     assert!(manifest.resources.tables.is_empty());
     assert!(manifest.resources.kv.is_empty());
     assert!(manifest.resources.counters.is_empty());
