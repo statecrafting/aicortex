@@ -107,6 +107,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/decision_ref.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/erasure.rs",
         "source": "spec-edge"
       },
@@ -477,6 +481,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/decision_ref.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/erasure.rs"
           }
         ],
@@ -557,5 +574,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "d6271c565fb9c70f0e488063b4517a2814f727c6d166d815b59992ef09f9d32c"
+  "shardHash": "28f9ae83abf97f465417bd691727b35f383cc49c185c08708afc2c051e337365"
 }
