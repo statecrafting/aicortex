@@ -491,6 +491,9 @@ isolation (012 B-9).
   - No other worker acts on one by itself. The consolidator passes over it, the
     staleness pass looks at other kinds, and the expiry pass finds no end on it
     unless a person sets one. The atomizer must pass over it too when it lands.
+- **D-32 (2026-12-24, build, dependency).** `aicortex-curate` depends on
+  `chrono`, the workspace's entry and the version already locked, to read a date
+  that a memory's text states (B-4). It lands before the code that uses it.
 
 ## Verification
 
