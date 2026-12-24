@@ -291,8 +291,9 @@ isolation (012 B-9).
   subject, and records the subject and the Decision id (`curation.release`).
 - **D-13 (2026-12-22, build, what a run records).** An action is staged into
   the transaction of the change it describes and aborts it when the run is
-  not open, the plan's retirements are used up, or the change is already
-  recorded. It keeps the prior and new status with any successor id; a
+  not open, the plan's retirements or its creations are used up, or the change
+  is already recorded. A run marked partial has no retirements left; it may
+  still create what it produced, up to the number it planned (B-13). It keeps the prior and new status with any successor id; a
   reclassification keeps kind labels in the same columns.
 - **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
   counts the three kinds. A stale item's subject is the memory, shown to the

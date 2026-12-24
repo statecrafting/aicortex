@@ -59,6 +59,11 @@ fn plan(worker: Worker, tag: &str, count: usize) -> RunPlan {
     }
 }
 
+/// `plan`, creating `creations` outputs as well.
+fn creating(creations: u32, plan: RunPlan) -> RunPlan {
+    RunPlan { creations, ..plan }
+}
+
 fn retired(subject: &str) -> RunAction {
     RunAction {
         action: ActionKind::Supersede,
@@ -208,7 +213,8 @@ async fn b11_the_share_applies_above_the_floor_to_the_workers_own_live_outputs()
         .await
         .unwrap();
 
-    let grow = running(begin(&store, &alice, &plan(Worker::Enrich, "none", 0), START).await);
+    let grow = creating(201, plan(Worker::Enrich, "none", 0));
+    let grow = running(begin(&store, &alice, &grow, START).await);
     let names: Vec<String> = (0..201).map(|index| format!("edge-{index}")).collect();
     let mut txn = TxnBuilder::new();
     for (index, name) in names.iter().enumerate() {
@@ -315,7 +321,8 @@ async fn b12_b13_an_unproven_empty_result_is_held_and_a_partial_one_retires_noth
     let refused = CurationRepo::begin(&store, &alice, &partial, NOW).await;
     assert!(matches!(refused, Err(Error::Validation(_))), "{refused:?}");
 
-    let run = running(begin(&store, &alice, &plan(Worker::Enrich, "m", 2), START).await);
+    let cut = creating(1, plan(Worker::Enrich, "m", 2));
+    let run = running(begin(&store, &alice, &cut, START).await);
     CurationRepo::mark_partial(&store, &alice, &run.id)
         .await
         .unwrap();
@@ -323,6 +330,10 @@ async fn b12_b13_an_unproven_empty_result_is_held_and_a_partial_one_retires_noth
     assert!(matches!(retire, Err(Error::Conflict(_))), "{retire:?}");
     let create = [created(SubjectKind::Memory, "new-1")];
     record(&store, &alice, &run.id, &create, NOW).await.unwrap();
+    // It creates what it planned, and no more.
+    let more = [created(SubjectKind::Memory, "new-2")];
+    let more = record(&store, &alice, &run.id, &more, NOW).await;
+    assert!(matches!(more, Err(Error::Conflict(_))), "{more:?}");
     CurationRepo::finish(&store, &alice, &run.id, CurationState::Exhausted, NOW)
         .await
         .unwrap();
@@ -341,7 +352,8 @@ async fn b7_a_run_records_every_change_with_its_prior_and_new_status() {
     let store = node.handle();
     let (alice, bob) = (common::scope("alice"), common::scope("bob"));
     enable(&store, &alice, Worker::Atomize, Valve::default()).await;
-    let run = running(begin(&store, &alice, &plan(Worker::Atomize, "m", 1), START).await);
+    let split = creating(1, plan(Worker::Atomize, "m", 1));
+    let run = running(begin(&store, &alice, &split, START).await);
     let done = [created(SubjectKind::Memory, "atom-1"), retired("m-0")];
     record(&store, &alice, &run.id, &done, NOW).await.unwrap();
     let read = CurationRepo::actions(&store, &alice, &run.id, 0)

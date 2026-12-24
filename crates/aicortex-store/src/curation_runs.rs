@@ -504,8 +504,8 @@ impl CurationRepo {
     /// Stage the record of one change beside the change itself (B-7).
     ///
     /// The transaction aborts, and the change with it, when the run is not
-    /// running, when a retirement goes past what the run was admitted with,
-    /// or when the run already recorded this change.
+    /// running, when a retirement or a creation goes past the number it was
+    /// admitted with, or when the run already recorded this change.
     ///
     /// # Errors
     ///
@@ -530,6 +530,7 @@ impl CurationRepo {
         }
         let scope_id = ScopeId::of(scope);
         let retires = i64::from(action.action.retires());
+        let creates = i64::from(action.action == ActionKind::Create);
         let prior = action.prior.as_ref();
         // A run that may not act yields no worker, which NOT NULL refuses.
         txn.push(Statement::with_params(
@@ -537,7 +538,8 @@ impl CurationRepo {
                  prior_status, prior_by, new_status, new_by, retires, at)
              VALUES (?2, ?1, (SELECT worker FROM curation_run
                      WHERE scope_id = ?1 AND run_id = ?2 AND state = 'running'
-                       AND retired + ?10 <= planned_retirements),
+                       AND retired + ?10 <= planned_retirements
+                       AND created + ?12 <= planned_creations),
                  ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             vec![
                 Value::from(&scope_id),
@@ -551,6 +553,7 @@ impl CurationRepo {
                 Value::from(action.new.by.as_deref()),
                 Value::Integer(retires),
                 Value::Integer(seconds_to_sql(now)),
+                Value::Integer(creates),
             ],
         ));
         txn.push(Statement::with_params(
@@ -560,7 +563,7 @@ impl CurationRepo {
                 Value::from(&scope_id),
                 Value::from(run),
                 Value::Integer(retires),
-                Value::from(i64::from(action.action == ActionKind::Create)),
+                Value::Integer(creates),
             ],
         ));
         Ok(())
@@ -614,8 +617,9 @@ impl CurationRepo {
             .collect()
     }
 
-    /// Mark an open run partial: from here it creates and retires nothing
-    /// more, and gives back the retirements it had reserved (B-13).
+    /// Mark an open run partial: from here it retires nothing more and gives
+    /// back the retirements it had reserved. It may still create what it
+    /// produced, up to the number it planned (B-13).
     ///
     /// # Errors
     ///
