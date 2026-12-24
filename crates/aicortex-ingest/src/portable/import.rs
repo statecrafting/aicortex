@@ -24,8 +24,8 @@
 //! 4. the lifecycle events, of which only the references to the source's
 //!    ledger matter: the store derives the others from the states.
 //!
-//! The phases of the graph follow. Edges, typed claims, and vectors are
-//! not imported yet.
+//! The phases of the graph follow. Typed claims and vectors are not imported
+//! yet.
 //!
 //! No error or report repeats what a record says. A record is named by its
 //! original id, which has a form that can say nothing or is not shown, or by
@@ -76,7 +76,7 @@ const MAX_CLAIM_BYTES: usize = 64 * 1024;
 const MAX_PARENTS: usize = 4096;
 
 /// The last second of the year 9999: no later time is one.
-const LAST_SECOND: u64 = 253_402_300_799;
+pub(super) const LAST_SECOND: u64 = 253_402_300_799;
 
 /// How many rows one step of phases 3 and 4 looks at.
 pub(super) const STEP: u32 = 100;
@@ -86,7 +86,7 @@ const PHASE_PROVENANCE: u32 = 1;
 const PHASE_STATES: u32 = 2;
 const PHASE_LIFECYCLE: u32 = 3;
 pub(super) const PHASE_ENTITIES: u32 = 4;
-pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 4;
+pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 6;
 
 macro_rules! notes {
     ($($(#[$meta:meta])* $name:ident => $label:literal,)*) => {
@@ -137,14 +137,17 @@ notes! {
     NoProvenance => "no_provenance",
     /// A second record of the same thing. The first counts.
     Duplicate => "duplicate",
-    /// No memory that this import stored says it, so it, or the names of it
-    /// that none says, are left out of the graph (D-27).
+    /// No memory that this import stored says it, so it, or the part of it
+    /// that none says, is left out of the graph (D-27).
     Unsupported => "unsupported",
     /// An entity some of whose names are known here and others are not, or
     /// are of someone else. It is left out (D-29).
     Ambiguous => "ambiguous",
     /// Longer, or more, than an import keeps in the graph (D-32).
     OverLimit => "over_limit",
+    /// Claims an extractor newer than this instance's. It is stored with the
+    /// version of this instance's own (D-35).
+    VersionAdjusted => "version_adjusted",
     /// About a memory the archive does not have.
     UnknownMemory => "unknown_memory",
     /// Not a record this build can import.
@@ -208,10 +211,22 @@ pub struct ImportReport {
     pub notes: BTreeMap<Note, Noted>,
 }
 
-/// Import the memories and the entities of `archive` into `scope` on
-/// `principal`'s authority.
+/// Where an import goes, and on whose authority.
+#[derive(Clone, Copy, Debug)]
+pub struct Destination<'a> {
+    /// The scope. The caller has already decided that the principal may write
+    /// to it.
+    pub scope: &'a Scope,
+    /// Who imports.
+    pub principal: &'a Sub,
+    /// The version of the extractor this instance runs. No imported edge is
+    /// stored with a higher one, so the next version supersedes it as it does
+    /// this instance's own edges (D-35, 017 B-7).
+    pub extractor_version: u32,
+}
+
+/// Import the memories and the graph of `archive` to a destination.
 ///
-/// The caller has already decided that the principal may write to the scope.
 /// `source` is a copy of the archive that was verified. An import that was
 /// interrupted goes on where it stopped, for this content digest and scope;
 /// one that is finished changes nothing and is reported again. Embedding and
@@ -228,10 +243,14 @@ pub async fn import<S: Read + Seek + Send>(
     gate: &Gate,
     archive: &Verified,
     source: &mut S,
-    scope: &Scope,
-    principal: &Sub,
+    to: Destination<'_>,
     now: UnixSeconds,
 ) -> Result<ImportReport, ImportError> {
+    let Destination {
+        scope,
+        principal,
+        extractor_version,
+    } = to;
     let digest = archive.manifest().content_digest.as_str();
     let repo = ImportRepo::new(scope, digest);
     let at = repo.open(store, principal, now).await?;
@@ -240,6 +259,7 @@ pub async fn import<S: Read + Seek + Send>(
         gate,
         scope,
         principal,
+        extractor_version,
         now,
         digest,
         actor: ActorId::new(format!("import-{digest}")).map_err(invalid)?,
@@ -356,6 +376,7 @@ pub(super) struct Run<'a> {
     gate: &'a Gate,
     pub(super) scope: &'a Scope,
     principal: &'a Sub,
+    pub(super) extractor_version: u32,
     pub(super) now: UnixSeconds,
     pub(super) digest: &'a str,
     actor: ActorId,

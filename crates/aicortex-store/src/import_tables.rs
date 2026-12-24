@@ -894,6 +894,39 @@ impl ImportRepo {
 
     // ---- the graph (D-34) ----
 
+    /// The memories among `originals` that speak for the archive's graph: this
+    /// import stored them, and they are neither erased nor held back. With
+    /// `literal`, only those whose text has it. Local ids, sorted.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn supporters(
+        &self,
+        store: &StoreHandle,
+        originals: &[String],
+        literal: Option<&str>,
+    ) -> Result<Vec<String>, Error> {
+        let mut found = BTreeSet::new();
+        for some in originals.chunks(1000) {
+            let rows: Vec<Ids> = store
+                .query_consistent(
+                    format!(
+                        "SELECT m.id AS id FROM {SUPPORTER}
+                            AND i.original_id IN (SELECT value FROM json_each(?3))
+                            AND (?4 IS NULL OR instr({TEXT}, CAST(?4 AS BLOB)) > 0)"
+                    ),
+                    self.params(vec![
+                        Value::from(list(some)?),
+                        Value::from(literal.map(str::to_owned)),
+                    ]),
+                )
+                .await?;
+            found.extend(rows.into_iter().map(|row| row.id));
+        }
+        Ok(found.into_iter().collect())
+    }
+
     /// What the memories say at `ranges`, each an original id, a first byte, and
     /// a length. By the place in `ranges`, for those that speak for the
     /// archive's graph.

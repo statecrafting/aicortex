@@ -7,8 +7,8 @@
 //! silently, and a reader built on them ignores fields it does not know (B-2),
 //! which the record types of 050 to 052 refuse to do.
 //!
-//! [`import`](mod@import) reads memories and entities back. Edges, typed claims,
-//! and the predecessor's adapter are later parts of the same spec.
+//! [`import`](mod@import) reads memories and the graph back. Typed claims and
+//! the predecessor's adapter are later parts of the same spec.
 
 mod claims;
 pub mod export;

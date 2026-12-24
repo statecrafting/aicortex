@@ -5,7 +5,9 @@
 use std::collections::BTreeMap;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
-use aicortex_ingest::portable::import::{ImportError, ImportReport, Note, SOURCE_SYSTEM, import};
+use aicortex_ingest::portable::import::{
+    Destination, ImportError, ImportReport, Note, SOURCE_SYSTEM, import,
+};
 use aicortex_ingest::portable::read::verify;
 use aicortex_store::{
     Counters, ImportPosition, ImportRepo, MAX_NOTED_ROWS, MemoryRepo, NotedRecord,
@@ -58,8 +60,11 @@ pub(super) async fn read_from(
         &gate,
         &archive,
         &mut source,
-        scope,
-        &scope.owner,
+        Destination {
+            scope,
+            principal: &scope.owner,
+            extractor_version: PatternExtractor::VERSION,
+        },
         now,
     )
     .await

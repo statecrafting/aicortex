@@ -60,6 +60,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-ingest/tests/portable/import_edges.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-ingest/tests/portable/import_graph.rs"
       },
       {
@@ -209,14 +213,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "042-portability": "ffaa6b14d8cdd854b543f8112e3ab304fdd4aa14111d698d7edbffb86e92711e",
+      "042-portability": "57b5adb848964befe09aec86f7840bc2cb41a0c8a10a0bced1514ccb19219257",
       "1-purpose": "f71210b54e29ae978dc1a247cd56dbe3f3941bc1ce980365c04a1727fc1c71e5",
       "2-territory": "4198a05fb30eedcdc57b840db0e1bb10550c347799e63f489cce131fc03a8435",
       "3-behavior": "9342f301ecdb23a144dc0878233f1e0db8668628d0cdf04fbadb860d8a95a7af",
       "4-functional-requirements": "5fec73e5d1e118b7813eb2f5ee706df35346b122b3b0ef40b060cbb9d35a4344",
       "5-acceptance-criteria": "b37fbd5d538abcfeac42246d9023a7ba03ad924fe13d30bad19cbd0f557cafe9",
       "6-out-of-scope": "b263730dd9e9caa25da3f62e1ca32aa4a1a5c48b9c1cd24079999877031a4fc5",
-      "7-resolved-decisions": "6b289c030b2001e5a56ff55163c45b6e1cf8a1891398d5153222f2f4288cdd57",
+      "7-resolved-decisions": "f69b90a6888e5e20fbc0fb54ff2618a6b95e6d86746e1e8d68cf20fa9deda7a5",
       "verification": "694d060796ec52a53dff49281b10070a55687c215d5e73607f03c54d8e495e31"
     },
     "sectionHeadings": [
@@ -235,6 +239,6 @@
     "summary": "A memory store that cannot be left is a hostage situation, and a product whose pitch is ownership has to prove it. Export writes a documented, self-describing archive of a scope: memories, provenance, entities, edges, lifecycle history, and optionally embeddings, in a format specified here and readable without this software. Import reads it back. The same machinery carries the migration path off the system this product replaces, as an ordinary source adapter reading a user's own data at their request.\n",
     "title": "Portability: a documented export anyone can read, and an import path off the system this replaces"
   },
-  "shardHash": "32f7bddbb1818dbf7d1b64f55ca419dbc7221c58def8f4128a5a1d70f8e093b1",
+  "shardHash": "8f6ad0f433f04280b923ba29ee85e014a0b564576e59d7f31fc79b2c2864790e",
   "specVersion": "1.11.0"
 }
