@@ -16,10 +16,12 @@
 //! statement names its scope (012 B-3), and nothing here puts memory content
 //! into a Decision.
 
+pub mod expire;
 pub mod migrations;
 pub mod promotion;
 pub mod review;
 pub mod routes;
+pub mod worker;
 
 pub use promotion::{
     DEFAULT_REVIEW_INTERVAL_SECS, Demoted, Lapsed, MAX_EXPIRY_BATCH, MAX_REVIEW_INTERVAL_SECS,

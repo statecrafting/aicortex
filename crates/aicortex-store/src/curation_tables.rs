@@ -368,6 +368,33 @@ impl CurationRepo {
         })
     }
 
+    /// Who last configured `worker` in the scope: the subject its runs follow
+    /// from (D-18). None when nobody did, or the scope was erased.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn configured_by(
+        store: &StoreHandle,
+        scope: &Scope,
+        worker: Worker,
+    ) -> Result<Option<Sub>, Error> {
+        #[derive(Deserialize)]
+        struct By {
+            updated_by: String,
+        }
+        let rows: Vec<By> = store
+            .query_consistent(
+                "SELECT updated_by FROM curation_worker WHERE scope_id = ?1 AND worker = ?2",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(worker.label()),
+                ],
+            )
+            .await?;
+        Ok(rows.into_iter().next().map(|row| Sub::new(row.updated_by)))
+    }
+
     /// Set the scope's budget per period, keeping what the current period
     /// already spent (B-10).
     ///

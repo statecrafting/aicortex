@@ -310,6 +310,27 @@ struct ActionRow {
     new_by: Option<String>,
 }
 
+/// A held plan no run has used yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitingPlan {
+    /// The held plan's id, which is the held run's.
+    pub plan: String,
+    /// Whether the scope's owner released it.
+    pub released: bool,
+    /// How many retirements it holds.
+    pub retirements: u32,
+    /// The plan's [`RunPlan::digest`].
+    pub digest: String,
+}
+
+#[derive(Deserialize)]
+struct WaitingRow {
+    run_id: String,
+    state: String,
+    retirements: u32,
+    plan_digest: String,
+}
+
 #[derive(Deserialize)]
 struct PlanRow {
     run_id: String,
@@ -518,6 +539,75 @@ impl CurationRepo {
             .next()
             .map_or_else(|| run.id.clone(), |id| id.run_id);
         Ok(Admission::Held { run, plan })
+    }
+
+    /// The newest held plan of `worker` that no run has used yet, still open or
+    /// already released. A worker asks for it again and plans nothing else
+    /// meanwhile (D-17).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn waiting(
+        store: &StoreHandle,
+        scope: &Scope,
+        worker: Worker,
+    ) -> Result<Option<WaitingPlan>, Error> {
+        let rows: Vec<WaitingRow> = store
+            .query_consistent(
+                "SELECT h.run_id, h.state, h.plan_digest, r.planned_retirements AS retirements
+                 FROM curation_held_plan h
+                 JOIN curation_run r ON r.scope_id = h.scope_id AND r.run_id = h.run_id
+                 WHERE h.scope_id = ?1 AND h.worker = ?2 AND h.state <> 'consumed'
+                 ORDER BY h.held DESC, h.run_id DESC LIMIT 1",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(worker.label()),
+                ],
+            )
+            .await?;
+        Ok(rows.into_iter().next().map(|row| WaitingPlan {
+            released: row.state == "released",
+            plan: row.run_id,
+            retirements: row.retirements,
+            digest: row.plan_digest,
+        }))
+    }
+
+    /// Withdraw a held plan its worker would no longer make, and its review
+    /// item with it (D-17). One that was released or used meanwhile stays.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn withdraw(
+        store: &StoreHandle,
+        scope: &Scope,
+        plan: &str,
+        now: UnixSeconds,
+    ) -> Result<(), Error> {
+        let scope_id = ScopeId::of(scope);
+        store
+            .txn(vec![
+                Statement::with_params(
+                    "UPDATE review_item SET state = 'withdrawn', resolved_at = ?3
+                     WHERE scope_id = ?1 AND kind = 'held_run' AND subject = ?2 AND state = 'open'
+                       AND EXISTS (SELECT 1 FROM curation_held_plan
+                           WHERE scope_id = ?1 AND run_id = ?2 AND state = 'open')",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(plan),
+                        Value::Integer(seconds_to_sql(now)),
+                    ],
+                ),
+                Statement::with_params(
+                    "DELETE FROM curation_held_plan
+                     WHERE scope_id = ?1 AND run_id = ?2 AND state = 'open'",
+                    vec![Value::from(&scope_id), Value::from(plan)],
+                ),
+            ])
+            .await?;
+        Ok(())
     }
 
     /// One run of the scope.
