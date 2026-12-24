@@ -309,9 +309,11 @@ language over the graph, which no consumer needs.
   again that it made earlier for the same memory and version, even when that
   edge has ended since. The inserting statement decides both cases, so runs that
   plan the same fact at the same time all commit, and each memory becomes a
-  source of the one edge. The ids of merges are still made from the ids of the
-  two entities and the time, and those of imported rows from the archive's
-  digest and the original ids (042).
+  source of the one edge. A name that got an entity since a run looked for it
+  stops the run's transaction, and the run reads again. Runs of one version do
+  not overlap, but two versions can, and so can an import. The ids of merges are
+  still made from the ids of the two entities and the time, and those of
+  imported rows from the archive's digest and the original ids (042).
 
 ## Status
 

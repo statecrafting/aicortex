@@ -9,10 +9,14 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use aicortex_graph::worker::IMPORT_HOLD;
-use aicortex_graph::{ExtractionConfig, PatternExtractor, read_scope, schedule};
+use aicortex_graph::{
+    Extraction, ExtractionConfig, Extractor, KnownEntity, PatternExtractor, read_scope, schedule,
+};
 use rahi_store::{RetryPolicy, Statement, Value};
 use rahi_types::UnixSeconds;
 
@@ -147,5 +151,75 @@ async fn what_an_import_stored_waits_until_the_import_is_finished_or_given_up() 
         .await
         .unwrap();
     assert_eq!(given_up.staged, 1);
+    node.shutdown().await;
+}
+
+/// A version whose first extraction waits until another one is under way.
+#[derive(Clone)]
+struct AtOnce {
+    version: u32,
+    waits: Arc<AtomicBool>,
+    other: Arc<Barrier>,
+}
+
+impl Extractor for AtOnce {
+    fn name(&self) -> &str {
+        PatternExtractor::NAME
+    }
+
+    fn version(&self) -> u32 {
+        self.version
+    }
+
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction {
+        if self.waits.swap(false, Ordering::SeqCst) {
+            self.other.wait();
+        }
+        PatternExtractor.extract(text, known)
+    }
+}
+
+/// D-14: workers of two versions that meet the same new name at once make one
+/// entity of it, and both finish.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d14_a_new_name_met_twice_at_once_is_one_entity() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    // Each of these takes a read before the commit, so both runs have read all
+    // of them before one commits.
+    let names = [
+        "Ada", "Bea", "Cleo", "Dora", "Edna", "Fay", "Gwen", "Hope", "Iris", "Jane", "Kate",
+        "Lena", "Mona", "Nora", "Olga", "Pia", "Rosa", "Sara", "Tess", "Vera",
+    ];
+    let say = |verb: &str| {
+        names
+            .map(|name| format!("{name} Whitfield {verb} Apollo."))
+            .join(" ")
+    };
+    let other = Arc::new(Barrier::new(2));
+    let mut runs = Vec::new();
+    for (version, text) in [(1, say("works on")), (2, say("works at"))] {
+        let memory = common::add_memory(&store, &scope, &text, 1_700_000_000).await;
+        let extractor = AtOnce {
+            version,
+            waits: Arc::new(AtomicBool::new(true)),
+            other: Arc::clone(&other),
+        };
+        let (store, scope_id) = (store.clone(), scope_id.clone());
+        runs.push(tokio::spawn(async move {
+            let config = ExtractionConfig::standard();
+            common::extract_with(&store, &scope_id, memory, extractor, config).await
+        }));
+    }
+    for run in runs {
+        assert_eq!(run.await.unwrap().completed, 1);
+    }
+    for name in names {
+        let sql = "SELECT COUNT(DISTINCT entity_id) AS count FROM entity_alias
+            WHERE scope_id = ?1 AND alias = ?2";
+        let params = vec![scope_id.as_str().into(), format!("{name} Whitfield").into()];
+        assert_eq!(common::count(&store, sql, params).await, 1, "{name}");
+    }
     node.shutdown().await;
 }
