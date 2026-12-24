@@ -1373,3 +1373,33 @@ async fn fr005_a_digest_is_quoted_when_read_and_an_instruction_makes_it_an_asser
     assert!(quote(&store, &bob, written.id).await.unwrap().is_none());
     node.shutdown().await;
 }
+
+/// B-6, D-31: a digest names the oldest memories first, and when there are too
+/// many it is the newest that it leaves out. Ids do not say which is older: an
+/// import brings in old memories late.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_names_the_oldest_first() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let mut newest_first = Vec::new();
+    for index in 0..=u64::from(NAMED) {
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let created = WEEK + DAY - index;
+        let id = add_memory(&store, &alice, "a note", active, trust, created).await;
+        newest_first.push(id.to_string());
+    }
+    assert!(
+        newest_first.is_sorted(),
+        "each id is later than the one before"
+    );
+    enable(&store, &alice, Worker::Digest).await;
+    ran(digest(&store, &alice, AFTER).await.unwrap());
+
+    let written = digested(&store, &alice).await;
+    let lines = written.body.text.lines();
+    let named: Vec<_> = lines.filter_map(|line| line.strip_prefix("- ")).collect();
+    let oldest: Vec<_> = newest_first[1..].iter().rev().collect();
+    assert_eq!(named, oldest);
+    node.shutdown().await;
+}

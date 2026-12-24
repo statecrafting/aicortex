@@ -351,7 +351,8 @@ impl Span {
             .query_consistent(
                 format!(
                     "SELECT m.id AS id, m.trust AS trust {MEMORIES} AND {filter}
-                       AND m.status <> 'quarantined' ORDER BY m.id LIMIT ?5"
+                       AND m.status <> 'quarantined' ORDER BY m.created, m.id
+                     LIMIT ?5"
                 ),
                 params,
             )
