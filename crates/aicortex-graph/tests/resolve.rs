@@ -11,7 +11,8 @@ mod common;
 
 use aicortex_graph::entity::stage_known;
 use aicortex_graph::{
-    EntityKind, MERGE_RETENTION_SECONDS, MentionRef, Resolution, Via, get, merge, resolve, unmerge,
+    EntityKind, Extraction, ExtractionConfig, Extractor, KnownEntity, MERGE_RETENTION_SECONDS,
+    MentionProposal, MentionRef, Resolution, Via, get, list, merge, resolve, unmerge,
 };
 use rahi_store::TxnBuilder;
 use rahi_types::UnixSeconds;
@@ -181,6 +182,66 @@ async fn b2_a_merge_records_both_ids_and_is_reversible_inside_its_window() {
     assert!(
         unmerge(&store, &scope_id, &again, late).await.is_err(),
         "a merge is final once its window has closed"
+    );
+    node.shutdown().await;
+}
+
+/// An extractor whose surfaces are not all what their ranges say.
+#[derive(Clone)]
+struct Loose;
+
+impl Extractor for Loose {
+    fn name(&self) -> &str {
+        "loose"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Extraction {
+        let at = |surface: &str, kind, said: &str| {
+            let start = text.find(said).unwrap();
+            MentionProposal {
+                surface: surface.to_owned(),
+                kind,
+                start,
+                end: start + said.len(),
+                confidence: 900,
+            }
+        };
+        Extraction {
+            mentions: vec![
+                at("Dana", EntityKind::Person, "Dana"),
+                at("Dana", EntityKind::Concept, "Dana"),
+                at("Apollo", EntityKind::Concept, "[[Apollo|the plan]]"),
+                at("Quinn Lee", EntityKind::Person, "Quinn"),
+            ],
+            edges: Vec::new(),
+        }
+    }
+}
+
+/// B-11: a name is stored only when the range of its mention says it, and one
+/// range gives one name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_surface_its_range_does_not_say_is_not_a_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana and Quinn read [[Apollo|the plan]].";
+    let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let config = ExtractionConfig::standard();
+    common::extract_with(&store, &scope_id, memory, Loose, config).await;
+    let entities = list(&store, &scope_id, None, None, 10).await.unwrap();
+    let mut names: Vec<_> = entities.iter().map(|e| (&*e.canonical, e.kind)).collect();
+    names.sort_unstable_by_key(|(name, _)| *name);
+    assert_eq!(
+        names,
+        [
+            ("Apollo", EntityKind::Concept),
+            ("Dana", EntityKind::Person)
+        ]
     );
     node.shutdown().await;
 }

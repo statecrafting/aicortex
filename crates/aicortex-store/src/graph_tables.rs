@@ -208,37 +208,67 @@ macro_rules! affected {
     };
 }
 
-/// The mentions that state the alias `a`, by memories that are neither erased
-/// nor in `?2`. A mention keeps a byte range, so what it says is read from the
-/// memory. A record that is not JSON states nothing, and cannot stop an erasure.
-macro_rules! stating {
+/// The entity of the alias `a`, and every survivor that has absorbed it.
+macro_rules! bearers {
     () => {
-        "FROM mention x JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
-         WHERE x.scope_id = ?1 AND (x.entity_id = a.entity_id OR x.entity_id IN (
-                SELECT survivor FROM entity_merge WHERE scope_id = ?1 AND absorbed = a.entity_id))
-            AND m.status <> 'erased' AND m.id NOT IN (SELECT value FROM json_each(?2))
-            AND CASE WHEN json_valid(m.record) THEN
-                substr(CAST(json_extract(m.record, '$.body.text') AS BLOB), x.byte_start + 1,
-                    x.byte_end - x.byte_start) = CAST(a.alias AS BLOB) ELSE 0 END"
+        "(SELECT a.entity_id UNION ALL
+          SELECT survivor FROM entity_merge WHERE scope_id = ?1 AND absorbed = a.entity_id)"
     };
 }
 
+/// The mentions that state the alias `a`, by memories that are neither erased
+/// nor in `?2`. A mention keeps a byte range, so what it says is read from the
+/// memory: the name itself, or a wiki link around it (031 B-5). A record that
+/// is not JSON states nothing, and cannot stop an erasure.
+///
+/// This runs where every write waits. The join order is fixed and a range too
+/// short for the name is passed over before its memory is read, because the
+/// planner has no statistics and can choose to read the scope once per alias.
+macro_rules! stating {
+    () => {
+        concat!(
+            "FROM mention x INDEXED BY mention_entity CROSS JOIN memory m
+             WHERE x.scope_id = ?1 AND x.entity_id IN ",
+            bearers!(),
+            " AND x.byte_end - x.byte_start >= length(CAST(a.alias AS BLOB))
+              AND x.memory_id NOT IN (SELECT value FROM json_each(?2))
+              AND m.scope_id = x.scope_id AND m.id = x.memory_id AND m.status <> 'erased'
+              AND CASE WHEN json_valid(m.record) THEN (
+                SELECT said = CAST(a.alias AS BLOB) OR (substr(said, 1, 2) = CAST('[[' AS BLOB)
+                    AND instr(said, CAST(a.alias AS BLOB)) > 0)
+                FROM (SELECT substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
+                    x.byte_start + 1, x.byte_end - x.byte_start) AS said)) ELSE 0 END"
+        )
+    };
+}
+
+/// Only a name that the text of a memory in `?2` holds: another one is not
+/// this erasure's to remove, whoever wrote it.
 const FORGET_ALIASES_SQL: &str = concat!(
     "DELETE FROM entity_alias AS a WHERE a.scope_id = ?1 AND a.entity_id IN (",
     affected!(),
-    ") AND NOT EXISTS (SELECT 1 ",
+    ") AND EXISTS (SELECT 1 FROM mention y INDEXED BY mention_entity CROSS JOIN memory g
+        WHERE y.scope_id = ?1 AND y.entity_id IN ",
+    bearers!(),
+    " AND y.memory_id IN (SELECT value FROM json_each(?2))
+          AND g.scope_id = y.scope_id AND g.id = y.memory_id
+          AND CASE WHEN json_valid(g.record) THEN
+            instr(CAST(json_extract(g.record, '$.body.text') AS BLOB),
+                CAST(a.alias AS BLOB)) > 0 ELSE 1 END)
+      AND NOT EXISTS (SELECT 1 ",
     stating!(),
     ")"
 );
 
-/// The alias most memories state, then the first in byte order.
+/// The alias most memories state, counted to a hundred, then the first in byte
+/// order.
 const RENAME_SQL: &str = concat!(
     "UPDATE entity SET canonical = COALESCE((
         SELECT a.alias FROM entity_alias a
         WHERE a.scope_id = ?1 AND a.entity_id = entity.entity_id
-        ORDER BY (SELECT COUNT(DISTINCT x.memory_id) ",
+        ORDER BY (SELECT COUNT(*) FROM (SELECT DISTINCT x.memory_id ",
     stating!(),
-    ") DESC, a.alias LIMIT 1), '')
+    " LIMIT 100)) DESC, a.alias LIMIT 1), '')
      WHERE scope_id = ?1 AND entity_id IN (",
     affected!(),
     ") AND NOT EXISTS (SELECT 1 FROM entity_alias k WHERE k.scope_id = ?1

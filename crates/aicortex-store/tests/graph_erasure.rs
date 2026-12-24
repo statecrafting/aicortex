@@ -483,6 +483,36 @@ async fn b11_a_name_goes_with_the_last_memory_that_states_it() {
     node.shutdown().await;
 }
 
+/// B-11: a wiki link states its target, and a name the erased memory does not
+/// hold is left alone, whoever wrote it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_an_erasure_takes_no_name_that_is_not_its_own() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let link = "See [[Apollo|the plan]] first";
+    let kept = capture(&node, &common::memory(&alice, link, 1_700_000_000)).await;
+    let gone = capture(
+        &node,
+        &common::memory(&alice, "Apollo is late", 1_700_000_001),
+    )
+    .await;
+    entity(&node, &alice, "apollo", &["Apollo", "The Project"]).await;
+    mention(&node, &alice, kept, link, "apollo", "[[Apollo|the plan]]").await;
+    mention(&node, &alice, gone, "Apollo is late", "apollo", "Apollo").await;
+    let authority = Authority::of(common::sub("alice")).because("subject_request");
+    for (memory, left) in [(gone, "Apollo|The Project"), (kept, "The Project")] {
+        let request = Erasure::new(&alice, memory, &authority, UnixSeconds::new(1_700_100_000));
+        Eraser::new()
+            .erase(&node.handle(), &node.ledger, &request)
+            .await
+            .expect("the erasure runs");
+        let (name, aliases, _) = named(&node, &alice, "apollo").await;
+        assert_eq!(aliases, left);
+        assert_eq!(name, left.split('|').next().unwrap());
+    }
+    node.shutdown().await;
+}
+
 /// B-11: a memory whose record does not read states nothing, and does not stop
 /// the erasure of another.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
