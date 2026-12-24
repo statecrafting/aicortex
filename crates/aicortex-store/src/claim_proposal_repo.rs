@@ -65,7 +65,7 @@ impl ClaimProposalRepo {
     ///
     /// Nothing in the product calls this yet. The table of citations must land
     /// before the first caller does: until then every erasure reads all
-    /// proposals of its scope (spec 051 Q-7).
+    /// proposals of its scope (spec 051 D-11, R-3).
     ///
     /// # Errors
     ///
