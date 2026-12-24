@@ -21,7 +21,9 @@ establishes:
   - "crates/aicortex-curate/tests/curate.rs"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
+  - "crates/aicortex-store/src/curation_runs.rs"
   - "crates/aicortex-store/tests/curation_tables.rs"
+  - "crates/aicortex-store/tests/curation_runs.rs"
 extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -264,6 +266,33 @@ isolation (012 B-9).
   neither looked for nor excused with a reason; writing it showed that claim
   proposals and admissions (051) were missed as well, and they are now
   looked for.
+- **D-11 (2026-12-22, build, what the valve counts).** The window slides: it
+  holds every retirement made in the last `window_secs`, plus what each open
+  run planned and has not yet made, so an admitted plan is reserved in the
+  transaction that admits it. A run that ends gives back what it did not
+  use. The allowance is the lesser of the count limit and the greater of the
+  floor and the share. "The worker's own live outputs" are the memories and
+  edges its runs recorded creating that are still active. A worker with none
+  (consolidation and expiry never create any) has a share of zero, so the
+  floor is its whole allowance: 25 per window by default, not 100. That is
+  B-11 read literally, and a scope raises it by raising its floor. Rejected:
+  counting the scope's active memories instead, which would let such a
+  worker retire more than the text allows.
+- **D-12 (2026-12-22, build, a held plan and its release).** A plan is
+  identified by a digest of its worker, its retirements (action, subject,
+  and a successor that exists beforehand), its number of creations and
+  whether it is an unproven empty result. A release admits the next run
+  whose plan has that digest, consumes itself in that transaction, and stays
+  consumed if the run then fails; a plan that changed is judged afresh. What
+  a released plan retires counts against the window, because the valve is
+  not raised. The same plan held again while it waits raises no second
+  review item. The release is the scope owner's: the store refuses another
+  subject, and records the subject and the Decision id (`curation.release`).
+- **D-13 (2026-12-22, build, what a run records).** An action is staged into
+  the transaction of the change it describes and aborts it when the run is
+  not open, the plan's retirements are used up, or the change is already
+  recorded. It keeps the prior and new status with any successor id; a
+  reclassification keeps kind labels in the same columns.
 - **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
   counts the three kinds. A stale item's subject is the memory, shown to the
   reviewer; a held run's is the held plan's id, which names no memory; a

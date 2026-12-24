@@ -1,4 +1,5 @@
-//! The curation workers' tables (spec 034 B-7, B-8, B-10, B-11).
+//! The curation workers' tables and their configuration (spec 034 B-8, B-10,
+//! B-11); the runs recorded in them are `curation_runs`.
 //!
 //! The tables live here, below the curate crate, for the reason spec 023's
 //! review tables do: the migration list is this crate's, and erasure, which is
@@ -8,10 +9,30 @@
 //! sets, counts, times and digests of ids, and the id and label shapes are
 //! checked before they are written.
 
-use rahi_store::{Migration, Statement, TxnBuilder, Value};
+use std::collections::BTreeMap;
+
+use aicortex_types::Scope;
+use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
+use rahi_types::{Error, Sub, UnixSeconds};
+use serde::Deserialize;
+
+use crate::ScopeId;
+use crate::scope_repo::seconds_to_sql;
 
 /// The curation schema version (034 D-10).
 pub const CURATION_VERSION: u32 = crate::webhook_tables::VERSION + 1;
+
+/// Units a scope may spend per period when it configured none (B-10, D-14).
+pub const DEFAULT_BUDGET_UNITS: u32 = 10_000;
+
+/// The default budget period and valve window: 24 hours (B-10, B-11).
+pub const DEFAULT_WINDOW_SECS: u32 = 86_400;
+
+/// The longest window or period a scope may configure: 366 days.
+pub const MAX_WINDOW_SECS: u32 = 366 * 86_400;
+
+/// The most named thresholds one worker's configuration holds.
+const MAX_THRESHOLDS: usize = 16;
 
 const CURATION_TABLES: &str = "CREATE TABLE curation_worker (
     scope_id TEXT NOT NULL,
@@ -156,6 +177,226 @@ pub fn curation_migration() -> Migration {
     Migration::new(CURATION_VERSION, "aicortex curation runs", CURATION_TABLES)
 }
 
+/// A closed vocabulary stored as text.
+macro_rules! labels {
+    ($(#[$meta:meta])* $name:ident { $($(#[$doc:meta])* $variant:ident => $label:literal,)+ }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum $name { $($(#[$doc])* $variant,)+ }
+
+        impl $name {
+            /// Every value, in declaration order.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            /// The value the column holds.
+            #[must_use]
+            pub const fn label(self) -> &'static str {
+                match self { $(Self::$variant => $label,)+ }
+            }
+
+            pub(crate) fn read(text: &str) -> Result<Self, Error> {
+                Self::ALL.iter().copied().find(|value| value.label() == text).ok_or_else(|| {
+                    Error::Integrity(concat!("a curation row has an unknown ", stringify!($name)).to_owned())
+                })
+            }
+        }
+    };
+}
+
+pub(crate) use labels;
+
+labels! {
+    /// The five workers (B-2 to B-6).
+    Worker {
+        /// Splits a long memory (B-2).
+        Atomize => "atomize",
+        /// Merges near-duplicates (B-3).
+        Consolidate => "consolidate",
+        /// Fills structure the extractor missed (B-4).
+        Enrich => "enrich",
+        /// Expires and flags stale memories (B-5).
+        Expire => "expire",
+        /// Summarizes a period (B-6).
+        Digest => "digest",
+    }
+}
+
+/// The retirement valve of one `(scope, worker)` (B-11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Valve {
+    /// The most retirements in any window.
+    pub retirement_limit: u32,
+    /// The window, in seconds.
+    pub window_secs: u32,
+    /// The most of the worker's live outputs a window may retire, in percent.
+    pub share_percent: u32,
+    /// Retirements a window always allows, whatever the share comes to.
+    pub share_floor: u32,
+}
+
+impl Default for Valve {
+    fn default() -> Self {
+        Self {
+            retirement_limit: 100,
+            window_secs: DEFAULT_WINDOW_SECS,
+            share_percent: 20,
+            share_floor: 25,
+        }
+    }
+}
+
+/// One worker's configuration in one scope (B-8). The default is off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerConfig {
+    /// Whether the worker may run.
+    pub enabled: bool,
+    /// Its retirement valve.
+    pub valve: Valve,
+    /// Its own thresholds by name; the worker defines what a name means.
+    pub thresholds: BTreeMap<String, i64>,
+}
+
+#[derive(Deserialize)]
+struct ConfigRow {
+    enabled: i64,
+    retirement_limit: u32,
+    window_secs: u32,
+    share_percent: u32,
+    share_floor: u32,
+    thresholds: String,
+}
+
+/// The curation record. Every statement names its scope (012 B-3).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CurationRepo;
+
+impl CurationRepo {
+    /// Write one worker's configuration (B-8). The caller has established
+    /// that `by` may configure the scope.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] for a window, share or threshold out of range;
+    /// the store's error.
+    pub async fn configure(
+        store: &StoreHandle,
+        scope: &Scope,
+        worker: Worker,
+        config: &WorkerConfig,
+        by: &Sub,
+        now: UnixSeconds,
+    ) -> Result<(), Error> {
+        check_window(config.valve.window_secs)?;
+        if config.valve.share_percent > 100 {
+            return Err(Error::Validation(
+                "a retirement share is at most 100 percent".to_owned(),
+            ));
+        }
+        if config.thresholds.len() > MAX_THRESHOLDS {
+            return Err(Error::Validation(format!(
+                "a worker takes at most {MAX_THRESHOLDS} thresholds"
+            )));
+        }
+        for name in config.thresholds.keys() {
+            check_label(name)?;
+        }
+        let thresholds = serde_json::to_string(&config.thresholds)
+            .map_err(|_| Error::Validation("thresholds do not serialize".to_owned()))?;
+        store
+            .txn(vec![Statement::with_params(
+                "INSERT INTO curation_worker (scope_id, worker, enabled, retirement_limit,
+                     window_secs, share_percent, share_floor, thresholds, updated_by, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT (scope_id, worker) DO UPDATE SET
+                     enabled = excluded.enabled, retirement_limit = excluded.retirement_limit,
+                     window_secs = excluded.window_secs, share_percent = excluded.share_percent,
+                     share_floor = excluded.share_floor, thresholds = excluded.thresholds,
+                     updated_by = excluded.updated_by, updated = excluded.updated",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(worker.label()),
+                    Value::from(i64::from(config.enabled)),
+                    Value::from(config.valve.retirement_limit),
+                    Value::from(config.valve.window_secs),
+                    Value::from(config.valve.share_percent),
+                    Value::from(config.valve.share_floor),
+                    Value::from(thresholds),
+                    Value::from(by.as_str()),
+                    Value::Integer(seconds_to_sql(now)),
+                ],
+            )])
+            .await?;
+        Ok(())
+    }
+
+    /// One worker's configuration; absent means off, with the defaults (B-8).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Integrity`] for thresholds that do not decode; the store's
+    /// error.
+    pub async fn config(
+        store: &StoreHandle,
+        scope: &Scope,
+        worker: Worker,
+    ) -> Result<WorkerConfig, Error> {
+        let rows: Vec<ConfigRow> = store
+            .query_consistent(
+                "SELECT enabled, retirement_limit, window_secs, share_percent, share_floor,
+                        thresholds
+                 FROM curation_worker WHERE scope_id = ?1 AND worker = ?2",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(worker.label()),
+                ],
+            )
+            .await?;
+        let Some(row) = rows.into_iter().next() else {
+            return Ok(WorkerConfig::default());
+        };
+        Ok(WorkerConfig {
+            enabled: row.enabled == 1,
+            valve: Valve {
+                retirement_limit: row.retirement_limit,
+                window_secs: row.window_secs,
+                share_percent: row.share_percent,
+                share_floor: row.share_floor,
+            },
+            thresholds: serde_json::from_str(&row.thresholds)
+                .map_err(|_| Error::Integrity("curation thresholds do not decode".to_owned()))?,
+        })
+    }
+
+    /// Set the scope's budget per period, keeping what the current period
+    /// already spent (B-10).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] for a period out of range; the store's error.
+    pub async fn set_budget(
+        store: &StoreHandle,
+        scope: &Scope,
+        units: u32,
+        period_secs: u32,
+    ) -> Result<(), Error> {
+        check_window(period_secs)?;
+        store
+            .txn(vec![Statement::with_params(
+                "INSERT INTO curation_budget (scope_id, unit_limit, period_secs)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT (scope_id) DO UPDATE SET
+                     unit_limit = excluded.unit_limit, period_secs = excluded.period_secs",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(units),
+                    Value::from(period_secs),
+                ],
+            )])
+            .await?;
+        Ok(())
+    }
+}
+
 /// Remove a scope's curation rows and every review item of it (scope erasure,
 /// 014 B-9). With the configuration gone every worker is off, so a
 /// worker still running can start, spend and record nothing more.
@@ -176,4 +417,22 @@ pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
         "DELETE FROM review_item WHERE scope_id = ?1",
         vec![Value::from(scope_id)],
     ));
+}
+
+pub(crate) fn check_window(secs: u32) -> Result<(), Error> {
+    if (1..=MAX_WINDOW_SECS).contains(&secs) {
+        return Ok(());
+    }
+    Err(Error::Validation(format!(
+        "a curation window is 1 to {MAX_WINDOW_SECS} seconds"
+    )))
+}
+
+pub(crate) fn check_label(text: &str) -> Result<(), Error> {
+    if (1..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+        return Ok(());
+    }
+    Err(Error::Validation(
+        "a curation label is lowercase letters and underscores".to_owned(),
+    ))
 }
