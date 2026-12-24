@@ -210,7 +210,8 @@ pub(crate) fn decision(scope: &Scope, run: &CurationRun, configured_by: &Sub) ->
 /// person: no open review item names it, alone or in a pair, and no open
 /// contradiction rests on an edge it is a source of (D-28).
 pub(crate) const SETTLED: &str = "NOT EXISTS (SELECT 1 FROM review_item r
-        WHERE r.scope_id = ?1 AND r.state = 'open' AND instr(r.subject, memory.id) > 0)
+        WHERE r.scope_id = ?1 AND r.state = 'open'
+          AND instr('+' || r.subject || '+', '+' || memory.id || '+') > 0)
     AND NOT EXISTS (SELECT 1 FROM contradiction c
         JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
         WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id = memory.id)";

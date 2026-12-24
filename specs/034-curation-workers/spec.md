@@ -425,11 +425,13 @@ isolation (012 B-9).
     apostrophes and round brackets. Nothing else is evened out: a sign, a
     currency, a hyphen or a mark inside a word counts, and so do two Unicode
     forms of one letter, which send the pair to review.
+    A bare "A" that means something, as in "vitamin A", is dropped with the
+    article, so "vitamin A" and "vitamin" count as the same.
   - `consolidate_confirm_permille` (default 1000) is the share of words two
     texts must have in common, in order. Lowering it is configuration of the
     worker, which only the scope's owner may write (B-8); the route that
     writes it must check that. A number or a negation in only one of the texts
-    still sends the pair to review.
+    still sends the pair to review. The negations it knows are English only.
   - While an open review item or an open contradiction is about one of the two,
     they are not merged but go to review: a person is deciding on that text.
   - A merge is recorded as an action of its run with the status before and

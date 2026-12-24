@@ -539,7 +539,7 @@ fn decisive(word: &str) -> bool {
     word.chars().any(char::is_numeric)
         || NEGATIONS.contains(&word)
         || word.ends_with("n't")
-        || word.ends_with("n’t")
+        || word.ends_with("n\u{2019}t")
 }
 
 /// The words of a text in lower case, without the punctuation that ends a
@@ -685,6 +685,11 @@ mod tests {
         assert!(!same(
             "Alice can drink tea at work",
             "Alice can't drink tea at work"
+        ));
+        // The typographic apostrophe is another character, and counts as well.
+        assert!(!same(
+            "Alice can drink tea at work",
+            "Alice can\u{2019}t drink tea at work"
         ));
         assert!(!same("Alice likes tea", "Bob sold a boat"));
     }
