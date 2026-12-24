@@ -37,6 +37,9 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/scan.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/filter.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/tests/trace.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -456,8 +459,8 @@ isolation (012 B-9).
     review.
   - What a run retired still counts in the valve's window after an undo, so
     the undo of a bad run does not make room for another one.
-  - Only supersessions and expiries of memories are undone so far. Undoing what
-    a run created comes with the first worker that creates something.
+  - A memory the run created expires, if nobody changed it since, and the answer
+    counts it as `withdrawn`.
 - **D-30 (2026-12-24, build, the routes to see, release and undo).** This spec
   names what an owner does and no route for it.
   - `GET /curation` shows each worker's configuration and the latest 50 runs;
@@ -472,6 +475,22 @@ isolation (012 B-9).
     what an automatic check or worker decided.
   - No route configures a worker yet, so none can be enabled through the API,
     and nothing schedules one.
+- **D-31 (2026-12-24, build, the digest).** For B-6. How a digest is told from
+  other memories comes first; nothing writes one yet.
+  - A digest is known by the extractor in its provenance, the one constant
+    `DIGESTER`, in search as in the consolidator. The kind alone decides
+    nothing.
+  - It is embedded like every memory (015), but no search finds it unless the
+    query asks for the kind `reference`: a list of ids answers no question, and
+    would take the place of a memory that does. Other references are found as
+    before.
+  - That is a build decision beside 018 B-1, whose filter covers the memory kind
+    and does not say what a query that names none admits, and beside 016 B-2,
+    which wants such a condition in the SQL. It changes no result in a scope
+    without digests.
+  - No other worker acts on one by itself. The consolidator passes over it, the
+    staleness pass looks at other kinds, and the expiry pass finds no end on it
+    unless a person sets one. The atomizer must pass over it too when it lands.
 
 ## Verification
 

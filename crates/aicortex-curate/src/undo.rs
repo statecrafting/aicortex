@@ -41,8 +41,9 @@ pub struct Undone {
     /// How many memories came back now. One that an earlier call brought back
     /// is not counted again.
     pub restored: u32,
-    /// What was left as it is, by id: it changed after the run, or the run
-    /// made it.
+    /// How many memories the run had made are expired now.
+    pub withdrawn: u32,
+    /// What was left as it is, by id: it changed after the run.
     pub left: Vec<String>,
 }
 
@@ -113,18 +114,27 @@ pub async fn undo(
     let mut done = Undone {
         decision: decision.id.clone(),
         restored: 0,
+        withdrawn: 0,
         left: Vec::new(),
     };
     for action in actions.into_iter().rev() {
+        let made = action.action == ActionKind::Create;
         let undoes = action.subject_kind == SubjectKind::Memory
-            && matches!(action.action, ActionKind::Supersede | ActionKind::Expire)
-            && action.prior == Some(Status::Active.into());
+            && (made
+                || matches!(action.action, ActionKind::Supersede | ActionKind::Expire)
+                    && action.prior == Some(Status::Active.into()));
         let id = MemoryId::parse(&action.subject).ok().filter(|_| undoes);
         let Some(id) = id else {
             done.left.push(action.subject);
             continue;
         };
-        match restore(store, scope, &decision, id, &action.new, now).await? {
+        let undone = if made {
+            withdraw(store, scope, &decision, id, found.started, now).await?
+        } else {
+            restore(store, scope, &decision, id, &action.new, now).await?
+        };
+        match undone {
+            Restored::Now if made => done.withdrawn = done.withdrawn.saturating_add(1),
             Restored::Now => done.restored = done.restored.saturating_add(1),
             Restored::Before => {}
             Restored::Not => done.left.push(action.subject),
@@ -173,6 +183,48 @@ async fn restore(
     Counters::adjust(&mut txn, &scope_id, memory.kind, &memory.status, 1);
     // A new model may have been adopted while it was retired.
     stage_embedding(&mut txn, &scope_id, id, &target, now)?;
+    DecisionRefRepo::stage(
+        &mut txn,
+        scope,
+        id,
+        decision.id.as_str(),
+        RefKind::Curate,
+        now,
+    );
+    match store.txn(txn.into_statements()).await {
+        // It changed since it was read.
+        Err(Error::Conflict(_)) => Ok(Restored::Not),
+        other => other.map(|_| Restored::Now),
+    }
+}
+
+/// Expire the memory `id` that a run made, while nobody has changed it since
+/// (D-29). A run writes every memory at the time it started.
+async fn withdraw(
+    store: &StoreHandle,
+    scope: &Scope,
+    decision: &Decision,
+    id: MemoryId,
+    made: UnixSeconds,
+    now: UnixSeconds,
+) -> Result<Restored, Error> {
+    let Some((mut memory, record)) = load(store, scope, id).await? else {
+        return Ok(Restored::Not);
+    };
+    match memory.status {
+        Status::Expired => return Ok(Restored::Before),
+        Status::Active if memory.updated <= made => {}
+        _ => return Ok(Restored::Not),
+    }
+    let scope_id = ScopeId::of(scope);
+    let prior = memory.status;
+    memory.status = Status::Expired;
+    memory.updated = now;
+    let mut txn = TxnBuilder::new();
+    txn.push(DecisionOutbox::stage(scope, decision, now)?);
+    txn.push(memory_update(&scope_id, &memory, prior.label(), &record)?);
+    Counters::adjust(&mut txn, &scope_id, memory.kind, &prior, -1);
+    Counters::adjust(&mut txn, &scope_id, memory.kind, &memory.status, 1);
     DecisionRefRepo::stage(
         &mut txn,
         scope,

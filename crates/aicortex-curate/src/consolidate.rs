@@ -25,6 +25,7 @@ use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::digest::is_digest;
 use crate::review::{ReviewKind, pair_subject, sql_seconds, stage_supersede};
 use crate::undo::undone;
 use crate::worker::{
@@ -459,6 +460,8 @@ async fn load(
         let usable = memory.status == Status::Active
             && !matches!(memory.trust, TrustClass::Instruction { .. })
             && memory.kind != MemoryKind::Correction
+            // Two digests look alike and never say the same (D-31).
+            && !is_digest(&memory)
             && memory.provenance.conversation.is_none()
             && memory.body.media.is_empty()
             && row.valid_until.is_none_or(|until| until > at);

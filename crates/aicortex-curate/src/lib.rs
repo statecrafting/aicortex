@@ -18,6 +18,7 @@
 
 pub mod consolidate;
 pub mod control;
+pub mod digest;
 pub mod expire;
 pub mod migrations;
 pub mod promotion;

@@ -18,6 +18,7 @@
 use std::future::Future;
 use std::time::{Duration, Instant};
 
+use aicortex_store::curation_tables::DIGESTER;
 use aicortex_store::{ScopeId, StatusFilter};
 use aicortex_types::{MemoryId, Status};
 use rahi_store::{Blob, DEFAULT_PAGE_ROWS, Page, StoreHandle, Value};
@@ -149,6 +150,9 @@ pub struct Restriction {
     pub created_from: Option<u64>,
     /// Latest `created`, inclusive.
     pub created_to: Option<u64>,
+    /// Leave out the digests a curator wrote, which are lists of ids (034
+    /// D-31).
+    pub without_digests: bool,
 }
 
 impl Restriction {
@@ -214,6 +218,15 @@ impl Restriction {
             set(
                 "\n AND m.created <= ?{n}",
                 Value::Integer(i64::try_from(to).unwrap_or(i64::MAX)),
+                &mut sql,
+            );
+        }
+        if self.without_digests {
+            // The kind first: it is a column, so other rows cost nothing.
+            set(
+                "\n AND (m.kind <> 'reference' OR \
+                 COALESCE(json_extract(m.record, '$.provenance.extractor.name'), '') <> ?{n})",
+                Value::from(DIGESTER),
                 &mut sql,
             );
         }
