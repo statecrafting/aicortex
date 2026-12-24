@@ -636,3 +636,69 @@ async fn d23_a_memory_that_would_lose_something_is_left_alone() {
     assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
     node.shutdown().await;
 }
+
+/// D-23: a memory is not split while a person has yet to decide something
+/// about it, nor when that comes up while the split is being written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d23_a_memory_with_an_open_question_is_left_alone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let scope_id = ScopeId::of(&alice);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &note("red", 20), TrustClass::Assertion).await;
+    let other = MemoryId::now_v7();
+    let run = |sql: String| {
+        let store = store.clone();
+        async move { store.txn(vec![Statement::new(sql)]).await.unwrap() }
+    };
+    let item = |kind: &str, subject: &str| {
+        format!(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             VALUES ('{kind}', '{scope_id}', '{kind}', '{subject}', {NOW}, 'open')"
+        )
+    };
+    for (kind, subject) in [
+        ("promotion_request", whole.to_string()),
+        ("near_duplicate", format!("{whole}+{other}")),
+        ("near_duplicate", format!("{other}+{whole}")),
+    ] {
+        run(item(kind, &subject)).await;
+        assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+        run("DELETE FROM review_item".to_owned()).await;
+    }
+    for (index, edge) in ["a", "b"].into_iter().enumerate() {
+        run(format!(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+             VALUES ('{scope_id}', '{edge}', '{whole}')"
+        ))
+        .await;
+        run(format!(
+            "INSERT INTO contradiction
+                 (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+             VALUES ('c{index}', '{scope_id}', 'a', 'b', 's', 'owns', {NOW})"
+        ))
+        .await;
+        assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+        run("DELETE FROM contradiction".to_owned()).await;
+        run("DELETE FROM edge_source".to_owned()).await;
+    }
+
+    // The question comes up after the plan was made.
+    run(format!(
+        "CREATE TRIGGER raced AFTER INSERT ON curation_run BEGIN {}; END",
+        item("promotion_request", &whole.to_string())
+    ))
+    .await;
+    let raced = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((raced.retired, raced.created), (0, 0));
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+
+    // Once a person has answered, it is split.
+    run("DROP TRIGGER raced".to_owned()).await;
+    run("DELETE FROM review_item".to_owned()).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((run.retired, run.created), (1, 20));
+    node.shutdown().await;
+}

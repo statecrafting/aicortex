@@ -388,6 +388,9 @@ isolation (012 B-9).
   not admit, or whose text the scope holds in a memory that is no longer
   active, because the split would take that claim out of recall. That also
   keeps a split that was undone from being made again.
+  A memory also waits while an open review item or an open contradiction is
+  about it: a person is deciding on that text, and the parts would be recalled
+  without the question.
   - A text is cut at blank lines, headings, list items and sentence ends. A
     sentence under `atomize_min_bytes` (default 80) joins the next one. A part
     has at most `atomize_max_bytes` (default 600); only a longer sentence is

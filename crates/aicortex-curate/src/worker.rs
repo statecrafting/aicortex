@@ -9,9 +9,9 @@
 use aicortex_store::curation_runs::{Admission, CurationRun, CurationState, RunPlan};
 use aicortex_store::curation_tables::Worker;
 use aicortex_store::{CurationRepo, ReasonCode, ScopeId};
-use aicortex_types::Scope;
+use aicortex_types::{MemoryId, Scope};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
-use rahi_store::{StoreHandle, TxnBuilder};
+use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 
 /// The Decision kind of a run's changes (B-7).
@@ -199,4 +199,25 @@ pub(crate) fn decision(scope: &Scope, run: &CurationRun, configured_by: &Sub) ->
         "planned_retirements": run.planned_retirements,
         "planned_creations": run.planned_creations,
     }))
+}
+
+/// The condition that nothing about the row `memory` of scope `?1` waits for a
+/// person: no open review item names it, alone or in a pair, and no open
+/// contradiction rests on an edge it is a source of (D-23).
+pub(crate) const SETTLED: &str = "NOT EXISTS (SELECT 1 FROM review_item r
+        WHERE r.scope_id = ?1 AND r.state = 'open' AND instr(r.subject, memory.id) > 0)
+    AND NOT EXISTS (SELECT 1 FROM contradiction c
+        JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
+        WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id = memory.id)";
+
+/// Abort the transaction unless `id` is still [`SETTLED`]: a NULL status is
+/// refused.
+pub(crate) fn still_settled(scope_id: &ScopeId, id: MemoryId) -> Statement {
+    Statement::with_params(
+        format!(
+            "UPDATE memory SET status = CASE WHEN {SETTLED} THEN status END
+             WHERE scope_id = ?1 AND id = ?2"
+        ),
+        vec![Value::from(scope_id), Value::from(id.to_string())],
+    )
 }

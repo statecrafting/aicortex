@@ -24,7 +24,8 @@ use serde::Deserialize;
 use crate::review::{load, memory_update, sql_seconds};
 use crate::split::split;
 use crate::worker::{
-    Next, Pass, Planned, admit, decision, end_abandoned, finish, lease_key, next_plan,
+    Next, Pass, Planned, SETTLED, admit, decision, end_abandoned, finish, lease_key, next_plan,
+    still_settled,
 };
 
 /// The most memories one run splits.
@@ -36,7 +37,8 @@ const MAX_READ: usize = 200;
 /// The extractor every part names (011 B-6).
 pub const ATOMIZER: &str = "curate.atomize";
 
-/// The memories a split could help (D-23), in an order that only grows.
+/// The memories a split could help (D-23), with [`SETTLED`] and an order that
+/// only grows still to follow.
 const LONG_SQL: &str = "SELECT id, valid_until FROM memory
     WHERE scope_id = ?1 AND status = 'active' AND trust <> 'instruction'
       AND kind <> 'correction' AND body_bytes > ?2
@@ -44,8 +46,7 @@ const LONG_SQL: &str = "SELECT id, valid_until FROM memory
       AND json_extract(record, '$.provenance.conversation') IS NULL
       AND COALESCE(json_array_length(record, '$.body.media'), 0) = 0
       AND COALESCE(json_extract(record, '$.provenance.extractor.name'), '') <> ?4
-      AND id > ?5
-    ORDER BY id LIMIT 50";
+      AND id > ?5";
 
 #[derive(Deserialize)]
 struct LongRow {
@@ -170,7 +171,7 @@ async fn long(
     while splits.len() < limit && read < MAX_READ {
         let rows: Vec<LongRow> = store
             .query_consistent(
-                LONG_SQL,
+                format!("{LONG_SQL} AND {SETTLED} ORDER BY id LIMIT 50"),
                 vec![
                     Value::from(&ScopeId::of(scope)),
                     Value::Integer(sizes.over),
@@ -308,6 +309,7 @@ async fn split_one(
     let lifecycle = Lifecycle::new();
     let mut txn = TxnBuilder::new();
     txn.push(DecisionOutbox::stage(scope, decision, now)?);
+    txn.push(still_settled(&scope_id, split.memory.id));
     let mut first = None;
     for part in &split.parts {
         let verdict = gate.evaluate(part);
