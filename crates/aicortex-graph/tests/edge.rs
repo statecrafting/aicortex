@@ -10,8 +10,8 @@
 mod common;
 
 use aicortex_graph::{
-    EdgeRun, EdgeStatus, EntityRef, ExtractionConfig, HopEnd, PlannedEdge, Predicate, WalkOptions,
-    contradictions, derived_id, edges_of, neighbors, plan_edges,
+    EdgeRun, EdgeStatus, EntityId, EntityRef, ExtractionConfig, HopEnd, PlannedEdge, Predicate,
+    WalkOptions, contradictions, derived_id, edges_of, neighbors, plan_edges,
 };
 use common::Versioned;
 use rahi_types::UnixSeconds;
@@ -143,51 +143,63 @@ async fn d14_ids_are_not_made_from_what_they_name() {
     node.shutdown().await;
 }
 
-/// B-7, D-14: planning the edges of a memory again at the same version adds
-/// none, and does not bring back one that has ended since.
+/// B-7, D-14: what is planned says nothing about what is there when it commits.
+/// Each plan here is made before any of them commits.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn b7_a_repeated_plan_neither_doubles_an_edge_nor_revives_one() {
+async fn b7_plans_made_at_once_neither_double_an_edge_nor_revive_one() {
     let node = common::migrated().await;
     let store = node.handle();
     let (scope, scope_id) = common::scope("alice");
     let text = "Dana Whitfield works on Apollo.";
-    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
-    common::extract(&store, &scope_id, m).await;
+    let first = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let again = format!("Again: {text}");
+    let second = common::add_memory(&store, &scope, &again, 1_700_000_001).await;
     let planned = [PlannedEdge {
-        subject: common::entity_named(&store, &scope_id, "Dana Whitfield").await,
+        subject: EntityId::new("ent-dana".to_owned()),
         predicate: Predicate::WorksOn,
-        object: EntityRef::Entity(common::entity_named(&store, &scope_id, "Apollo").await),
+        object: EntityRef::Entity(EntityId::new("ent-apollo".to_owned())),
         confidence: 800,
     }];
-    let run = EdgeRun {
-        scope_id: &scope_id,
-        memory: m,
-        extractor: "pattern",
-        version: 1,
-        valid_from: UnixSeconds::new(1_700_000_000),
-        now: UnixSeconds::new(1_700_000_100),
+    let plan = async |memory| {
+        let run = EdgeRun {
+            scope_id: &scope_id,
+            memory,
+            extractor: "pattern",
+            version: 1,
+            valid_from: UnixSeconds::new(1_700_000_000),
+            now: UnixSeconds::new(1_700_000_100),
+        };
+        plan_edges(&store, &run, &planned).await.unwrap()
     };
-    let statuses = async || {
+    let counts = async || {
         let of = async |sql| common::count(&store, sql, vec![scope_id.as_str().into()]).await;
-        (
+        [
             of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1").await,
             of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1 AND status = 'active'")
                 .await,
-        )
+            of("SELECT COUNT(*) AS count FROM edge_source WHERE scope_id = ?1").await,
+        ]
     };
-    for ended in [false, true] {
-        if ended {
-            store
-                .execute("UPDATE edge SET status = 'superseded'", vec![])
-                .await
-                .unwrap();
-        }
-        let statements = plan_edges(&store, &run, &planned).await.unwrap();
-        if !statements.is_empty() {
-            store.txn(statements).await.unwrap();
-        }
-        assert_eq!(statuses().await, (1, i64::from(!ended)));
+    let (one, same, other) = (plan(first).await, plan(first).await, plan(second).await);
+    let late = (plan(first).await, plan(second).await);
+    store.txn(one).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 1]);
+    store.txn(same).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 1], "the same memory");
+    store.txn(other).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 2], "another memory is a source");
+
+    // Ended since, for example because a person decided against it.
+    store
+        .execute("UPDATE edge SET status = 'superseded'", vec![])
+        .await
+        .unwrap();
+    store.txn(late.0).await.unwrap();
+    store.txn(late.1).await.unwrap();
+    for memory in [first, second] {
+        store.txn(plan(memory).await).await.unwrap();
     }
+    assert_eq!(counts().await, [1, 0, 2]);
     node.shutdown().await;
 }
 

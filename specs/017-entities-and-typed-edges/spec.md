@@ -306,7 +306,9 @@ language over the graph, which no consumer needs.
   128).** The id of a new entity and of a new edge is random. Nothing needs it
   to be repeatable: a claim commits once, a mention finds an entity by its name,
   and one active edge per fact is a rule of the table. An edge that a run finds it made before, for the same memory and
-  version, is not made again, also when it has ended since. A merge's id is made of ids and its time, and 042 makes the ids of
+  version, is not made again, also when it has ended since. Both are decided
+  by the inserting statement, so runs that plan the same fact at once all commit,
+  and each memory becomes a source of the one edge. A merge's id is made of ids and its time, and 042 makes the ids of
   what it imports from the archive's digest and the original ids.
 
 ## Status
