@@ -38,12 +38,15 @@ establishes:
   - "apps/aicortex/src/credential_key.rs"
   - "apps/aicortex/tests/credential_preflight.rs"
   - "crates/aicortex-ingest/tests/opener.rs"
+  - "apps/aicortex/tests/credential_reseal.rs"
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
@@ -415,6 +418,26 @@ consume this spec and belong to the spec that builds mail import (section
   - *The owner's decision of 2026-12-24:* with a value that is not a key the
     cell boots, preflight fails, and credential operations refuse. It is the
     same for both secrets.
+- **D-18 (2026-12-24, build, the reseal at boot).** The managed service
+  `credential-reseal` runs B-8's pass once at boot, when the deployment set both
+  keys, and retries a pass that failed after a minute. With either key absent or
+  malformed it touches nothing. It reads the keys through the kernel (B-3).
+  - *Its Decisions (B-7).* One for each credential, in the same transaction, of
+    kind `credential.reseal` with the reason code `credential_reseal`. It names
+    the scope, source id, credential id and both key ids. The actor is
+    `aicortex-credentials`, because no person asked for it. It also stands for
+    the opening that a reseal needs. A credential its owner replaced meanwhile
+    is left alone and gets none.
+  - *The count (B-8)* is `aicortex_credentials_resealed_total`. Credentials the
+    previous key could not open are `aicortex_credentials_unopened`.
+  - *It opens each secret.* The secret itself is sealed under the key, so a
+    reseal opens it and seals it again, one credential at a time, in a
+    `SourceSecret` that is zeroed before the next.
+  - *What is left of D-12.* The Decisions of a reseal exist; those of a write, a
+    deletion and an opening for a run come with the code that does each.
+  - *It uses no opener.* The reseal opens for no run, so it takes no `RunOpener`
+    (D-16). Its own way to open, `open_for_reseal`, is private to the module and
+    returns no secret from the pass.
 
 ## Verification
 

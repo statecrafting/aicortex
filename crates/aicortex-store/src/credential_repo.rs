@@ -14,10 +14,11 @@
 //! Opening one takes a [`RunOpener`]: the ingest runner's [`OpenerGrant`]
 //! together with a run that its scope's owner started (B-5).
 //!
-//! The Decisions of B-7 are not here yet (065 D-12). No write, rotation,
-//! deletion or opening is ledgered by this module. Writes and deletions are
-//! staged into the caller's transaction so that the Decision can commit with
-//! them. No caller outside the tests exists, and none may be added without it.
+//! Of the Decisions of B-7, only a reseal's is made here (065 D-12). No write,
+//! deletion or opening for a run is ledgered by this module. Writes and
+//! deletions are staged into the caller's transaction so that the Decision can
+//! commit with them. No caller of those outside the tests exists, and none may
+//! be added without it.
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -27,15 +28,16 @@ use std::time::{Duration, Instant};
 use aicortex_types::{Scope, SourceSystem};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::scope_repo::seconds_to_sql;
-use crate::{ReadStore, ScopeId, ScopeRepo, scope_keys_after};
+use crate::{DecisionOutbox, ReadStore, ReasonCode, ScopeId, ScopeRepo, scope_keys_after};
 
 /// The schema version of `source_credentials` (065 section 2).
 pub const VERSION: u32 = crate::curation_tables::CURATION_VERSION + 1;
@@ -135,6 +137,9 @@ impl From<Error> for CredentialError {
         Self::Store(error)
     }
 }
+
+/// The kind of the Decision a reseal leaves for each credential (B-7).
+const KIND_RESEAL: &str = "credential.reseal";
 
 /// A credential in the clear, held only in memory (B-5).
 ///
@@ -480,6 +485,7 @@ struct SealedRow {
     nonce: Vec<u8>,
     sealed: Vec<u8>,
     key_id: String,
+    credential_id: String,
 }
 
 /// Credentials by the key they are sealed under (AC-3).
@@ -645,7 +651,8 @@ impl CredentialRepo {
         } = RunOpener::going_on(store, &opener.run_id).await?;
         let rows: Vec<SealedRow> = store
             .query_consistent(
-                "SELECT scope_id, source_id, label, nonce, sealed, key_id FROM source_credentials
+                "SELECT scope_id, source_id, label, nonce, sealed, key_id, credential_id
+                 FROM source_credentials
                  WHERE scope_id = ?1 AND source_id = ?2 AND label = ?3
                  AND EXISTS (SELECT 1 FROM ingest_run
                              WHERE scope_id = ?1 AND run_id = ?4 AND state = 'running')",
@@ -659,7 +666,7 @@ impl CredentialRepo {
             .await?;
         rows.into_iter()
             .next()
-            .map(|row| row.open(key).map(|(secret, _)| secret))
+            .map(|row| row.unseal(key).map(|(secret, _)| secret))
             .transpose()
     }
 
@@ -711,7 +718,8 @@ impl CredentialRepo {
     /// whatever still names the previous key, so an interrupted pass is
     /// finished by calling this again and a resealed row is not touched
     /// twice. An update names the nonce it read: a secret its owner replaced
-    /// meanwhile is left alone.
+    /// meanwhile is left alone. Each credential resealed is one Decision in the
+    /// same transaction, made by `by` (B-7).
     ///
     /// # Errors
     ///
@@ -723,6 +731,8 @@ impl CredentialRepo {
         current: &SealingKey,
         previous: &SealingKey,
         batch: u32,
+        by: &Sub,
+        now: UnixSeconds,
     ) -> Result<Resealed, Error> {
         if batch == 0 || batch > MAX_RESEAL_BATCH {
             return Err(Error::Validation(format!(
@@ -735,10 +745,11 @@ impl CredentialRepo {
         }
         // The cursor steps over rows that do not open, which keep their key.
         let mut after = (String::new(), String::new(), String::new());
+        let mut scopes: BTreeMap<String, Option<Scope>> = BTreeMap::new();
         loop {
             let rows: Vec<SealedRow> = store
                 .query_consistent(
-                    "SELECT scope_id, source_id, label, nonce, sealed, key_id
+                    "SELECT scope_id, source_id, label, nonce, sealed, key_id, credential_id
                      FROM source_credentials
                      WHERE key_id = ?1 AND (scope_id, source_id, label) > (?2, ?3, ?4)
                      ORDER BY scope_id, source_id, label LIMIT ?5",
@@ -761,12 +772,21 @@ impl CredentialRepo {
             );
             let mut txn = TxnBuilder::new();
             for row in rows {
-                let (scope_id, source_id, label) = (
+                let (scope_id, source_id, label, credential_id) = (
                     row.scope_id.clone(),
                     row.source_id.clone(),
                     row.label.clone(),
+                    row.credential_id.clone(),
                 );
-                let Ok((secret, read_nonce)) = row.open(previous) else {
+                if !scopes.contains_key(&scope_id) {
+                    let found = ScopeRepo::by_id(store, &scope_id).await?;
+                    scopes.insert(scope_id.clone(), found.map(|row| row.scope));
+                }
+                // None once the scope was erased, and its credentials with it.
+                let Some(scope) = scopes.get(&scope_id).and_then(Option::as_ref) else {
+                    continue;
+                };
+                let Ok((secret, read_nonce)) = row.open_for_reseal(previous) else {
                     report.tampered += 1;
                     continue;
                 };
@@ -777,6 +797,32 @@ impl CredentialRepo {
                         label: &label,
                     },
                     &secret,
+                )?;
+                let decision = Decision::new(
+                    DecisionId::new(format!("{KIND_RESEAL}-{}", uuid::Uuid::now_v7().simple())),
+                    DecisionKind::new(KIND_RESEAL),
+                    by.clone(),
+                    Outcome::Allow,
+                    "a source credential was sealed again under a new key",
+                )
+                .with_payload(serde_json::json!({
+                    "scope": scope.to_string(),
+                    "reason_code": ReasonCode::CredentialReseal.label(),
+                    "source_id": source_id,
+                    "credential_id": credential_id,
+                    "key_id": current.id(),
+                    "previous_key_id": previous.id(),
+                }));
+                let recorded = DecisionOutbox::stage_if(
+                    scope,
+                    &decision,
+                    now,
+                    "EXISTS (SELECT 1 FROM source_credentials
+                             WHERE scope_id = ?1 AND credential_id = ?5 AND nonce = ?6)",
+                    vec![
+                        Value::from(credential_id),
+                        Value::Blob(sealed.nonce.clone()),
+                    ],
                 )?;
                 txn.push(Statement::with_params(
                     "UPDATE source_credentials SET nonce = ?1, sealed = ?2, key_id = ?3
@@ -793,9 +839,12 @@ impl CredentialRepo {
                         Value::Blob(read_nonce),
                     ],
                 ));
+                // After the update, which leaves this nonce only where it held.
+                txn.push(recorded);
             }
             if !txn.is_empty() {
-                for result in store.txn(txn.into_statements()).await? {
+                // Every second result is a Decision's.
+                for result in store.txn(txn.into_statements()).await?.iter().step_by(2) {
                     report.resealed += result.rows_affected;
                 }
             }
@@ -804,8 +853,18 @@ impl CredentialRepo {
 }
 
 impl SealedRow {
-    /// Open this row, returning the nonce it was read with.
-    fn open(self, key: &SealingKey) -> Result<(SourceSecret, Vec<u8>), CredentialError> {
+    /// The one way to open a secret without a [`RunOpener`]. Only
+    /// [`CredentialRepo::reseal`] may call it: it seals the secret again and
+    /// returns none (065 D-18).
+    fn open_for_reseal(
+        self,
+        previous: &SealingKey,
+    ) -> Result<(SourceSecret, Vec<u8>), CredentialError> {
+        self.unseal(previous)
+    }
+
+    /// Unseal this row, returning the nonce it was read with.
+    fn unseal(self, key: &SealingKey) -> Result<(SourceSecret, Vec<u8>), CredentialError> {
         let nonce = self.nonce.clone();
         let secret = key.open(
             &Place {

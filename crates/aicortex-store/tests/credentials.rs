@@ -25,7 +25,7 @@ use aicortex_store::{
 use aicortex_types::{Scope, SourceSystem};
 use base64::Engine as _;
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
-use rahi_types::UnixSeconds;
+use rahi_types::{Sub, UnixSeconds};
 use serde::Deserialize;
 
 const PLAINTEXT: &str = "abcd-efgh-ijkl-mnop-app-password";
@@ -33,6 +33,10 @@ const NOW: UnixSeconds = UnixSeconds::new(1_700_000_000);
 
 fn key(byte: u8) -> SealingKey {
     SealingKey::derive(&[byte; 32]).unwrap()
+}
+
+fn operator() -> Sub {
+    Sub::new("aicortex-credentials")
 }
 
 fn mail() -> SourceSystem {
@@ -623,7 +627,7 @@ async fn fr008_an_interrupted_reseal_resumes_and_the_new_key_opens_every_row() {
     )
     .await;
     assert!(
-        CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+        CredentialRepo::reseal(&node.handle(), &current, &previous, 2, &operator(), NOW)
             .await
             .is_err()
     );
@@ -651,7 +655,7 @@ async fn fr008_an_interrupted_reseal_resumes_and_the_new_key_opens_every_row() {
     );
     run(&node.handle(), "DROP TRIGGER stop_reseal").await;
 
-    let report = CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+    let report = CredentialRepo::reseal(&node.handle(), &current, &previous, 2, &operator(), NOW)
         .await
         .unwrap();
     assert_eq!((report.resealed, report.tampered), (3, 0));
@@ -670,11 +674,67 @@ async fn fr008_an_interrupted_reseal_resumes_and_the_new_key_opens_every_row() {
     }
     let listed = CredentialRepo::list(&node.handle(), &alice).await.unwrap();
     assert!(listed.iter().all(|row| row.rotated.is_none()));
-    let again = CredentialRepo::reseal(&node.handle(), &current, &previous, 2)
+    let again = CredentialRepo::reseal(&node.handle(), &current, &previous, 2, &operator(), NOW)
         .await
         .unwrap();
     assert_eq!((again.resealed, again.tampered), (0, 0));
     node.shutdown().await;
+}
+
+#[derive(Debug, Deserialize)]
+struct Queued {
+    decision: String,
+}
+
+/// B-7: a reseal leaves one Decision per credential, which names the scope,
+/// source, credential and key ids and nothing else about it. One that changed
+/// nothing leaves none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_each_reseal_is_a_decision_that_names_no_label() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let alice = common::scope("alice");
+    let (previous, current) = (key(1), key(2));
+    for name in ["home@example.org", "replaced meanwhile"] {
+        put(&store, &alice, name, PLAINTEXT, &previous).await;
+    }
+    run(
+        &store,
+        "CREATE TRIGGER lose_the_race BEFORE UPDATE ON source_credentials
+         WHEN OLD.label = 'replaced meanwhile' BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .await;
+
+    let report = CredentialRepo::reseal(&store, &current, &previous, 10, &operator(), NOW)
+        .await
+        .unwrap();
+    assert_eq!((report.resealed, report.tampered), (1, 0));
+    let queued: Vec<Queued> = store
+        .query_consistent("SELECT decision FROM decision_outbox", vec![])
+        .await
+        .unwrap();
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    let text = &queued[0].decision;
+    assert!(!text.contains("example.org") && !text.contains(PLAINTEXT));
+    let decision: serde_json::Value = serde_json::from_str(text).unwrap();
+    assert_eq!(decision["actor"], "aicortex-credentials");
+    let resealed = CredentialRepo::list(&store, &alice).await.unwrap();
+    let resealed = resealed
+        .iter()
+        .find(|row| row.key_id == current.id())
+        .unwrap();
+    assert_eq!(
+        decision["payload"],
+        serde_json::json!({
+            "scope": alice.to_string(),
+            "reason_code": "credential_reseal",
+            "source_id": "mail",
+            "credential_id": resealed.id,
+            "key_id": current.id(),
+            "previous_key_id": previous.id(),
+        })
+    );
+    fixture.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -698,19 +758,26 @@ async fn b8_a_reseal_steps_over_a_tampered_row_and_a_full_batch_commits() {
 
     for batch in [0, MAX_RESEAL_BATCH + 1] {
         assert!(
-            CredentialRepo::reseal(&store, &current, &previous, batch)
+            CredentialRepo::reseal(&store, &current, &previous, batch, &operator(), NOW)
                 .await
                 .is_err()
         );
     }
-    let same = CredentialRepo::reseal(&store, &previous, &previous, 10)
+    let same = CredentialRepo::reseal(&store, &previous, &previous, 10, &operator(), NOW)
         .await
         .unwrap();
     assert_eq!((same.resealed, same.tampered), (0, 0));
 
-    let report = CredentialRepo::reseal(&store, &current, &previous, MAX_RESEAL_BATCH)
-        .await
-        .unwrap();
+    let report = CredentialRepo::reseal(
+        &store,
+        &current,
+        &previous,
+        MAX_RESEAL_BATCH,
+        &operator(),
+        NOW,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         (report.resealed, report.tampered),
         (u64::from(MAX_RESEAL_BATCH) + 1, 1)

@@ -213,6 +213,11 @@ impl Cell for Aicortex {
         services.extend(graph_service::compose(&state, &shutdown)?);
         services.extend(decision_outbox_service::compose(&state, &shutdown)?);
         services.extend(promotion_expiry_service::compose(&state, &shutdown)?);
+        services.extend(credential_key::compose(
+            &state,
+            &shutdown,
+            rahi_cli::process_env(),
+        )?);
         Ok(services)
     }
 }

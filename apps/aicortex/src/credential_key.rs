@@ -1,17 +1,22 @@
-//! The key that source credentials are sealed under, and its preflight check
-//! (spec 065 B-3, AC-3).
+//! The key that source credentials are sealed under, its preflight check, and
+//! the reseal at boot (spec 065 B-3, B-8, AC-3).
 //!
-//! The deployment holds the key. This module says whether a usable one is set;
-//! it never stores, prints or replaces it, and it opens no credential.
+//! The deployment holds the key. This module says whether a usable one is set
+//! and never stores or prints it. When the deployment replaced it, the service
+//! here seals the credentials again under the new one.
 
 #![forbid(unsafe_code)]
 
-use std::time::Duration;
+use std::{collections::BTreeMap, future::Future, sync::Arc, sync::OnceLock, time::Duration};
 
-use aicortex_store::{CredentialRepo, ReadStore, SealingKey};
-use rahi_cli::{AppCheck, AppVerdict, PreflightContext};
-use rahi_kernel::{CapabilityKind, Manifest, ServiceName};
-use rahi_types::EnvReader;
+use aicortex_embed::unix_now;
+use aicortex_store::credential_repo::MAX_RESEAL_BATCH;
+use aicortex_store::{CredentialRepo, ReadStore, Resealed, SealingKey};
+use prometheus::{IntCounter, IntGauge, Registry};
+use rahi_cli::{AppCheck, AppVerdict, ManagedService, PreflightContext, ServiceShutdown};
+use rahi_edge::AppState;
+use rahi_kernel::{CapabilityKind, Governed, Manifest, Secrets, ServiceName};
+use rahi_types::{EnvReader, Error, Result, Sub, UnixSeconds};
 
 use crate::embedding_preflight::ViewStore;
 
@@ -56,7 +61,10 @@ pub enum KeyState {
 impl KeyState {
     /// Read one of the two secrets from its variable.
     pub fn read<E: EnvReader + ?Sized>(env: &E, secret: &str) -> Self {
-        let value = variable(secret).and_then(|name| env.get(name));
+        Self::of(variable(secret).and_then(|name| env.get(name)))
+    }
+
+    fn of(value: Option<String>) -> Self {
         value.map_or(Self::Absent, |text| {
             SealingKey::from_base64(&text).map_or(Self::Malformed, |key| Self::Ready(Box::new(key)))
         })
@@ -139,5 +147,160 @@ pub async fn verdict<E: EnvReader + Sync + ?Sized>(
             under(&previous)
         )]),
         _ => verdict,
+    }
+}
+
+/// The managed service that reseals at boot.
+pub const WORKER_NAME: &str = "credential-reseal";
+
+/// Who the Decisions of a reseal name: no person asked for it.
+const ACTOR: &str = "aicortex-credentials";
+
+/// How long a failed pass waits before the next.
+const RETRY: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct Metrics {
+    resealed: IntCounter,
+    unopened: IntGauge,
+    errors: IntCounter,
+}
+
+fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
+    static METRICS: OnceLock<Metrics> = OnceLock::new();
+    let metrics = if let Some(metrics) = METRICS.get() {
+        metrics
+    } else {
+        let invalid = |_| Error::Config("invalid credential metric".to_owned());
+        let resealed = IntCounter::new(
+            "aicortex_credentials_resealed_total",
+            "Source credentials sealed again under a new key",
+        )
+        .map_err(invalid)?;
+        let unopened = IntGauge::new(
+            "aicortex_credentials_unopened",
+            "Source credentials the previous key could not open in the last reseal",
+        )
+        .map_err(invalid)?;
+        let errors = IntCounter::new(
+            "aicortex_credential_reseal_errors_total",
+            "Reseal passes that failed and are retried",
+        )
+        .map_err(invalid)?;
+        METRICS.get_or_init(|| Metrics {
+            resealed,
+            unopened,
+            errors,
+        })
+    };
+    if let Some(registry) = registry {
+        let _ = registry.register(Box::new(metrics.resealed.clone()));
+        let _ = registry.register(Box::new(metrics.unopened.clone()));
+        let _ = registry.register(Box::new(metrics.errors.clone()));
+    }
+    Ok(metrics.clone())
+}
+
+/// The two secrets as the deployment set them, for the governed read.
+#[must_use]
+pub fn secrets(env: BTreeMap<String, String>) -> Secrets {
+    Secrets::new(Arc::new(move |name: &str| {
+        variable(name).and_then(|variable| env.get(variable).cloned())
+    }))
+}
+
+/// Read one of the two secrets through the kernel (B-3).
+///
+/// # Errors
+///
+/// The kernel's denial, or its failure to decide.
+pub async fn governed(state: &AppState, secrets: &Secrets, secret: &str) -> Result<KeyState> {
+    let facade = Governed::new(
+        state.kernel(),
+        CREDENTIAL_SERVICE,
+        CapabilityKind::SecretRead,
+        secret,
+        secrets.clone(),
+    )?;
+    match facade.read(&Sub::new(ACTOR)).await {
+        Ok(text) => Ok(KeyState::of(Some(text))),
+        Err(Error::NotFound(_)) => Ok(KeyState::Absent),
+        Err(error) => Err(error),
+    }
+}
+
+/// Reseal what the previous key still seals, when the deployment set both keys
+/// (B-8). With either one absent or malformed nothing is touched.
+///
+/// # Errors
+///
+/// The kernel's or the store's. Batches already committed stay committed, and
+/// the next call goes on from there.
+pub async fn reseal_once(
+    state: &AppState,
+    secrets: &Secrets,
+    now: UnixSeconds,
+) -> Result<Resealed> {
+    let current = governed(state, secrets, CREDENTIAL_KEK).await?;
+    let previous = governed(state, secrets, CREDENTIAL_KEK_PREVIOUS).await?;
+    let (KeyState::Ready(current), KeyState::Ready(previous)) = (current, previous) else {
+        return Ok(Resealed::default());
+    };
+    let (store, by) = (state.store(), Sub::new(ACTOR));
+    CredentialRepo::reseal(store, &current, &previous, MAX_RESEAL_BATCH, &by, now).await
+}
+
+/// Compose the reseal with the chassis stop signal.
+///
+/// # Errors
+///
+/// Invalid metric configuration.
+pub fn compose(
+    state: &AppState,
+    shutdown: &ServiceShutdown,
+    env: BTreeMap<String, String>,
+) -> Result<Vec<ManagedService>> {
+    let obs = rahi_edge::obs::current();
+    metrics(obs.as_ref().map(|obs| obs.metrics().registry()))?;
+    let signal = shutdown.clone();
+    let stop = move || {
+        let signal = signal.clone();
+        async move { signal.cancelled().await }
+    };
+    let work = work(state.clone(), secrets(env), stop);
+    Ok(vec![ManagedService::new(WORKER_NAME, work)])
+}
+
+/// Reseal once, retrying a pass that failed, then wait for the stop: the
+/// chassis takes a service that returns earlier as a failure.
+///
+/// # Errors
+///
+/// Invalid metric configuration. A failed pass is counted, not returned.
+pub async fn work<S, Fut>(state: AppState, secrets: Secrets, stop: S) -> Result<()>
+where
+    S: Fn() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let metrics = metrics(None)?;
+    loop {
+        let result = tokio::select! {
+            biased;
+            () = stop() => return Ok(()),
+            result = reseal_once(&state, &secrets, unix_now()) => result,
+        };
+        if let Ok(report) = result {
+            metrics.resealed.inc_by(report.resealed);
+            let unopened = i64::try_from(report.tampered).unwrap_or(i64::MAX);
+            metrics.unopened.set(unopened);
+            stop().await;
+            return Ok(());
+        }
+        metrics.errors.inc();
+        tokio::select! {
+            biased;
+            () = stop() => return Ok(()),
+            () = tokio::time::sleep(RETRY) => {}
+        }
     }
 }
