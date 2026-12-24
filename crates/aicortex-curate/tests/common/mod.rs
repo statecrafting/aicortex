@@ -283,9 +283,9 @@ struct Count {
 }
 
 /// How many rows `sql` counts, with `scope` bound as `?1`.
-pub async fn count(store: &StoreHandle, scope: &Scope, sql: &'static str) -> i64 {
+pub async fn count(store: &StoreHandle, scope: &Scope, sql: impl Into<String>) -> i64 {
     let rows: Vec<Count> = store
-        .query_consistent(sql, vec![Value::from(&ScopeId::of(scope))])
+        .query_consistent(sql.into(), vec![Value::from(&ScopeId::of(scope))])
         .await
         .expect("the count reads");
     rows.into_iter().next().expect("a count row").count

@@ -13,6 +13,7 @@ depends_on:
   - "033-observatory-and-agent-ingestion"
 establishes:
   - "crates/aicortex-curate/src/worker.rs"
+  - "crates/aicortex-curate/src/expire.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
   - "crates/aicortex-curate/src/enrich.rs"
@@ -29,6 +30,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/Cargo.toml", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -306,6 +308,50 @@ isolation (012 B-9).
   near-duplicate's is left to the worker that raises it. No resolution of
   023 answers them, and its reconciliation does not withdraw them; both
   arrive with their producers.
+- **D-16 (2026-12-24, build, what fences a change).** B-1 asks for a lease with
+  its fencing token. Rahi's fenced batch takes `UPDATE` and `DELETE` only, and
+  a change also inserts its record, its Decision and its reference. So a pass
+  that takes the lease ends every run still open before it plans, and a change
+  of a run that has ended aborts its transaction (D-13). A pass that lost its
+  lease can therefore change nothing more. What it committed stays and is no
+  longer due, so nothing is done twice (FR-006).
+- **D-17 (2026-12-24, build, a held plan holds its worker).** While a held plan
+  of a worker waits, the worker plans nothing else in that scope. Without this
+  an expiry whose list grows would hold a new plan, and raise a new review
+  item, at every pass. At each pass the worker makes the plan again at the size
+  it was held with; the list is ordered by the time a memory was true until, so
+  more memories falling due do not change it. The wait ends in one of these
+  ways:
+  - the scope's owner releases the plan, and the next pass runs it;
+  - the plan is no longer what the worker would make, because one of its
+    memories was erased, changed, or given a later end. The held plan and its
+    review item are withdrawn, and what is due now is judged afresh;
+  - the scope is erased.
+
+  There is no way to decline. The open review item is the notice, and an owner
+  who leaves it open says no; the cost is that the worker does nothing in that
+  scope until then.
+- **D-18 (2026-12-24, build, the Decision of a run).** The changes of one run
+  name one Decision, `curation.run`, staged beside each change and stored once,
+  so a run that changes nothing records none. Its actor is the subject who last
+  configured the worker, as a lapse names who promoted (023 D-5): the run
+  follows from that act.
+- **D-19 (2026-12-24, build, expiry).** The pass of 014 B-5 as a run: at most
+  100 memories, the longest due first, each in its own transaction. A memory
+  that changed since it was read, or is no longer due, is left for the next
+  pass. The staleness pass of B-5 is not built yet.
+- **D-20 (2026-12-24, build; open, for the owner).** What happens when more
+  memories are due than the valve allows. B-11 holds "a run whose plan would
+  cross either limit" and does not say how large a plan a worker should make.
+  Built as the cautious reading: the plan is everything due, up to 100, and
+  one over the allowance is held whole. With the default valve (D-11), 26
+  memories due at once wait for the owner and nothing expires until then. A
+  released plan uses up the window, so what is still due after it is held
+  again. A scope that wants less asking raises its floor.
+  Recommended: keep this. B-11 is there so that a person sees a large
+  retirement before it happens. The alternative is a plan of at most what the
+  window still allows: a backlog then expires 25 a day by itself, and so do
+  many wrong dates, without anyone being asked.
 
 ## Verification
 
