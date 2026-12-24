@@ -11,6 +11,7 @@
 mod common;
 
 use aicortex_curate::consolidate::consolidate;
+use aicortex_curate::digest::{NAMED, digest};
 use aicortex_curate::expire::expire;
 use aicortex_curate::promotion::Promoter;
 use aicortex_curate::stale::flag_stale;
@@ -1107,5 +1108,213 @@ async fn d29_an_undo_withdraws_what_a_run_made() {
     assert_eq!(memories(&store, &alice, "expired").await, 1);
     let again = undo(&store, &alice, &run.id, &owner, later).await.unwrap();
     assert_eq!((again.withdrawn, again.left.len()), (0, 1));
+    node.shutdown().await;
+}
+
+/// The start of the first whole period after [`NOW`], and a time when it is over.
+const WEEK: u64 = NOW - NOW % (7 * DAY) + 7 * DAY;
+const AFTER: UnixSeconds = UnixSeconds::new(WEEK + 7 * DAY + 60);
+
+async fn note(store: &StoreHandle, scope: &Scope, text: &str, trust: TrustClass) -> MemoryId {
+    add_memory(store, scope, text, Status::Active, trust, WEEK + 10).await
+}
+
+/// The one digest of `scope`, as stored.
+async fn digested(store: &StoreHandle, scope: &Scope) -> Memory {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        id: String,
+    }
+    let rows: Vec<Row> = store
+        .query_consistent(
+            "SELECT memory_id AS id FROM provenance
+             WHERE scope_id = ?1 AND extractor_name = 'curate.digest'",
+            vec![Value::from(&ScopeId::of(scope))],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    read(store, scope, MemoryId::parse(&rows[0].id).unwrap()).await
+}
+
+/// B-6, D-31: a digest names what a period held, once, and holds no text of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_digest_names_what_arrived_and_holds_no_text() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let old = add_memory(
+        &store,
+        &alice,
+        "an older note",
+        Status::Active,
+        TrustClass::Assertion,
+        NOW,
+    )
+    .await;
+    let kite = note(&store, &alice, "a red kite", TrustClass::Assertion).await;
+    let heron = note(&store, &alice, "a blue heron", TrustClass::Assertion).await;
+    let hidden = add_memory(
+        &store,
+        &alice,
+        "a doubtful gull",
+        Status::Quarantined,
+        TrustClass::Assertion,
+        WEEK + 10,
+    )
+    .await;
+    ask(&store, &alice, kite, heron).await;
+    assert_eq!(digest(&store, &alice, AFTER).await.unwrap(), Pass::Off);
+    enable(&store, &alice, Worker::Digest).await;
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    assert_eq!((run.created, run.retired), (1, 0));
+    let written = digested(&store, &alice).await;
+    assert_eq!(written.kind.label(), "reference");
+    assert_eq!(written.trust, TrustClass::Assertion);
+    for text in ["kite", "heron", "gull", "older"] {
+        assert!(!written.body.text.contains(text), "{}", written.body.text);
+    }
+    let mut named = written.provenance.derived_from.clone();
+    named.sort();
+    let mut expected = vec![kite, heron];
+    expected.sort();
+    assert_eq!(named, expected);
+    assert!(!written.body.text.contains(&hidden.to_string()));
+    assert!(!written.body.text.contains(&old.to_string()));
+
+    let body = &written.body.text;
+    let period = format!("digest from {WEEK} to {}", WEEK + 7 * DAY);
+    assert!(body.starts_with(&period), "{body}");
+    // One that arrived is in quarantine, and counted.
+    for line in ["arrived 3", "changed 0", "waiting 1", "contradicted 0"] {
+        assert!(body.lines().any(|said| said == line), "{line}: {body}");
+    }
+    // Two under arrived, and the same two under waiting.
+    assert_eq!(body.matches("\n- ").count(), 4);
+
+    // Told once.
+    assert_eq!(digest(&store, &alice, AFTER).await.unwrap(), Pass::Idle);
+
+    // The undo expires it, and the period is not told again.
+    let done = undo(&store, &alice, &run.id, &person("alice"), AFTER)
+        .await
+        .unwrap();
+    assert_eq!((done.restored, done.withdrawn, done.left.len()), (0, 1, 0));
+    assert_eq!(
+        read(&store, &alice, written.id).await.status,
+        Status::Expired
+    );
+    let again = undo(&store, &alice, &run.id, &person("alice"), AFTER)
+        .await
+        .unwrap();
+    assert_eq!((again.withdrawn, again.left.len()), (0, 0));
+    assert_eq!(digest(&store, &alice, AFTER).await.unwrap(), Pass::Idle);
+    node.shutdown().await;
+}
+
+/// D-31: a digest speaks of its own scope, never of another one of the same
+/// owner, and is as weak as the weakest memory it names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_stays_in_its_scope() {
+    let node = node().await;
+    let store = node.handle();
+    let own = scope("alice");
+    let project = Scope::project(
+        own.owner.clone(),
+        aicortex_types::ProjectKey::new("apollo").unwrap(),
+    );
+    let mine = note(&store, &own, "a private note", TrustClass::Evidence).await;
+    let other = note(&store, &own, "a second one", TrustClass::Assertion).await;
+    let theirs = note(&store, &project, "a project note", TrustClass::Assertion).await;
+    ask(&store, &project, theirs, mine).await;
+    for scope in [&own, &project] {
+        enable(&store, scope, Worker::Digest).await;
+        ran(digest(&store, scope, AFTER).await.unwrap());
+    }
+    let personal = digested(&store, &own).await;
+    assert_eq!(personal.trust, TrustClass::Evidence);
+    let apollo = digested(&store, &project).await;
+    assert_eq!(apollo.trust, TrustClass::Assertion);
+    // Even where a review item of the project names a personal memory.
+    assert_eq!(apollo.provenance.derived_from, vec![theirs]);
+    for id in [mine, other] {
+        assert!(personal.body.text.contains(&id.to_string()));
+        assert!(!apollo.body.text.contains(&id.to_string()));
+    }
+    assert!(!personal.body.text.contains(&theirs.to_string()));
+    node.shutdown().await;
+}
+
+/// D-31: a period names a bounded number, an empty one gets no digest, and one
+/// that somebody changed is not undone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_is_bounded_and_an_empty_period_has_none() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    enable(&store, &alice, Worker::Digest).await;
+    assert_eq!(digest(&store, &alice, AFTER).await.unwrap(), Pass::Idle);
+    for index in 0..=NAMED {
+        note(
+            &store,
+            &alice,
+            &format!("note {index}"),
+            TrustClass::Assertion,
+        )
+        .await;
+    }
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    let written = digested(&store, &alice).await;
+    let arrived = format!("\narrived {}\n", NAMED + 1);
+    assert!(written.body.text.contains(&arrived));
+    let named = written.body.text.matches("\n- ").count();
+    assert_eq!(named, usize::try_from(NAMED).unwrap());
+
+    // A later one does not tell of the digest itself.
+    let next = UnixSeconds::new(AFTER.get() + 7 * DAY);
+    assert_eq!(digest(&store, &alice, next).await.unwrap(), Pass::Idle);
+
+    let touched = Statement::with_params(
+        "UPDATE memory SET updated = updated + 5,
+             record = json_set(record, '$.updated', updated + 5) WHERE id = ?1",
+        vec![Value::from(written.id.to_string())],
+    );
+    store.txn(vec![touched]).await.unwrap();
+    let done = undo(&store, &alice, &run.id, &person("alice"), next).await;
+    let done = done.unwrap();
+    assert_eq!(
+        (done.withdrawn, done.left),
+        (0, vec![written.id.to_string()])
+    );
+    node.shutdown().await;
+}
+
+/// B-10, D-31: a digest that only counts names nothing and still costs a unit,
+/// so a spent budget stops it too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d31_a_digest_that_names_nothing_costs_one_unit() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let (held, trust) = (Status::Quarantined, TrustClass::Assertion);
+    add_memory(&store, &alice, "held back", held, trust, WEEK + DAY).await;
+    enable(&store, &alice, Worker::Digest).await;
+    let week = u32::try_from(7 * DAY).unwrap();
+    CurationRepo::set_budget(&store, &alice, 0, week)
+        .await
+        .unwrap();
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    assert_eq!((run.state, run.created), (CurationState::Exhausted, 0));
+
+    CurationRepo::set_budget(&store, &alice, 1, week)
+        .await
+        .unwrap();
+    let run = ran(digest(&store, &alice, AFTER).await.unwrap());
+    assert_eq!((run.state, run.created), (CurationState::Completed, 1));
+    let written = digested(&store, &alice).await;
+    assert!(written.body.text.contains("\narrived 1\n"));
+    assert!(!written.body.text.contains("\n- "));
+    let used = "SELECT used AS count FROM curation_budget WHERE scope_id = ?1";
+    assert_eq!(count(&store, &alice, used).await, 1);
     node.shutdown().await;
 }
