@@ -37,6 +37,9 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/scan.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/filter.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/tests/trace.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -456,8 +459,7 @@ isolation (012 B-9).
     review.
   - What a run retired still counts in the valve's window after an undo, so
     the undo of a bad run does not make room for another one.
-  - Only supersessions and expiries of memories are undone so far. Undoing what
-    a run created comes with the first worker that creates something.
+  - What a run created is taken back as D-31 says.
 - **D-30 (2026-12-24, build, the routes to see, release and undo).** This spec
   names what an owner does and no route for it.
   - `GET /curation` shows each worker's configuration and the latest 50 runs;
@@ -472,6 +474,41 @@ isolation (012 B-9).
     what an automatic check or worker decided.
   - No route configures a worker yet, so none can be enabled through the API,
     and nothing schedules one.
+- **D-31 (2026-12-24, build, the digest).** One memory per scope and period, for
+  B-6 and FR-005.
+  - Its body is the period, four counts and at most 50 memory ids under each of
+    arrived, changed, waiting and contradicted. It has no title and no name of
+    anything, because names come from text too. A memory in quarantine is
+    counted and not named. `digest::quote` renders each named memory in an
+    envelope of its own; no route serves it yet.
+  - A period is 7 days, a guess that `digest_period_days` changes, counted from
+    the epoch. Only the last whole one is told, and only once. One in which
+    nothing arrived, changed, was contradicted or was raised for review gets no
+    digest.
+  - It names memories of its own scope only, and all of them are in its
+    `derived_from`. So a cascade from any of them erases it (014 B-8). A plain
+    erase leaves an id that no longer has a quote.
+  - Its trust class is evidence when one of them is, or when it names none, and
+    otherwise assertion. It is never an instruction (B-9).
+  - It is embedded like every memory (015), but no search finds it unless the
+    query asks for the kind `reference`: a list of ids answers no question, and
+    would take the place of a memory that does. Other references are found as
+    before.
+  - That is a build decision beside 018 B-1, whose filter covers the memory kind
+    and does not say what a query that names none admits, and beside 016 B-2,
+    which wants such a condition in the SQL. It changes no result in a scope
+    without digests.
+  - A digest is known by the extractor in its provenance, the one constant
+    `DIGESTER`, in search as in the consolidator. The kind alone decides
+    nothing.
+  - No other worker acts on one by itself. The consolidator passes over it, the
+    staleness pass looks at other kinds, and the expiry pass finds no end on it
+    unless a person sets one. The atomizer must pass over it too when it lands.
+  - Writing one retires nothing, so it does not count in the valve (B-11); the
+    period bounds how many there are. It does spend budget, one unit per memory
+    it names.
+  - Undoing the run expires the digest, if nobody changed it since, and the
+    period is not told again.
 
 ## Verification
 

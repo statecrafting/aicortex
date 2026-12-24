@@ -130,6 +130,8 @@ pub struct UndoResponse {
     pub decision_id: String,
     /// How many memories came back now.
     pub restored: u32,
+    /// How many memories the run had made are expired now.
+    pub withdrawn: u32,
     /// The ids of what stayed as it is.
     pub left: Vec<String>,
 }
@@ -206,6 +208,7 @@ pub async fn take_back(
         run,
         decision_id: done.decision.to_string(),
         restored: done.restored,
+        withdrawn: done.withdrawn,
         left: done.left,
     }))
 }
