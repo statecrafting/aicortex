@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -128,6 +129,8 @@ async fn start(
     };
 
     let (sender, mut chunks) = channel(1);
+    let complete = Arc::new(AtomicBool::new(false));
+    let completed = Arc::clone(&complete);
     let progress = Progress {
         events: api.events.clone(),
         scope: scope.clone(),
@@ -150,11 +153,15 @@ async fn start(
             unreported: 0,
         };
         match export(&store, &scope, &options, now(), &mut sink).await {
-            Ok(_) => progress.publish("completed"),
+            Ok(_) => {
+                completed.store(true, Ordering::Release);
+                progress.publish("completed");
+            }
             Err(error) => {
                 progress.publish("failed");
-                // Nobody waits for it when the caller has gone.
-                let _ = tokio::time::timeout(stalled_after, sink.sender.send(Err(error))).await;
+                // Before the first bytes there is room, and it is the answer.
+                // Later the body breaks off without it.
+                let _ = sink.sender.try_send(Err(error));
             }
         }
     });
@@ -167,6 +174,7 @@ async fn start(
     let body = Body::from_stream(Chunks {
         first: Some(first),
         rest: chunks,
+        complete,
     });
     let headers = [
         (
@@ -273,10 +281,13 @@ impl ArchiveSink for Sink<'_> {
     }
 }
 
-/// The response body's end of it.
+/// The response body's end of it. It ends cleanly only when the export said
+/// that it is complete, so a cut archive never reads as a whole one, however
+/// late its reader comes and whatever ended the export.
 struct Chunks {
     first: Option<Vec<u8>>,
     rest: Receiver<Result<Vec<u8>, Error>>,
+    complete: Arc<AtomicBool>,
 }
 
 impl Stream for Chunks {
@@ -285,7 +296,15 @@ impl Stream for Chunks {
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match self.first.take() {
             Some(first) => Poll::Ready(Some(Ok(first))),
-            None => self.rest.poll_recv(context),
+            None => self.rest.poll_recv(context).map(|chunk| {
+                // `complete` is set before the sender goes, which ends this.
+                if chunk.is_none() && !self.complete.swap(true, Ordering::AcqRel) {
+                    return Some(Err(Error::Io(
+                        "the export ended before it was complete".to_owned(),
+                    )));
+                }
+                chunk
+            }),
         }
     }
 }

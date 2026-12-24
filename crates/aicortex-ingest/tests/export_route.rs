@@ -204,6 +204,8 @@ async fn d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off() {
     assert_eq!(other.status(), StatusCode::OK);
     let id = id_of(idle.last().unwrap());
     assert_eq!(states(&mut events, &id).await.last().unwrap(), "failed");
+    // However late the reader comes back, the download does not end cleanly.
+    tokio::time::sleep(Duration::from_secs(3)).await;
     for stalled in idle {
         assert!(stalled.bytes().await.is_err(), "a cut archive reads whole");
     }

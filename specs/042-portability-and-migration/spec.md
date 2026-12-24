@@ -473,7 +473,8 @@ which would create two authorities.
     or `failed`.
   - An export that fails before its first bytes answers with its error. A later
     failure breaks the response off, so a client sees an incomplete download;
-    there is no manifest either.
+    there is no manifest either. The body ends cleanly only when the export has
+    said that it is complete, so this holds however late the client reads on.
   - A subject has at most 4 exports under way on a node, the number of streams
     the chassis allows an identity; the next one gets a 429. This build reads
     that as one of the general limits B-9 names. An export whose reader takes
