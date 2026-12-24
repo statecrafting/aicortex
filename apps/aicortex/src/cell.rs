@@ -111,6 +111,7 @@ impl Cell for Aicortex {
             .with_routes(aicortex_curate::routes::routes())
             .with_routes(aicortex_ingest::routes::routes(runner))
             .with_routes(aicortex_ingest::upload::routes(staging))
+            .with_routes(aicortex_ingest::portable::route::routes())
             .with_routes(aicortex_ingest::sources::decision_feed::routes())
             .with_routes(webhooks.routes())
             .with_signed_webhooks(slack, browser);

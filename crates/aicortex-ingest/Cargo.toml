@@ -35,6 +35,7 @@ rahi-types = { workspace = true }
 ring = { workspace = true }
 axum = { workspace = true }
 blake3 = { workspace = true }
+futures-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tar = { workspace = true }

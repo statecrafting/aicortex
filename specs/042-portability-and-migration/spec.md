@@ -17,10 +17,12 @@ establishes:
   - "crates/aicortex-ingest/src/portable/claims.rs"
   - "crates/aicortex-ingest/src/portable/vectors.rs"
   - "crates/aicortex-ingest/src/portable/read.rs"
+  - "crates/aicortex-ingest/src/portable/route.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
   - "crates/aicortex-ingest/src/portable/import_graph.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
+  - "crates/aicortex-ingest/tests/export_route.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
   - "crates/aicortex-ingest/tests/portable/import.rs"
@@ -32,6 +34,7 @@ extends:
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/registry.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/lib.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/audit.rs", nature: additive }
@@ -454,6 +457,34 @@ which would create two authorities.
     principal who imports, with the reason `cascaded_origin` and the erasure it
     follows, because that principal's import carries it out. The alternative is
     the subject of that earlier erasure, who decided it but did not act now.
+- **D-38 (2026-12-24, build).** The export route, where B-3 and B-9 are silent.
+  - The `{id}` of the path is `personal`, `project:<key>`, or `shared:<key>`,
+    always of the caller: 020 D-4 names a scope by its kind and key, and no
+    route gives out an internal id. A scope of someone else cannot be written
+    down, so nothing tells one from a scope that holds nothing.
+  - The answer is the archive itself. `x-aicortex-export` carries the id under
+    which `GET /events` reports `running`, every 16 MiB again, then `completed`
+    or `failed`.
+  - An export that fails before its first bytes answers with its error. A later
+    failure breaks the response off, so a client sees an incomplete download;
+    there is no manifest either.
+  - A subject has at most 4 exports under way on a node, the number of streams
+    the chassis allows an identity; the next one gets a 429. That is one of the
+    general limits B-9 names. An export whose reader takes nothing for 5
+    minutes ends, so its place comes free.
+- **D-39 (2026-12-24, build).** Open, for the owner, and not built: the route
+  for an import and who may use it. B-4 describes the import and names neither.
+  - Proposed: `POST /scopes/{id}/import` with the id of a file staged through
+    031's `POST /uploads`, because the import reads the archive twice (D-14).
+    Progress and report as for a run of 030.
+  - Who: only the owner of a scope can reach it today (020 D-4), so the
+    question is what a client that acts for the owner must hold. An import
+    writes, and it can also remove: under D-36 it removes a memory it stored,
+    with what was derived from that memory here. Proposed is that the token
+    carries both `memory.write` and `memory.delete`. The alternative is
+    `memory.write` alone, which would let a client remove memories in this one
+    case without the permission to delete. When a later spec grants others
+    access to a scope, importing stays with its owner until that spec decides.
 
 ## Verification
 
