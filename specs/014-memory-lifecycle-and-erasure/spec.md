@@ -743,8 +743,12 @@ which are deployment configuration.
     that name each other end it, and it stops at D-19's bound.
   - *What an import does to this rule.* An imported memory that names
     `curate.atomize` and derives from another is erased with it without the
-    flag, on the archive's word. This errs toward forgetting. Refusing that name
-    on import is proposed in 042 and waits for the owner.
+    flag, on the archive's word. This errs toward forgetting. An archive that
+    claims the name gains that and one thing more, that the memory is not split
+    again. Nothing else reads the name: not recall or its ranking, not review,
+    and not the valve, which counts what a worker's own runs recorded.
+  - 042 proposes to refuse a digest's name on import, not this one. A part holds
+    text, and an import that left parts out would lose what a split memory says.
   - Erasing one part erases that part, and any part of it, only.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no

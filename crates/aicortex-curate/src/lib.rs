@@ -16,6 +16,7 @@
 //! statement names its scope (012 B-3), and nothing here puts memory content
 //! into a Decision.
 
+pub mod atomize;
 pub mod consolidate;
 pub mod control;
 pub mod digest;
@@ -25,6 +26,7 @@ pub mod migrations;
 pub mod promotion;
 pub mod review;
 pub mod routes;
+pub mod split;
 pub mod stale;
 pub mod undo;
 pub mod worker;

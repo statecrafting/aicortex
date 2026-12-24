@@ -10,6 +10,7 @@
 
 mod common;
 
+use aicortex_curate::atomize::atomize;
 use aicortex_curate::consolidate::consolidate;
 use aicortex_curate::digest::{NAMED, digest, quote};
 use aicortex_curate::expire::expire;
@@ -24,7 +25,7 @@ use aicortex_store::curation_runs::{
     ActionKind, Admission, CurationRun, CurationState, RunAction, RunPlan, SubjectKind,
 };
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
-use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
+use aicortex_store::{Authority, CurationRepo, Eraser, Erasure, Lifecycle, MemoryRepo, ScopeId};
 use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
 use common::{add_memory, count, embed, node, person, scope, trace};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -1392,5 +1393,415 @@ async fn d31_a_digest_names_the_oldest_first() {
     let named: Vec<_> = lines.filter_map(|line| line.strip_prefix("- ")).collect();
     let oldest: Vec<_> = newest_first[1..].iter().rev().collect();
     assert_eq!(named, oldest);
+    node.shutdown().await;
+}
+
+/// A memory of `text` with the size column the atomizer reads.
+async fn long(store: &StoreHandle, scope: &Scope, text: &str, trust: TrustClass) -> MemoryId {
+    let id = add_memory(store, scope, text, Status::Active, trust, NOW - 9).await;
+    let sized = Statement::with_params(
+        "UPDATE memory SET body_bytes = ?2 WHERE id = ?1",
+        vec![
+            Value::from(id.to_string()),
+            Value::Integer(i64::try_from(text.len()).unwrap()),
+        ],
+    );
+    store.txn(vec![sized]).await.unwrap();
+    id
+}
+
+fn sentence(name: &str, index: usize) -> String {
+    format!(
+        "The {name} note says in its sentence number {index} that the {name} kite number {index} flies over the bay."
+    )
+}
+
+fn tale(name: &str, sentences: usize) -> String {
+    let all: Vec<_> = (0..sentences).map(|index| sentence(name, index)).collect();
+    all.join(" ")
+}
+
+/// B-2, FR-001: a long memory becomes one memory per claim, each naming it,
+/// and it stays behind, superseded. Nothing else changes, and once is enough.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_a_long_memory_becomes_its_claims() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let trust = TrustClass::Evidence;
+    let whole = long(&store, &alice, &tale("red", 20), trust.clone()).await;
+    let short = long(&store, &alice, &tale("blue", 3), trust.clone()).await;
+    // This text is in the scope already, so it is used and not made again.
+    let text = sentence("red", 4);
+    let known = long(&store, &alice, &text, TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, known).await);
+    let until = UnixSeconds::new(NOW + 60);
+    let mut txn = TxnBuilder::new();
+    txn.push(Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2 WHERE id = ?1",
+        vec![Value::from(known.to_string()), Value::from(digest)],
+    ));
+    Lifecycle::set_valid_until(&mut txn, &alice, whole, Some(until));
+    store.txn(txn.into_statements()).await.unwrap();
+
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Off);
+    enable(&store, &alice, Worker::Atomize).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((run.state, run.retired), (CurationState::Completed, 1));
+    assert_eq!((run.planned_creations, run.created), (19, 19));
+    assert_eq!(memories(&store, &alice, "active").await, 21);
+    assert_eq!(memories(&store, &alice, "superseded").await, 1);
+    assert_eq!(read(&store, &alice, short).await.status, Status::Active);
+
+    let actions = CurationRepo::actions(&store, &alice, &run.id, 0)
+        .await
+        .unwrap();
+    assert_eq!(actions.len(), 20);
+    let mut texts = Vec::new();
+    for made in &actions[..19] {
+        let id = MemoryId::parse(&made.action.subject).unwrap();
+        let part = read(&store, &alice, id).await;
+        assert_eq!(part.provenance.derived_from, [whole]);
+        assert_eq!((&part.trust, part.created.get()), (&trust, NOW - 9));
+        texts.push(part.body.text);
+    }
+    let expected: Vec<_> = (0..20).filter(|index| *index != 4).collect();
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|index| sentence("red", *index))
+        .collect();
+    assert_eq!(texts, expected);
+    // A part is true for as long as the whole was.
+    let inherited = "SELECT COUNT(*) AS count FROM memory
+        WHERE scope_id = ?1 AND status = 'active' AND valid_until IS NOT NULL";
+    assert_eq!(count(&store, &alice, inherited).await, 19);
+    // The whole still reads, and says what replaced it.
+    let first = MemoryId::parse(&actions[0].action.subject).unwrap();
+    let left = read(&store, &alice, whole).await;
+    assert_eq!(left.status, Status::Superseded(first));
+    assert_eq!(left.body.text, tale("red", 20));
+    let successor = Lifecycle::new().successor(&store, &alice, whole).await;
+    assert_eq!(successor.unwrap(), Some(first));
+
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    assert_eq!(node.decisions(aicortex_curate::worker::KIND_RUN).await, 1);
+    node.shutdown().await;
+}
+
+/// B-9, D-23: what a client may act on is not split, nor a memory one of
+/// whose claims the scope holds in a memory that is no longer active.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d23_a_memory_that_would_lose_something_is_left_alone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    let gone = long(&store, &alice, &sentence("red", 7), TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, gone).await);
+    let retire = Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2, status = 'expired',
+             record = json_set(record, '$.status', json('{\"state\":\"expired\"}'))
+         WHERE id = ?1",
+        vec![Value::from(gone.to_string()), Value::from(digest)],
+    );
+    store.txn(vec![retire]).await.unwrap();
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+
+    let promoted = long(&store, &alice, &tale("green", 20), TrustClass::Assertion).await;
+    let raised = "UPDATE memory SET trust = 'instruction' WHERE id = ?1";
+    let raised = Statement::with_params(raised, vec![Value::from(promoted.to_string())]);
+    store.txn(vec![raised]).await.unwrap();
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    node.shutdown().await;
+}
+
+/// D-23, D-25: more memories than one pass reads, none of which can be split,
+/// do not keep a later one from its turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d25_memories_left_alone_do_not_hold_up_the_rest() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let gone = long(&store, &alice, &sentence("red", 0), TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, gone).await);
+    let retire = Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2, status = 'expired',
+             record = json_set(record, '$.status', json('{\"state\":\"expired\"}'))
+         WHERE id = ?1",
+        vec![Value::from(gone.to_string()), Value::from(digest)],
+    );
+    store.txn(vec![retire]).await.unwrap();
+    for _ in 0..201 {
+        long(&store, &alice, &tale("red", 16), TrustClass::Assertion).await;
+    }
+    let last = long(&store, &alice, &tale("green", 20), TrustClass::Assertion).await;
+
+    let Pass::Ran { run, more } = atomize(&store, &alice, now).await.unwrap() else {
+        panic!("the first pass keeps how far it read");
+    };
+    assert_eq!((run.retired, run.created, more), (0, 0, true));
+    let Pass::Ran { run, more } = atomize(&store, &alice, now).await.unwrap() else {
+        panic!("the second pass goes on from there");
+    };
+    // It came round to the start, so nothing calls for another pass at once.
+    assert_eq!((run.retired, run.created, more), (1, 20, false));
+    assert_ne!(read(&store, &alice, last).await.status, Status::Active);
+    node.shutdown().await;
+}
+
+/// D-23: a memory is not split while a person has yet to decide something
+/// about it, nor when that comes up while the split is being written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d23_a_memory_with_an_open_question_is_left_alone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let scope_id = ScopeId::of(&alice);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    let other = MemoryId::now_v7();
+    let run = |sql: String| {
+        let store = store.clone();
+        async move { store.txn(vec![Statement::new(sql)]).await.unwrap() }
+    };
+    let item = |kind: &str, subject: &str| {
+        format!(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             VALUES ('{kind}', '{scope_id}', '{kind}', '{subject}', {NOW}, 'open')"
+        )
+    };
+    for (kind, subject) in [
+        ("promotion_request", whole.to_string()),
+        ("near_duplicate", format!("{whole}+{other}")),
+        ("near_duplicate", format!("{other}+{whole}")),
+    ] {
+        run(item(kind, &subject)).await;
+        assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+        run("DELETE FROM review_item".to_owned()).await;
+    }
+    for (index, edge) in ["a", "b"].into_iter().enumerate() {
+        run(format!(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+             VALUES ('{scope_id}', '{edge}', '{whole}')"
+        ))
+        .await;
+        run(format!(
+            "INSERT INTO contradiction
+                 (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+             VALUES ('c{index}', '{scope_id}', 'a', 'b', 's', 'owns', {NOW})"
+        ))
+        .await;
+        assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+        run("DELETE FROM contradiction".to_owned()).await;
+        run("DELETE FROM edge_source".to_owned()).await;
+    }
+
+    // The question comes up after the plan was made.
+    run(format!(
+        "CREATE TRIGGER raced AFTER INSERT ON curation_run BEGIN {}; END",
+        item("promotion_request", &whole.to_string())
+    ))
+    .await;
+    let raced = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((raced.retired, raced.created), (0, 0));
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+
+    // Once a person has answered, it is split.
+    run("DROP TRIGGER raced".to_owned()).await;
+    run("DELETE FROM review_item".to_owned()).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((run.retired, run.created), (1, 20));
+    node.shutdown().await;
+}
+
+/// B-7, D-29: an undo brings the whole back and expires its parts, and the
+/// memory is then not split again by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_an_undone_split_leaves_the_whole_and_stays_undone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    let undone = undo(&store, &alice, &run.id, &person("alice"), now)
+        .await
+        .unwrap();
+    assert_eq!((undone.restored, undone.withdrawn), (1, 20));
+    assert!(undone.left.is_empty());
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+    assert_eq!(memories(&store, &alice, "active").await, 1);
+    // Not even once the parts are gone.
+    store
+        .txn(vec![Statement::new(
+            "UPDATE memory SET fingerprint = id WHERE status = 'expired'",
+        )])
+        .await
+        .unwrap();
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    node.shutdown().await;
+}
+
+/// D-24: a text the scope holds already stays as it is, and nothing is split
+/// when that memory is retired while the split is being written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d24_a_memory_that_says_a_part_already_is_left_as_it_is() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    let known = long(&store, &alice, &sentence("red", 0), TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, known).await);
+    let hold = Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2 WHERE id = ?1",
+        vec![Value::from(known.to_string()), Value::from(digest)],
+    );
+    let race = format!(
+        "CREATE TRIGGER raced AFTER INSERT ON curation_run BEGIN
+             UPDATE memory SET status = 'expired' WHERE id = '{known}'; END"
+    );
+    store.txn(vec![hold, Statement::new(race)]).await.unwrap();
+    let raced = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((raced.retired, raced.created), (0, 0));
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+
+    for sql in [
+        "DROP TRIGGER raced".to_owned(),
+        format!("UPDATE memory SET status = 'active' WHERE id = '{known}'"),
+    ] {
+        store.txn(vec![Statement::new(sql)]).await.unwrap();
+    }
+    let before = read(&store, &alice, known).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((run.retired, run.created), (1, 19));
+    assert_eq!(read(&store, &alice, known).await, before);
+    let sources =
+        "SELECT COUNT(*) AS count FROM memory_source s JOIN memory m ON m.id = s.memory_id
+        WHERE m.scope_id = ?1 AND s.scope_id = ?1 AND m.id NOT IN (
+            SELECT memory_id FROM memory_derivation WHERE scope_id = ?1)";
+    let gained = count(&store, &alice, sources).await;
+    assert_eq!(gained, 0, "the memory gains no source");
+    assert_eq!(
+        read(&store, &alice, whole).await.status,
+        Status::Superseded(known)
+    );
+    // Erasing that memory leaves the whole superseded and the parts as they are.
+    let authority = Authority::of(person("alice")).because("subject_request");
+    let erasure = Erasure::new(&alice, known, &authority, now);
+    let erased = Eraser::new()
+        .erase(&store, &node.ledger, &erasure)
+        .await
+        .unwrap();
+    assert!(erased.cascaded.is_empty());
+    assert_eq!(
+        read(&store, &alice, whole).await.status,
+        Status::Superseded(known)
+    );
+    assert_eq!(memories(&store, &alice, "active").await, 19);
+    node.shutdown().await;
+}
+
+/// B-10: a scope whose budget is spent changes nothing and says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b10_a_split_without_budget_changes_nothing() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    CurationRepo::set_budget(&store, &alice, 0, 60)
+        .await
+        .unwrap();
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!(run.state, CurationState::Exhausted);
+    assert_eq!((run.retired, run.created), (0, 0));
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+    node.shutdown().await;
+}
+
+/// D-24, 014 D-28: no part is stored of a memory that is erased while its split
+/// is being written, and erasing a split memory takes every part.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d24_no_part_outlives_an_erased_original() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &tale("red", 20), TrustClass::Assertion).await;
+    let race = format!(
+        "CREATE TRIGGER raced AFTER INSERT ON curation_run BEGIN
+             UPDATE memory SET status = 'erased' WHERE id = '{whole}'; END"
+    );
+    store.txn(vec![Statement::new(race)]).await.unwrap();
+    let raced = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((raced.retired, raced.created), (0, 0));
+    let parts = "SELECT COUNT(*) AS count FROM memory_derivation WHERE scope_id = ?1";
+    assert_eq!(count(&store, &alice, parts).await, 0);
+
+    for sql in [
+        "DROP TRIGGER raced".to_owned(),
+        format!("UPDATE memory SET status = 'active' WHERE id = '{whole}'"),
+    ] {
+        store.txn(vec![Statement::new(sql)]).await.unwrap();
+    }
+    ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!(count(&store, &alice, parts).await, 20);
+    let authority = Authority::of(person("alice")).because("subject_request");
+    let erasure = Erasure::new(&alice, whole, &authority, now);
+    let erased = Eraser::new()
+        .erase(&store, &node.ledger, &erasure)
+        .await
+        .unwrap();
+    assert_eq!(erased.cascaded.len(), 20);
+    assert_eq!(memories(&store, &alice, "active").await, 0);
+    assert_eq!(count(&store, &alice, parts).await, 0);
+    node.shutdown().await;
+}
+
+/// D-23, 014 D-28: a part is not planned for splitting, however long it is, so
+/// the atomizer never makes a part of a part.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d23_a_long_part_is_not_split_again() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    // No sentence ends in it, and each part of it is over the limit below.
+    let words: Vec<_> = (0..600).map(|index| format!("word{index}")).collect();
+    long(&store, &alice, &words.join(" "), TrustClass::Assertion).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert!(run.created > 1, "{run:?}");
+    let config = WorkerConfig {
+        enabled: true,
+        thresholds: [("atomize_over_bytes".to_owned(), 10)].into(),
+        ..WorkerConfig::default()
+    };
+    CurationRepo::configure(
+        &store,
+        &alice,
+        Worker::Atomize,
+        &config,
+        &person("alice"),
+        now,
+    )
+    .await
+    .unwrap();
+    let longest = "SELECT MAX(body_bytes) AS count FROM memory
+        WHERE scope_id = ?1 AND status = 'active'";
+    assert!(count(&store, &alice, longest).await > 10);
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
     node.shutdown().await;
 }

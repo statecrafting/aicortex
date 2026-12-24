@@ -15,6 +15,7 @@ establishes:
   - "crates/aicortex-curate/src/worker.rs"
   - "crates/aicortex-curate/src/expire.rs"
   - "crates/aicortex-curate/src/stale.rs"
+  - "crates/aicortex-curate/src/split.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
   - "crates/aicortex-curate/src/undo.rs"
@@ -408,6 +409,48 @@ isolation (012 B-9).
   the item was opened, both answers are refused, in the transaction that would
   record them. Such an item, and one whose memory is no longer active, is
   withdrawn. This is what D-15 left to the worker.
+- **D-23 (2026-12-24, build, what the atomizer splits).** An active memory over
+  `atomize_over_bytes` (default 1200). Left alone are memories that a split
+  would damage: an instruction (B-9), a correction, a conversation turn (its
+  neighbours are its context), one with media, one that is due to expire, what
+  the atomizer or the digester made, and a memory whose split a person undid. So
+  is a memory one of whose parts the gate would not admit, or whose text the
+  scope holds in a memory that is no longer active, because the split would take
+  that claim out of recall.
+  A memory also waits while an open review item or an open contradiction is
+  about it: a person is deciding on that text, and the parts would be recalled
+  without the question.
+  - A text is cut at blank lines, headings, list items and sentence ends. A
+    sentence under `atomize_min_bytes` (default 80) joins the next one. A part
+    has at most `atomize_max_bytes` (default 600); only a longer sentence is
+    cut inside, between words. All three defaults are guesses to be measured.
+  - A stop after a title such as "Dr." or after a single capital, as in "U.S.",
+    ends no sentence. The titles are a short English list, so another
+    abbreviation can still end a part early.
+  - A long text gets longer parts, about 32 at most, so that one memory's
+    parts fit one transaction.
+  - A pass looks at 200 memories at most and the next one goes on after them,
+    from a kept position (D-25), and round to the start. So memories that are
+    left alone do not hold up a later one. A pass that finds nothing to split
+    records a run, for one unit, only when it did not get round the scope.
+- **D-24 (2026-12-24, build, a memory superseded by a set).** The record names
+  one successor (011), so the original names its first part. The set is the
+  memories that name the original in `derived_from`. A part keeps the
+  original's kind, actor, source, title, trust class, importance, time and
+  `valid_until`, and names `curate.atomize` as its extractor. When the scope
+  already holds a part's text in an active memory, no second one is made and
+  that memory stays exactly as it is: it gains no source and does not name the
+  original. An undo does not retire it, and an erasure of the original neither
+  removes nor marks it. What a reader loses is the link: nothing on that memory
+  says that the original repeated it, and the set found through `derived_from`
+  lacks that part.
+  - The parts are erased with the original (014 D-28). They are stored in the
+    transaction that supersedes it, which fails unless the original is active
+    and unchanged, so no part of an erased memory is stored. A memory is split
+    once: a superseded one is not planned, nor one whose split was undone.
+  - Each split is one transaction, and a run reserves every unit it needs before
+    it writes. A spent budget therefore changes nothing, for this worker as for the
+    others (FR-010, D-36).
 - **D-25 (2026-12-24, build, a worker's position).** B-1 asks for progress that
   can be resumed. A worker that reads the whole scope keeps how far it came in
   `curation_position` (migration 29), written by its open run. The migration
@@ -593,7 +636,7 @@ isolation (012 B-9).
   for each pass over it, what the run recorded, what changed, which items a
   person has to answer and which memories are new. The test compares all of it,
   so a transition that is not recorded fails too. Each pass has a scope of its
-  own. The atomizer is missing until it lands, and the test says so by name.
+  own.
 - **D-36 (2026-12-24, amendment, the owner's decision of 2026-12-24, "amend
   it").** FR-010 said that a batch interrupted by budget exhaustion creates its
   outputs and retires nothing. No batch can be interrupted that way: a run

@@ -12,6 +12,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use aicortex_curate::atomize::atomize;
 use aicortex_curate::consolidate::consolidate;
 use aicortex_curate::digest::digest;
 use aicortex_curate::enrich::{STATED_ENDS, enrich};
@@ -136,6 +137,11 @@ async fn write(store: &StoreHandle, scope: &Scope, fixture: &Fixture) -> Names {
         let created = fixture.now - given.days_ago * DAY;
         let id = add_memory(store, scope, &given.text, status, trust, created).await;
         let mut txn = TxnBuilder::new();
+        txn.push(Statement::with_params(
+            "UPDATE memory SET body_bytes = length(json_extract(record, '$.body.text'))
+             WHERE id = ?1",
+            vec![Value::from(id.to_string())],
+        ));
         if let Some(kind) = &given.kind {
             txn.push(Statement::with_params(
                 "UPDATE memory SET kind = ?2, record = json_set(record, '$.kind', ?2)
@@ -147,10 +153,7 @@ async fn write(store: &StoreHandle, scope: &Scope, fixture: &Fixture) -> Names {
             let end = fixture.now.checked_add_signed(days * 86_400).unwrap();
             Lifecycle::set_valid_until(&mut txn, scope, id, Some(UnixSeconds::new(end)));
         }
-        let edits = txn.into_statements();
-        if !edits.is_empty() {
-            store.txn(edits).await.unwrap();
-        }
+        store.txn(txn.into_statements()).await.unwrap();
         if let Some(vector) = given.vector {
             embed(store, scope, id, vector, created).await;
         }
@@ -212,7 +215,12 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
     let now = UnixSeconds::new(fixture.now);
     let config = WorkerConfig {
         enabled: true,
-        thresholds: [(STATED_ENDS.to_owned(), 1)].into(),
+        thresholds: [
+            (STATED_ENDS.to_owned(), 1),
+            ("atomize_over_bytes".to_owned(), 250),
+            ("atomize_max_bytes".to_owned(), 200),
+        ]
+        .into(),
         ..WorkerConfig::default()
     };
     CurationRepo::configure(store, &scope, worker, &config, &person("alice"), now)
@@ -221,6 +229,7 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
     let before = rows(store, &scope).await;
 
     let done = match pass {
+        "atomize" => atomize(store, &scope, now).await,
         "consolidate" => consolidate(store, &scope, now).await,
         "enrich" => enrich(store, &scope, now).await,
         "expire" => expire(store, &scope, now).await,
@@ -239,16 +248,38 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
 
     let after = rows(store, &scope).await;
     assert!(before.keys().all(|id| after.contains_key(id)));
+    let recorded = CurationRepo::actions(store, &scope, &run.id, 0)
+        .await
+        .unwrap();
+    // New memories are new-1, new-2 and so on, in the order the run made them.
+    // For a split memory that is the order of its text.
+    let mut made: Vec<_> = recorded
+        .iter()
+        .map(|recorded| &recorded.action.subject)
+        .filter(|id| after.contains_key(*id) && !before.contains_key(*id))
+        .collect();
+    made.dedup();
+    assert_eq!(made.len(), after.len() - before.len(), "{pass}");
     let mut created = Vec::new();
-    for (id, row) in after.iter().filter(|(id, _)| !before.contains_key(*id)) {
+    for (index, id) in made.into_iter().enumerate() {
+        let row = &after[id];
         let record = row.record();
         let field = |name: &str| record[name].as_str().unwrap().to_owned();
         let trust = record["trust"]["class"].as_str().unwrap();
         let mut lines = vec![format!("{} {trust} {}", field("kind"), row.status)];
+        // The record leaves the list out when it is empty.
+        let Some(sources) = record["provenance"]["derived_from"].as_array() else {
+            panic!("{pass}: a memory a worker makes names what it came from");
+        };
+        let sources: Vec<_> = sources
+            .iter()
+            .map(|id| names.say(id.as_str().unwrap()))
+            .collect();
+        lines.push(format!("from {}", sources.join(", ")));
         let text = record["body"]["text"].as_str().unwrap();
         lines.extend(names.say(text).lines().map(str::to_owned));
         created.push(lines);
-        names.0.insert(id.clone(), "new".to_owned());
+        names.0.insert(id.clone(), format!("new-{}", index + 1));
     }
     let mut changes: Vec<_> = before
         .iter()
@@ -256,9 +287,6 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
         .collect();
     changes.sort_unstable();
 
-    let recorded = CurationRepo::actions(store, &scope, &run.id, 0)
-        .await
-        .unwrap();
     let actions = recorded
         .iter()
         .map(|recorded| {
@@ -324,11 +352,6 @@ async fn fr001_each_worker_makes_the_recorded_transitions_and_no_others() {
         let observed = observe(&store, &fixture, &expected.pass, worker).await;
         assert_eq!(observed, *expected);
     }
-    // The atomizer is not built yet; it joins the fixture when it is.
-    let missing: Vec<_> = Worker::ALL
-        .iter()
-        .filter(|worker| !covered.contains(worker))
-        .collect();
-    assert_eq!(missing, [&Worker::Atomize]);
+    assert_eq!(covered.len(), Worker::ALL.len(), "each worker has a pass");
     node.shutdown().await;
 }

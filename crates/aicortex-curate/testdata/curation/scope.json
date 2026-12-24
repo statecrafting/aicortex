@@ -13,13 +13,30 @@
     { "name": "pass-open", "text": "The train pass is blue.", "days_ago": 20, "ends_in_days": 30 },
     { "name": "gate-old", "text": "The garden gate squeaks.", "days_ago": 200 },
     { "name": "gate-recalled", "text": "The garden gate is oak.", "days_ago": 200 },
-    { "name": "gate-fact", "text": "The garden gate was hung in 1999.", "kind": "fact", "days_ago": 200 }
+    { "name": "gate-fact", "text": "The garden gate was hung in 1999.", "kind": "fact", "days_ago": 200 },
+    { "name": "diary", "text": "On Monday the roof of the boat house was repaired by two people from the village across the bay. The bill for that work is in the blue folder on the second shelf of the small office. Nobody has yet asked the harbour master whether the new roof needs a permit of its own this year.", "kind": "fact", "days_ago": 20 }
   ],
   "traces": [
     { "days_ago": 190, "kept_days": 300, "returned": [] },
     { "days_ago": 10, "kept_days": 90, "returned": ["gate-recalled"] }
   ],
   "passes": [
+    {
+      "pass": "atomize",
+      "actions": [
+        "create memory new-1: active",
+        "create memory new-2: active",
+        "create memory new-3: active",
+        "supersede memory diary: active to superseded by new-1"
+      ],
+      "changes": ["diary superseded by new-1"],
+      "reviews": [],
+      "created": [
+        ["fact assertion active", "from diary", "On Monday the roof of the boat house was repaired by two people from the village across the bay."],
+        ["fact assertion active", "from diary", "The bill for that work is in the blue folder on the second shelf of the small office."],
+        ["fact assertion active", "from diary", "Nobody has yet asked the harbour master whether the new roof needs a permit of its own this year."]
+      ]
+    },
     {
       "pass": "consolidate",
       "actions": ["supersede memory kite-again: active to superseded by kite"],
@@ -50,12 +67,13 @@
     },
     {
       "pass": "digest",
-      "actions": ["create memory new: active"],
+      "actions": ["create memory new-1: active"],
       "changes": [],
       "reviews": [],
       "created": [
         [
           "reference assertion active",
+          "from kite, kite-again, kite-red, kite-not, kite-rule",
           "digest from 1799280000 to 1799884800",
           "arrived 6",
           "- kite",
