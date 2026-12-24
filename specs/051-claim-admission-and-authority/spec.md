@@ -411,7 +411,7 @@ supersession ordering, and projection (052).
 - **D-11 (2026-12-23, build, a condition on the first caller).** Nothing in the
   product writes proposals yet, so the scan of D-10 costs nothing. The table of
   citations lands before the first production caller of
-  `ClaimProposalRepo::stage_append` does (B-2, obligation R-3), by the owner's delegation.
+  `ClaimProposalRepo::stage_append` does (B-2, obligation R-3).
 
 ## 8. Open questions
 
