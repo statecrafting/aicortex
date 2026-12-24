@@ -9,7 +9,8 @@ use aicortex_index::tokenize::TokenizerConfig;
 use aicortex_store::text_postings;
 use aicortex_store::{
     ReadStore, embedding_memory, embedding_queue_counts, memories_missing_embedding,
-    stage_live_memory_guard, stage_quarantined_memory_guard,
+    stage_live_memory_guard, stage_pass_marker, stage_pass_marker_removal,
+    stage_quarantined_memory_guard,
 };
 use aicortex_types::{Memory, MemoryId, Status};
 use rahi_store::{
@@ -689,6 +690,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
             ));
         }
         Work::complete(&mut txn, &claim, now);
+        stage_unmark(&mut txn, &claim);
         match store.txn(txn.into_statements()).await {
             Ok(_) => {
                 self.notify(&claim, ProgressKind::Embedded);
@@ -786,6 +788,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
     ) -> Result<(), ProcessError> {
         let mut txn = TxnBuilder::new();
         Work::complete(&mut txn, claim, now);
+        stage_unmark(&mut txn, claim);
         store
             .txn(txn.into_statements())
             .await
@@ -813,6 +816,9 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
             &retry,
             now,
         )?;
+        if dead {
+            stage_unmark(&mut txn, claim);
+        }
         store.txn(txn.into_statements()).await?;
         Ok(dead)
     }
@@ -838,6 +844,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
             &terminal,
             now,
         )?;
+        stage_unmark(&mut txn, claim);
         store.txn(txn.into_statements()).await?;
         Ok(())
     }
@@ -904,6 +911,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         let mut txn = TxnBuilder::new();
         stage_quarantined_memory_guard(&mut txn, claim.key.receipt.tenant.as_str(), memory_id);
         Work::fail(&mut txn, claim, &failure, &terminal, now)?;
+        stage_unmark(&mut txn, claim);
         match store.txn(txn.into_statements()).await {
             Ok(_) => Ok(true),
             Err(Error::Conflict(_)) => {
@@ -917,6 +925,15 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
             }
             Err(error) => Err(error),
         }
+    }
+}
+
+/// Remove the pass marker of work that ends in this transaction (049 B-8).
+/// Work whose key names no memory was never marked.
+fn stage_unmark(txn: &mut TxnBuilder, claim: &Claim) {
+    if let Ok(memory_id) = claim.key.receipt.key.parse::<MemoryId>() {
+        let scope_id = claim.key.receipt.tenant.as_str();
+        stage_pass_marker_removal(txn, scope_id, memory_id, claim.key.revision);
     }
 }
 
@@ -1099,11 +1116,17 @@ async fn reembed_under_lease(
     let fetch = i64::from(limit).saturating_add(1);
     let rows = memories_missing_embedding(store, scope_id, model.revision, &after, fetch).await?;
     let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    let active = ActiveEmbedding {
+        model_id: model.model_id.as_str().to_owned(),
+        revision: model.revision,
+    };
     let mut txn = TxnBuilder::new();
     let mut last = None;
     let mut selected = 0_usize;
     let take = usize::try_from(limit).unwrap_or(usize::MAX);
     for memory_id in rows.into_iter().take(take) {
+        // Before the work: the marker is written only where no row is (049 D-15).
+        stage_pass_marker(&mut txn, scope_id, memory_id, &active)?;
         stage_live_embedding(&mut txn, scope_id, memory_id, model, now)?;
         last = Some(memory_id);
         selected = selected.saturating_add(1);
@@ -1112,7 +1135,7 @@ async fn reembed_under_lease(
         0
     } else {
         let results = store.txn(txn.into_statements()).await?;
-        let expected = selected.saturating_mul(3);
+        let expected = selected.saturating_mul(4);
         if results.len() != expected {
             return Err(Error::Integrity(format!(
                 "embedding staging returned {} results for {selected} memories",
@@ -1120,7 +1143,7 @@ async fn reembed_under_lease(
             )));
         }
         let mut staged = 0_u32;
-        for result in results.iter().skip(2).step_by(3) {
+        for result in results.iter().skip(3).step_by(4) {
             match result.rows_affected {
                 0 => {}
                 1 => staged = staged.saturating_add(1),
@@ -1303,7 +1326,9 @@ mod tests {
         let text_index = aicortex_store::text_index_migration();
         let memory = "CREATE TABLE memory (scope_id TEXT NOT NULL, id TEXT NOT NULL,
              status TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (scope_id, id))";
+        let pass_marker = aicortex_store::embedding_pass_table::migration();
         for statement in std::iter::once(memory)
+            .chain(pass_marker.sql.split(';'))
             .chain(migration().sql.split(';'))
             .chain(text_index.sql.split(';'))
             .map(str::trim)

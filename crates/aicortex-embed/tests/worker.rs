@@ -21,6 +21,7 @@ use aicortex_embed::{
     run_worker, stage_active_embedding, stage_embedding, stage_live_embedding,
     stage_reembedding_batch,
 };
+use aicortex_store::is_pass_work;
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
     Scope, SourceRef, SourceSystem, TrustClass,
@@ -429,10 +430,13 @@ async fn apply_fixture_schema(handle: &StoreHandle) -> Result<(), Error> {
     }
     // Spec 016's text index migration follows 015's: the worker writes a
     // chunk's postings in the chunk's own transaction (016 B-5).
+    // Spec 049's marker table: a pass writes it and the worker clears it.
     let text_index = aicortex_store::text_index_migration();
+    let pass_marker = aicortex_store::embedding_pass_table::migration();
     for statement in migration()
         .sql
         .split(';')
+        .chain(pass_marker.sql.split(';'))
         .chain(text_index.sql.split(';'))
         .map(str::trim)
     {
@@ -2312,6 +2316,120 @@ async fn stale_reembedding_selection_cannot_restore_erased_work() {
         .await,
         0
     );
+    fixture.shutdown().await;
+}
+
+async fn is_marked(store: &StoreHandle, memory: MemoryId) -> bool {
+    is_pass_work(store, "scope-a", memory, 1)
+        .await
+        .expect("the marker reads")
+}
+
+/// 049 B-8: a pass marks the work it stages, not work a capture staged, and
+/// the marker goes with the vector.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_pass_marks_its_own_work_until_it_is_embedded() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let model = test_model(true);
+    activate(&store, &model).await;
+    let captured = test_memory("alice", "Captured, and queued by its capture.", 2);
+    let old = test_memory("alice", "Older than the model.", 2);
+    for memory in [&captured, &old] {
+        insert_memory(&store, "scope-a", memory).await;
+    }
+    let mut txn = TxnBuilder::new();
+    let now = UnixSeconds::new(2);
+    stage_embedding(&mut txn, "scope-a", captured.id, &model, now).expect("work stages");
+    store.txn(txn.into_statements()).await.expect("it commits");
+    let batch = stage_reembedding_batch(&store, "scope-a", &model, None, 10, now)
+        .await
+        .expect("the pass stages");
+    assert_eq!(batch.staged, 1);
+    assert!(is_marked(&store, old.id).await);
+    assert!(!is_marked(&store, captured.id).await);
+
+    let report = worker(TestProvider { fail: false }, "marking-worker", 2)
+        .drain(&store, UnixSeconds::new(3))
+        .await
+        .expect("the work drains");
+    assert_eq!(report.completed, 2);
+    assert!(!is_marked(&store, old.id).await);
+    fixture.shutdown().await;
+}
+
+/// 049 B-8, D-15: a retry keeps the marker, and work that ends as dead,
+/// refused, or for nothing loses it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_marker_outlives_a_retry_and_not_the_work() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let model = test_model(true);
+    activate(&store, &model).await;
+    let staged = async |text: &str, at| {
+        let memory = test_memory("alice", text, 2);
+        insert_memory(&store, "scope-a", &memory).await;
+        stage_reembedding_batch(&store, "scope-a", &model, None, 10, UnixSeconds::new(at))
+            .await
+            .expect("the pass stages");
+        assert!(is_marked(&store, memory.id).await);
+        memory.id
+    };
+    let set_status = async |memory: MemoryId, status: &str| {
+        store
+            .execute(
+                "UPDATE memory SET status = ?2 WHERE id = ?1",
+                vec![Value::from(memory.to_string()), Value::from(status)],
+            )
+            .await
+            .expect("the status changes");
+    };
+
+    let failed = staged("This provider will fail.", 2).await;
+    let failing = worker(TestProvider { fail: true }, "failing-worker", 2);
+    let first = failing.drain(&store, UnixSeconds::new(3)).await.unwrap();
+    assert_eq!(first.failed, 1);
+    assert!(is_marked(&store, failed).await);
+    let second = failing.drain(&store, UnixSeconds::new(5)).await.unwrap();
+    assert_eq!(second.dead, 1);
+    assert!(!is_marked(&store, failed).await);
+
+    let held = staged("Quarantined before it is embedded.", 6).await;
+    set_status(held, "quarantined").await;
+    let report = failing.drain(&store, UnixSeconds::new(7)).await.unwrap();
+    assert_eq!(report.quarantined, 1);
+    assert!(!is_marked(&store, held).await);
+
+    let erased = staged("Erased before it is embedded.", 8).await;
+    set_status(erased, "erased").await;
+    let report = failing.drain(&store, UnixSeconds::new(9)).await.unwrap();
+    assert_eq!(report.completed, 1);
+    assert!(!is_marked(&store, erased).await);
+
+    // A claim that expired with its attempts used up.
+    let expired = staged("Claimed by workers that never return.", 10).await;
+    for at in [11, 21] {
+        let hold = Duration::from_secs(5);
+        let processor = embedding_processor(1);
+        let namespace = aicortex_store::EMBEDDING_NAMESPACE;
+        let now = UnixSeconds::new(at);
+        let claims = Work::next(&store, namespace, &processor, "lost", hold, now, 1)
+            .await
+            .unwrap();
+        assert_eq!(claims.len(), 1);
+        let policy = RetryPolicy {
+            max_attempts: u32::MAX,
+            base: Duration::from_secs(1),
+            cap: Duration::from_secs(1),
+        };
+        Work::sweep(&store, namespace, &policy, UnixSeconds::new(at + 6), 10)
+            .await
+            .unwrap();
+    }
+    assert!(is_marked(&store, expired).await);
+    let report = failing.drain(&store, UnixSeconds::new(31)).await.unwrap();
+    assert_eq!(report.dead, 1);
+    assert!(!is_marked(&store, expired).await);
     fixture.shutdown().await;
 }
 
