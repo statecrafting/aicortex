@@ -500,13 +500,15 @@ which would create two authorities.
     provenance that names an extractor the cell keeps for its own curators
     (`curate.digest` today, 034 D-31). Search and the curators know a digest by
     that name alone, so a memory that only claims it would be treated as one.
-    - The import refuses such a memory and stores nothing of it.
-    - A digest that another cell wrote claims the same name, so it is refused
-      like any other. Little is lost: such a digest holds only counts, and ids
-      that mean nothing in this cell.
-    - The report counts these memories under a note of their own,
-      `reserved_extractor`. They are not counted under `refused`, which means
-      that this cell's gate refused the content.
+    - The import does not store such a memory; it is left out.
+    - A digest that another cell wrote carries the same name and is left out the
+      same way. Little is lost: such a digest holds only counts, and ids that
+      mean nothing in this cell.
+    - The report counts every memory left out for this reason under
+      `reserved_extractor`, and under nothing else. `refused` keeps its one
+      meaning, that this cell's gate refused the content. A claimed curator name
+      is therefore visible in the report as `reserved_extractor`, which is the
+      count to watch for it.
 - **D-40 (2026-12-24, build).** An archive with vectors is imported, and the
   vectors are ignored and counted in the report. They are not carried across
   (D-1), and the memories are embedded again by the active local model
