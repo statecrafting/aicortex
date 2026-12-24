@@ -737,7 +737,15 @@ which are deployment configuration.
     and succeeds at its second try. A cascade can meet one split for each memory
     it erases, so only a cascade over several long memories could use up its
     tries, and repeating it succeeds once those are split.
-  - Erasing one part erases that part only.
+  - The parts of a part go too, however deep. The atomizer never splits its own
+    output (034 D-23), but an import keeps the extractor that an archive names,
+    so such memories can arrive. The search takes each memory once, so parts
+    that name each other end it, and it stops at D-19's bound.
+  - *What an import does to this rule.* An imported memory that names
+    `curate.atomize` and derives from another is erased with it without the
+    flag, on the archive's word. This errs toward forgetting. Refusing that name
+    on import is proposed in 042 and waits for the owner.
+  - Erasing one part erases that part, and any part of it, only.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

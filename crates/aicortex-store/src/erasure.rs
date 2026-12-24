@@ -560,15 +560,23 @@ const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
 const DERIVED_SQL: &str = "SELECT memory_id AS id FROM memory_derivation
     WHERE scope_id = ?1 AND parent_id = ?2 ORDER BY memory_id LIMIT ?3";
 
-/// The parts the atomizer made of any memory in the list `?2` (B-8, D-28), by
-/// the extractor each part names. An erased memory has no provenance row.
-const PARTS_SQL: &str = "SELECT memory_derivation.memory_id AS id FROM memory_derivation
-    JOIN provenance ON provenance.scope_id = memory_derivation.scope_id
-        AND provenance.memory_id = memory_derivation.memory_id
-    WHERE memory_derivation.scope_id = ?1
-        AND memory_derivation.parent_id IN (SELECT value FROM json_each(?2))
-        AND provenance.extractor_name = ?3
-    ORDER BY memory_derivation.memory_id LIMIT ?4";
+/// The parts the atomizer made of any memory in the list `?2`, and the parts of
+/// those (B-8, D-28), by the extractor each part names. `UNION` keeps each id
+/// once, so rows that name each other end the search, and it stops at `?4` ids,
+/// the listed ones included. An erased memory has no provenance row.
+const PARTS_SQL: &str = "WITH RECURSIVE part (id) AS (
+        SELECT value FROM json_each(?2)
+        UNION
+        SELECT memory_derivation.memory_id FROM part
+        JOIN memory_derivation ON memory_derivation.scope_id = ?1
+            AND memory_derivation.parent_id = part.id
+        JOIN provenance ON provenance.scope_id = memory_derivation.scope_id
+            AND provenance.memory_id = memory_derivation.memory_id
+        WHERE provenance.extractor_name = ?3
+        LIMIT ?4
+    )
+    SELECT id FROM part WHERE id NOT IN (SELECT value FROM json_each(?2))
+    ORDER BY id";
 
 const SHELL_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND id = $2 AND status <> 'erased'";
@@ -1433,7 +1441,8 @@ impl Eraser {
         rows.into_iter().next().map(Shell::try_from).transpose()
     }
 
-    /// The parts the atomizer made of `id` or of a memory of `also` (D-28), and
+    /// The parts the atomizer made of `id` or of a memory of `also`, the parts
+    /// of those (D-28), and
     /// at most one more than one erasure may remove (D-19).
     async fn parts_of(
         &self,
@@ -1453,7 +1462,7 @@ impl Eraser {
                     Value::from(scope),
                     Value::from(serde_json::to_string(&whole).map_err(json_error)?),
                     Value::from(ATOMIZER),
-                    Value::Integer(MAX_CASCADE_MEMORIES as i64),
+                    Value::Integer((whole.len() + MAX_CASCADE_MEMORIES) as i64),
                 ],
             )
             .await?;

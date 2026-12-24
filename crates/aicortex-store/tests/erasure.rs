@@ -2620,6 +2620,25 @@ async fn b8_a_cascade_is_bounded() {
         "nothing was erased"
     );
 
+    // Parts count the same, although no cascade is asked for (D-28).
+    let parts = format!("UPDATE provenance SET extractor_name = '{ATOMIZER}'");
+    node.handle()
+        .txn(vec![Statement::new(parts)])
+        .await
+        .unwrap();
+    let refused = Eraser::new()
+        .erase(
+            &node.handle(),
+            &node.ledger,
+            &Erasure::new(&alice, over.id, &authority(), now),
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(rahi_types::Error::Validation(detail))
+            if detail.starts_with(CASCADE_TOO_LARGE)),
+        "{refused:?}"
+    );
+
     let origin = MemoryRepo::new()
         .get(&node.handle(), &alice, over.id)
         .await
@@ -2851,6 +2870,41 @@ async fn b8_the_parts_of_a_split_memory_are_erased_with_it() {
     let erased = erase(Erasure::new(&alice, origin.id, &authority, now).cascading()).await;
     assert_eq!(erased.cascaded, [long.id, piece.id]);
     assert_eq!(status_of(&node, &alice, piece.id).await, Status::Erased);
+    node.shutdown().await;
+}
+
+/// D-28: a part that has parts takes them along, also when they name each
+/// other. An import keeps the extractor an archive names, so such rows can be.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_part_of_a_part_is_erased_too() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let (authority, handle) = (authority(), node.handle());
+    for cascade in [false, true] {
+        let text = |name: &str| format!("{name}, cascade {cascade}");
+        let whole = common::memory(&alice, &text("the whole"), 1_700_000_000);
+        let part = part_of(&alice, &whole, &text("a part"));
+        let inner = part_of(&alice, &part, &text("a part of the part"));
+        for memory in [&whole, &part, &inner] {
+            capture(&node, memory).await;
+        }
+        let looped = format!(
+            "INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+             VALUES ('{}', '{}', 1, '{}')",
+            part.id,
+            inner.id,
+            ScopeId::of(&alice)
+        );
+        handle.txn(vec![Statement::new(looped)]).await.unwrap();
+        let erasure = Erasure {
+            cascade,
+            ..Erasure::new(&alice, whole.id, &authority, now)
+        };
+        let erased = Eraser::new().erase(&handle, &node.ledger, &erasure).await;
+        assert_eq!(erased.unwrap().cascaded, [part.id, inner.id]);
+        assert_eq!(status_of(&node, &alice, inner.id).await, Status::Erased);
+    }
     node.shutdown().await;
 }
 
