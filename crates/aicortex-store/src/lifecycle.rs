@@ -169,6 +169,13 @@ const DUE_SQL: &str = "SELECT id, kind FROM memory
 const REDIGEST_READ_SQL: &str = "SELECT id, record FROM memory
     WHERE scope_id = $1 AND status <> 'erased' AND fingerprint_version < 1 ORDER BY id LIMIT $2";
 
+/// The most bytes one re-digest transaction carries, since one must fit one log
+/// entry (D-27).
+const REDIGEST_BYTES: usize = 2 * 1024 * 1024;
+
+/// What a row adds to it beside its record.
+const REDIGEST_ROW_BYTES: usize = 1024;
+
 const REDIGEST_WRITE_SQL: &str = "UPDATE memory SET fingerprint = $1,
         fingerprint_version = CASE WHEN record = $2 THEN 1 ELSE NULL END
     WHERE scope_id = $3 AND id = $4 AND status <> 'erased'
@@ -683,7 +690,9 @@ impl Lifecycle {
     ///
     /// Bounded and resumable: a row at the current fingerprint version is
     /// not selected. The digest and version commit together, and a changed
-    /// record aborts the batch instead of reporting false convergence.
+    /// record aborts the batch instead of reporting false convergence. Large
+    /// memories end a batch early (D-27), so only a result of zero says that
+    /// nothing is left.
     ///
     /// # Errors
     ///
@@ -708,7 +717,14 @@ impl Lifecycle {
             )
             .await?;
         let mut txn = TxnBuilder::new();
+        let mut bytes = 0_usize;
         for row in rows {
+            bytes = bytes
+                .saturating_add(row.record.len())
+                .saturating_add(REDIGEST_ROW_BYTES);
+            if bytes > REDIGEST_BYTES && !txn.is_empty() {
+                break;
+            }
             let memory: Memory = serde_json::from_str(&row.record).map_err(|error| {
                 Error::Integrity(format!("a stored memory does not read back: {error}"))
             })?;
