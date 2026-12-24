@@ -13,20 +13,20 @@ use super::*;
 
 const TEXT: &str = "Dana Whitfield works at Acme Corp.";
 
-fn entity(name: &str, kind: &str, names: &[&str]) -> Json {
+pub(super) fn entity(name: &str, kind: &str, names: &[&str]) -> Json {
     json!({"schema_version": 1, "id": name, "kind": kind, "canonical": names.first(),
         "aliases": names, "first_seen": T0, "last_seen": T0})
 }
 
 /// The entity `id` where memory `number`, which says `text`, has `name`.
-fn mention(number: u32, text: &str, id: &str, name: &str) -> Json {
+pub(super) fn mention(number: u32, text: &str, id: &str, name: &str) -> Json {
     let start = text.find(name).unwrap();
     json!({"schema_version": 1, "memory_id": uuid(number), "entity_id": id, "start": start,
         "end": start + name.len(), "confidence": 900, "extractor": "pattern",
         "extractor_version": 2})
 }
 
-fn merged(id: &str, survivor: &str, absorbed: &str) -> Json {
+pub(super) fn merged(id: &str, survivor: &str, absorbed: &str) -> Json {
     json!({"schema_version": 1, "id": id, "survivor": survivor, "absorbed": absorbed,
         "merged_at": T0, "retain_until": T0 + 100})
 }
@@ -41,14 +41,14 @@ struct Row {
 }
 
 /// Rows of the graph of a scope, sorted, with names for ids.
-async fn rows(node: &Node, scope: &Scope, sql: &'static str) -> Vec<String> {
+pub(super) async fn rows(node: &Node, scope: &Scope, sql: &'static str) -> Vec<String> {
     let store = node.handle();
     let params = vec![Value::from(&ScopeId::of(scope))];
     let rows: Vec<Row> = store.query_consistent(sql, params).await.unwrap();
     rows.into_iter().map(|row| row.row).collect()
 }
 
-async fn entities(node: &Node, scope: &Scope) -> Vec<String> {
+pub(super) async fn entities(node: &Node, scope: &Scope) -> Vec<String> {
     let sql = "SELECT e.canonical || ' (' || e.kind || ')' || COALESCE(' > ' || s.canonical, '')
             || ' ' || (SELECT group_concat(alias, '|') FROM (SELECT alias FROM entity_alias a
                 WHERE a.scope_id = e.scope_id AND a.entity_id = e.entity_id ORDER BY alias))
@@ -67,7 +67,7 @@ async fn mentions(node: &Node, scope: &Scope) -> Vec<String> {
 }
 
 /// Every row of the graph and of the import's tables.
-async fn whole(node: &Node, scope: &Scope) -> Vec<String> {
+pub(super) async fn whole(node: &Node, scope: &Scope) -> Vec<String> {
     let sql = "SELECT 'e' || json_array(entity_id, kind, canonical, first_seen, last_seen,
             merged_into, merged_at) AS row FROM entity WHERE scope_id = ?1
          UNION ALL SELECT 'a' || json_array(entity_id, alias, normalized) FROM entity_alias
@@ -76,6 +76,13 @@ async fn whole(node: &Node, scope: &Scope) -> Vec<String> {
             confidence, extractor, extractor_version) FROM mention WHERE scope_id = ?1
          UNION ALL SELECT 'j' || json_array(merge_id, survivor, absorbed, merged_at,
             retain_until, reversed_at) FROM entity_merge WHERE scope_id = ?1
+         UNION ALL SELECT 'g' || json_array(edge_id, subject, predicate, object_entity,
+            object_literal, extractor, status, valid_from, valid_until) FROM edge
+            WHERE scope_id = ?1
+         UNION ALL SELECT 's' || json_array(edge_id, memory_id) FROM edge_source
+            WHERE scope_id = ?1
+         UNION ALL SELECT 'c' || json_array(edge_a, edge_b, status, detected)
+            FROM contradiction WHERE scope_id = ?1
          UNION ALL SELECT 'i' || json_array(archive, kind, original_id, local_id, created,
             awaits) FROM import_map WHERE scope_id = ?1
          UNION ALL SELECT 'n' || json_array(archive, kind, record, note, count)
@@ -84,7 +91,7 @@ async fn whole(node: &Node, scope: &Scope) -> Vec<String> {
     rows(node, scope, sql).await
 }
 
-async fn entity_id(node: &Node, scope: &Scope, name: &str) -> EntityId {
+pub(super) async fn entity_id(node: &Node, scope: &Scope, name: &str) -> EntityId {
     let store = node.handle();
     let rows: Vec<Row> = store
         .query_consistent(
@@ -97,11 +104,17 @@ async fn entity_id(node: &Node, scope: &Scope, name: &str) -> EntityId {
     EntityId::new(rows[0].row.as_str())
 }
 
-const KINDS: [&str; 3] = ["entities", "entity_merges", "mentions"];
+const KINDS: [&str; 5] = [
+    "entities",
+    "entity_merges",
+    "mentions",
+    "edges",
+    "contradictions",
+];
 
 /// The graph of an archive with names for ids, and without what an import
-/// changes on purpose.
-fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
+/// changes on purpose. An edge is named by what it says.
+pub(super) fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
     let mut names = BTreeMap::new();
     for (kind, field) in [("memories", "text"), ("entities", "canonical")] {
         for record in archive.records(kind) {
@@ -109,15 +122,33 @@ fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
             names.insert(record["id"].as_str().unwrap().to_owned(), name);
         }
     }
+    for edge in archive.records("edges") {
+        let name = |field: &str| edge[field].as_str().and_then(|id| names.get(id));
+        let ends = (name("subject"), name("object_entity"));
+        let name = format!("{ends:?} {} {}", edge["predicate"], edge["status"]);
+        names.insert(edge["id"].as_str().unwrap().to_owned(), name);
+    }
     let line = |kind: &str, mut record: Json| {
-        if kind == "entity_merges" {
+        if ["entity_merges", "contradictions"].contains(&kind) {
             record["id"] = Json::Null;
         }
+        // Which of two edges comes first depends on their ids.
+        if kind == "contradictions" {
+            let pair = [record["edge_a"].take(), record["edge_b"].take()];
+            record["edges"] = pair.to_vec().into();
+        }
         for value in record.as_object_mut().unwrap().values_mut() {
-            if let Json::String(text) = value {
-                let known = names.get(text).unwrap_or(text);
-                *text = known.strip_prefix("archive:").unwrap_or(known).to_owned();
+            let list = match value {
+                Json::Array(list) => list.as_mut_slice(),
+                one => std::slice::from_mut(one),
+            };
+            for value in &mut *list {
+                if let Json::String(text) = value {
+                    let known = names.get(text).unwrap_or(text);
+                    *text = known.strip_prefix("archive:").unwrap_or(known).to_owned();
+                }
             }
+            list.sort_by_key(Json::to_string);
         }
         record.to_string()
     };
@@ -132,16 +163,18 @@ fn named(archive: &Archive) -> BTreeMap<&'static str, Vec<String>> {
         .collect()
 }
 
-async fn exported(node: &Node, scope: &Scope) -> BTreeMap<&'static str, Vec<String>> {
+pub(super) async fn exported(node: &Node, scope: &Scope) -> BTreeMap<&'static str, Vec<String>> {
     let bytes = bytes_of(node, scope, ExportOptions::default()).await;
     named(&Archive::read(&bytes))
 }
 
-/// A graph made by the live system, with an alias and a merge.
+/// A graph made by the live system, with an alias, a merge, an edge with two
+/// sources, and one that contradicts it.
 async fn live(node: &Node, alice: &Scope) -> Vec<u8> {
     for text in [
         TEXT,
         "ACME CORP hired again: Dana Whitfield works at ACME CORP.",
+        "Dana Whitfield works at Globex.",
         "Dana Whitfield Jones works on Apollo.",
     ] {
         let id = capture(node, parts(alice, text)).await;
@@ -184,7 +217,7 @@ async fn fr001_a_round_trip_reproduces_the_entities_and_a_second_run_changes_not
     assert_eq!(take(&node, &bob, &bytes).await.notes, report.notes);
     assert_eq!(whole(&node, &bob).await, after);
 
-    // Reading a memory again here finds the same entities, and an archive of
+    // Reading a memory again here finds the same graph, and an archive of
     // an imported scope can be imported too.
     let memory = said(&node, &bob, TEXT).await;
     extract(&node, &bob, memory.id).await;
@@ -249,7 +282,7 @@ async fn an_import_cut_in_the_graph_goes_on_and_makes_the_same() {
 }
 
 /// Memories 1 to 5 each say that somebody works at Acme.
-fn staff() -> (Vec<Json>, Vec<(&'static str, Vec<Json>)>) {
+pub(super) fn staff() -> (Vec<Json>, Vec<(&'static str, Vec<Json>)>) {
     let (mut memories, mut mentions) = (Vec::new(), Vec::new());
     let mut entities = vec![entity("acme", "organization", &["Acme"])];
     for (number, name) in (1..).zip(["Ann", "Ben", "Cay", "Dan", "Eve"]) {
@@ -263,7 +296,7 @@ fn staff() -> (Vec<Json>, Vec<(&'static str, Vec<Json>)>) {
     (memories, graph)
 }
 
-fn build(memories: &[Json], graph: &[(&str, Vec<Json>)]) -> Vec<u8> {
+pub(super) fn build(memories: &[Json], graph: &[(&str, Vec<Json>)]) -> Vec<u8> {
     let origins: Vec<Json> = memories
         .iter()
         .map(|memory| with(origin_of(0, 0), json!({"memory_id": memory["id"]})))

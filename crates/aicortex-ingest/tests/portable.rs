@@ -11,6 +11,8 @@
 mod common;
 #[path = "portable/import.rs"]
 mod importing;
+#[path = "portable/import_edges.rs"]
+mod importing_edges;
 #[path = "portable/import_graph.rs"]
 mod importing_graph;
 #[path = "portable/read.rs"]
@@ -116,19 +118,23 @@ async fn erase(node: &Node, scope: &Scope, id: MemoryId) {
 }
 
 async fn extract(node: &Node, scope: &Scope, memory: MemoryId) {
+    extract_with(node, scope, memory, PatternExtractor).await;
+}
+
+async fn extract_with(node: &Node, scope: &Scope, memory: MemoryId, extractor: impl Extractor) {
     let id = ScopeId::of(scope);
     let mut txn = TxnBuilder::new();
     stage_extraction(
         &mut txn,
         id.as_str(),
         memory,
-        PatternExtractor.name(),
-        PatternExtractor.version(),
+        extractor.name(),
+        extractor.version(),
         at(1),
     )
     .unwrap();
     node.handle().txn(txn.into_statements()).await.unwrap();
-    let report = ExtractionWorker::new(PatternExtractor, ExtractionConfig::standard(), "test")
+    let report = ExtractionWorker::new(extractor, ExtractionConfig::standard(), "test")
         .unwrap()
         .drain(&node.handle(), at(100))
         .await

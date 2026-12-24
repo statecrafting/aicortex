@@ -24,6 +24,7 @@ establishes:
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
   - "crates/aicortex-ingest/tests/portable/import.rs"
+  - "crates/aicortex-ingest/tests/portable/import_edges.rs"
   - "crates/aicortex-ingest/tests/portable/import_graph.rs"
   - "crates/aicortex-store/src/import_tables.rs"
   - "crates/aicortex-store/tests/import_tables.rs"
@@ -340,23 +341,25 @@ which would create two authorities.
   every limit, and 2164567 bytes for the largest record there can be, because
   the store takes no value above 1 MiB. The test asserts that it stays under a
   third of the limit.
-- **D-27 (2026-12-23, build).** An import has four more phases after those of
-  D-22: the entities by id, the mentions, the entities by name, the merges.
-  Only after these is it finished. This replaces what D-22 says of the graph.
-  Edges with their sources, contradictions, typed claims, vectors, and the
-  route are not imported yet. The graph is derived, so a memory must say what
-  the archive says of it: one this import stored, not erased and not held
-  back. A memory that was here before supports nothing, because the archive
-  brings nothing into it (D-23). A mention without support is dropped and
-  reported, as erased here when its memory was. What a person admits later
-  gets its graph from this instance's own extraction.
+- **D-27 (2026-12-23, build).** An import has six more phases after those of
+  D-22: the entities by id, the mentions, the entities by name, the merges, the
+  edges, the contradictions. Only after these is it finished. This replaces what
+  D-22 says of the graph. Typed claims, vectors, and the route are not imported
+  yet. The graph is derived, so a memory must say what the archive says of it:
+  one this import stored, not erased and not held back. A memory that was here
+  before supports nothing, because the archive brings nothing into it (D-23). A
+  mention without support is dropped. An edge keeps the sources that support it,
+  and is dropped without any. Each is reported, as erased here when a memory it
+  names was. What a person admits later gets its graph from this instance's own
+  extraction.
 - **D-28 (2026-12-23, build).** A name is content, so the archive only selects
   names and never supplies one. The names of an entity are what its mentions
   point at in the stored text, or for a concept the target of the wiki link
   they point at (017 B-11, 031 B-5). Those of a merged entity may be what mentions of its survivor
   point at, because 017 records them there. A name the archive gives and no
   text says is left out; an entity without any name is dropped with its
-  mentions. The export finds a name in a wiki link of a concept too.
+  mentions. The literal of an edge must be in the text of each source that is
+  kept. The export finds a name in a wiki link of a concept too.
 - **D-29 (2026-12-23, build).** Each name is resolved by 017's own resolver. An
   entity all of whose names are unknown here is made. One all of whose names
   mean one entity here is that entity, which gets the mentions and spellings
@@ -371,12 +374,14 @@ which would create two authorities.
   chain, and nothing outside the scope. Its window for reversal is at most
   017's. A merge that is not made is reported, and the two stay apart. An import
   that a build without this phase finished makes its merges when it is called
-  again; what it reported or left out before stays so.
+  again; what it reported or left out before stays so. The same holds for the
+  edges.
 - **D-31 (2026-12-23, build).** What an import reads from a memory is stored
   only if no memory of the scope was erased since. Otherwise the transaction
   stops with a conflict, and the next call goes on.
-- **D-32 (2026-12-23, build).** Limits: a name has 512 bytes, an entity 256
-  names, and a memory 500 mentions, as in 017. More is reported. The ids of
+- **D-32 (2026-12-23, build).** Limits: a name or literal has 512 bytes, an
+  entity 256 names, and a memory 500 mentions, as in 017, and an edge 4096
+  sources. More is reported. The ids of
   the graph can be any text, so an id that is neither a UUID nor of this
   software's own form is stored as its digest and reported by file and line.
   Local ids are derived from the scope, the archive, and the original id.
@@ -402,6 +407,18 @@ which would create two authorities.
   is neither erased nor held back, and a transaction can be made to stop if a
   memory of the scope was erased since the text was read. The import of D-27
   uses them.
+- **D-35 (2026-12-24, build).** An edge whose fact is already active here adds
+  its sources to that edge. A new active edge is checked against the others as
+  017 B-10 does, and at most 100 contradictions are recorded for it; the
+  archive's own open ones are added when their edges disagree here. A
+  contradiction that a person resolved there is a decision of the source: it is
+  reported, and if the edges disagree here it is open here. An edge is stored
+  with the extractor version the archive gives, but at most the version this
+  instance runs, and a lowered one is reported. 017 B-7 compares versions without
+  the extractor's name, so a higher one would outlast this instance's own
+  extraction; with this bound the next version supersedes it as it does an edge
+  made here. A lower one is superseded by the first
+  extraction of its memory here.
 
 ## Verification
 

@@ -4,8 +4,9 @@
 //! memories that say the same here. Three rules follow.
 //!
 //! **A memory this import stored must say it.** A mention points into the text
-//! of one, and a name is what such a mention points at. A memory that is not
-//! here, is erased or held back, or was here before, supports nothing.
+//! of one, a name is what such a mention points at, and a literal is in the
+//! text of each source that is kept. A memory that is not here, is erased or
+//! held back, or was here before, supports nothing.
 //!
 //! **What is here is not changed on an archive's word.** A name that is known
 //! here means who it means here, by 017's own resolver. An entity that would
@@ -14,16 +15,17 @@
 //! memories, by this instance's own extraction.
 //!
 //! **An archive speaks for no person.** The extractor of every row says that it
-//! came from an archive.
+//! came from an archive, and a contradiction is open whatever the archive says
+//! became of it.
 //!
 //! The work goes on from the phases of [`import`](super::import):
 //!
 //! 5. the entities, by id only: their names wait for something that says them;
 //! 6. the mentions;
 //! 7. the entities again, now with the names their mentions say;
-//! 8. the merges.
-//!
-//! Edges and contradictions are not imported yet.
+//! 8. the merges;
+//! 9. the edges, with their sources;
+//! 10. the contradictions.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -31,7 +33,7 @@ use std::io::{Read, Seek};
 use aicortex_graph::entity::{stage_alias, stage_entity, stage_seen};
 use aicortex_graph::{
     CONFIDENCE_FLOOR, EntityId, EntityKind, MERGE_RETENTION_SECONDS, MentionRef, NewEntity,
-    Resolution, derived_id, normalize, resolve,
+    Predicate, Resolution, derived_id, normalize, resolve,
 };
 use aicortex_store::{MappedGraph, ReadStore, ScopeId};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -41,16 +43,22 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::export::{hex, int};
-use super::import::{ImportError, Note, PHASE_DONE, PHASE_ENTITIES, Run, STEP, canonical, place};
+use super::import::{
+    ImportError, LAST_SECOND, Note, PHASE_DONE, PHASE_ENTITIES, Run, STEP, canonical, place,
+};
 use super::read::{Position, Verified};
-use super::{EntityMergeRecord, EntityRecord, Kind, MentionRecord};
+use super::{
+    ContradictionRecord, EdgeRecord, EntityMergeRecord, EntityRecord, Kind, MentionRecord,
+};
 use crate::sources::vault::wiki_links;
 
 const PHASE_MENTIONS: u32 = PHASE_ENTITIES + 1;
 const PHASE_NAMES: u32 = PHASE_ENTITIES + 2;
 const PHASE_MERGES: u32 = PHASE_ENTITIES + 3;
+const PHASE_EDGES: u32 = PHASE_ENTITIES + 4;
+const PHASE_CONTRADICTIONS: u32 = PHASE_ENTITIES + 5;
 
-/// The longest name, in bytes.
+/// The longest name or literal, in bytes.
 const MAX_NAME_BYTES: usize = 512;
 
 /// The most names one entity is mentioned by.
@@ -62,6 +70,13 @@ const MAX_MENTIONS: i64 = aicortex_graph::worker::MAX_MENTIONS as i64;
 /// The most mentions of a surviving entity looked at for the names of one that
 /// was merged into it.
 const MAX_LENT: i64 = 1000;
+
+/// The most sources one edge keeps.
+const MAX_SOURCES: usize = 4096;
+
+/// The most contradictions one new edge is recorded in by itself. The archive's
+/// own records add the rest of what it knew.
+const MAX_DISAGREEING: i64 = 100;
 
 /// What marks the extractor of a row that came from an archive.
 const EXTRACTOR: &str = "archive:";
@@ -158,6 +173,11 @@ struct SaidRow {
     last: u64,
 }
 
+#[derive(Deserialize)]
+struct IdRow {
+    id: String,
+}
+
 /// What the mentions of an entity say, first said first.
 const SAID_SQL: &str = "SELECT surface, MIN(created) AS first, MAX(created) AS last FROM (
         SELECT CAST(substr(CAST(json_extract(m.record, '$.body.text') AS BLOB),
@@ -168,6 +188,23 @@ const SAID_SQL: &str = "SELECT surface, MIN(created) AS first, MAX(created) AS l
         JOIN memory m ON m.scope_id = x.scope_id AND m.id = x.memory_id
         WHERE m.status NOT IN ('erased', 'quarantined'))
     GROUP BY surface ORDER BY first, surface LIMIT ?4";
+
+/// 017 B-10, as its worker applies it to a new edge `?2`, against one edge or
+/// all.
+const DISAGREE_SQL: &str = "INSERT INTO contradiction
+        (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+    SELECT 'ctd-' || MIN(n.edge_id, o.edge_id) || '-' || MAX(n.edge_id, o.edge_id),
+        n.scope_id, MIN(n.edge_id, o.edge_id), MAX(n.edge_id, o.edge_id), n.subject,
+        n.predicate, ?3
+    FROM edge n JOIN edge o ON o.scope_id = n.scope_id AND o.subject = n.subject
+        AND o.predicate = n.predicate AND o.edge_id <> n.edge_id AND o.status = 'active'
+    WHERE n.scope_id = ?1 AND n.edge_id = ?2 AND n.status = 'active'
+        AND (?4 = '' OR o.edge_id = ?4)
+        AND (COALESCE(o.object_entity, '') <> COALESCE(n.object_entity, '')
+            OR COALESCE(o.object_literal, '') <> COALESCE(n.object_literal, ''))
+        AND COALESCE(o.valid_until, 9223372036854775807) > n.valid_from
+        AND COALESCE(n.valid_until, 9223372036854775807) > o.valid_from
+    ORDER BY o.edge_id LIMIT ?5 ON CONFLICT DO NOTHING";
 
 /// What is needed of a mention.
 struct Mention {
@@ -214,6 +251,59 @@ fn new_entity(new: &NewEntity<'_>, last: UnixSeconds, said: &BTreeSet<String>) -
     item
 }
 
+/// An edge as it is stored.
+struct Edge<'a> {
+    id: String,
+    scope: &'a str,
+    subject: &'a str,
+    predicate: Predicate,
+    entity: Option<&'a str>,
+    literal: Option<&'a str>,
+    confidence: u32,
+    extractor: String,
+    version: u32,
+    valid_from: u64,
+    valid_until: Option<u64>,
+    status: &'a str,
+    created: u64,
+}
+
+impl Edge<'_> {
+    fn insert(&self) -> Statement {
+        Statement::with_params(
+            "INSERT INTO edge (edge_id, scope_id, subject, predicate, object_entity,
+                object_literal, confidence, extractor, extractor_version, valid_from,
+                valid_until, status, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            vec![
+                Value::from(self.id.as_str()),
+                Value::from(self.scope),
+                Value::from(self.subject),
+                Value::from(self.predicate.as_str()),
+                Value::from(self.entity.map(str::to_owned)),
+                Value::from(self.literal.map(str::to_owned)),
+                Value::from(self.confidence),
+                Value::from(self.extractor.as_str()),
+                Value::from(self.version),
+                int(self.valid_from),
+                Value::from(self.valid_until.map(int)),
+                Value::from(self.status),
+                int(self.created),
+            ],
+        )
+    }
+}
+
+fn sources(scope: &str, edge: &str, memories: &[String]) -> Result<Statement, Error> {
+    let memories = serde_json::to_string(memories)
+        .map_err(|error| Error::Integrity(format!("a list of ids does not serialize: {error}")))?;
+    Ok(Statement::with_params(
+        "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+         SELECT ?1, ?2, value FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING",
+        vec![Value::from(scope), Value::from(edge), Value::from(memories)],
+    ))
+}
+
 /// Run one phase over every record of a kind.
 macro_rules! phase {
     ($run:ident, $archive:ident, $source:ident, $record:ty, $step:ident) => {
@@ -258,6 +348,10 @@ impl Run<'_> {
                     phase!(self, archive, source, EntityMergeRecord, merge);
                     let unjoined = self.repo.note_unjoined(Note::Unresolved.label());
                     self.batch.statements.push(unjoined);
+                }
+                PHASE_EDGES => phase!(self, archive, source, EdgeRecord, edge),
+                PHASE_CONTRADICTIONS => {
+                    phase!(self, archive, source, ContradictionRecord, contradiction);
                 }
                 other => {
                     return Err(Error::Integrity(format!("an import has no phase {other}")).into());
@@ -689,4 +783,224 @@ impl Run<'_> {
         }
         self.stage(at, item, vec![id.key]).await
     }
+
+    // ---- phase 9: the edges ----
+
+    async fn edge(&mut self, at: Position, record: EdgeRecord) -> Result<(), ImportError> {
+        const KIND: Kind = Kind::Edges;
+        let id = Original::new(&record.id, at);
+        // The words of an edge without a source are gone with its sources.
+        if record.sources.is_empty() {
+            return self.only(at, KIND, &id.record, Note::Unsupported).await;
+        }
+        let object = (&record.object_entity, &record.object_literal);
+        let literal = record.object_literal.as_deref();
+        let (Some(predicate), true, "active" | "superseded", (Some(_), None) | (None, Some(_))) = (
+            Predicate::parse(&record.predicate),
+            confident(record.confidence) && literal.is_none_or(|text| !text.trim().is_empty()),
+            record.status.as_str(),
+            object,
+        ) else {
+            return self.only(at, KIND, &id.record, Note::Malformed).await;
+        };
+        if literal.is_some_and(|text| text.len() > MAX_NAME_BYTES) {
+            return self.only(at, KIND, &id.record, Note::OverLimit).await;
+        }
+        let subject = key(&record.subject);
+        let end = record.object_entity.as_deref().map(key);
+        let mut keys = vec![subject.as_str()];
+        keys.extend(end.as_deref());
+        let found: Option<Vec<MappedGraph>> = self
+            .mapped(Kind::Entities, &keys)
+            .await?
+            .into_iter()
+            .collect();
+        let entities = found.unwrap_or_default();
+        let (Some(from), to) = (entities.first(), entities.get(1)) else {
+            return self.only(at, KIND, &id.record, Note::Unresolved).await;
+        };
+        // Two entities of the archive can be one here.
+        if to.is_some_and(|to| to.local == from.local) && end.as_ref() != Some(&subject) {
+            return self.only(at, KIND, &id.record, Note::Unresolved).await;
+        }
+        let to = to.map(|to| to.local.as_str());
+        let active = record.status == "active";
+        let fact = format!(
+            "{}\u{1f}{predicate}\u{1f}{}\u{1f}{}",
+            from.local,
+            to.unwrap_or_default(),
+            literal.unwrap_or_default()
+        );
+        self.settle(std::slice::from_ref(&fact)).await?;
+        if self.repeated(KIND, &id).await? {
+            return self.only(at, KIND, &place(at), Note::Duplicate).await;
+        }
+
+        self.look().await?;
+        let named: BTreeSet<String> = record
+            .sources
+            .iter()
+            .filter_map(|id| canonical(id))
+            .collect();
+        let whole = named.len() == record.sources.len();
+        let named: Vec<String> = named.into_iter().collect();
+        let mut kept = self.repo.supporters(self.store, &named, literal).await?;
+        let mut item = TxnBuilder::new();
+        if !whole || kept.len() < named.len() {
+            let note = self.unsupported(&named).await?;
+            if kept.is_empty() {
+                return self.only(at, KIND, &id.record, note).await;
+            }
+            self.note(&mut item, KIND, &id.record, note);
+        }
+        if kept.len() > MAX_SOURCES {
+            kept.truncate(MAX_SOURCES);
+            self.note(&mut item, KIND, &id.record, Note::OverLimit);
+        }
+        let scope = ScopeId::of(self.scope);
+        let here = if active {
+            self.stated(&scope, &from.local, predicate, to, literal)
+                .await?
+        } else {
+            None
+        };
+        let edge = Edge {
+            id: self.local("edg", &scope, &id.key),
+            scope: scope.as_str(),
+            subject: &from.local,
+            predicate,
+            entity: to,
+            literal,
+            confidence: record.confidence,
+            extractor: extractor(&record.extractor),
+            version: record.extractor_version.min(self.extractor_version),
+            valid_from: self.past(record.valid_from),
+            valid_until: record.valid_until.map(|until| until.min(LAST_SECOND)),
+            status: &record.status,
+            created: self.past(record.created),
+        };
+        let mapped = MappedGraph {
+            created: here.is_none(),
+            local: here.unwrap_or_else(|| edge.id.clone()),
+            awaits: None,
+        };
+        if mapped.created {
+            item.push(edge.insert());
+            if edge.version != record.extractor_version {
+                self.note(&mut item, KIND, &id.record, Note::VersionAdjusted);
+            }
+            if (edge.valid_from, edge.valid_until, edge.created)
+                != (record.valid_from, record.valid_until, record.created)
+            {
+                self.note(&mut item, KIND, &id.record, Note::TimeAdjusted);
+            }
+        }
+        item.push(sources(scope.as_str(), &mapped.local, &kept)?);
+        if mapped.created && active {
+            item.push(disagreement(&scope, &mapped.local, "", self.now.get()));
+        }
+        self.repo
+            .stage_graph(&mut item, KIND.label(), &id.key, &mapped, false);
+        self.stage(at, item, vec![id.key, fact]).await
+    }
+
+    /// The active edge that already states a fact, which a scope has once.
+    async fn stated(
+        &self,
+        scope: &ScopeId,
+        subject: &str,
+        predicate: Predicate,
+        entity: Option<&str>,
+        literal: Option<&str>,
+    ) -> Result<Option<String>, Error> {
+        let rows: Vec<IdRow> = self
+            .store
+            .query_consistent(
+                "SELECT edge_id AS id FROM edge WHERE scope_id = ?1 AND subject = ?2
+                    AND predicate = ?3 AND status = 'active'
+                    AND COALESCE(object_entity, '') = ?4 AND COALESCE(object_literal, '') = ?5",
+                vec![
+                    Value::from(scope),
+                    Value::from(subject),
+                    Value::from(predicate.as_str()),
+                    Value::from(entity.unwrap_or_default()),
+                    Value::from(literal.unwrap_or_default()),
+                ],
+            )
+            .await?;
+        Ok(rows.into_iter().next().map(|row| row.id))
+    }
+
+    // ---- phase 10: the contradictions ----
+
+    async fn contradiction(
+        &mut self,
+        at: Position,
+        record: ContradictionRecord,
+    ) -> Result<(), ImportError> {
+        const KIND: Kind = Kind::Contradictions;
+        let id = Original::new(&record.id, at);
+        // What a person decided is a decision of the source. If the edges
+        // still disagree here, a person here is asked.
+        if record.status != "open" {
+            return self.only(at, KIND, &id.record, Note::Decision).await;
+        }
+        if self.repeated(KIND, &id).await? {
+            return self.only(at, KIND, &place(at), Note::Duplicate).await;
+        }
+        let pair = [key(&record.edge_a), key(&record.edge_b)];
+        let found = self.mapped(Kind::Edges, &[&pair[0], &pair[1]]).await?;
+        let [Some(a), Some(b)] = found.as_slice() else {
+            return self.only(at, KIND, &id.record, Note::Unresolved).await;
+        };
+        let scope = ScopeId::of(self.scope);
+        let detected = self.past(record.detected);
+        let (low, high) = (
+            a.local.as_str().min(&b.local),
+            a.local.as_str().max(&b.local),
+        );
+        let local = format!("ctd-{low}-{high}");
+        let mut item = TxnBuilder::new();
+        item.push(disagreement(&scope, &a.local, &b.local, detected));
+        item.push(Statement::with_params(
+            "UPDATE contradiction SET detected = CASE ?4 WHEN 1 THEN ?3 ELSE detected END
+             WHERE scope_id = ?1 AND contradiction_id = ?2",
+            vec![
+                Value::from(&scope),
+                Value::from(local.as_str()),
+                int(detected),
+                Value::Integer(i64::from(a.created && b.created)),
+            ],
+        ));
+        let mapped = MappedGraph {
+            local,
+            created: a.created && b.created,
+            awaits: None,
+        };
+        self.repo
+            .stage_graph(&mut item, KIND.label(), &id.key, &mapped, true);
+        self.repo.stage_note_unchanged(
+            &mut item,
+            KIND.label(),
+            &id.record,
+            Note::Unresolved.label(),
+        );
+        if detected != record.detected {
+            self.note(&mut item, KIND, &id.record, Note::TimeAdjusted);
+        }
+        self.stage(at, item, vec![id.key]).await
+    }
+}
+
+fn disagreement(scope: &ScopeId, edge: &str, other: &str, detected: u64) -> Statement {
+    Statement::with_params(
+        DISAGREE_SQL,
+        vec![
+            Value::from(scope),
+            Value::from(edge),
+            int(detected),
+            Value::from(other),
+            Value::Integer(MAX_DISAGREEING),
+        ],
+    )
 }
