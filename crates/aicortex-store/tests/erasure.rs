@@ -1922,6 +1922,11 @@ const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
         "1, 1, $1",
     ),
     (
+        "curation_position",
+        "worker, at, id, scope_id",
+        "'consolidate', 1, 'm', $1",
+    ),
+    (
         "curation_run",
         "run_id, worker, state, plan_digest, partial, planned_retirements,
          planned_creations, window_used, valve_limit, live_outputs, started, finished,

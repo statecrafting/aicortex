@@ -952,7 +952,7 @@ impl CurationRepo {
 
 /// Refuse anything that could be prose where an id belongs. The value is not
 /// echoed, because it may be what must not be stored.
-fn check_id(text: &str) -> Result<(), Error> {
+pub(crate) fn check_id(text: &str) -> Result<(), Error> {
     let legal = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte);
     if (1..=128).contains(&text.len()) && text.bytes().all(legal) {
         return Ok(());

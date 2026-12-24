@@ -379,6 +379,19 @@ isolation (012 B-9).
   the item was opened, both answers are refused, in the transaction that would
   record them. Such an item, and one whose memory is no longer active, is
   withdrawn. This is what D-15 left to the worker.
+- **D-25 (2026-12-24, build, a worker's position).** B-1 asks for progress that
+  can be resumed. A worker that reads the whole scope keeps how far it came in
+  `curation_position` (migration 29), written by its open run. The migration
+  is not additive: an older binary would erase a scope and leave its positions.
+- **D-26 (2026-12-24, build, the pair as a review item).** The subject of a
+  near-duplicate item is the earlier memory's id and the later one's, joined by
+  `+`, and both are shown to the reviewer. A person answers `merge`, which
+  supersedes the later memory by the earlier one, or `distinct`. The store
+  records a `review.duplicate` Decision either way, and the pair is not asked
+  about again. A merge by a person is one act on one pair, so it is no run and
+  does not count against the valve. As in D-22, both answers are refused, and
+  the item withdrawn, when one of the two changed since the person was asked or
+  is no longer active. This is what D-15 left to the worker.
 
 ## Verification
 

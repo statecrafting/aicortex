@@ -13,7 +13,7 @@ use aicortex_store::curation_runs::{
     ActionKind, Admission, CurationRun, CurationState, HoldReason, KIND_RELEASE, Mark, Retirement,
     RunAction, RunPlan, SubjectKind,
 };
-use aicortex_store::curation_tables::{DEFAULT_WINDOW_SECS, Valve, Worker, WorkerConfig};
+use aicortex_store::curation_tables::{DEFAULT_WINDOW_SECS, Position, Valve, Worker, WorkerConfig};
 use aicortex_store::{Authority, CurationRepo, Eraser, ScopeId};
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -549,5 +549,45 @@ async fn a_worker_caught_by_a_scope_erasure_writes_nothing_more() {
     for table in ["curation_run", "curation_action", "curation_budget"] {
         assert_eq!(count(&node, &alice, table, "1 = 1").await, 0, "{table}");
     }
+    node.shutdown().await;
+}
+
+/// 034 D-25: a worker's position is kept per scope and worker, and only its
+/// open run moves it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d25_only_an_open_run_moves_its_workers_position() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    let worker = Worker::Consolidate;
+    enable(&store, &alice, worker, count_only()).await;
+    let run = running(begin(&store, &alice, &plan(worker, "m", 0), START).await);
+    let move_to = async |scope: &Scope, at: i64, id: &str| {
+        let mut txn = TxnBuilder::new();
+        let position = Position {
+            at,
+            id: id.to_owned(),
+        };
+        CurationRepo::stage_position(&mut txn, scope, &run.id, &position)?;
+        store.txn(txn.into_statements()).await.map(|_| position)
+    };
+    let start = CurationRepo::position(&store, &alice, worker).await;
+    assert_eq!(start.unwrap(), Position::default());
+    move_to(&alice, 5, "m-1").await.unwrap();
+    let last = move_to(&alice, 9, "m-2").await.unwrap();
+    let foreign = move_to(&bob, 9, "m-2").await;
+    assert!(matches!(foreign, Err(Error::Conflict(_))), "{foreign:?}");
+    let prose = move_to(&alice, 9, "what it said").await;
+    assert!(matches!(prose, Err(Error::Validation(_))), "{prose:?}");
+
+    CurationRepo::finish(&store, &alice, &run.id, CurationState::Completed, NOW)
+        .await
+        .unwrap();
+    let ended = move_to(&alice, 12, "m-3").await;
+    assert!(matches!(ended, Err(Error::Conflict(_))), "{ended:?}");
+    let kept = CurationRepo::position(&store, &alice, worker).await;
+    assert_eq!(kept.unwrap(), last);
+    let other = CurationRepo::position(&store, &alice, Worker::Enrich).await;
+    assert_eq!(other.unwrap(), Position::default());
     node.shutdown().await;
 }
