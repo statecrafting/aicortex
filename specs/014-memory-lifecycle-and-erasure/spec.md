@@ -18,6 +18,7 @@ establishes:
   - "crates/aicortex-store/tests/lifecycle.rs"
   - "crates/aicortex-store/tests/erasure.rs"
 extends:
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/scope_repo.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
@@ -666,6 +667,31 @@ which are deployment configuration.
   import (042) stores a memory before its origin is known, so this refusal
   cannot reach it, and such a memory is marked and kept. What an import must do
   after a cascade is for 042 to settle.
+- **D-24 (2026-12-23, the owner's decision of 2026-12-23, decisions item 128).**
+  A scope erasure removes the scope's name and its owner's subject id as well.
+  The subject id stays in the receipt of the erasure and its Decision, which
+  name the scope as the owner, the kind and the scope id. What is left of the
+  scope afterwards:
+  - `scope`: the scope id, the kind and the creation time. Tombstones refer to
+    the row. The first write after the erasure gives it its names again.
+  - `memory`: a tombstone per memory (B-7, D-1), in a scope of the same kind
+    that names nobody. A record that is not JSON is replaced, not kept.
+  - `claim_history`: a tombstone per claim (052 B-12), and `claim_tx_counter`,
+    the scope's claim sequence.
+  - `scope_counter`: counts by kind and status.
+  - `decision_ref`: which Decisions concerned which memory (024 B-5).
+  - `erasure_journal` and `erasure_receipt`: the record of the erasures.
+  - `decision_outbox`: Decisions not yet delivered, this erasure's included.
+  - `import_erased`: digests that keep an erased memory from being imported
+    again (042 D-19).
+  - The chassis's rows: the chain, `rahi_receipt_head` (a digest per memory)
+    and `lease_fence`.
+
+  A Decision taken before the erasure keeps what it says, because the chain is
+  append-only. A memory's outbox notices and its promotion go with the scope.
+  The test `b9_a_scope_erasure_leaves_exactly_this` fills every table that can
+  hold a row of a scope and compares what is left with an exact list, so a
+  table added later cannot be left out unseen.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

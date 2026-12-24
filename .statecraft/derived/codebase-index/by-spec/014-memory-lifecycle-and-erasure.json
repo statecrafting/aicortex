@@ -53,6 +53,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/scope_repo.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/common/",
         "source": "spec-edge"
       },
@@ -263,6 +267,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/scope_repo.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/scope_repo.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/common/"
           }
         ],
@@ -356,5 +373,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "46f57435f58ba6a1fcb7097538e2123c473e88c6e0774717e324c572989e1cf3"
+  "shardHash": "4b3cdc5478f816350b113b00a1b5bf4b1d691c47ea58df0359bb25d4509d3495"
 }
