@@ -126,6 +126,10 @@ unicode-normalization = "0.1"
 # support is off because an archive entry is a plain file.
 tar = { version = "0.4", default-features = false }
 
+# The trait axum's streaming body takes (042 B-3). The chassis's edge and axum
+# already lock it, so it adds no tree.
+futures-core = "0.3"
+
 # Tests only: spec 026's FR-006 installs a capturing subscriber under the
 # fully assembled router, so it can show that asking for entity pointers adds
 # no occurrence of the query to any log line or span. The crate is already in
