@@ -206,8 +206,11 @@ Five worker modules, the scheduler, and their fixtures inside
 - **FR-009.** An enrichment re-run whose extractor returns no entities for
   a memory that still has live edges is held; the same re-run after the
   memory is superseded retires the edges.
-- **FR-010.** A batch interrupted by budget exhaustion creates its outputs
-  and retires nothing.
+- **FR-010.** A run reserves every budget unit it needs before it changes
+  anything, or changes nothing: a scope whose budget cannot pay for the run
+  keeps every memory as it was, and the run says it is exhausted. A run marked
+  partial (B-13) creates what it produced and retires nothing. (Amended
+  2026-12-24, D-36.)
 
 ## 5. Acceptance criteria
 
@@ -591,6 +594,23 @@ isolation (012 B-9).
   person has to answer and which memories are new. The test compares all of it,
   so a transition that is not recorded fails too. Each pass has a scope of its
   own. The atomizer is missing until it lands, and the test says so by name.
+- **D-36 (2026-12-24, amendment, the owner's decision of 2026-12-24, "amend
+  it").** FR-010 said that a batch interrupted by budget exhaustion creates its
+  outputs and retires nothing. No batch can be interrupted that way: a run
+  spends its units before the work they pay for, and only if the whole request
+  fits (D-14). FR-010 now says what holds, in two halves.
+  - *A spent budget changes nothing.* The store's
+    `b10_a_scope_spends_its_budget_once_per_period_across_workers` shows that a
+    request is paid whole or not at all.
+    `b10_fr006_a_spent_budget_stops_the_run_and_an_abandoned_run_is_ended` shows
+    it for expiry, and `d31_a_digest_that_names_nothing_costs_one_unit` for the
+    digest.
+  - *A partial run retires nothing.* The store's
+    `b12_b13_an_unproven_empty_result_is_held_and_a_partial_one_retires_nothing`
+    shows it, and that such a run still creates what it planned. No worker marks
+    a run partial yet.
+  - B-13 stands as it is, the rule for any batch that is cut short. It also names
+    the budget, which cuts no batch short today.
 
 ## Verification
 
