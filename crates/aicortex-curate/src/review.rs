@@ -20,7 +20,7 @@ use std::str::FromStr;
 
 use aicortex_store::{
     Authority, Counters, DecisionOutbox, DecisionRefRepo, EMBEDDING_NAMESPACE, EmbeddingTarget,
-    Eraser, Erasure, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
+    Eraser, Erasure, Lifecycle, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
     stage_active_embedding, stage_review_sources, validate_decision,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, PromotionGrant, Scope, Status, TrustClass};
@@ -30,6 +30,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use crate::enrich::stated_end;
 use crate::promotion::{Promoter, PromotionAsk};
 
 /// Rows in a page when the caller names no limit.
@@ -67,6 +68,8 @@ pub enum ReviewKind {
     StaleMemory,
     /// A curation plan the retirement valve held (034 B-11, B-12).
     HeldRun,
+    /// A memory whose own text states when it ends (034 B-4).
+    StatedEnd,
 }
 
 impl ReviewKind {
@@ -81,11 +84,12 @@ impl ReviewKind {
             Self::NearDuplicate => "near_duplicate",
             Self::StaleMemory => "stale_memory",
             Self::HeldRun => "held_run",
+            Self::StatedEnd => "stated_end",
         }
     }
 
     /// Every kind, in the order the vocabulary is written.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Quarantine,
         Self::Contradiction,
         Self::PromotionRequest,
@@ -93,6 +97,7 @@ impl ReviewKind {
         Self::NearDuplicate,
         Self::StaleMemory,
         Self::HeldRun,
+        Self::StatedEnd,
     ];
 }
 
@@ -112,7 +117,7 @@ impl FromStr for ReviewKind {
             .ok_or_else(|| {
                 Error::Validation(format!(
                     "review kind must be one of quarantine, contradiction, promotion_request, \
-                     gate_override, near_duplicate, stale_memory, held_run; got {text:?}"
+                     gate_override, near_duplicate, stale_memory, held_run, stated_end; got {text:?}"
                 ))
             })
     }
@@ -335,6 +340,10 @@ pub enum Resolution {
     /// Near-duplicate: they say different things; keep both, and do not ask
     /// about this pair again (034 D-26).
     Distinct,
+    /// Stated end: the memory ends after the day its text states (034 D-37).
+    SetEnd,
+    /// Stated end: it does not; leave it, and do not ask again (034 D-37).
+    NoEnd,
 }
 
 impl Resolution {
@@ -348,6 +357,7 @@ impl Resolution {
             Self::Acknowledge => ReviewKind::GateOverride,
             Self::Keep | Self::Expire => ReviewKind::StaleMemory,
             Self::Merge | Self::Distinct => ReviewKind::NearDuplicate,
+            Self::SetEnd | Self::NoEnd => ReviewKind::StatedEnd,
         }
     }
 
@@ -366,6 +376,8 @@ impl Resolution {
             Self::Expire => "expire",
             Self::Merge => "merge",
             Self::Distinct => "distinct",
+            Self::SetEnd => "set_end",
+            Self::NoEnd => "no_end",
         }
     }
 
@@ -381,6 +393,7 @@ impl Resolution {
             Self::Acknowledge => ReasonCode::ReviewAcknowledge,
             Self::Keep | Self::Expire => ReasonCode::ReviewStale,
             Self::Merge | Self::Distinct => ReasonCode::ReviewDuplicate,
+            Self::SetEnd | Self::NoEnd => ReasonCode::ReviewEnd,
         }
     }
 
@@ -395,7 +408,9 @@ impl Resolution {
             | Self::Keep
             | Self::Expire
             | Self::Merge
-            | Self::Distinct => None,
+            | Self::Distinct
+            | Self::SetEnd
+            | Self::NoEnd => None,
         }
     }
 }
@@ -717,7 +732,10 @@ impl ReviewQueue {
             // A held plan is a set of counts (034 D-15).
             ReviewKind::HeldRun => Ok(Vec::new()),
             ReviewKind::NearDuplicate => pair_of(&item.subject).map(|(a, b)| vec![a, b]),
-            ReviewKind::Quarantine | ReviewKind::PromotionRequest | ReviewKind::StaleMemory => {
+            ReviewKind::Quarantine
+            | ReviewKind::PromotionRequest
+            | ReviewKind::StaleMemory
+            | ReviewKind::StatedEnd => {
                 let id = MemoryId::parse(&item.subject).map_err(|_| {
                     Error::Integrity(format!("review item {} names no memory", item.id))
                 })?;
@@ -939,6 +957,9 @@ impl<'a> Reviewer<'a> {
             Resolution::Merge | Resolution::Distinct => {
                 self.pair(scope, &item, &closing, resolution).await?;
             }
+            Resolution::SetEnd | Resolution::NoEnd => {
+                self.stated(scope, &item, &closing, resolution).await?;
+            }
         }
         item_in(self.store, &scope_id, id).await?.ok_or_else(|| {
             Error::Integrity(format!("review item {id} disappeared while being resolved"))
@@ -985,6 +1006,52 @@ impl<'a> Reviewer<'a> {
             )?);
             Counters::adjust(&mut txn, closing.scope_id, memory.kind, &active, -1);
             Counters::adjust(&mut txn, closing.scope_id, memory.kind, &memory.status, 1);
+        }
+        DecisionRefRepo::stage(
+            &mut txn,
+            scope,
+            id,
+            decision.id.as_str(),
+            RefKind::Curate,
+            closing.now,
+        );
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
+    }
+
+    /// Stated end, set or not: a person's act on the memory they were shown, so
+    /// no run and no valve (034 D-37). The date is read from the text again,
+    /// which has not changed since they were asked.
+    async fn stated(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        closing: &Closing<'_>,
+        resolution: &Resolution,
+    ) -> Result<(), Error> {
+        let id = subject_memory(item)?;
+        let (memory, _) = self.as_asked(scope, item, id).await?;
+        let set = *resolution == Resolution::SetEnd;
+        let reason = if set {
+            "a memory was given the end its text states"
+        } else {
+            "a memory was left without the end its text states"
+        };
+        let decision = decide("review.end", item, scope, closing.by, reason, resolution)?;
+        let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
+        txn.push(as_shown(closing.scope_id, id, item.created)?);
+        if set {
+            let end = stated_end(&memory.body.text)
+                .ok_or_else(|| Error::Conflict(format!("the text of memory {id} states no end")))?;
+            // A NULL status is refused: it got an end since the person was asked.
+            txn.push(Statement::with_params(
+                "UPDATE memory SET status = CASE WHEN valid_until IS NULL THEN status END
+                 WHERE scope_id = ?1 AND id = ?2",
+                vec![Value::from(closing.scope_id), Value::from(id.to_string())],
+            ));
+            Lifecycle::set_valid_until(&mut txn, scope, id, Some(end));
         }
         DecisionRefRepo::stage(
             &mut txn,
@@ -1059,7 +1126,7 @@ impl<'a> Reviewer<'a> {
         Ok(())
     }
 
-    /// A memory of the pair `item`, unless it changed since a person was asked.
+    /// A memory `item` is about, unless it changed since a person was asked.
     async fn as_asked(
         &self,
         scope: &Scope,
@@ -1071,7 +1138,7 @@ impl<'a> Reviewer<'a> {
             .filter(|(memory, _)| memory.status == Status::Active && memory.updated < item.created)
             .ok_or_else(|| {
                 Error::Conflict(format!(
-                    "memory {id} is no longer as it was when the pair was put up for review"
+                    "memory {id} is no longer as it was when it was put up for review"
                 ))
             })
     }
@@ -1430,7 +1497,7 @@ fn require_active_edge(scope_id: &ScopeId, edge: &str) -> Statement {
 /// Withdraw open items whose subject no longer needs a person (D-4), one
 /// statement per kind that can lapse. Each binds the scope as `?1` and the
 /// withdrawal time as `?2`, which it records as `resolved_at`.
-const WITHDRAW_SQL: [&str; 5] = [
+const WITHDRAW_SQL: [&str; 6] = [
     "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
      WHERE scope_id = ?1 AND state = 'open' AND kind = 'quarantine'
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
@@ -1455,6 +1522,11 @@ const WITHDRAW_SQL: [&str; 5] = [
             AND m.id IN (substr(review_item.subject, 1, instr(review_item.subject, '+') - 1),
                          substr(review_item.subject, instr(review_item.subject, '+') + 1))
             AND m.updated < review_item.created) < 2",
+    "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
+     WHERE scope_id = ?1 AND state = 'open' AND kind = 'stated_end'
+       AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
+                       AND m.id = review_item.subject AND m.status = 'active'
+                       AND m.valid_until IS NULL AND m.updated < review_item.created)",
 ];
 
 fn open_statement(

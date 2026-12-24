@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use aicortex_curate::atomize::atomize;
 use aicortex_curate::consolidate::consolidate;
 use aicortex_curate::digest::digest;
-use aicortex_curate::enrich::{STATED_ENDS, enrich};
+use aicortex_curate::enrich::enrich;
 use aicortex_curate::expire::expire;
 use aicortex_curate::stale::flag_stale;
 use aicortex_curate::worker::Pass;
@@ -216,7 +216,6 @@ async fn observe(store: &StoreHandle, fixture: &Fixture, pass: &str, worker: Wor
     let config = WorkerConfig {
         enabled: true,
         thresholds: [
-            (STATED_ENDS.to_owned(), 1),
             ("atomize_over_bytes".to_owned(), 250),
             ("atomize_max_bytes".to_owned(), 200),
         ]

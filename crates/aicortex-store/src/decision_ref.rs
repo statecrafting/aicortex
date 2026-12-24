@@ -155,11 +155,13 @@ pub enum ReasonCode {
     /// An import removed a memory it had stored, because a cascading erasure
     /// had removed what the memory was derived from (042 D-36).
     CascadedOrigin,
+    /// A person decided whether a memory ends when its text says (034 D-37).
+    ReviewEnd,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -187,6 +189,7 @@ impl ReasonCode {
         Self::CurationRelease,
         Self::EmbeddingSpend,
         Self::CascadedOrigin,
+        Self::ReviewEnd,
     ];
 
     /// The wire form a Decision carries.
@@ -220,6 +223,7 @@ impl ReasonCode {
             Self::CurationRelease => "curation_release",
             Self::EmbeddingSpend => "embedding_spend",
             Self::CascadedOrigin => "cascaded_origin",
+            Self::ReviewEnd => "review_end",
         }
     }
 

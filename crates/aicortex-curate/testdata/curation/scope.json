@@ -46,9 +46,9 @@
     },
     {
       "pass": "enrich",
-      "actions": ["create derived badge:end: set"],
-      "changes": ["badge ends 1803945600"],
-      "reviews": [],
+      "actions": [],
+      "changes": [],
+      "reviews": ["stated_end badge"],
       "created": []
     },
     {

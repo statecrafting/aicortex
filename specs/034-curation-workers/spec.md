@@ -123,8 +123,10 @@ Five worker modules, the scheduler, and their fixtures inside
   automatic merge.
 - **B-4 (enrich).** Enrichment fills structure the extractor missed:
   entities, edges, valid-until dates stated in text, and kind
-  reclassification. It never edits the body. A reclassification records the
-  prior value.
+  reclassification. It never edits the body. A stated end date and a wrong
+  kind each raise a review item (023), and nothing about the memory changes
+  until a person answers. A reclassification records the prior value. (Amended
+  2026-12-24, D-37.)
 - **B-5 (expire).** The expiry pass of 014 B-5 runs here, plus a staleness
   pass that flags memories whose class has a natural half-life and that
   nothing has referenced in a long time, as review items rather than
@@ -384,14 +386,13 @@ isolation (012 B-9).
   retirement before it happens. The alternative is a plan of at most what the
   window still allows: a backlog then expires 25 a day by itself, and so do
   many wrong dates, without anyone being asked.
-- **D-21 (2026-12-24, build; open, for the owner).** Which memories go stale.
+- **D-21 (2026-12-24, build; answered, D-38).** Which memories go stale.
   B-5 names memories "whose class has a natural half-life" and does not say
-  which. Built as a default that a scope can change, until the owner answers:
+  which. Built as a default that a scope can change:
   `Observation` after 180 days and `Task` after 90, because these two say how
   something was at a time and the other kinds are meant to stay true.
-  Recommended: keep this. The alternatives are every kind, which would ask
-  about lasting facts and preferences too, or none until a scope names its own.
-  Both periods are guesses to be measured.
+  The alternatives were every kind, which would ask about lasting facts and
+  preferences too, or none until a scope names its own. Both periods are guesses to be measured.
   - The worker is off until a scope enables it (B-8), and a flag only opens a
     review item. No memory expires because of this reading.
   - The periods are thresholds of the expiry worker, `observation_stale_days`
@@ -584,7 +585,8 @@ isolation (012 B-9).
 - **D-32 (2026-12-24, build, dependency).** `aicortex-curate` depends on
   `chrono`, the workspace's entry and the version already locked, to read a date
   that a memory's text states (B-4). It lands before the code that uses it.
-- **D-33 (2026-12-24, build, stated ends).** The first part of B-4: the end a
+- **D-33 (2026-12-24, build, stated ends; what a run does with an end is
+  replaced by D-37).** The first part of B-4: the end a
   memory's own text states. Entities and edges, and a change of kind, come
   later.
   - It is off even where the worker is enabled, until the threshold
@@ -611,11 +613,8 @@ isolation (012 B-9).
     schedule runs one yet.
   - A memory is read once, and again after it changed. One that an import
     brings in with older times than the last one read is passed over.
-  - OPEN QUESTION for the owner ("034 dates"): whether a stated date ends the
-    memory, asks a person, or is ignored. A passport's date is worth recalling
-    after it has passed, and a text may state other facts beside the date.
-  - OPEN QUESTION for the owner ("034 kinds"): whether a change of kind is made
-    or asked for. B-4 says made; nothing changes a kind yet.
+  - Two questions were left for the owner, whether a stated date ends the memory
+    and whether a change of kind is made or asked for. D-37 has the answers.
 - **D-34 (2026-12-24, no promotion).** A worker holds the subject who configured
   it and the id of a Decision, and those two used to be enough to make a
   `Promotion`. By the owner's decision of 2026-12-24 this is closed in the types:
@@ -654,6 +653,38 @@ isolation (012 B-9).
     a run partial yet.
   - B-13 stands as it is, the rule for any batch that is cut short. It also names
     the budget, which cuts no batch short today.
+
+- **D-37 (2026-12-24, amendment, the owner's decision of 2026-12-24, "034
+  kinds: ask me; 034 dates: ask me").** B-4 had enrichment set a stated date and
+  change a kind by itself. Now each raises a review item, and nothing about the
+  memory changes until a person answers. This replaces what D-33 says of the
+  threshold, of the item a run records, and of undoing it. How a date is read,
+  and which memories are left alone, stay as D-33 has them.
+  - *Dates are built.* The item is of kind `stated_end` and names the memory. It
+    holds no date, because the curation tables hold no memory content; the listing
+    reads the date from the text and shows it as `stated_end` beside the memory.
+  - The answers are `set_end`, after which the memory ends at that time, and
+    `no_end`, which leaves it as it is. Either is a `review.end` Decision. A
+    memory that was answered for is not asked about again, since its text does
+    not change.
+  - The answer is about the memory as the person was shown it. When it changed
+    or got an end since, both answers are refused, in the transaction that would
+    record them, and the item is withdrawn. If the memory only changed, the
+    worker asks anew.
+  - While the question waits, the other workers pass over the memory (D-28).
+  - A person's `set_end` is no run, so no undo takes it back, and no route
+    clears an end yet.
+  - The threshold `enrich_stated_ends` is gone: the worker asks where it is
+    enabled. An enrichment run records no change, so there is none to undo. No
+    schedule ever ran the worker, so no end that it set is left over.
+  - *Kinds are not built.* Nothing proposes a kind yet. The store admits the
+    item kind `wrong_kind` already, because a new kind means rebuilding
+    `review_item` (D-10), and one migration is better than two.
+- **D-38 (2026-12-24, the owner's decision of 2026-12-24, "034 backlog: wait for
+  me; 034 stale: observations and tasks").** Both keep what is built. A held plan
+  waits for the scope's owner, however long that takes (D-17). `Observation` and
+  `Task` go stale and no other kind does (D-21); the two periods stay guesses to
+  be measured.
 
 ## Verification
 

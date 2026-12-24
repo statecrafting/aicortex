@@ -23,7 +23,7 @@ use serde::Deserialize;
 
 use crate::review::{load, memory_update, sql_seconds};
 use crate::split::split;
-use crate::undo::{NOT_OF_ENRICH, undone};
+use crate::undo::undone;
 use crate::worker::{
     Next, Pass, Planned, SETTLED, admit, decision, end_abandoned, finish, lease_key, next_plan,
     still_settled,
@@ -198,7 +198,7 @@ async fn long(
                 .query_consistent(
                     format!(
                         "{LONG_SQL} AND {SETTLED} AND NOT {} ORDER BY id LIMIT 50",
-                        undone(NOT_OF_ENRICH)
+                        undone("")
                     ),
                     vec![
                         Value::from(&ScopeId::of(scope)),
