@@ -377,7 +377,9 @@ allows this is not settled here.
   authorization in the provider's currency or no declared maximum price (class
   `not_authorized`). Held work keeps its marker, does not count against the
   retry budget, and never becomes dead: a paused pass is checked before the
-  budget is, so claims that expired do not end it either. The worker's report,
+  budget is, so claims that expired do not end it either. After a raise, the
+  budget counts only attempts made since the item was last held and since the
+  raise. The worker's report,
   the queue figures, the status route, `preflight` and the metrics count it as
   held, apart from pending and dead, and it does not set the age of the oldest
   pending item. A pass that is paused stages no more work.

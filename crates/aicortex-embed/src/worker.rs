@@ -1035,6 +1035,11 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         Ok(())
     }
 
+    /// The retry policy of one item, whose ceiling leaves out the attempts that
+    /// say nothing of the provider: those ended by a deactivated model or a
+    /// quarantine, and for work of a pass those made before it was last held or
+    /// before its cap was last raised (049 D-17). While a pass runs, the time
+    /// its authorization changed last is that of the raise.
     async fn provider_retry_policy(
         &self,
         store: &StoreHandle,
@@ -1042,16 +1047,29 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
     ) -> Result<RetryPolicy, Error> {
         let rows: Vec<AttemptCountRow> = store
             .query_consistent(
-                "SELECT COUNT(*) AS count FROM rahi_processing_attempt
-                 WHERE key_digest = ?1 AND revision = ?2 AND processor = ?3
-                   AND processor_revision = ?4
-                   AND error_class IN ('model_deactivated', 'quarantined', 'cap_reached',
-                                       'not_authorized')",
+                "WITH made AS (
+                   SELECT attempt, error_class, started_at FROM rahi_processing_attempt
+                   WHERE key_digest = ?1 AND revision = ?2 AND processor = ?3
+                     AND processor_revision = ?4)
+                 SELECT COUNT(DISTINCT attempt) AS count FROM made
+                 WHERE error_class IN ('model_deactivated', 'quarantined')
+                    OR attempt <= (
+                      SELECT MAX(attempt) FROM made
+                      WHERE error_class IN ('cap_reached', 'not_authorized'))
+                    OR started_at <= (
+                      SELECT cap.updated FROM embedding_spend AS cap
+                      JOIN embedding_pass_marker AS mark
+                        ON mark.scope_id = cap.scope_id
+                       AND mark.model_revision = cap.model_revision
+                      WHERE cap.scope_id = ?5 AND cap.model_revision = ?2
+                        AND cap.batch_id = '' AND cap.paused = 0 AND mark.memory_id = ?6)",
                 vec![
                     Value::from(claim.key.receipt.key_digest()),
                     Value::Integer(i64::from(claim.key.revision)),
                     Value::from(claim.key.processor.as_str()),
                     Value::from(claim.key.processor_revision.as_str()),
+                    Value::from(claim.key.receipt.tenant.as_str()),
+                    Value::from(claim.key.receipt.key.as_str()),
                 ],
             )
             .await?;

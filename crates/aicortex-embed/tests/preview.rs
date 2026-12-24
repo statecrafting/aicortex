@@ -598,6 +598,15 @@ async fn staged(memories: usize) -> (Fixture, StoreHandle) {
 }
 
 async fn authorize(store: &StoreHandle, cap_micros: u64, currency: &str) -> SpendStatus {
+    authorize_at(store, cap_micros, currency, 10).await
+}
+
+async fn authorize_at(
+    store: &StoreHandle,
+    cap_micros: u64,
+    currency: &str,
+    now: u64,
+) -> SpendStatus {
     let grant = SpendGrant {
         scope_id: SCOPE.to_owned(),
         revision: 1,
@@ -606,7 +615,7 @@ async fn authorize(store: &StoreHandle, cap_micros: u64, currency: &str) -> Spen
     };
     let nothing = TxnBuilder::new();
     match EmbeddingSpendRepo::new()
-        .authorize(store, &grant, nothing, UnixSeconds::new(10))
+        .authorize(store, &grant, nothing, UnixSeconds::new(now))
         .await
         .expect("authorizes")
     {
@@ -713,7 +722,7 @@ async fn held_work_never_becomes_dead_however_often_it_is_held_or_its_claim_expi
     let provider = Billed::new();
     authorize(&store, CEILING - 1, "USD").await;
     let mut now = 11;
-    for _ in 0..4 {
+    for _ in 0..5 {
         let report = drain(&store, &provider, "one", now).await;
         assert_eq!((report.held, report.dead, report.failed), (1, 0, 0));
         now += DAY + 1;
@@ -732,11 +741,15 @@ async fn held_work_never_becomes_dead_however_often_it_is_held_or_its_claim_expi
         assert_eq!(claims.len(), 1);
         now += 61;
     }
-    let report = drain(&store, &provider, "one", now).await;
-    assert_eq!((report.held, report.dead), (1, 0));
     assert_eq!(attempts(&store, CAP_REACHED).await, 5);
-    assert_eq!((queue(&store).await.held, queue(&store).await.dead), (1, 0));
+    assert_eq!(queue(&store).await.dead, 0);
     assert!(provider.seen.calls().is_empty());
+
+    // Nor does it when the cap is raised: the claim that expired since it was
+    // last held was made while nothing could be spent on it.
+    authorize_at(&store, CEILING, "USD", now).await;
+    let report = drain(&store, &provider, "one", now + 1).await;
+    assert_eq!((report.completed, report.dead), (1, 0));
     fixture.shutdown().await;
 }
 
@@ -854,5 +867,27 @@ async fn fr008_two_workers_dispatch_one_batch_against_a_cap_for_one() {
     assert_eq!(one.held + two.held, 1);
     assert_eq!(provider.seen.calls().len(), 1);
     assert_eq!(spent(&store).await.spent_micros, CEILING);
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claims_that_expire_after_a_raise_still_use_up_the_budget() {
+    let (fixture, store) = staged(1).await;
+    let provider = Billed::new();
+    authorize(&store, CEILING, "USD").await;
+    let claims = Work::next(
+        &store,
+        EMBEDDING_NAMESPACE,
+        &embedding_processor(1),
+        "gone",
+        Duration::from_secs(60),
+        UnixSeconds::new(11),
+        1,
+    )
+    .await
+    .expect("claims");
+    assert_eq!(claims.len(), 1);
+    let report = drain(&store, &provider, "one", 100).await;
+    assert_eq!((report.dead, report.held, report.completed), (1, 0, 0));
     fixture.shutdown().await;
 }
