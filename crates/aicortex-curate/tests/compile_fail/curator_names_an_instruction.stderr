@@ -1,0 +1,13 @@
+error[E0603]: tuple variant `Instruction` is private
+ --> tests/compile_fail/curator_names_an_instruction.rs:8:36
+  |
+8 |         output.trust = TrustClass::Instruction(promotion.clone());
+  |                                    ^^^^^^^^^^^ private tuple variant
+  |
+note: the tuple variant `Instruction` is defined here
+ --> $WORKSPACE/crates/aicortex-types/src/trust.rs
+  |
+  |     #[non_exhaustive]
+  |     ----------------- cannot be constructed because it is `#[non_exhaustive]`
+  |     Instruction(Promotion),
+  |     ^^^^^^^^^^^

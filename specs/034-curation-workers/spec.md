@@ -24,6 +24,8 @@ establishes:
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
   - "crates/aicortex-curate/tests/enrich.rs"
+  - "crates/aicortex-curate/tests/no_promotion.rs"
+  - "crates/aicortex-curate/tests/compile_fail/"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
   - "crates/aicortex-store/src/curation_runs.rs"
@@ -549,6 +551,16 @@ isolation (012 B-9).
     after it has passed, and a text may state other facts beside the date.
   - OPEN QUESTION for the owner ("034 kinds"): whether a change of kind is made
     or asked for. B-4 says made; nothing changes a kind yet.
+- **D-34 (2026-12-24, build, no promotion).** FR-007's compile-fail test shows
+  that a curator cannot name the instruction variant, and that a worker and its
+  run are no authority for a promotion. The types stop there: a worker also
+  holds the subject who configured it and the id of a Decision, and those two do
+  make a `Promotion`. The types alone would let a worker promote. So a second
+  test reads the crate's source and fails when any module but `promotion.rs`
+  makes one (B-9).
+  - OPEN QUESTION for the owner ("034 promotion"): "close it in the types", which
+    changes 011 so that only the promotion of 024 can make one, or "leave the
+    test".
 
 ## Verification
 
