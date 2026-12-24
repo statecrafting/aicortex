@@ -67,6 +67,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-embed/tests/worker.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/embedding_memory.rs",
         "source": "spec-edge"
       },
@@ -332,6 +336,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-embed/tests/worker.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/tests/worker.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/embedding_memory.rs"
           }
         ],
@@ -451,5 +468,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "2fccf2e36ddfdf43d95c665b7605034996b83ef60c2286ca0a1e3a03f6529cf2"
+  "shardHash": "82ba53e82c1e8c1d38874cad4814173028ebe301c7f252910b7aef2803b21e50"
 }
