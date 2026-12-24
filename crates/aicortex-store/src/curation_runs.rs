@@ -634,6 +634,28 @@ impl CurationRepo {
             .transpose()
     }
 
+    /// The scope's latest runs, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::run`].
+    pub async fn latest_runs(
+        store: &StoreHandle,
+        scope: &Scope,
+        limit: u32,
+    ) -> Result<Vec<CurationRun>, Error> {
+        let rows: Vec<RunRow> = store
+            .query_consistent(
+                format!(
+                    "SELECT {RUN_COLUMNS} FROM curation_run WHERE scope_id = ?1
+                     ORDER BY started DESC, run_id DESC LIMIT ?2"
+                ),
+                vec![Value::from(&ScopeId::of(scope)), Value::from(limit)],
+            )
+            .await?;
+        rows.into_iter().map(CurationRun::try_from).collect()
+    }
+
     /// The runs of `worker` still open, oldest first, at most 100: what a
     /// new lease holder resumes or fails, since each still reserves its plan.
     ///

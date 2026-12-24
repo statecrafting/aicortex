@@ -17,11 +17,15 @@
 mod common;
 
 use aicortex_api::ApiScope;
+use aicortex_api::capture::now;
+use aicortex_curate::expire::expire;
 use aicortex_recall::FRAMING_STATEMENT;
-use aicortex_store::Counters;
-use aicortex_types::{MemoryKind, Status};
+use aicortex_store::curation_tables::{Valve, Worker, WorkerConfig};
+use aicortex_store::{Counters, CurationRepo, Lifecycle};
+use aicortex_types::{MemoryId, MemoryKind, Scope, Status};
 use common::{Who, capture_body};
 use rahi_store::{Statement, TxnBuilder, Value};
+use rahi_types::{Sub, UnixSeconds};
 use reqwest::{Method, StatusCode, header};
 use serde_json::{Value as Json, json};
 
@@ -32,6 +36,10 @@ fn alice() -> Who {
         "sub-alice",
         &["memory.read", "memory.write", "memory.promote"],
     )
+}
+
+fn curator(sub: &str) -> Who {
+    Who::person(sub, &["memory.read", "memory.write", "memory.admin"])
 }
 
 async fn send(
@@ -535,5 +543,130 @@ async fn d26_a_pair_shows_both_memories_and_when_they_end() {
             "{envelope}"
         );
     }
+    cell.shutdown().await;
+}
+
+/// Expire two of alice's memories, or with a limit of one hold that plan, and
+/// return the run's id.
+async fn expiry_run(cell: &common::Cell, who: &Who, limit: u32) -> String {
+    let store = &cell.store.handle();
+    let scope = Scope::personal(Sub::new("sub-alice"));
+    let mut txn = TxnBuilder::new();
+    for index in 0..2 {
+        let id = capture(cell, who, &format!("limit {limit}, note {index}")).await;
+        let id = MemoryId::parse(&id).unwrap();
+        Lifecycle::set_valid_until(&mut txn, &scope, id, Some(UnixSeconds::new(1)));
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    let config = WorkerConfig {
+        enabled: true,
+        valve: Valve {
+            retirement_limit: limit,
+            ..Valve::default()
+        },
+        ..WorkerConfig::default()
+    };
+    CurationRepo::configure(store, &scope, Worker::Expire, &config, &scope.owner, now())
+        .await
+        .unwrap();
+    expire(store, &scope, now()).await.unwrap();
+    let runs = CurationRepo::latest_runs(store, &scope, 1).await.unwrap();
+    runs[0].id.clone()
+}
+
+/// 034 B-7, B-11, D-30: a scope's owner sees what ran, releases a held plan,
+/// and takes a run back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d30_the_owner_sees_releases_and_undoes_runs() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let owner = curator("sub-alice");
+    let ran = expiry_run(&cell, &owner, 100).await;
+    let held = expiry_run(&cell, &owner, 1).await;
+
+    let (status, text) = send(&cell, Method::GET, "/api/v1/curation", &owner, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let seen = parse(&text);
+    assert_eq!(seen["workers"]["expire"]["enabled"], true);
+    assert_eq!(seen["workers"]["expire"]["retirement_limit"], 1);
+    assert_eq!(seen["workers"]["consolidate"]["enabled"], false);
+    let runs = seen["runs"].as_array().unwrap();
+    let state = |id: &str| {
+        let run = runs.iter().find(|run| run["id"] == id).unwrap();
+        (run["state"].clone(), run["retired"].clone())
+    };
+    assert_eq!(state(&ran), (json!("completed"), json!(2)));
+    assert_eq!(state(&held), (json!("held"), json!(0)));
+    assert!(!text.contains("note"), "a run shows no memory's text");
+
+    // Who acts is the token's subject, whatever a body says.
+    let path = format!("/api/v1/curation/{held}/release");
+    let forged = json!({"by": "sub-bob"});
+    let (status, text) = send(&cell, Method::POST, &path, &owner, Some(forged.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let (status, _) = send(&cell, Method::POST, &path, &owner, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "a plan is released once");
+
+    let path = format!("/api/v1/curation/{ran}/undo");
+    let (status, text) = send(&cell, Method::POST, &path, &owner, Some(forged)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(parse(&text)["restored"], 2);
+    assert_eq!(parse(&text)["left"], json!([]));
+
+    let actors: Vec<(String, String)> = cell
+        .records()
+        .await
+        .iter()
+        .map(|record| record.decision().unwrap())
+        .filter(|decision| decision.kind.as_str().starts_with("curation."))
+        .map(|decision| {
+            (
+                decision.kind.to_string(),
+                decision.actor.as_str().to_owned(),
+            )
+        })
+        .collect();
+    let by_alice = |kind: &str| actors.contains(&(kind.to_owned(), "sub-alice".to_owned()));
+    assert!(by_alice("curation.release") && by_alice("curation.undo"));
+    assert!(actors.iter().all(|(_, actor)| actor != "sub-bob"));
+    cell.shutdown().await;
+}
+
+/// 034 D-30: nobody but the owner, in person and with `memory.admin`, reaches
+/// a scope's curation.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d30_nobody_else_reaches_a_scopes_curation() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let owner = curator("sub-alice");
+    let ran = expiry_run(&cell, &owner, 100).await;
+    let held = expiry_run(&cell, &owner, 1).await;
+    let undo = format!("/api/v1/curation/{ran}/undo");
+    let release = format!("/api/v1/curation/{held}/release");
+    let every: Vec<&'static str> = ApiScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    let service = Who::service("sub-alice", &every);
+    let reader = Who::person("sub-alice", &["memory.read"]);
+    let bob = curator("sub-bob");
+
+    for (method, path) in [
+        (Method::GET, "/api/v1/curation"),
+        (Method::POST, undo.as_str()),
+        (Method::POST, release.as_str()),
+    ] {
+        let (status, _) = send(&cell, method.clone(), path, &service, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "a client on {method} {path}");
+        let named = format!("{path}?owner=sub-alice");
+        let (status, _) = send(&cell, method.clone(), &named, &bob, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "bob on {method} {named}");
+        if method == Method::POST {
+            let (status, _) = send(&cell, method.clone(), path, &reader, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "no admin on {path}");
+            // Bob's own scope holds no such run, as if there were none at all.
+            let (status, _) = send(&cell, method, path, &bob, None).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "bob's own on {path}");
+        }
+    }
+    let (_, text) = send(&cell, Method::GET, "/api/v1/curation", &bob, None).await;
+    assert_eq!(parse(&text)["runs"], json!([]));
+    assert_eq!(decisions(&cell, "curation.undo").await, 0);
+    assert_eq!(decisions(&cell, "curation.release").await, 0);
     cell.shutdown().await;
 }

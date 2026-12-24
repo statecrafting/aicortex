@@ -236,6 +236,8 @@ documents.
   build: no admin route is in B-4, and the coordination routes are 035's and
   045's. Only a scope some mounted route requires is published in
   `scopes_supported`, because a gate publishes its scope when it is built.
+  Since then `memory.admin` gates `POST /gate/overrides` (068 B-2) and the
+  curation routes that change something (034 D-30).
 - **D-7 (2026-10-29, this spec, build).** The idempotency record of B-8 lives
   in the chassis's replicated cache for 24 hours, keyed by a digest of the
   subject, the client, and the key, and bound to a digest of the request
