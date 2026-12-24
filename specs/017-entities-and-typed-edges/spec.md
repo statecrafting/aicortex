@@ -302,6 +302,12 @@ language over the graph, which no consumer needs.
   changes the case or the spaces of a name would lose every such mention, and
   this is where it shows. A second name for one range is not counted. The
   column is an additive migration (046 B-2).
+- **D-14 (2026-12-24, build, the owner's decision of 2026-12-23, decisions item
+  128).** The id of a new entity and of a new edge is random. Nothing needs it
+  to be repeatable: a claim commits once, a mention finds an entity by its name,
+  and one active edge per fact is a rule of the table. An edge that a run finds it made before, for the same memory and
+  version, is not made again, also when it has ended since. A merge's id is made of ids and its time, and 042 makes the ids of
+  what it imports from the archive's digest and the original ids.
 
 ## Status
 

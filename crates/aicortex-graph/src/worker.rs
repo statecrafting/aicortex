@@ -28,7 +28,7 @@ use serde::Deserialize;
 
 use crate::edge::{EdgeRun, EntityRef, PlannedEdge, plan_edges};
 use crate::entity::{
-    EntityId, NewEntity, derived_id, normalize, stage_entity, stage_known, stage_seen,
+    EntityId, NewEntity, normalize, random_id, stage_entity, stage_known, stage_seen,
 };
 use crate::extract::{Extractor, KnownEntity, MentionProposal, ObjectProposal, validate};
 use crate::resolve::{ContextVector, MentionRef, Resolution, resolve};
@@ -370,16 +370,7 @@ impl<E: Extractor> ExtractionWorker<E> {
                         entity
                     }
                     Resolution::New => {
-                        let id = EntityId::new(derived_id(
-                            "ent",
-                            &[
-                                scope_id,
-                                mention.kind.label(),
-                                &key.1,
-                                &memory_id.to_string(),
-                                &mention.start.to_string(),
-                            ],
-                        ));
+                        let id = EntityId::new(random_id("ent")?);
                         stage_entity(
                             &mut txn,
                             &NewEntity {

@@ -40,7 +40,9 @@ pub use edge::{
     Contradiction, Edge, EdgeId, EdgeRun, EntityRef, PlannedEdge, contradictions, edges_of,
     plan_edges,
 };
-pub use entity::{Entity, EntityId, MAX_LIST, NewEntity, derived_id, get, list, normalize};
+pub use entity::{
+    Entity, EntityId, MAX_LIST, NewEntity, derived_id, get, list, normalize, random_id,
+};
 pub use extract::{
     CONFIDENCE_FLOOR, EdgeProposal, Extraction, Extractor, KnownEntity, MentionProposal,
     ObjectProposal, PatternExtractor, Rejection, ValidEdge, Validated, validate,

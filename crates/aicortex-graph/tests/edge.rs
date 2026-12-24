@@ -10,10 +10,11 @@
 mod common;
 
 use aicortex_graph::{
-    EdgeStatus, ExtractionConfig, HopEnd, Predicate, WalkOptions, contradictions, edges_of,
-    neighbors,
+    EdgeRun, EdgeStatus, EntityRef, ExtractionConfig, HopEnd, PlannedEdge, Predicate, WalkOptions,
+    contradictions, derived_id, edges_of, neighbors, plan_edges,
 };
 use common::Versioned;
+use rahi_types::UnixSeconds;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_re_extraction_supersedes_the_prior_version_and_keeps_the_count() {
@@ -110,6 +111,83 @@ async fn b7_extraction_is_idempotent_per_memory_and_version() {
         .await,
         1
     );
+    node.shutdown().await;
+}
+
+/// D-14: an id says nothing about what it names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d14_ids_are_not_made_from_what_they_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    common::extract(&store, &scope_id, m).await;
+    let memory = m.to_string();
+    let entity = async |name: &str, kind: &str| {
+        let id = common::entity_named(&store, &scope_id, name).await;
+        let (start, name) = (text.find(name).unwrap().to_string(), name.to_lowercase());
+        let made = derived_id("ent", &[&scope_id, kind, &name, &memory, &start]);
+        assert_ne!(id.as_str(), made, "{name}");
+        id
+    };
+    let dana = entity("Dana Whitfield", "person").await;
+    let apollo = entity("Apollo", "project").await;
+    let edges = edges_of(&store, &scope_id, &dana, Some(EdgeStatus::Active), 10)
+        .await
+        .unwrap();
+    let object = format!("e:{apollo}");
+    let parts = [&scope_id, dana.as_str(), "works_on", &object, &memory, "1"];
+    assert_eq!(edges.len(), 1);
+    assert_ne!(edges[0].id.as_str(), derived_id("edg", &parts));
+    node.shutdown().await;
+}
+
+/// B-7, D-14: planning the edges of a memory again at the same version adds
+/// none, and does not bring back one that has ended since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_a_repeated_plan_neither_doubles_an_edge_nor_revives_one() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    common::extract(&store, &scope_id, m).await;
+    let planned = [PlannedEdge {
+        subject: common::entity_named(&store, &scope_id, "Dana Whitfield").await,
+        predicate: Predicate::WorksOn,
+        object: EntityRef::Entity(common::entity_named(&store, &scope_id, "Apollo").await),
+        confidence: 800,
+    }];
+    let run = EdgeRun {
+        scope_id: &scope_id,
+        memory: m,
+        extractor: "pattern",
+        version: 1,
+        valid_from: UnixSeconds::new(1_700_000_000),
+        now: UnixSeconds::new(1_700_000_100),
+    };
+    let statuses = async || {
+        let of = async |sql| common::count(&store, sql, vec![scope_id.as_str().into()]).await;
+        (
+            of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1").await,
+            of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1 AND status = 'active'")
+                .await,
+        )
+    };
+    for ended in [false, true] {
+        if ended {
+            store
+                .execute("UPDATE edge SET status = 'superseded'", vec![])
+                .await
+                .unwrap();
+        }
+        let statements = plan_edges(&store, &run, &planned).await.unwrap();
+        if !statements.is_empty() {
+            store.txn(statements).await.unwrap();
+        }
+        assert_eq!(statuses().await, (1, i64::from(!ended)));
+    }
     node.shutdown().await;
 }
 

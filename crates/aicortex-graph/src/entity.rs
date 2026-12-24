@@ -13,6 +13,7 @@ use aicortex_store::ReadStore;
 use rahi_store::{Statement, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use ring::digest::{SHA256, digest};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -22,7 +23,7 @@ use crate::vocabulary::EntityKind;
 /// The most entities one listing returns.
 pub const MAX_LIST: u32 = 100;
 
-/// The identity of one entity: an opaque, deterministic token.
+/// The identity of one entity: an opaque token.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct EntityId(String);
@@ -83,9 +84,8 @@ pub fn normalize(surface: &str) -> String {
 /// A deterministic identifier: the SHA-256 of `parts`, framed so two
 /// different part lists never collide, shortened to 128 bits.
 ///
-/// Determinism is what makes a retried extraction commit idempotent: the
-/// same mention mints the same entity id and the same edge mints the same
-/// edge id.
+/// For rows named by the ids of others. An entity or an edge has a
+/// [`random_id`].
 #[must_use]
 pub fn derived_id(prefix: &str, parts: &[&str]) -> String {
     let mut material = Vec::new();
@@ -94,9 +94,27 @@ pub fn derived_id(prefix: &str, parts: &[&str]) -> String {
         material.extend_from_slice(part.as_bytes());
     }
     let hash = digest(&SHA256, &material);
+    framed(prefix, hash.as_ref().get(..16).unwrap_or_default())
+}
+
+/// An identifier in the form of [`derived_id`] that says nothing about what it
+/// names (D-14).
+///
+/// # Errors
+///
+/// [`Error::Io`] when the system random source fails.
+pub fn random_id(prefix: &str) -> Result<String, Error> {
+    let mut bytes = [0_u8; 16];
+    SystemRandom::new().fill(&mut bytes).map_err(|_| {
+        Error::Io("the system random source would not mint an identifier".to_owned())
+    })?;
+    Ok(framed(prefix, &bytes))
+}
+
+fn framed(prefix: &str, bytes: &[u8]) -> String {
     let mut out = String::from(prefix);
     out.push('-');
-    for byte in hash.as_ref().iter().take(16) {
+    for byte in bytes {
         out.push_str(&format!("{byte:02x}"));
     }
     out

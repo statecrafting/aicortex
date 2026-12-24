@@ -15,7 +15,7 @@ use rahi_store::{Statement, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
-use crate::entity::{EntityId, derived_id};
+use crate::entity::{EntityId, random_id};
 use crate::vocabulary::{EdgeStatus, Predicate};
 
 /// The most edges one read returns.
@@ -59,13 +59,6 @@ impl EntityRef {
         match self {
             Self::Entity(id) => (Some(id.as_str()), None),
             Self::Literal(text) => (None, Some(text.as_str())),
-        }
-    }
-
-    fn key(&self) -> String {
-        match self {
-            Self::Entity(id) => format!("e:{id}"),
-            Self::Literal(text) => format!("l:{text}"),
         }
     }
 }
@@ -318,6 +311,7 @@ struct PriorRow {
 #[derive(Debug, Deserialize)]
 struct FoundRow {
     edge_id: String,
+    active: i64,
 }
 
 fn seconds(at: UnixSeconds) -> i64 {
@@ -388,40 +382,39 @@ pub async fn plan_edges(
         let (entity, literal) = edge.object.parts();
         let found: Vec<FoundRow> = store
             .query_consistent(
-                "SELECT edge_id FROM edge
-                 WHERE scope_id = ?1 AND subject = ?2 AND predicate = ?3 AND status = 'active'
-                   AND COALESCE(object_entity, '') = ?4 AND COALESCE(object_literal, '') = ?5",
+                "SELECT edge_id, status = 'active' AS active FROM edge
+                 WHERE scope_id = ?1 AND subject = ?2 AND predicate = ?3
+                   AND COALESCE(object_entity, '') = ?4 AND COALESCE(object_literal, '') = ?5
+                   AND (status = 'active' OR (extractor = ?6 AND extractor_version = ?7
+                        AND EXISTS (SELECT 1 FROM edge_source s WHERE s.scope_id = ?1
+                            AND s.edge_id = edge.edge_id AND s.memory_id = ?8)))
+                 ORDER BY active DESC",
                 vec![
                     Value::from(run.scope_id),
                     Value::from(edge.subject.as_str()),
                     Value::from(edge.predicate.as_str()),
                     Value::from(entity.unwrap_or("")),
                     Value::from(literal.unwrap_or("")),
+                    Value::from(run.extractor),
+                    Value::Integer(i64::from(run.version)),
+                    Value::from(memory.as_str()),
                 ],
             )
             .await?;
-        let reusable = found.into_iter().find(|f| !superseded.contains(&f.edge_id));
-        if let Some(existing) = reusable {
-            statements.push(source_row(run.scope_id, &existing.edge_id, &memory));
+        let known = found.into_iter().find(|f| !superseded.contains(&f.edge_id));
+        if let Some(existing) = known {
+            // One this run made before, and that has ended since, stays ended.
+            if existing.active == 1 {
+                statements.push(source_row(run.scope_id, &existing.edge_id, &memory));
+            }
             continue;
         }
-        let id = derived_id(
-            "edg",
-            &[
-                run.scope_id,
-                edge.subject.as_str(),
-                edge.predicate.as_str(),
-                &edge.object.key(),
-                &memory,
-                &run.version.to_string(),
-            ],
-        );
+        let id = random_id("edg")?;
         statements.push(Statement::with_params(
             "INSERT INTO edge
              (edge_id, scope_id, subject, predicate, object_entity, object_literal, confidence,
               extractor, extractor_version, valid_from, status, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'active', ?11)
-             ON CONFLICT (edge_id) DO NOTHING",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'active', ?11)",
             vec![
                 Value::from(id.as_str()),
                 Value::from(run.scope_id),
