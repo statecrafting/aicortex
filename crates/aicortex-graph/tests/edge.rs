@@ -10,10 +10,11 @@
 mod common;
 
 use aicortex_graph::{
-    EdgeStatus, ExtractionConfig, HopEnd, Predicate, WalkOptions, contradictions, edges_of,
-    neighbors,
+    EdgeRun, EdgeStatus, EntityId, EntityRef, ExtractionConfig, HopEnd, PlannedEdge, Predicate,
+    WalkOptions, contradictions, derived_id, edges_of, neighbors, plan_edges,
 };
 use common::Versioned;
+use rahi_types::UnixSeconds;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_re_extraction_supersedes_the_prior_version_and_keeps_the_count() {
@@ -110,6 +111,137 @@ async fn b7_extraction_is_idempotent_per_memory_and_version() {
         .await,
         1
     );
+    node.shutdown().await;
+}
+
+/// D-14: an id says nothing about what it names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d14_ids_are_not_made_from_what_they_name() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    common::extract(&store, &scope_id, m).await;
+    let memory = m.to_string();
+    let entity = async |name: &str, kind: &str| {
+        let id = common::entity_named(&store, &scope_id, name).await;
+        let (start, name) = (text.find(name).unwrap().to_string(), name.to_lowercase());
+        let made = derived_id("ent", &[&scope_id, kind, &name, &memory, &start]);
+        assert_ne!(id.as_str(), made, "{name}");
+        id
+    };
+    let dana = entity("Dana Whitfield", "person").await;
+    let apollo = entity("Apollo", "project").await;
+    let edges = edges_of(&store, &scope_id, &dana, Some(EdgeStatus::Active), 10)
+        .await
+        .unwrap();
+    let object = format!("e:{apollo}");
+    let parts = [&scope_id, dana.as_str(), "works_on", &object, &memory, "1"];
+    assert_eq!(edges.len(), 1);
+    assert_ne!(edges[0].id.as_str(), derived_id("edg", &parts));
+    node.shutdown().await;
+}
+
+/// B-7, D-14: what is planned says nothing about what is there when it commits.
+/// Each plan here is made before any of them commits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_plans_made_at_once_neither_double_an_edge_nor_revive_one() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let first = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let again = format!("Again: {text}");
+    let second = common::add_memory(&store, &scope, &again, 1_700_000_001).await;
+    let planned = [PlannedEdge {
+        subject: EntityId::new("ent-dana".to_owned()),
+        predicate: Predicate::WorksOn,
+        object: EntityRef::Entity(EntityId::new("ent-apollo".to_owned())),
+        confidence: 800,
+    }];
+    let plan = async |memory| {
+        let run = EdgeRun {
+            scope_id: &scope_id,
+            memory,
+            extractor: "pattern",
+            version: 1,
+            valid_from: UnixSeconds::new(1_700_000_000),
+            now: UnixSeconds::new(1_700_000_100),
+        };
+        plan_edges(&store, &run, &planned).await.unwrap()
+    };
+    let counts = async || {
+        let of = async |sql| common::count(&store, sql, vec![scope_id.as_str().into()]).await;
+        [
+            of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1").await,
+            of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1 AND status = 'active'")
+                .await,
+            of("SELECT COUNT(*) AS count FROM edge_source WHERE scope_id = ?1").await,
+        ]
+    };
+    let (one, same, other) = (plan(first).await, plan(first).await, plan(second).await);
+    let late = (plan(first).await, plan(second).await);
+    store.txn(one).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 1]);
+    store.txn(same).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 1], "the same memory");
+    store.txn(other).await.unwrap();
+    assert_eq!(counts().await, [1, 1, 2], "another memory is a source");
+
+    // Ended since, for example because a person decided against it.
+    store
+        .execute("UPDATE edge SET status = 'superseded'", vec![])
+        .await
+        .unwrap();
+    store.txn(late.0).await.unwrap();
+    store.txn(late.1).await.unwrap();
+    for memory in [first, second] {
+        store.txn(plan(memory).await).await.unwrap();
+    }
+    assert_eq!(counts().await, [1, 0, 2]);
+    node.shutdown().await;
+}
+
+/// B-10, D-14: a plan that makes no edge records no contradiction either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b10_a_plan_that_makes_no_edge_records_no_contradiction() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let mut memories = Vec::new();
+    for text in ["One.", "Two.", "Three."] {
+        memories.push(common::add_memory(&store, &scope, text, 1_700_000_000).await);
+    }
+    let plan = async |memory: usize, object: &str| {
+        let run = EdgeRun {
+            scope_id: &scope_id,
+            memory: memories[memory],
+            extractor: "pattern",
+            version: 1,
+            valid_from: UnixSeconds::new(1_700_000_000),
+            now: UnixSeconds::new(1_700_000_100),
+        };
+        let planned = [PlannedEdge {
+            subject: EntityId::new("ent-dana".to_owned()),
+            predicate: Predicate::WorksOn,
+            object: EntityRef::Entity(EntityId::new(object.to_owned())),
+            confidence: 800,
+        }];
+        plan_edges(&store, &run, &planned).await.unwrap()
+    };
+    // Two that disagree, then the first again: for its memory and another.
+    for (memory, object) in [(0, "ent-a"), (1, "ent-b"), (0, "ent-a"), (2, "ent-a")] {
+        store.txn(plan(memory, object).await).await.unwrap();
+    }
+    let of = async |sql| common::count(&store, sql, vec![scope_id.as_str().into()]).await;
+    let edges = of("SELECT COUNT(*) AS count FROM edge WHERE scope_id = ?1").await;
+    let recorded = of("SELECT COUNT(*) AS count FROM contradiction WHERE scope_id = ?1").await;
+    let whole = of("SELECT COUNT(*) AS count FROM contradiction c
+         JOIN edge a ON a.edge_id = c.edge_a JOIN edge b ON b.edge_id = c.edge_b
+         WHERE c.scope_id = ?1")
+    .await;
+    assert_eq!((edges, recorded, whole), (2, 1, 1));
     node.shutdown().await;
 }
 

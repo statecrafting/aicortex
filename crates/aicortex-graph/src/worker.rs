@@ -28,7 +28,7 @@ use serde::Deserialize;
 
 use crate::edge::{EdgeRun, EntityRef, PlannedEdge, plan_edges};
 use crate::entity::{
-    EntityId, NewEntity, derived_id, normalize, stage_entity, stage_known, stage_seen,
+    EntityId, NewEntity, normalize, random_id, stage_entity, stage_known, stage_seen,
 };
 use crate::extract::{Extractor, KnownEntity, MentionProposal, ObjectProposal, validate};
 use crate::resolve::{ContextVector, MentionRef, Resolution, resolve};
@@ -224,7 +224,16 @@ impl<E: Extractor> ExtractionWorker<E> {
                 report.dead = report.dead.saturating_add(1);
                 continue;
             }
-            match self.process(store, &claim, now, started).await {
+            // Another commit can overtake what a run read, for example with
+            // the name it is about to make an entity of. It reads again.
+            let mut outcome = self.process(store, &claim, now, started).await;
+            for _ in 1..COMMIT_ATTEMPTS {
+                if !matches!(outcome, Err(Error::Conflict(_))) {
+                    break;
+                }
+                outcome = self.process(store, &claim, now, started).await;
+            }
+            match outcome {
                 Ok(Outcome::Completed { rejected, dropped }) => {
                     report.completed = report.completed.saturating_add(1);
                     report.rejected_edges = report.rejected_edges.saturating_add(rejected);
@@ -370,16 +379,8 @@ impl<E: Extractor> ExtractionWorker<E> {
                         entity
                     }
                     Resolution::New => {
-                        let id = EntityId::new(derived_id(
-                            "ent",
-                            &[
-                                scope_id,
-                                mention.kind.label(),
-                                &key.1,
-                                &memory_id.to_string(),
-                                &mention.start.to_string(),
-                            ],
-                        ));
+                        let id = EntityId::new(random_id("ent")?);
+                        txn.push(refuse_named(scope_id, mention.kind, &key.1));
                         stage_entity(
                             &mut txn,
                             &NewEntity {
@@ -471,6 +472,10 @@ impl<E: Extractor> ExtractionWorker<E> {
     }
 }
 
+/// How often a drain runs one job when other commits overtake it. Then the job
+/// waits for its claim to end.
+const COMMIT_ATTEMPTS: u32 = 3;
+
 /// Whether the range of `mention` says its surface: it is the surface, or a
 /// wiki link around it, which only a concept has (031 B-5).
 fn states(text: &str, mention: &MentionProposal) -> bool {
@@ -481,6 +486,23 @@ fn states(text: &str, mention: &MentionProposal) -> bool {
                     && said.starts_with("[[")
                     && said.contains(&mention.surface)))
     })
+}
+
+/// Abort the transaction if an entity of `kind` has the name by now: what was
+/// resolved as new is not (D-14).
+fn refuse_named(scope_id: &str, kind: EntityKind, normalized: &str) -> Statement {
+    Statement::with_params(
+        "INSERT INTO entity (entity_id, scope_id, kind, canonical, first_seen, last_seen)
+         SELECT NULL, NULL, '', '', 0, 0 WHERE EXISTS (
+            SELECT 1 FROM entity_alias a JOIN entity e
+                ON e.scope_id = a.scope_id AND e.entity_id = a.entity_id
+            WHERE a.scope_id = ?1 AND a.normalized = ?2 AND e.kind = ?3)",
+        vec![
+            Value::from(scope_id),
+            Value::from(normalized),
+            Value::from(kind.label()),
+        ],
+    )
 }
 
 fn elapsed(origin: UnixSeconds, started: Instant) -> UnixSeconds {

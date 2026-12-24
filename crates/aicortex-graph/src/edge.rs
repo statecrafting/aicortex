@@ -15,7 +15,7 @@ use rahi_store::{Statement, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
-use crate::entity::{EntityId, derived_id};
+use crate::entity::{EntityId, random_id};
 use crate::vocabulary::{EdgeStatus, Predicate};
 
 /// The most edges one read returns.
@@ -59,13 +59,6 @@ impl EntityRef {
         match self {
             Self::Entity(id) => (Some(id.as_str()), None),
             Self::Literal(text) => (None, Some(text.as_str())),
-        }
-    }
-
-    fn key(&self) -> String {
-        match self {
-            Self::Entity(id) => format!("e:{id}"),
-            Self::Literal(text) => format!("l:{text}"),
         }
     }
 }
@@ -315,10 +308,25 @@ struct PriorRow {
     sources: i64,
 }
 
-#[derive(Debug, Deserialize)]
-struct FoundRow {
-    edge_id: String,
-}
+/// A new edge, unless one states the fact already, or this run made one that
+/// has ended since. It looks when it commits, so runs planned at once agree.
+const INSERT_EDGE_SQL: &str = "INSERT INTO edge
+        (edge_id, scope_id, subject, predicate, object_entity, object_literal, confidence,
+         extractor, extractor_version, valid_from, status, created)
+    SELECT ?7, ?1, ?2, ?3, NULLIF(?4, ''), NULLIF(?5, ''), ?8, ?9, ?10, ?11, 'active', ?12
+    WHERE NOT EXISTS (SELECT 1 FROM edge WHERE scope_id = ?1 AND subject = ?2
+        AND predicate = ?3 AND COALESCE(object_entity, '') = ?4
+        AND COALESCE(object_literal, '') = ?5
+        AND (status = 'active' OR (extractor = ?9 AND extractor_version = ?10
+            AND EXISTS (SELECT 1 FROM edge_source s WHERE s.scope_id = ?1
+                AND s.edge_id = edge.edge_id AND s.memory_id = ?6))))";
+
+/// The memory as a source of the active edge that states the fact, if any.
+const SOURCE_SQL: &str = "INSERT INTO edge_source (scope_id, edge_id, memory_id)
+    SELECT scope_id, edge_id, ?6 FROM edge WHERE scope_id = ?1 AND subject = ?2
+        AND predicate = ?3 AND COALESCE(object_entity, '') = ?4
+        AND COALESCE(object_literal, '') = ?5 AND status = 'active'
+    ON CONFLICT DO NOTHING";
 
 fn seconds(at: UnixSeconds) -> i64 {
     i64::try_from(at.get()).unwrap_or(i64::MAX)
@@ -358,7 +366,6 @@ pub async fn plan_edges(
         )
         .await?;
     let mut statements = Vec::new();
-    let mut superseded = Vec::new();
     for edge in prior {
         if edge.sources <= 1 {
             statements.push(Statement::with_params(
@@ -368,7 +375,6 @@ pub async fn plan_edges(
                     Value::from(edge.edge_id.as_str()),
                 ],
             ));
-            superseded.push(edge.edge_id);
         } else {
             statements.push(Statement::with_params(
                 "DELETE FROM edge_source WHERE scope_id = ?1 AND edge_id = ?2 AND memory_id = ?3",
@@ -386,57 +392,26 @@ pub async fn plan_edges(
             continue;
         }
         let (entity, literal) = edge.object.parts();
-        let found: Vec<FoundRow> = store
-            .query_consistent(
-                "SELECT edge_id FROM edge
-                 WHERE scope_id = ?1 AND subject = ?2 AND predicate = ?3 AND status = 'active'
-                   AND COALESCE(object_entity, '') = ?4 AND COALESCE(object_literal, '') = ?5",
-                vec![
-                    Value::from(run.scope_id),
-                    Value::from(edge.subject.as_str()),
-                    Value::from(edge.predicate.as_str()),
-                    Value::from(entity.unwrap_or("")),
-                    Value::from(literal.unwrap_or("")),
-                ],
-            )
-            .await?;
-        let reusable = found.into_iter().find(|f| !superseded.contains(&f.edge_id));
-        if let Some(existing) = reusable {
-            statements.push(source_row(run.scope_id, &existing.edge_id, &memory));
-            continue;
-        }
-        let id = derived_id(
-            "edg",
-            &[
-                run.scope_id,
-                edge.subject.as_str(),
-                edge.predicate.as_str(),
-                &edge.object.key(),
-                &memory,
-                &run.version.to_string(),
-            ],
-        );
-        statements.push(Statement::with_params(
-            "INSERT INTO edge
-             (edge_id, scope_id, subject, predicate, object_entity, object_literal, confidence,
-              extractor, extractor_version, valid_from, status, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'active', ?11)
-             ON CONFLICT (edge_id) DO NOTHING",
-            vec![
-                Value::from(id.as_str()),
-                Value::from(run.scope_id),
-                Value::from(edge.subject.as_str()),
-                Value::from(edge.predicate.as_str()),
-                Value::from(entity.map(str::to_owned)),
-                Value::from(literal.map(str::to_owned)),
-                Value::Integer(i64::from(edge.confidence)),
-                Value::from(run.extractor),
-                Value::Integer(i64::from(run.version)),
-                Value::Integer(seconds(run.valid_from)),
-                Value::Integer(seconds(run.now)),
-            ],
-        ));
-        statements.push(source_row(run.scope_id, &id, &memory));
+        let id = random_id("edg")?;
+        let fact = [
+            Value::from(run.scope_id),
+            Value::from(edge.subject.as_str()),
+            Value::from(edge.predicate.as_str()),
+            Value::from(entity.unwrap_or("")),
+            Value::from(literal.unwrap_or("")),
+            Value::from(memory.as_str()),
+        ];
+        let mut params = fact.to_vec();
+        params.extend([
+            Value::from(id.as_str()),
+            Value::Integer(i64::from(edge.confidence)),
+            Value::from(run.extractor),
+            Value::Integer(i64::from(run.version)),
+            Value::Integer(seconds(run.valid_from)),
+            Value::Integer(seconds(run.now)),
+        ]);
+        statements.push(Statement::with_params(INSERT_EDGE_SQL, params));
+        statements.push(Statement::with_params(SOURCE_SQL, fact.to_vec()));
         statements.push(Statement::with_params(
             "INSERT INTO contradiction
                (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
@@ -460,16 +435,4 @@ pub async fn plan_edges(
         ));
     }
     Ok(statements)
-}
-
-fn source_row(scope_id: &str, edge_id: &str, memory: &str) -> Statement {
-    Statement::with_params(
-        "INSERT INTO edge_source (scope_id, edge_id, memory_id) VALUES (?1, ?2, ?3)
-         ON CONFLICT DO NOTHING",
-        vec![
-            Value::from(scope_id),
-            Value::from(edge_id),
-            Value::from(memory),
-        ],
-    )
 }
