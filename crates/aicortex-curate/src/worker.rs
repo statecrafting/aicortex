@@ -124,6 +124,9 @@ where
 /// Commit one unit of `run`. A conflict means that a memory changed, which is
 /// no failure, or that the run was ended by whoever holds the lease now, which
 /// stops this pass.
+///
+/// Every guard here refuses by writing NULL where the schema forbids it. The
+/// store reports that as [`Error::Conflict`] too, as it does a lost race.
 pub(crate) async fn commit(
     store: &StoreHandle,
     scope: &Scope,

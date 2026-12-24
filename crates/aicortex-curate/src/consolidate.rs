@@ -26,6 +26,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::review::{ReviewKind, pair_subject, sql_seconds, stage_supersede};
+use crate::undo::undone;
 use crate::worker::{
     Next, Pass, Planned, SETTLED, admit, commit, decision, end_abandoned, finish, lease_key,
     next_plan, still_settled,
@@ -117,7 +118,8 @@ struct Read {
     memory: Memory,
     record: String,
     valid_until: Option<i64>,
-    /// Whether no person has yet to decide something about it.
+    /// Whether no person has yet to decide something about it, and none undid
+    /// what a curator did to it.
     settled: bool,
 }
 
@@ -442,8 +444,9 @@ async fn load(
     let rows: Vec<ReadRow> = store
         .query_consistent(
             format!(
-                "SELECT record, valid_until, ({SETTLED}) AS settled FROM memory
-                 WHERE scope_id = ?1 AND id = ?2"
+                "SELECT record, valid_until, ({SETTLED} AND NOT {}) AS settled FROM memory
+                 WHERE scope_id = ?1 AND id = ?2",
+                undone("")
             ),
             vec![Value::from(&ScopeId::of(scope)), Value::from(id)],
         )

@@ -1140,23 +1140,9 @@ impl<'a> Reviewer<'a> {
             -1,
         );
         Counters::adjust(&mut txn, closing.scope_id, memory.kind, &Status::Active, 1);
-        if let Some(model) = target.model() {
-            // The embedding worker holds a quarantined memory's work as a
-            // dead letter; admission puts it back (015 B-1).
-            stage_active_embedding(&mut txn, closing.scope_id.as_str(), id, model, closing.now)?;
-            let receipt = ReceiptKey::new(
-                closing.scope_id.as_str(),
-                EMBEDDING_NAMESPACE,
-                id.to_string(),
-            )?;
-            let key = ProcessingKey::new(
-                receipt,
-                model.revision,
-                embedding_processor(model.revision),
-                &model.model_id,
-            )?;
-            Work::requeue(&mut txn, &key, closing.now);
-        }
+        // The embedding worker holds a quarantined memory's work as a dead
+        // letter; admission puts it back (015 B-1).
+        stage_embedding(&mut txn, closing.scope_id, id, &target, closing.now)?;
         DecisionRefRepo::stage(
             &mut txn,
             scope,
@@ -1480,6 +1466,30 @@ fn open_statement(
 /// The subject of a near-duplicate item (034 D-26).
 pub(crate) fn pair_subject(earlier: MemoryId, later: MemoryId) -> String {
     format!("{earlier}+{later}")
+}
+
+/// Stage the embedding of a memory that is active again, and put work back that
+/// was given up while it was not.
+pub(crate) fn stage_embedding(
+    txn: &mut TxnBuilder,
+    scope_id: &ScopeId,
+    id: MemoryId,
+    target: &EmbeddingTarget,
+    now: UnixSeconds,
+) -> Result<(), Error> {
+    let Some(model) = target.model() else {
+        return Ok(());
+    };
+    stage_active_embedding(txn, scope_id.as_str(), id, model, now)?;
+    let receipt = ReceiptKey::new(scope_id.as_str(), EMBEDDING_NAMESPACE, id.to_string())?;
+    let key = ProcessingKey::new(
+        receipt,
+        model.revision,
+        embedding_processor(model.revision),
+        &model.model_id,
+    )?;
+    Work::requeue(txn, &key, now);
+    Ok(())
 }
 
 /// Whether an open contradiction rests on the memory `?2` or `?3`.

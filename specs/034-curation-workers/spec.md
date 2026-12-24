@@ -17,6 +17,7 @@ establishes:
   - "crates/aicortex-curate/src/stale.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
+  - "crates/aicortex-curate/src/undo.rs"
   - "crates/aicortex-curate/src/enrich.rs"
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
@@ -435,8 +436,26 @@ isolation (012 B-9).
   - While an open review item or an open contradiction is about one of the two,
     they are not merged but go to review: a person is deciding on that text.
   - A merge is recorded as an action of its run with the status before and
-    after (D-13), which is what B-7's undo reverses. The undo is not built yet.
+    after (D-13), which is what B-7's undo reverses
+    (D-29).
   - The similarity is a guess to be measured.
+- **D-29 (2026-12-24, build, what an undo does).** The scope's owner undoes a
+  run, as with a held plan (D-12), within 30 days of its start; the number is a
+  guess. Each memory comes back in its own transaction, the last change first,
+  so repeating an interrupted undo finishes it. The Decision is
+  `curation.undo`, one per run.
+  - A memory comes back only while it is as the run left it. One that was
+    erased or changed since stays as it is and is named in the answer. When
+    the earlier memory of a merge was erased in between, the later one still
+    comes back active, with its own text and source: the owner asked for it.
+  - Without more, the next pass would do the same again. An expired memory
+    that came back therefore expires only at an end later than the undo, and a
+    memory a person brought back is never merged automatically: its pairs go to
+    review.
+  - What a run retired still counts in the valve's window after an undo, so
+    the undo of a bad run does not make room for another one.
+  - Only supersessions and expiries of memories are undone so far. Undoing what
+    a run created comes with the first worker that creates something.
 
 ## Verification
 
