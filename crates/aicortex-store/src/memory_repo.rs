@@ -178,6 +178,16 @@ impl Default for MemoryRepo {
     }
 }
 
+/// The memories the ones in `?2` had superseded, directly or through another
+/// one (spec 020 D-24).
+const REPLACED_SQL: &str = "WITH RECURSIVE replaced (id) AS (
+        SELECT value FROM json_each(?2)
+        UNION
+        SELECT m.id FROM memory m JOIN replaced r ON m.superseded_by = r.id
+        WHERE m.scope_id = ?1 AND m.status = 'superseded')
+    SELECT id FROM replaced WHERE id NOT IN (SELECT value FROM json_each(?2))
+    ORDER BY id LIMIT ?3";
+
 /// Mark a memory just stored when one of its parents is already erased (spec
 /// 014 D-21). It runs in the storing transaction, after the derivation rows, so
 /// no erasure can fall between the two.
@@ -549,6 +559,46 @@ impl MemoryRepo {
             .query(
                 ORIGIN_ERASED_SQL,
                 vec![Value::from(&ScopeId::of(scope)), Value::from(wanted)],
+            )
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                MemoryId::parse(&row.id).map_err(|error| {
+                    Error::Integrity(format!(
+                        "memory holds an id that is not a memory id: {error}"
+                    ))
+                })
+            })
+            .collect()
+    }
+
+    /// At most `limit` memories that `ids` had superseded, directly or through
+    /// another one, in the order of their ids. They keep their own content when the ones in `ids` are
+    /// erased (spec 020 D-24). `query_consistent`, the leader: it is read right
+    /// after the erasure.
+    ///
+    /// # Errors
+    ///
+    /// The store's error, or [`Error::Integrity`] when a row holds an id that
+    /// is not a memory id.
+    pub async fn replaced_by(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        ids: &[MemoryId],
+        limit: u32,
+    ) -> Result<Vec<MemoryId>, Error> {
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let ids = serde_json::to_string(&ids)
+            .map_err(|error| Error::Validation(format!("ids do not serialize: {error}")))?;
+        let rows: Vec<IdRow> = store
+            .query_consistent(
+                REPLACED_SQL,
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(ids),
+                    Value::from(limit),
+                ],
             )
             .await?;
         rows.into_iter()

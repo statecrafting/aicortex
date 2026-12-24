@@ -388,6 +388,18 @@ documents.
   `cascade_too_large` when the cascade is over the bound of 014 D-19. Its
   detail says that nothing was erased and names derived memories to erase
   first.
+- **D-24 (2026-12-24, build, what an erasure leaves).** A memory that another
+  one superseded keeps its own content (014 B-3), and search does not show it.
+  Whoever erases the newer one may not know that it is there. The answer to
+  `DELETE /memories/{id}` therefore names, in `kept_superseded`, the memories
+  that the erased ones had superseded, directly or through another one, at
+  most 100. Nothing more is erased: 014 says what an erasure removes, and this
+  only reports it. Repeating the request reads the list again, so it names
+  what is left once some of them are erased.
+  - The list is in the order of the ids. One of exactly 100 may be incomplete.
+  - It is read after the erasure has committed. When that read fails, the
+    answer is an error although the erasure stands, and repeating the request
+    is safe: it returns the recorded erasure and the list.
 
 ## Status
 
