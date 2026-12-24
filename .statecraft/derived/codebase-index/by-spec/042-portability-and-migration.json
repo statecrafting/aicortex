@@ -19,6 +19,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/migrate.rs",
         "source": "spec-edge"
       },
@@ -75,11 +79,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/portable/route.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/src/portable/vectors.rs",
         "source": "spec-edge"
       },
       {
         "path": "crates/aicortex-ingest/src/registry.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/export_route.rs",
         "source": "spec-edge"
       },
       {
@@ -238,6 +250,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/src/portable/route.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/route.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/src/portable/vectors.rs"
           }
         ],
@@ -255,6 +280,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/src/sources/openbrain.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/export_route.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/export_route.rs"
         }
       },
       {
@@ -359,6 +397,19 @@
         "unit": {
           "kind": "file",
           "path": "Cargo.toml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
         }
       },
       {
@@ -574,5 +625,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "753892d0d1793564fc6a57cf18d872e8ae3c5e4088bbd7d8810edb3257f58bca"
+  "shardHash": "31ffde799d32d97ac9f60067d082c68da6c23f0cf1f0d6c76be7cd95de9a18f1"
 }

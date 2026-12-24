@@ -32,6 +32,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-ingest/src/portable/route.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-ingest/src/portable/import.rs"
       },
       {
@@ -45,6 +49,10 @@
       {
         "kind": "file",
         "path": "crates/aicortex-ingest/src/sources/openbrain.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/tests/export_route.rs"
       },
       {
         "kind": "file",
@@ -98,6 +106,14 @@
         "unit": {
           "kind": "file",
           "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
         }
       },
       {
@@ -221,14 +237,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "042-portability": "add7d4e560d413e086c2339b6b7459fd1bef8a382b31abbf28aba0fc802ae7a0",
+      "042-portability": "e96f616328434f44bb3ddf58d6bea81b7826a656c0177ae6f15d17d391358ebc",
       "1-purpose": "f71210b54e29ae978dc1a247cd56dbe3f3941bc1ce980365c04a1727fc1c71e5",
       "2-territory": "4198a05fb30eedcdc57b840db0e1bb10550c347799e63f489cce131fc03a8435",
       "3-behavior": "9342f301ecdb23a144dc0878233f1e0db8668628d0cdf04fbadb860d8a95a7af",
       "4-functional-requirements": "5fec73e5d1e118b7813eb2f5ee706df35346b122b3b0ef40b060cbb9d35a4344",
       "5-acceptance-criteria": "b37fbd5d538abcfeac42246d9023a7ba03ad924fe13d30bad19cbd0f557cafe9",
       "6-out-of-scope": "b263730dd9e9caa25da3f62e1ca32aa4a1a5c48b9c1cd24079999877031a4fc5",
-      "7-resolved-decisions": "b285d8352e32000fd50391806b16eb2c859e4d6c945c983e15f364ba48a7baa0",
+      "7-resolved-decisions": "c38d1ca4e7fce69a1209de2d04313a941bf71b15fbd5fa3bb45d5166795cd21f",
       "verification": "694d060796ec52a53dff49281b10070a55687c215d5e73607f03c54d8e495e31"
     },
     "sectionHeadings": [
@@ -247,6 +263,6 @@
     "summary": "A memory store that cannot be left is a hostage situation, and a product whose pitch is ownership has to prove it. Export writes a documented, self-describing archive of a scope: memories, provenance, entities, edges, lifecycle history, and optionally embeddings, in a format specified here and readable without this software. Import reads it back. The same machinery carries the migration path off the system this product replaces, as an ordinary source adapter reading a user's own data at their request.\n",
     "title": "Portability: a documented export anyone can read, and an import path off the system this replaces"
   },
-  "shardHash": "753892d0d1793564fc6a57cf18d872e8ae3c5e4088bbd7d8810edb3257f58bca",
+  "shardHash": "31ffde799d32d97ac9f60067d082c68da6c23f0cf1f0d6c76be7cd95de9a18f1",
   "specVersion": "1.11.0"
 }

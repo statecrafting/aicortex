@@ -15,6 +15,7 @@ pub mod export;
 pub mod import;
 mod import_graph;
 pub mod read;
+pub mod route;
 mod vectors;
 
 use std::collections::BTreeMap;
