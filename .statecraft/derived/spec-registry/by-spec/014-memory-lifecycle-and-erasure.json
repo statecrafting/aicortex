@@ -100,6 +100,14 @@
       },
       {
         "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/run.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "012-store-schema-and-repositories",
         "unit": {
           "kind": "file",
@@ -164,14 +172,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "014-lifecycle": "a01340e493e12b40d1e569b7f3337ae82676f38f5c5a04d07796f0820d310cb0",
+      "014-lifecycle": "3a7fef3a4856bac936a0c914077a1a4bedd02486c82f2666784e56c19f6a5a3b",
       "1-purpose": "e92fd2c2b9dff859293607f2223a4e1e0043857528660d70ebf899ad1e165873",
       "2-territory": "14fa0db0d197eaaad7477946f4313a264e2f9273631c5a4125b8d81851ea1dee",
       "3-behavior": "5f09badbc366fbcecb58bbe592a13405716c5b2cf17d2cc94146ac9fc7c61e01",
       "4-functional-requirements": "592e3b9f27b0475262b28fe74ddebe16058ed27824801e694949f5c501a6845b",
       "5-acceptance-criteria": "cbca38c21ddea4b218f2299146b3e3d93869a27e266d5f71bd3749bfe0a90235",
       "6-out-of-scope": "e63bcaeb07fa3bb0e09b9884e76197a589453fa61648b113130d5858c6015d3f",
-      "7-resolved-decisions": "75aa9f47cfbb72990e463a43d9a1d152210433b2c46bd80b28c6b9a9676dbe7e",
+      "7-resolved-decisions": "32162be101f8efe25bdb6375009f84e36044a4b53473dc49fe74ceb4d65f5f7f",
       "verification": "f0d11b7350e1951bc6f1d8ce072c5b11ce8bd5e724c2b72143247c2568c91c79"
     },
     "sectionHeadings": [
@@ -190,6 +198,6 @@
     "summary": "A memory store that can only append becomes wrong over time and then confidently recalls the wrong thing. This spec gives a memory the rest of its life: an exact fingerprint that merges a repeated capture instead of duplicating it, supersession that keeps the old row readable but unretrievable, correction that records who said the old value was wrong, expiry for memories that were true until a date, and erasure that removes content, chunks, embeddings, and index entries in one transaction while the ledger records only that it happened.\n",
     "title": "Lifecycle: supersession, correction, expiry, deduplication, and erasure that reaches the vectors"
   },
-  "shardHash": "ad1a924e54943457250b6302c86e7f758138d4b53e544697ce7a5fe256c56ab1",
+  "shardHash": "46f57435f58ba6a1fcb7097538e2123c473e88c6e0774717e324c572989e1cf3",
   "specVersion": "1.11.0"
 }
