@@ -48,6 +48,9 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_process.rs", nature: additive }
+  - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/vault.rs", nature: additive }
+  - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/tests/sources.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import_edges.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/entities.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -314,6 +317,9 @@ language over the graph, which no consumer needs.
   not overlap, but two versions can, and so can an import. The ids of merges are
   still made from the ids of the two entities and the time, and those of
   imported rows from the archive's digest and the original ids (042).
+- **D-15 (2026-12-24, build).** An extractor can fail: `Extractor::extract`
+  returns a `Result`, and an error takes the job to the retry and dead letter of
+  B-7, while what an earlier version found stays.
 
 ## Status
 

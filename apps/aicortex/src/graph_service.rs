@@ -133,12 +133,12 @@ impl Extractor for ImportExtractor {
         &self,
         text: &str,
         known: &[aicortex_graph::KnownEntity],
-    ) -> aicortex_graph::Extraction {
-        let mut result = PatternExtractor.extract(text, known);
-        let links = aicortex_ingest::sources::vault::WikiLinkExtractor.extract(text, known);
+    ) -> Result<aicortex_graph::Extraction> {
+        let mut result = PatternExtractor.extract(text, known)?;
+        let links = aicortex_ingest::sources::vault::WikiLinkExtractor.extract(text, known)?;
         result.mentions.extend(links.mentions);
         result.edges.extend(links.edges);
-        result
+        Ok(result)
     }
 }
 
@@ -147,10 +147,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn import_extractor_includes_pattern_and_wiki_link_proposals() {
+    fn import_extractor_includes_pattern_and_wiki_link_proposals() -> Result<()> {
         let text = "# Work\nAlice works at Acme. See [[Planning]].";
-        let result = ImportExtractor.extract(text, &[]);
-        let patterns = PatternExtractor.extract(text, &[]);
+        let result = ImportExtractor.extract(text, &[])?;
+        let patterns = PatternExtractor.extract(text, &[])?;
         assert!(!patterns.edges.is_empty());
         assert_eq!(result.edges.len(), patterns.edges.len() + 1);
         assert!(
@@ -159,5 +159,6 @@ mod tests {
                 .iter()
                 .any(|edge| edge.predicate == "related_to" && edge.subject == "Work")
         );
+        Ok(())
     }
 }

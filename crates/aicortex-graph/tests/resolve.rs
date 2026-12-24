@@ -15,7 +15,7 @@ use aicortex_graph::{
     MentionProposal, MentionRef, Resolution, Via, get, list, merge, resolve, unmerge,
 };
 use rahi_store::TxnBuilder;
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_two_aliases_resolve_to_one_entity_and_a_similar_name_does_not() {
@@ -199,7 +199,7 @@ impl Extractor for Loose {
         1
     }
 
-    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, _known: &[KnownEntity]) -> Result<Extraction, Error> {
         let at = |surface: &str, kind, said: &str| {
             let start = text.find(said).unwrap();
             MentionProposal {
@@ -210,7 +210,7 @@ impl Extractor for Loose {
                 confidence: 900,
             }
         };
-        Extraction {
+        Ok(Extraction {
             mentions: vec![
                 at("Dana", EntityKind::Person, "Dana"),
                 at("Dana", EntityKind::Concept, "Dana"),
@@ -219,7 +219,7 @@ impl Extractor for Loose {
                 at("Quinn Lee", EntityKind::Person, "Quinn"),
             ],
             edges: Vec::new(),
-        }
+        })
     }
 }
 

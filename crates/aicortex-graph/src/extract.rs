@@ -11,6 +11,8 @@
 //! through the governed egress facade and its output passes the same
 //! `validate` (B-8).
 
+use rahi_types::Error;
+
 use crate::entity::normalize;
 use crate::vocabulary::{EntityKind, Predicate, Slot};
 
@@ -127,8 +129,13 @@ pub trait Extractor: Send + Sync {
     /// The version, bumped whenever its output could change (B-7).
     fn version(&self) -> u32;
     /// Propose mentions and edges for `text`, given the scope's known
-    /// entities.
-    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction;
+    /// entities. An empty result says that the text names nothing.
+    ///
+    /// # Errors
+    ///
+    /// Whatever kept the extractor from reading the text. The job is retried
+    /// and in the end dead-lettered, and what an earlier version found stays.
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error>;
 }
 
 /// Hold `extraction` to the closed vocabulary and the confidence floor.
@@ -354,7 +361,7 @@ impl Extractor for PatternExtractor {
         Self::VERSION
     }
 
-    fn extract(&self, text: &str, known: &[KnownEntity]) -> Extraction {
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error> {
         let ws = words(text);
         let mut mentions: Vec<MentionProposal> = Vec::new();
         let mut edges = Vec::new();
@@ -471,10 +478,10 @@ impl Extractor for PatternExtractor {
             }
             kept.push(mention);
         }
-        Extraction {
+        Ok(Extraction {
             mentions: kept,
             edges,
-        }
+        })
     }
 }
 

@@ -62,7 +62,7 @@ fn fr001_fixtures_match_the_recorded_expectation_exactly() {
                 surfaces: k.surfaces,
             })
             .collect();
-        let extraction = PatternExtractor.extract(&fixture.text, &known);
+        let extraction = PatternExtractor.extract(&fixture.text, &known).unwrap();
         for mention in &extraction.mentions {
             assert_eq!(
                 fixture.text.get(mention.start..mention.end),
@@ -102,8 +102,8 @@ fn fr001_fixtures_match_the_recorded_expectation_exactly() {
 fn the_default_extractor_is_deterministic() {
     let text = "Dana Whitfield works on Apollo. Apollo depends on Hermes.";
     assert_eq!(
-        PatternExtractor.extract(text, &[]),
-        PatternExtractor.extract(text, &[])
+        PatternExtractor.extract(text, &[]).unwrap(),
+        PatternExtractor.extract(text, &[]).unwrap()
     );
 }
 
