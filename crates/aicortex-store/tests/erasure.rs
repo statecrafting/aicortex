@@ -2833,3 +2833,75 @@ async fn b8_a_memory_derived_from_an_erased_one_is_stored_marked() {
     }
     node.shutdown().await;
 }
+
+/// D-25: the text a reviewer wrote on a contradiction goes with a memory that
+/// states one of its edges, and the resolution stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct Item {
+        item_id: String,
+        reason: Option<String>,
+        resolution: Option<String>,
+        decision_id: Option<String>,
+    }
+    let node = common::node().await;
+    let store = node.handle();
+    let scope = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let mut ids = Vec::new();
+    for text in ["Dana lives in Oslo.", "Dana lives in Rome.", "Unrelated."] {
+        let memory = common::memory(&scope, text, 1_700_000_000);
+        ids.push(capture(&node, &memory).await);
+    }
+    let scope_id = Value::from(&ScopeId::of(&scope));
+    let mut statements = Vec::new();
+    // Each contradiction has an edge of its own and one that the last states.
+    for (name, memory) in [("a", ids[0]), ("b", ids[1]), ("shared", ids[2])] {
+        statements.push(Statement::with_params(
+            "INSERT INTO edge_source (scope_id, edge_id, memory_id) VALUES (?1, ?2, ?3)",
+            vec![scope_id.clone(), name.into(), memory.to_string().into()],
+        ));
+    }
+    for (name, first, second) in [("a", "a", "shared"), ("b", "shared", "b")] {
+        statements.push(Statement::with_params(
+            "INSERT INTO contradiction (contradiction_id, scope_id, edge_a, edge_b, subject,
+                predicate, detected) VALUES ('ctd-' || ?2, ?1, ?3, ?4, 'dana', 'lives_in', 1)",
+            vec![scope_id.clone(), name.into(), first.into(), second.into()],
+        ));
+        statements.push(Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state,
+                resolved_by, resolved_at, resolution, reason, decision_id)
+             VALUES (?2, ?1, 'contradiction', 'ctd-' || ?2, 1, 'resolved', 'reviewer', 2,
+                'keep_edge', 'because of ' || ?2, 'dec-' || ?2)",
+            vec![scope_id.clone(), name.into()],
+        ));
+    }
+    store.txn(statements).await.unwrap();
+    let items = async || -> Vec<Item> {
+        let sql = "SELECT item_id, reason, resolution, decision_id FROM review_item
+            WHERE scope_id = ?1 ORDER BY item_id";
+        store
+            .query_consistent(sql, vec![scope_id.clone()])
+            .await
+            .unwrap()
+    };
+    let item = |name: &str, reason: Option<&str>| Item {
+        item_id: name.to_owned(),
+        reason: reason.map(str::to_owned),
+        resolution: Some("keep_edge".to_owned()),
+        decision_id: Some(format!("dec-{name}")),
+    };
+    for (memory, left) in [(ids[0], Some("because of b")), (ids[2], None)] {
+        Eraser::new()
+            .erase(
+                &store,
+                &node.ledger,
+                &Erasure::new(&scope, memory, &authority(), now),
+            )
+            .await
+            .unwrap();
+        assert_eq!(items().await, [item("a", None), item("b", left)]);
+    }
+    node.shutdown().await;
+}

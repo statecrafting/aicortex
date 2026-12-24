@@ -9,9 +9,11 @@
 //! Nothing here holds memory content. A review item names its subject by id
 //! (a memory id, or a contradiction id), and a promotion row names the memory
 //! and the ledger Decision that raised it; the body is read from `memory` at
-//! the moment a person looks, inside 019's envelope.
+//! the moment a person looks, inside 019's envelope. The one free text is what
+//! a reviewer wrote when resolving a contradiction, which can repeat a memory,
+//! so an erasure reaches it (014 D-25).
 
-use rahi_store::Migration;
+use rahi_store::{Migration, Statement, TxnBuilder, Value};
 
 /// The review schema of spec 023.
 ///
@@ -69,4 +71,21 @@ pub fn review_migration() -> Migration {
         REVIEW_TABLES,
     )
     .additive()
+}
+
+/// Before the sweep of the memories in `memories`, a JSON list of ids: remove
+/// what a reviewer wrote about a contradiction that one of them states (014
+/// D-25). It reads their edges, so it precedes the sweep. The resolution, who
+/// made it, and its Decision stay.
+pub fn stage_forget_reasons(txn: &mut TxnBuilder, scope_id: &str, memories: &str) {
+    txn.push(Statement::with_params(
+        "UPDATE review_item SET reason = NULL
+         WHERE scope_id = ?1 AND state = 'resolved' AND kind = 'contradiction'
+            AND reason IS NOT NULL
+            AND EXISTS (SELECT 1 FROM contradiction c CROSS JOIN edge_source s
+                WHERE c.contradiction_id = review_item.subject AND c.scope_id = ?1
+                    AND s.scope_id = ?1 AND s.edge_id IN (c.edge_a, c.edge_b)
+                    AND s.memory_id IN (SELECT value FROM json_each(?2)))",
+        vec![Value::from(scope_id), Value::from(memories)],
+    ));
 }

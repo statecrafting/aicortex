@@ -23,6 +23,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
   - { spec: "034-curation-workers", unit: "crates/aicortex-store/src/curation_tables.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-store/src/review_tables.rs", nature: additive }
   - { spec: "034-curation-workers", unit: "crates/aicortex-store/tests/curation_tables.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/tests/run.rs", nature: additive }
@@ -692,6 +693,11 @@ which are deployment configuration.
   The test `b9_a_scope_erasure_leaves_exactly_this` fills every table that can
   hold a row of a scope and compares what is left with an exact list, so a
   table added later cannot be left out unseen.
+- **D-25 (2026-12-24, build).** What a reviewer writes when resolving a
+  contradiction (023 D-13) can repeat what the memories say. Erasing a memory
+  that is a source of either edge removes that text, in the same transaction,
+  also when the edge has other sources: the text does not say which one it
+  quotes. The item keeps its resolution, who made it, and its Decision.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
