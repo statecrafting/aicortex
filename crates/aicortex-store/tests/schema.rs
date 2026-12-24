@@ -148,7 +148,7 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
 /// `decision_key` is one of them (spec 013 B-9): a key is an object of
 /// somebody's scope, and a read that could reach across scopes would be a way
 /// to confirm another subject's refusal digests.
-const SCOPED_TABLES: [&str; 25] = [
+const SCOPED_TABLES: [&str; 26] = [
     "memory",
     "memory_derivation",
     "provenance",
@@ -164,6 +164,7 @@ const SCOPED_TABLES: [&str; 25] = [
     "claim_tx_counter",
     "curation_worker",
     "curation_budget",
+    "curation_position",
     "curation_run",
     "curation_action",
     "curation_held_plan",

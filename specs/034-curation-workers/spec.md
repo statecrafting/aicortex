@@ -33,6 +33,7 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -379,6 +380,27 @@ isolation (012 B-9).
   the item was opened, both answers are refused, in the transaction that would
   record them. Such an item, and one whose memory is no longer active, is
   withdrawn. This is what D-15 left to the worker.
+- **D-25 (2026-12-24, build, a worker's position).** B-1 asks for progress that
+  can be resumed. A worker that reads the whole scope keeps how far it came in
+  `curation_position` (migration 29), written by its open run. The migration
+  is not additive: an older binary would erase a scope and leave its positions.
+- **D-26 (2026-12-24, build, the pair as a review item).** The subject of a
+  near-duplicate item is the earlier memory's id and the later one's, joined by
+  `+`, and both are shown to the reviewer. A person answers `merge`, which
+  supersedes the later memory by the earlier one, or `distinct`. The store
+  records a `review.duplicate` Decision either way, and the pair is not asked
+  about again. A merge by a person is one act on one pair, so it is no run and
+  does not count against the valve. As in D-22, both answers are refused, and
+  the item withdrawn, when one of the two changed since the person was asked or
+  is no longer active. This is what D-15 left to the worker.
+  - The answer says only that two texts say the same, so `merge` decides
+    nothing else. It is refused, and says why, while the later one is an
+    instruction (023 B-6 demotes it first), while either has an open
+    contradiction, while a promotion of the later one waits for an answer, and
+    when the two are of different kinds (B-3). `distinct` needs none of this.
+  - The reviewer sees both texts whole, with their titles, sources, actor
+    kinds, trust classes and `valid_until`. Where those differ, the reviewer
+    decides whether the earlier one can stand for both.
 
 ## Verification
 

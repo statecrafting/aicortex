@@ -492,3 +492,48 @@ async fn another_owners_scope_is_a_404_for_every_review_route() {
     assert_eq!(decisions(&cell, "memory.promote").await, 0);
     cell.shutdown().await;
 }
+
+/// 034 D-26: a pair is shown whole, with when each of the two ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d26_a_pair_shows_both_memories_and_when_they_end() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let who = alice();
+    let earlier = capture(&cell, &who, "The office is in Oslo").await;
+    let later = capture(&cell, &who, "The office is in Oslo now").await;
+    let statement = |sql: &str, values: &[&str]| {
+        let values = values.iter().map(|value| Value::from(*value)).collect();
+        Statement::with_params(sql.to_owned(), values)
+    };
+    let pair = format!("{earlier}+{later}");
+    let asked = "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+        SELECT 'rvw-pair', scope_id, 'near_duplicate', ?2, updated + 60, 'open'
+        FROM memory WHERE id = ?1";
+    let ends = "UPDATE memory SET valid_until = 4000000000 WHERE id = ?1";
+    let store = cell.store.handle();
+    let both = vec![
+        statement(ends, &[&later]),
+        statement(asked, &[&later, &pair]),
+    ];
+    store.txn(both).await.unwrap();
+
+    let (status, text) = send(&cell, Method::GET, "/api/v1/review", &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let listing = parse(&text);
+    let item = &listing["items"][0];
+    assert_eq!(item["memories"], json!([earlier, later]));
+    assert_eq!(
+        item["valid_until"],
+        json!({ later.as_str(): 4_000_000_000_u64 })
+    );
+    let shown = listing["memories"].as_array().unwrap();
+    assert_eq!(shown.len(), 2);
+    for (envelope, words) in shown.iter().zip(["in Oslo\"", "in Oslo now\""]) {
+        let envelope = envelope.as_str().unwrap();
+        assert!(envelope.contains(words), "{envelope}");
+        assert!(
+            envelope.contains("\"trust_class\":\"assertion\""),
+            "{envelope}"
+        );
+    }
+    cell.shutdown().await;
+}

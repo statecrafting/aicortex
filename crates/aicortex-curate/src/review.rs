@@ -14,6 +14,7 @@
 //! from the receipt that transaction wrote (D-9). The Decision names ids and
 //! reason codes. It never carries a body (constitution XIV).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -329,6 +330,11 @@ pub enum Resolution {
     Keep,
     /// Stale memory: it no longer holds; expire it (034 D-22).
     Expire,
+    /// Near-duplicate: both say the same; the earlier one stays (034 D-26).
+    Merge,
+    /// Near-duplicate: they say different things; keep both, and do not ask
+    /// about this pair again (034 D-26).
+    Distinct,
 }
 
 impl Resolution {
@@ -341,6 +347,7 @@ impl Resolution {
             Self::Approve { .. } | Self::Decline => ReviewKind::PromotionRequest,
             Self::Acknowledge => ReviewKind::GateOverride,
             Self::Keep | Self::Expire => ReviewKind::StaleMemory,
+            Self::Merge | Self::Distinct => ReviewKind::NearDuplicate,
         }
     }
 
@@ -357,6 +364,8 @@ impl Resolution {
             Self::Acknowledge => "acknowledge",
             Self::Keep => "keep",
             Self::Expire => "expire",
+            Self::Merge => "merge",
+            Self::Distinct => "distinct",
         }
     }
 
@@ -371,6 +380,7 @@ impl Resolution {
             Self::Decline => ReasonCode::ReviewDecline,
             Self::Acknowledge => ReasonCode::ReviewAcknowledge,
             Self::Keep | Self::Expire => ReasonCode::ReviewStale,
+            Self::Merge | Self::Distinct => ReasonCode::ReviewDuplicate,
         }
     }
 
@@ -383,7 +393,9 @@ impl Resolution {
             | Self::Decline
             | Self::Acknowledge
             | Self::Keep
-            | Self::Expire => None,
+            | Self::Expire
+            | Self::Merge
+            | Self::Distinct => None,
         }
     }
 }
@@ -702,9 +714,9 @@ impl ReviewQueue {
             // No producer opens a gate override yet, and its subject is not
             // specified (D-4), so it names no memory to show.
             ReviewKind::GateOverride => Ok(Vec::new()),
-            // A held plan is a set of counts, and a near-duplicate has no
-            // producer yet to say what its subject is (034 D-15).
-            ReviewKind::HeldRun | ReviewKind::NearDuplicate => Ok(Vec::new()),
+            // A held plan is a set of counts (034 D-15).
+            ReviewKind::HeldRun => Ok(Vec::new()),
+            ReviewKind::NearDuplicate => pair_of(&item.subject).map(|(a, b)| vec![a, b]),
             ReviewKind::Quarantine | ReviewKind::PromotionRequest | ReviewKind::StaleMemory => {
                 let id = MemoryId::parse(&item.subject).map_err(|_| {
                     Error::Integrity(format!("review item {} names no memory", item.id))
@@ -735,6 +747,35 @@ impl ReviewQueue {
                     .collect()
             }
         }
+    }
+
+    /// When each of `ids` stops being true; one that names no end is left out.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn ends(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        ids: &[MemoryId],
+    ) -> Result<BTreeMap<String, i64>, Error> {
+        let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+        let rows: Vec<EndRow> = store
+            .query_consistent(
+                "SELECT id, valid_until FROM memory
+                 WHERE scope_id = ?1 AND valid_until IS NOT NULL
+                   AND id IN (SELECT value FROM json_each(?2))",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(serde_json::json!(ids).to_string()),
+                ],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.id, row.valid_until))
+            .collect())
     }
 
     /// The two edges of the contradiction `id`, or `None`.
@@ -878,6 +919,9 @@ impl<'a> Reviewer<'a> {
             Resolution::Keep | Resolution::Expire => {
                 self.stale(scope, &item, &closing, resolution).await?;
             }
+            Resolution::Merge | Resolution::Distinct => {
+                self.pair(scope, &item, &closing, resolution).await?;
+            }
         }
         item_in(self.store, &scope_id, id).await?.ok_or_else(|| {
             Error::Integrity(format!("review item {id} disappeared while being resolved"))
@@ -911,18 +955,7 @@ impl<'a> Reviewer<'a> {
         let decision = decide("review.stale", item, scope, closing.by, reason, resolution)?;
         let mut txn = TxnBuilder::new();
         txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
-        // The check above, repeated where nothing can come between: a NULL
-        // status aborts the transaction.
-        txn.push(Statement::with_params(
-            "UPDATE memory SET status = CASE WHEN status = 'active' AND updated < ?3
-                 THEN status END
-             WHERE scope_id = ?1 AND id = ?2",
-            vec![
-                Value::from(closing.scope_id),
-                Value::from(id.to_string()),
-                Value::Integer(sql_seconds(item.created)?),
-            ],
-        ));
+        txn.push(as_shown(closing.scope_id, id, item.created)?);
         if expire {
             let active = memory.status;
             memory.status = Status::Expired;
@@ -947,6 +980,116 @@ impl<'a> Reviewer<'a> {
         txn.push(closing.statement(decision.id.as_str())?);
         self.store.txn(txn.into_statements()).await?;
         Ok(())
+    }
+
+    /// Near-duplicate, merge or keep both: a person's act on one pair, so no
+    /// run and no valve (034 D-26).
+    async fn pair(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        closing: &Closing<'_>,
+        resolution: &Resolution,
+    ) -> Result<(), Error> {
+        let (earlier, later) = pair_of(&item.subject)?;
+        let (first, _) = self.as_asked(scope, item, earlier).await?;
+        let (second, record) = self.as_asked(scope, item, later).await?;
+        let merge = *resolution == Resolution::Merge;
+        if merge {
+            self.may_merge(closing.scope_id, &first, &second).await?;
+        }
+        let reason = if merge {
+            "two near-duplicates were merged"
+        } else {
+            "two similar memories were kept apart"
+        };
+        let decision = decide(
+            "review.duplicate",
+            item,
+            scope,
+            closing.by,
+            reason,
+            resolution,
+        )?;
+        let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
+        for id in [earlier, later] {
+            txn.push(as_shown(closing.scope_id, id, item.created)?);
+        }
+        if merge {
+            txn.push(Statement::with_params(
+                format!(
+                    "UPDATE memory SET status = CASE WHEN {CONTRADICTED} OR {REQUESTED} THEN NULL
+                         ELSE status END
+                     WHERE scope_id = ?1 AND id = ?3"
+                ),
+                pair_params(closing.scope_id, earlier, later),
+            ));
+            stage_supersede(&mut txn, scope, second, &record, earlier, closing.now)?;
+        }
+        for id in [earlier, later] {
+            DecisionRefRepo::stage(
+                &mut txn,
+                scope,
+                id,
+                decision.id.as_str(),
+                RefKind::Curate,
+                closing.now,
+            );
+        }
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
+    }
+
+    /// A memory of the pair `item`, unless it changed since a person was asked.
+    async fn as_asked(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        id: MemoryId,
+    ) -> Result<(Memory, String), Error> {
+        load(self.store, scope, id)
+            .await?
+            .filter(|(memory, _)| memory.status == Status::Active && memory.updated < item.created)
+            .ok_or_else(|| {
+                Error::Conflict(format!(
+                    "memory {id} is no longer as it was when the pair was put up for review"
+                ))
+            })
+    }
+
+    /// Refuse a merge that would decide more than whether two memories say the
+    /// same (034 D-26).
+    async fn may_merge(
+        &self,
+        scope_id: &ScopeId,
+        earlier: &Memory,
+        later: &Memory,
+    ) -> Result<(), Error> {
+        let open: Vec<OpenRow> = self
+            .store
+            .query_consistent(
+                format!("SELECT {CONTRADICTED} AS contradicted, {REQUESTED} AS requested"),
+                pair_params(scope_id, earlier.id, later.id),
+            )
+            .await?;
+        let is_open = |of: fn(&OpenRow) -> i64| open.iter().any(|row| of(row) != 0);
+        let why = if matches!(later.trust, TrustClass::Instruction { .. }) {
+            "the later one is an instruction; demote it first"
+        } else if earlier.kind != later.kind {
+            "they are of different kinds"
+        } else if is_open(|row| row.contradicted) {
+            "one of them has an open contradiction; resolve it first"
+        } else if is_open(|row| row.requested) {
+            "a promotion of the later one is waiting for an answer; give it first"
+        } else {
+            return Ok(());
+        };
+        Err(Error::Conflict(format!(
+            "memories {} and {} cannot be merged: {why}",
+            earlier.id, later.id
+        )))
     }
 
     /// Quarantine, admit (B-3, FR-001).
@@ -1284,7 +1427,7 @@ fn require_active_edge(scope_id: &ScopeId, edge: &str) -> Statement {
 /// Withdraw open items whose subject no longer needs a person (D-4), one
 /// statement per kind that can lapse. Each binds the scope as `?1` and the
 /// withdrawal time as `?2`, which it records as `resolved_at`.
-const WITHDRAW_SQL: [&str; 4] = [
+const WITHDRAW_SQL: [&str; 5] = [
     "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
      WHERE scope_id = ?1 AND state = 'open' AND kind = 'quarantine'
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
@@ -1303,6 +1446,12 @@ const WITHDRAW_SQL: [&str; 4] = [
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
                        AND m.id = review_item.subject AND m.status = 'active'
                        AND m.updated < review_item.created)",
+    "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
+     WHERE scope_id = ?1 AND state = 'open' AND kind = 'near_duplicate'
+       AND (SELECT COUNT(*) FROM memory m WHERE m.scope_id = ?1 AND m.status = 'active'
+            AND m.id IN (substr(review_item.subject, 1, instr(review_item.subject, '+') - 1),
+                         substr(review_item.subject, instr(review_item.subject, '+') + 1))
+            AND m.updated < review_item.created) < 2",
 ];
 
 fn open_statement(
@@ -1326,6 +1475,87 @@ fn open_statement(
             Value::from(requested_by.map(|sub| sub.as_str().to_owned())),
         ],
     )
+}
+
+/// Whether an open contradiction rests on the memory `?2` or `?3`.
+const CONTRADICTED: &str = "EXISTS (SELECT 1 FROM contradiction c
+    JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
+    WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id IN (?2, ?3))";
+
+/// Whether a promotion of the memory `?3` waits for an answer.
+const REQUESTED: &str = "EXISTS (SELECT 1 FROM review_item r
+    WHERE r.scope_id = ?1 AND r.state = 'open' AND r.kind = 'promotion_request'
+      AND r.subject = ?3)";
+
+#[derive(Debug, Deserialize)]
+struct OpenRow {
+    contradicted: i64,
+    requested: i64,
+}
+
+fn pair_params(scope_id: &ScopeId, earlier: MemoryId, later: MemoryId) -> Vec<Value> {
+    vec![
+        Value::from(scope_id),
+        Value::from(earlier.to_string()),
+        Value::from(later.to_string()),
+    ]
+}
+
+/// Abort the transaction unless `id` is active and has not changed since a
+/// person was asked about it at `asked`: a NULL status is refused. It repeats
+/// the reader's check where nothing can come between.
+fn as_shown(scope_id: &ScopeId, id: MemoryId, asked: UnixSeconds) -> Result<Statement, Error> {
+    Ok(Statement::with_params(
+        "UPDATE memory SET status = CASE WHEN status = 'active' AND updated < ?3 THEN status END
+         WHERE scope_id = ?1 AND id = ?2",
+        vec![
+            Value::from(scope_id),
+            Value::from(id.to_string()),
+            Value::Integer(sql_seconds(asked)?),
+        ],
+    ))
+}
+
+/// The two memories a near-duplicate item names, the earlier one first: its
+/// subject is their ids joined by `+` (034 D-26).
+fn pair_of(subject: &str) -> Result<(MemoryId, MemoryId), Error> {
+    subject
+        .split_once('+')
+        .and_then(|(a, b)| Some((MemoryId::parse(a).ok()?, MemoryId::parse(b).ok()?)))
+        .ok_or_else(|| Error::Integrity("a near-duplicate names no pair of memories".to_owned()))
+}
+
+/// Stage that `by` supersedes the active `memory`, whose record was read as
+/// `record`. The transaction aborts when either changed: a memory must not
+/// point at one that is no longer active. An active memory has no successor,
+/// so no cycle can close.
+pub(crate) fn stage_supersede(
+    txn: &mut TxnBuilder,
+    scope: &Scope,
+    mut memory: Memory,
+    record: &str,
+    by: MemoryId,
+    now: UnixSeconds,
+) -> Result<(), Error> {
+    let scope_id = ScopeId::of(scope);
+    let prior = memory.status;
+    memory.status = Status::Superseded(by);
+    memory.updated = now;
+    txn.push(memory_update(&scope_id, &memory, prior.label(), record)?);
+    txn.push(Statement::with_params(
+        "UPDATE memory SET superseded_by = ?3, status = CASE WHEN EXISTS (
+             SELECT 1 FROM memory s WHERE s.scope_id = ?1 AND s.id = ?3 AND s.status = 'active')
+             THEN status END
+         WHERE scope_id = ?1 AND id = ?2",
+        vec![
+            Value::from(&scope_id),
+            Value::from(memory.id.to_string()),
+            Value::from(by.to_string()),
+        ],
+    ));
+    Counters::adjust(txn, &scope_id, memory.kind, &prior, -1);
+    Counters::adjust(txn, &scope_id, memory.kind, &memory.status, 1);
+    Ok(())
 }
 
 fn close_contradiction(scope_id: &ScopeId, id: &str) -> Statement {
@@ -1362,6 +1592,12 @@ pub(crate) fn memory_update(
             Value::from(memory.id.to_string()),
         ],
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct EndRow {
+    id: String,
+    valid_until: i64,
 }
 
 #[derive(Debug, Deserialize)]

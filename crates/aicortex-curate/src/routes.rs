@@ -19,6 +19,8 @@
 //! not returned by the listing: it is free text a person typed, and the
 //! listing is what a client puts in front of a model (019 B-6).
 
+use std::collections::BTreeMap;
+
 use aicortex_api::capture::now;
 use aicortex_api::dto::{ScopeQuery, ScopeRef};
 use aicortex_api::events::{ApiEvent, EventData, scope_label};
@@ -219,6 +221,10 @@ pub struct ReviewItemView {
     /// The memories the reviewer decides on, whose envelopes are in this
     /// response.
     pub memories: Vec<MemoryId>,
+    /// For a pair of near-duplicates, when each of the two stops being true,
+    /// by memory id. One that names no end is left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub valid_until: BTreeMap<String, i64>,
     /// The two edges, for a contradiction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contradiction: Option<ContradictionView>,
@@ -276,7 +282,7 @@ pub struct DecisionResponse {
 #[serde(deny_unknown_fields)]
 pub struct ResolveBody {
     /// `admit`, `reject`, `keep_edge`, `disjoint`, `approve`, `decline`,
-    /// `acknowledge`, `keep`, or `expire`.
+    /// `acknowledge`, `keep`, `expire`, `merge`, or `distinct`.
     pub resolution: String,
     /// `keep_edge`: the edge that stays active.
     #[serde(default)]
@@ -314,14 +320,15 @@ impl ResolveBody {
             ("review_interval_secs", review_interval_secs.is_some()),
         ];
         let takes: &[&str] = match resolution.as_str() {
-            "admit" | "reject" | "decline" | "acknowledge" | "keep" | "expire" => &[],
+            "admit" | "reject" | "decline" | "acknowledge" | "keep" | "expire" | "merge"
+            | "distinct" => &[],
             "keep_edge" => &["edge", "reason"],
             "disjoint" => &["boundary", "reason"],
             "approve" => &["review_interval_secs"],
             other => {
                 return Err(ApiError::invalid(format!(
                     "resolution must be one of admit, reject, keep_edge, disjoint, approve, \
-                     decline, acknowledge, keep, expire; got {other:?}"
+                     decline, acknowledge, keep, expire, merge, distinct; got {other:?}"
                 )));
             }
         };
@@ -345,6 +352,8 @@ impl ResolveBody {
             "acknowledge" => Resolution::Acknowledge,
             "keep" => Resolution::Keep,
             "expire" => Resolution::Expire,
+            "merge" => Resolution::Merge,
+            "distinct" => Resolution::Distinct,
             "keep_edge" => Resolution::KeepEdge {
                 survivor: need("edge", edge)?,
                 reason: need("reason", reason)?,
@@ -445,6 +454,11 @@ async fn present(
                 shown.push(memory);
             }
         }
+        let valid_until = if item.kind == ReviewKind::NearDuplicate {
+            queue.ends(api.app.store(), scope, &ids).await?
+        } else {
+            BTreeMap::new()
+        };
         views.push(ReviewItemView {
             id: item.id,
             kind: item.kind.label().to_owned(),
@@ -457,6 +471,7 @@ async fn present(
             resolution: item.resolution,
             decision_id: item.decision_id,
             memories: ids,
+            valid_until,
             contradiction,
             trust: trust.map(|class| class.label().to_owned()),
         });
@@ -527,7 +542,7 @@ pub async fn count(
     let store = api.app.store();
     let queue = ReviewQueue::new();
     queue.collect(store, &scope, now()).await?;
-    let mut by_kind = std::collections::BTreeMap::new();
+    let mut by_kind = BTreeMap::new();
     let mut open = 0_u64;
     for kind in ReviewKind::ALL {
         let waiting = queue.open_count(store, &scope, Some(kind)).await?;

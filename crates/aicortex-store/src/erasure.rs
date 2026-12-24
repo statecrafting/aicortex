@@ -528,6 +528,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM entity WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_worker WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_budget WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM curation_position WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM curation_run WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM review_item WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
