@@ -142,6 +142,20 @@ pub fn graph_migration() -> Migration {
     )
 }
 
+/// The schema version of `extraction.dropped_mentions` (spec 017 D-13).
+pub const DROPPED_MENTIONS_VERSION: u32 = crate::embedding_pass_table::VERSION + 1;
+
+/// Add the count of dropped mentions; earlier extractions read as zero.
+#[must_use]
+pub fn dropped_mentions_migration() -> Migration {
+    Migration::new(
+        DROPPED_MENTIONS_VERSION,
+        "aicortex dropped mention counts",
+        "ALTER TABLE extraction ADD COLUMN dropped_mentions INTEGER NOT NULL DEFAULT 0",
+    )
+    .additive()
+}
+
 /// Rahi processor partition for one extractor version.
 #[must_use]
 pub fn extraction_processor(version: u32) -> String {

@@ -68,12 +68,14 @@ fn lines(health: &GraphPreflight) -> Vec<String> {
     let mut report = Vec::new();
     for scope in &health.scopes {
         report.push(format!(
-            "scope {}: entities={} edges={} contradictions={} rejected_edges={}",
+            "scope {}: entities={} edges={} contradictions={} rejected_edges={} \
+             dropped_mentions={}",
             scope.scope_id,
             scope.entities,
             scope.edges,
             scope.open_contradictions,
-            scope.rejected_edges
+            scope.rejected_edges,
+            scope.dropped_mentions
         ));
     }
     report.push(format!(
