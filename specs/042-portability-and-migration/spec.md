@@ -481,7 +481,8 @@ which would create two authorities.
     nothing for 5 minutes ends, so its place comes free.
   - The limit, the reader that stops, and the broken-off download are tested by
     `d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off` in
-    `tests/export_route.rs`.
+    `tests/export_route.rs`. The test says itself when a reader has waited too
+    long, so its result does not depend on how fast it runs.
 - **D-39 (2026-12-24, build).** Open, for the owner, and not built: the route
   for an import and who may use it. B-4 describes the import and names neither.
   - Proposed: `POST /scopes/{id}/import` with the id of a file staged through

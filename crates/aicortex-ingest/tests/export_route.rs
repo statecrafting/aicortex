@@ -9,14 +9,19 @@
 #[path = "../../aicortex-api/tests/common/mod.rs"]
 mod common;
 
+use std::collections::BTreeSet;
 use std::io::Cursor;
+use std::sync::Arc;
 use std::time::Duration;
 
 use aicortex_ingest::portable::read::verify;
-use aicortex_ingest::portable::route::{EVENT_EXPORT, EXPORT_ID, MAX_PER_SUBJECT, routes_with};
+use aicortex_ingest::portable::route::{
+    EVENT_EXPORT, EXPORT_ID, MAX_PER_SUBJECT, Stalled, routes_with,
+};
 use common::{Cell, Who, capture_body};
 use reqwest::{Method, Response, StatusCode, header};
 use serde_json::{Value as Json, json};
+use tokio::sync::watch;
 
 const PERSONAL: &str = "/api/v1/scopes/personal/export";
 
@@ -24,8 +29,19 @@ fn who(sub: &str) -> Who {
     Who::person(sub, &["memory.read", "memory.write", "memory.delete"])
 }
 
-async fn cell(stalled_after: Duration) -> Cell {
-    common::boot_routed(routes_with(stalled_after)).await
+/// A cell, and the word that whoever takes nothing has waited long enough.
+/// The test gives it, so that no answer here depends on how fast it runs.
+async fn cell() -> (Cell, watch::Sender<bool>) {
+    let (given, word) = watch::channel(false);
+    let stalled: Stalled = Arc::new(move || {
+        let mut word = word.clone();
+        Box::pin(async move {
+            if word.wait_for(|given| *given).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        })
+    });
+    (common::boot_routed(routes_with(stalled)).await, given)
 }
 
 async fn send(cell: &Cell, path: &str, who: Option<&Who>, body: Option<Json>) -> Response {
@@ -83,7 +99,7 @@ fn id_of(response: &Response) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr006_an_export_streams_the_scope_the_path_names_and_no_other() {
-    let cell = cell(Duration::from_secs(20)).await;
+    let (cell, _patient) = cell().await;
     let (alice, bob) = (who("sub-alice"), who("sub-bob"));
     let project = json!({"kind": "project", "project": "apollo"});
     let own = capture(&cell, &alice, "Alice keeps a red kite.", None).await;
@@ -134,7 +150,7 @@ async fn fr006_an_export_streams_the_scope_the_path_names_and_no_other() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b9_reading_the_scope_is_what_an_export_needs() {
-    let cell = cell(Duration::from_secs(20)).await;
+    let (cell, _patient) = cell().await;
     let writer = Who::person("sub-alice", &["memory.write"]);
     let status = |response: Response| response.status();
     let response = send(&cell, PERSONAL, Some(&writer), None).await;
@@ -182,7 +198,7 @@ async fn fill(cell: &Cell, who: &Who) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off() {
-    let cell = cell(Duration::from_secs(2)).await;
+    let (cell, waited) = cell().await;
     let alice = who("sub-alice");
     let victim = fill(&cell, &alice).await;
     let mut events = cell.events.subscribe();
@@ -202,10 +218,17 @@ async fn d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off() {
     assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
     let other = send(&cell, PERSONAL, Some(&who("sub-bob")), None).await;
     assert_eq!(other.status(), StatusCode::OK);
-    let id = id_of(idle.last().unwrap());
-    assert_eq!(states(&mut events, &id).await.last().unwrap(), "failed");
+    waited.send_replace(true);
+    let mut under_way: BTreeSet<String> = idle.iter().map(id_of).collect();
+    while !under_way.is_empty() {
+        let event = tokio::time::timeout(Duration::from_secs(60), events.recv());
+        let data = event.await.expect("the exports end").unwrap().data;
+        if data.state == "failed" {
+            under_way.remove(&data.id.unwrap());
+        }
+    }
+    waited.send_replace(false);
     // However late the reader comes back, the download does not end cleanly.
-    tokio::time::sleep(Duration::from_secs(3)).await;
     for stalled in idle {
         assert!(stalled.bytes().await.is_err(), "a cut archive reads whole");
     }

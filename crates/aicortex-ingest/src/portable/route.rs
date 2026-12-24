@@ -55,17 +55,22 @@ const MAX_REQUEST_BYTES: usize = 1024;
 /// The route, for the app to hand to `Api::with_routes`.
 #[must_use]
 pub fn routes() -> Vec<ApiRoute> {
-    routes_with(STALLED_AFTER)
+    routes_with(Arc::new(|| Box::pin(tokio::time::sleep(STALLED_AFTER))))
 }
 
-/// The same, with another limit on how long a caller may take nothing.
+/// Ends once a caller has taken nothing for too long. It is started anew for
+/// every piece of the archive that has to wait.
+pub type Stalled = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
+/// The same, with another way to tell that a caller has stopped reading.
 #[must_use]
-pub fn routes_with(stalled_after: Duration) -> Vec<ApiRoute> {
+pub fn routes_with(stalled: Stalled) -> Vec<ApiRoute> {
     let running = Running::default();
     let handler =
         move |State(api): State<Api>, caller: Caller, Path(id): Path<String>, body: Bytes| {
             let running = running.clone();
-            async move { start(&running, stalled_after, &api, &caller, &id, &body).await }
+            let stalled = Arc::clone(&stalled);
+            async move { start(&running, stalled, &api, &caller, &id, &body).await }
         };
     vec![ApiRoute::new(PATH, ApiScope::MemoryRead, post(handler))]
 }
@@ -99,7 +104,7 @@ fn scope_of(id: &str, caller: &Sub) -> ApiResult<Scope> {
 
 async fn start(
     running: &Running,
-    stalled_after: Duration,
+    stalled: Stalled,
     api: &Api,
     caller: &Caller,
     id: &str,
@@ -148,7 +153,7 @@ async fn start(
         progress.publish("running");
         let mut sink = Sink {
             sender,
-            stalled_after,
+            stalled,
             progress: &progress,
             unreported: 0,
         };
@@ -258,7 +263,7 @@ impl Progress {
 /// The export's end of the channel.
 struct Sink<'a> {
     sender: Sender<Result<Vec<u8>, Error>>,
-    stalled_after: Duration,
+    stalled: Stalled,
     progress: &'a Progress,
     unreported: usize,
 }
@@ -267,10 +272,15 @@ impl ArchiveSink for Sink<'_> {
     fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), Error>> {
         Box::pin(async move {
             let length = bytes.len();
-            tokio::time::timeout(self.stalled_after, self.sender.send(Ok(bytes)))
-                .await
-                .map_err(|_| Error::Io("the reader of the export stopped reading".to_owned()))?
-                .map_err(|_| Error::Io("the reader of the export went away".to_owned()))?;
+            // A reader who took something is asked about first.
+            tokio::select! {
+                biased;
+                sent = self.sender.send(Ok(bytes)) => sent
+                    .map_err(|_| Error::Io("the reader of the export went away".to_owned()))?,
+                () = (self.stalled)() => {
+                    return Err(Error::Io("the reader of the export stopped reading".to_owned()));
+                }
+            }
             self.unreported += length;
             if self.unreported >= PROGRESS_BYTES {
                 self.unreported = 0;
