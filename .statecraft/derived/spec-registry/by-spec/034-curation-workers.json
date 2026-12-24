@@ -64,6 +64,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-curate/tests/fixtures.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-curate/tests/compile_fail/"
       },
       {
@@ -257,14 +261,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "b88df369e5a96a0f705eccc15ce437345dc539d9fb33731df1ebcdd68a7c2b6c",
+      "034-curation": "63f1da9aaa8e2f89903e9d1b3073b3be08cf49cf3ef40d2a765911e4d29d0254",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "1b067f3f6ef6aca54f08be7bd8368a87898f06aa253d9fb360b518a695a55b6f",
       "4-functional-requirements": "e8e5f67e419fb8919668a6cec6ccde1bc68034def88e7bae99ca70e748ab4a32",
       "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "0b81ce97e5fb4da70d721724298b5bc03a5a6013b0fcf2709563f80547fafb23",
+      "7-resolved-decisions": "6202f4132cd9088d40ed27135a61fa7744d41e778926d110263c78db499342ea",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -283,6 +287,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "a8dd81093d071b7ac226bfa5160fe2551ef8207f5587566fd5d35c8b00fcb925",
+  "shardHash": "60c4201b41a2bf70bfedf2d1357a56d3b8bdfbf03fbfb548f39f5f85357f6ec8",
   "specVersion": "1.11.0"
 }

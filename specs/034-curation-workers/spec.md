@@ -25,6 +25,7 @@ establishes:
   - "crates/aicortex-curate/tests/curate.rs"
   - "crates/aicortex-curate/tests/enrich.rs"
   - "crates/aicortex-curate/tests/no_promotion.rs"
+  - "crates/aicortex-curate/tests/fixtures.rs"
   - "crates/aicortex-curate/tests/compile_fail/"
   - "crates/aicortex-curate/testdata/curation/"
   - "crates/aicortex-store/src/curation_tables.rs"
@@ -564,6 +565,11 @@ isolation (012 B-9).
   - OPEN QUESTION for the owner ("034 promotion"): "close it in the types", which
     changes 011 so that only the promotion of 024 can make one, or "leave the
     test".
+- **D-35 (2026-12-24, build, the fixture).** FR-001's fixture is one scope and,
+  for each pass over it, what the run recorded, what changed, which items a
+  person has to answer and which memories are new. The test compares all of it,
+  so a transition that is not recorded fails too. Each pass has a scope of its
+  own. The atomizer is missing until it lands, and the test says so by name.
 
 ## Verification
 
