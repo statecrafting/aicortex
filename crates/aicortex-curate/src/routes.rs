@@ -46,7 +46,7 @@ use crate::{
 /// path relative to the API prefix, with the scope that gates it (B-8).
 #[must_use]
 pub fn routes() -> Vec<ApiRoute> {
-    vec![
+    let mut routes = vec![
         ApiRoute::new(
             "/gate/overrides",
             ApiScope::MemoryAdmin,
@@ -62,7 +62,9 @@ pub fn routes() -> Vec<ApiRoute> {
         ),
         ApiRoute::new("/promote/{id}", ApiScope::MemoryPromote, post(promote)),
         ApiRoute::new("/demote/{id}", ApiScope::MemoryPromote, post(demote)),
-    ]
+    ];
+    routes.extend(crate::control::routes());
+    routes
 }
 
 /// The most rows one review page returns over HTTP.
@@ -78,13 +80,13 @@ pub const EVIDENCE_PER_ITEM: usize = 3;
 const INTERACTIVE_REQUIRED: &str = "interactive_principal_required";
 
 /// 403 unless the caller is a person (B-8, FR-003).
-fn require_person(caller: &Caller) -> ApiResult<()> {
+pub(crate) fn require_person(caller: &Caller) -> ApiResult<()> {
     if caller.is_service() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             INTERACTIVE_REQUIRED,
-            "review and promotion require a person's token; a client credentials token never \
-             reviews or promotes",
+            "this needs a person's token; a client credentials token never reviews, promotes or \
+             controls curation",
         ));
     }
     Ok(())
@@ -95,7 +97,7 @@ fn memory_id(text: &str) -> ApiResult<MemoryId> {
     MemoryId::parse(text).map_err(|_| ApiError::not_found())
 }
 
-fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
+pub(crate) fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
     query
         .map(|Query(value)| value)
         .map_err(|rejection| ApiError::invalid(rejection.body_text()))

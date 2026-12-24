@@ -18,6 +18,7 @@ establishes:
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
   - "crates/aicortex-curate/src/undo.rs"
+  - "crates/aicortex-curate/src/control.rs"
   - "crates/aicortex-curate/src/enrich.rs"
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
@@ -35,6 +36,7 @@ extends:
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/common/", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/routes.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -456,6 +458,20 @@ isolation (012 B-9).
     the undo of a bad run does not make room for another one.
   - Only supersessions and expiries of memories are undone so far. Undoing what
     a run created comes with the first worker that creates something.
+- **D-30 (2026-12-24, build, the routes to see, release and undo).** This spec
+  names what an owner does and no route for it.
+  - `GET /curation` shows each worker's configuration and the latest 50 runs;
+    `POST /curation/{run}/undo` and `POST /curation/{run}/release` act on one.
+    They return ids, labels, numbers and times, and no memory's text.
+  - All three are for a person who owns the scope. The chassis refuses a client
+    credentials token for the whole prefix; anyone else gets a 404, for the
+    scope as for a run of another scope. Who acts is the token's subject, and
+    these routes read no body.
+  - The read needs `memory.read`. The other two need `memory.admin`, which
+    today gates `POST /gate/overrides` (068 B-2): each lets a person set aside
+    what an automatic check or worker decided.
+  - No route configures a worker yet, so none can be enabled through the API,
+    and nothing schedules one.
 
 ## Verification
 

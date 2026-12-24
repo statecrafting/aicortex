@@ -17,6 +17,7 @@
 //! into a Decision.
 
 pub mod consolidate;
+pub mod control;
 pub mod expire;
 pub mod migrations;
 pub mod promotion;
