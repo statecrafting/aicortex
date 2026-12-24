@@ -30,7 +30,8 @@ use aicortex::embedding_preflight;
 use aicortex::embedding_service::{self, Gauges, METRICS_NAME, WORKER_NAME};
 use aicortex_embed::static_model::EMBEDDINGS_TENSOR;
 use aicortex_embed::{
-    EmbeddingConfig, ModelId, ModelRegistry, ModelRevision, NoTransport, operator, stage_embedding,
+    Billing, EmbeddingConfig, EmbeddingProvider, ModelId, ModelRegistry, ModelRevision,
+    NoTransport, operator, stage_embedding,
 };
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
@@ -38,13 +39,13 @@ use aicortex_types::{
 };
 use rahi_cli::{AppOutcome, Cell};
 use rahi_edge::AppState;
-use rahi_kernel::{Kernel, Manifest};
+use rahi_kernel::{Egress, Governed, Kernel, Manifest};
 use rahi_ledger::{Ledger, LedgerSigner};
 use rahi_store::{
     EncKey, EncKeys, FailureDetail, RetryPolicy, Store, StoreConfig, StoreHandle, StoreSecrets,
     TxnBuilder, Value, Work,
 };
-use rahi_types::{Config, Sub, UnixSeconds};
+use rahi_types::{Config, Principal, Sub, UnixSeconds};
 use ring::digest::{SHA256, digest};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -856,7 +857,15 @@ async fn operator_surface(store: &StoreHandle, env: &BTreeMap<String, String>) -
     )]))
     .expect("config parses");
     let state = AppState::new(kernel, store.clone(), ledger, config);
-    let router = aicortex::operator_router(state, env);
+    // The chassis leaves the principal here, behind its operator gate.
+    let operator = Principal {
+        sub: Sub::new("operator-1"),
+        email: None,
+        email_verified: false,
+        roles: std::collections::BTreeSet::new(),
+        issued_at: UnixSeconds::new(1),
+    };
+    let router = aicortex::operator_router(state, env).layer(axum::Extension(operator));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a loopback port");
@@ -922,8 +931,11 @@ async fn spec049_b2_the_reembed_route_previews_and_stages_only_without_dry_run()
             "pricing_unknown_reason": null,
             "estimated_cost_micros": 6,
             "currency": "USD",
+            "exposure": body["exposure"],
         })
     );
+    let exposure = body["exposure"].as_str().expect("it is stated");
+    assert!(exposure.contains("can pass it"), "{exposure}");
     let (status, body) = reembed(
         &origin,
         serde_json::json!({ "scope_id": SCOPE, "dry_run": true, "limit": 1 }),
@@ -938,10 +950,10 @@ async fn spec049_b2_the_reembed_route_previews_and_stages_only_without_dry_run()
     assert!(body["estimated_cost_micros"].is_null(), "{body}");
     assert_eq!(count(&store, work).await, 0, "a dry run enqueued work");
 
-    // Part 1 leaves the pass itself as it was, for either provider.
+    // A remote pass is refused without a cap (049 B-4).
     let (status, body) = reembed(&origin, serde_json::json!({ "scope_id": SCOPE })).await;
-    assert_eq!((status, &body["staged"]), (200, &serde_json::json!(1)));
-    assert_eq!(count(&store, work).await, 1);
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(count(&store, work).await, 0);
 
     model.model_id = ModelId::new("static-fixture").expect("model id");
     model.dims = 2;
@@ -953,12 +965,165 @@ async fn spec049_b2_the_reembed_route_previews_and_stages_only_without_dry_run()
     assert_eq!(body["pricing"], "local");
     assert_eq!(body["estimated_cost_micros"], 0);
     assert_eq!(body["estimated_input_tokens"], 2);
-    assert_eq!(count(&store, work).await, 1, "a dry run enqueued work");
+    assert_eq!(count(&store, work).await, 0, "a dry run enqueued work");
     let (status, body) = reembed(
         &origin,
         serde_json::json!({ "scope_id": SCOPE, "dry_run": false }),
     )
     .await;
     assert_eq!((status, &body["staged"]), (200, &serde_json::json!(1)));
+    fixture.shutdown().await;
+}
+
+/// Spec 049 B-4, B-6, B-7: the route records who approved the cap, the status
+/// shows the amounts of the scope, and preflight shows totals and no scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec049_b7_a_cap_is_approved_by_the_operator_and_its_amounts_are_shown() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let scope = aicortex_store::ScopeId::of(&Scope::personal(Sub::new("alice")));
+    store
+        .execute(
+            "INSERT INTO scope (scope_id, owner, kind, key, created)
+             VALUES (?1, 'alice', 'personal', '', 1)",
+            vec![Value::from(scope.as_str())],
+        )
+        .await
+        .expect("scope inserts");
+    let mut model = test_model();
+    model.model_id = ModelId::new("remote-model").expect("model id");
+    model.dims = 8;
+    activate(&store, &model).await;
+    let mut env = remote_env("https://models.example/embed");
+    for (key, value) in [
+        ("AICORTEX_EMBED_BYTES_PER_TOKEN", "4"),
+        ("AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS", "2000000"),
+        ("AICORTEX_EMBED_PRICE_CURRENCY", "USD"),
+        (
+            "AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS",
+            "2000000",
+        ),
+        ("AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS", "0"),
+    ] {
+        env.insert(key.to_owned(), value.to_owned());
+    }
+    let origin = operator_surface(&store, &env).await;
+    let ask = |extra: serde_json::Value| {
+        let mut body = serde_json::json!({ "scope_id": scope.as_str() });
+        for (key, value) in extra.as_object().expect("an object") {
+            body[key] = value.clone();
+        }
+        reembed_raw(&origin, body)
+    };
+    for refused in [
+        serde_json::json!({ "cost_cap_micros": 500 }),
+        serde_json::json!({ "currency": "USD" }),
+        serde_json::json!({ "cost_cap_micros": 0, "currency": "USD" }),
+        serde_json::json!({ "cost_cap_micros": -1, "currency": "USD" }),
+        serde_json::json!({ "cost_cap_micros": 1.5, "currency": "USD" }),
+        serde_json::json!({ "cost_cap_micros": 5, "currency": "USD", "dry_run": true }),
+    ] {
+        let status = ask(refused.clone()).await;
+        assert!((400..500).contains(&status), "{refused}: {status}");
+    }
+    let staged = "SELECT COUNT(*) AS count FROM decision_outbox
+                  WHERE json_extract(decision, '$.actor') = 'operator-1'";
+    assert_eq!(count(&store, staged).await, 0);
+    let approved = serde_json::json!({ "cost_cap_micros": 500, "currency": "USD" });
+    assert_eq!(ask(approved.clone()).await, 200);
+    assert_eq!(count(&store, staged).await, 1);
+    assert_eq!(ask(approved).await, 409);
+    assert_eq!(count(&store, staged).await, 1);
+
+    let answer = reqwest::get(format!(
+        "{origin}/embedding/status?scope_id={}",
+        scope.as_str()
+    ))
+    .await
+    .expect("the route answers");
+    let body = answer.text().await.expect("a body");
+    let body: serde_json::Value = serde_json::from_str(&body).expect("a JSON body");
+    let pass = &body["remote_passes"][0];
+    for (key, value) in [
+        ("authorized_micros", serde_json::json!(500)),
+        ("spent_micros", serde_json::json!(0)),
+        ("remaining_micros", serde_json::json!(500)),
+        ("paused", serde_json::json!(false)),
+        ("state", serde_json::json!("open")),
+    ] {
+        assert_eq!(pass[key], value, "{key}: {body}");
+    }
+    assert!(pass["exposure"].is_string(), "{body}");
+
+    let verdict = verdict(&no_env(), &shipped_manifest(), &store).await;
+    let line = "re-embedding spend: currency=USD passes=1 paused=0 authorized_micros=500 \
+                spent_micros=0 remaining_micros=500";
+    assert!(verdict.report.iter().any(|l| l == line), "{verdict:?}");
+    assert!(
+        !format!("{verdict:?}").contains(scope.as_str()),
+        "{verdict:?}"
+    );
+    fixture.shutdown().await;
+}
+
+/// The status alone: a body the route cannot parse is refused as plain text.
+async fn reembed_raw(origin: &str, body: serde_json::Value) -> u16 {
+    reqwest::Client::default()
+        .post(format!("{origin}/embedding/reembed"))
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .expect("the route answers")
+        .status()
+        .as_u16()
+}
+
+/// Spec 049 D-23: the provider the cell boots from its configuration says it is
+/// billed when it wraps the remote one, priced or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec049_b4_the_configured_provider_passes_on_that_it_is_billed() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let manifest = granting_manifest("models.example");
+    let ledger = Ledger::open(
+        store.clone(),
+        LedgerSigner::from_seed([31; 32]),
+        manifest.hash().expect("manifest hashes"),
+    )
+    .await
+    .expect("ledger opens");
+    let kernel = Kernel::boot(manifest, store.clone(), ledger)
+        .await
+        .expect("kernel boots");
+    let egress = Governed::new(
+        &kernel,
+        aicortex_embed::EMBEDDING_SERVICE,
+        rahi_kernel::CapabilityKind::HttpEgress,
+        "*",
+        Egress,
+    )
+    .expect("the grant admits it");
+    let mut env = remote_env("https://models.example/embed");
+    let billing = async |env: &BTreeMap<String, String>| {
+        EmbeddingConfig::from_env(env)
+            .expect("parses")
+            .boot(Some(&egress), &Sub::new("probe"), NoTransport)
+            .await
+            .expect("boots")
+            .expect("a provider is configured")
+            .billing()
+    };
+    assert_eq!(billing(&env).await, Billing::Remote(None));
+    for (key, value) in [
+        ("AICORTEX_EMBED_BYTES_PER_TOKEN", "4"),
+        ("AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS", "1"),
+        ("AICORTEX_EMBED_PRICE_CURRENCY", "USD"),
+        ("AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS", "1"),
+        ("AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS", "0"),
+    ] {
+        env.insert(key.to_owned(), value.to_owned());
+    }
+    assert!(matches!(billing(&env).await, Billing::Remote(Some(_))));
     fixture.shutdown().await;
 }

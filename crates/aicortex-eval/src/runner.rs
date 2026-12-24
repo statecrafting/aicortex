@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aicortex_embed::{
-    EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry, Vector, activate_provider,
-    default_chunker, default_worker_config,
+    Billing, Embedded, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry, Vector,
+    activate_provider, default_chunker, default_worker_config,
 };
 use aicortex_gate::{Candidate, Gate, Origin};
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor, schedule};
@@ -250,6 +250,14 @@ impl<P: EmbeddingProvider> EmbeddingProvider for Shared<P> {
 
     async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error> {
         self.0.embed(batch).await
+    }
+
+    fn billing(&self) -> Billing {
+        self.0.billing()
+    }
+
+    async fn embed_billed(&self, batch: &[&str]) -> Result<Embedded, Error> {
+        self.0.embed_billed(batch).await
     }
 }
 

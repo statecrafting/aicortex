@@ -38,6 +38,13 @@ extends:
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_service.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_preflight.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/local.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/tests/common/mod.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
+  - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-eval/src/runner.rs", nature: additive }
+  - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-eval/tests/runner.rs", nature: additive }
+  - { spec: "053-host-library-mode", unit: { kind: crate, id: "aicortex-external-host-fixture" }, nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -308,20 +315,14 @@ operator configuration.
 - **D-12 (2026-12-22, build, no caller yet).** The store operations have no
   production caller. Nothing authorizes, admits or settles until the worker,
   the operator route and the Decision of B-4 are built, and no authorization
-  may be exposed without that Decision staged in its transaction.
+  may be exposed without that Decision staged in its transaction. They now are
+  (D-17, D-20).
 
 ## Status (2026-12-22, in progress)
 
-Built: B-2 and B-3, with FR-001 and the preview half of FR-005, and the spend
-record with its store operations (D-8), the pass marker (D-15, D-16), and the
-worker's admission of each remote batch of a pass (B-5, B-8, D-17 to D-19),
-with FR-003, FR-004, FR-007 and FR-008. Not built: the operator's request and
-its Decision (B-4, B-6), so nothing in production authorizes a pass yet, the
-status of B-7, and what B-1 takes from them, with FR-002 and FR-006, including
-the overrun exposure B-5 asks the preview to state. Until they land, a re-embed
-request that is not a dry run is staged as 015 stages it, for a remote provider
-too, and its work is held for want of an authorization; the build links no
-remote transport (015 D-27), so no such pass can call one.
+Built: B-1 to B-8 with FR-001 to FR-008, except the two points below. The build
+links no remote transport (015 D-27), so no pass can call a remote provider
+yet. This spec stays `in-progress` until 041 completes (D-4).
 
 **Before a remote provider is linked,** a raise must wake the work it frees.
 Today held work resumes by itself, up to a day after the raise (D-18). The call
@@ -396,9 +397,38 @@ allows this is not settled here.
   tokens is settled at the same price. A call that failed, timed out or
   reported nothing keeps its ceiling, because it may have been billed; so does
   a batch whose worker stopped before settling. The provider says whether its
-  calls are billed. The maximum price and the overhead are not configured yet:
-  that comes with the operator's request, and until then a remote provider has
-  no price and its pass work is held.
+  calls are billed. The maximum price and the overhead are operator
+  configuration (D-21).
+- **D-20 (2026-12-23, build, the operator's request).** For a remote provider,
+  `POST /operator/embedding/reembed` takes `cost_cap_micros`, a whole number,
+  with `currency`. It previews the pass, then records the authorization or the
+  raise together with one Decision, `embedding.authorize_spend`, and then
+  stages the work. The Decision names the operator's subject, the scope, the
+  target, the cap and the preview's counts and estimate. A pass is staged in
+  pages, so a later request for the same scope and revision needs no cap of its
+  own: it goes on under the authorization that B-6 says covers both. Without
+  that authorization it is refused. If staging fails after the authorization
+  is recorded, the authorization stands and the request is repeated without a
+  cap. A cap given to a local provider, or with a dry run, is refused.
+- **D-21 (2026-12-23, build, the declared maximum).** The maximum price is
+  `AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS`, in the currency of the
+  price and not below it, and the overhead is
+  `AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS`. Neither has a default: while one is
+  absent the pricing counts as unknown for B-4 and a cap is refused. The
+  counting of D-5 serves the estimate and the ceiling, so the declared number
+  should be the fewest bytes a token stands for; a larger one makes both low.
+- **D-22 (2026-12-23, build, what is shown).** The status route lists each
+  remote pass of the scope with its amounts and its state, `open` or
+  `cap_reached`. `preflight` prints one line of totals for each currency,
+  because amounts in two currencies cannot be added. The exposure B-5 asks for
+  is a sentence in the preview and in the status.
+- **D-23 (2026-12-23, build, every provider says whether it is billed).** A
+  provider must declare whether its calls are billed; the declaration has no
+  default, so leaving it out does not compile. A default of "in this process"
+  would let a provider that sends text out run a pass without a cap. One that
+  wraps another passes on its answer, and the provider recall uses, which
+  cannot know, answers that it is billed at an unknown price, so work of a pass
+  would be held.
 
 ## Verification
 

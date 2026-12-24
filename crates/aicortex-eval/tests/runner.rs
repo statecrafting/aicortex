@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use aicortex_embed::{EmbeddingProvider, ModelId, Vector};
+use aicortex_embed::{Billing, EmbeddingProvider, ModelId, Vector};
 use aicortex_eval::{Baseline, Comparison, Corpus, Profile, Run, run};
 use aicortex_recall::Weights;
 use aicortex_types::MemoryId;
@@ -135,6 +135,10 @@ impl EmbeddingProvider for Table {
                 Vector::new(row.to_vec())
             })
             .collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 

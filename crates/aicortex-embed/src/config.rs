@@ -17,9 +17,11 @@
 //! | `AICORTEX_EMBED_TOKENIZER_FILE`, `_URL`, `_SHA256` | the pinned tokenizer |
 //! | `AICORTEX_EMBED_MAX_TOKENS` | token budget per text, default 512 |
 //! | `AICORTEX_EMBED_ENDPOINT` | the remote `https` endpoint |
-//! | `AICORTEX_EMBED_BYTES_PER_TOKEN` | how the remote provider's tokens are estimated |
+//! | `AICORTEX_EMBED_BYTES_PER_TOKEN` | the fewest bytes a token of the remote provider stands for |
 //! | `AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS` | the remote price, in micro-units |
 //! | `AICORTEX_EMBED_PRICE_CURRENCY` | the price's currency, required with a price |
+//! | `AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS` | the most the remote provider charges |
+//! | `AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS` | tokens each remote request adds to its texts |
 
 use std::fmt;
 use std::num::NonZeroU32;
@@ -31,6 +33,7 @@ use rahi_types::{EnvReader, Error, Sub};
 use crate::local::{LocalProvider, WeightArtifact};
 use crate::provider::{EmbeddingProvider, ModelId, Vector};
 use crate::remote::{EmbeddingTransport, RemoteProvider, parse_https_endpoint, redacted_endpoint};
+use crate::spend::{BatchPrice, Billing, Embedded};
 use crate::static_model::{DEFAULT_MAX_TOKENS, StaticEmbeddingEngine};
 
 /// The manifest service that holds the embedding pipeline's egress grants.
@@ -68,6 +71,10 @@ pub const ENV_BYTES_PER_TOKEN: &str = "AICORTEX_EMBED_BYTES_PER_TOKEN";
 pub const ENV_PRICE: &str = "AICORTEX_EMBED_PRICE_MICROS_PER_MILLION_TOKENS";
 /// Three-letter code of the currency the price is declared in.
 pub const ENV_PRICE_CURRENCY: &str = "AICORTEX_EMBED_PRICE_CURRENCY";
+/// The most the remote provider charges, in the unit of [`ENV_PRICE`] (049 B-5).
+pub const ENV_MAX_PRICE: &str = "AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS";
+/// Input tokens every remote request adds to those of its texts (049 B-5).
+pub const ENV_OVERHEAD_TOKENS: &str = "AICORTEX_EMBED_REQUEST_OVERHEAD_TOKENS";
 
 /// The identity every vector from one provider carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +114,38 @@ pub struct RemoteConfig {
     pub bytes_per_token: Option<NonZeroU32>,
     /// Declared price. Absent means the provider's pricing is unknown.
     pub price: Option<DeclaredPrice>,
+    /// The provider's maximum price, in the currency of `price`.
+    pub maximum_micros_per_million_tokens: Option<u64>,
+    /// What every request adds to the tokens of its texts.
+    pub request_overhead_tokens: Option<u64>,
+}
+
+impl RemoteConfig {
+    /// The most a batch may cost, or what is not declared. Nothing is assumed:
+    /// a pass that could cost more than its cap says must not start (049 B-4).
+    ///
+    /// # Errors
+    ///
+    /// The variable that is not set.
+    pub fn batch_price(&self) -> Result<BatchPrice, String> {
+        let unset = |name: &str| format!("{name} is not set");
+        let price = self.price.as_ref().ok_or_else(|| unset(ENV_PRICE))?;
+        Ok(BatchPrice {
+            bytes_per_token: self
+                .bytes_per_token
+                .ok_or_else(|| unset(ENV_BYTES_PER_TOKEN))?
+                .get(),
+            maximum: DeclaredPrice {
+                micros_per_million_tokens: self
+                    .maximum_micros_per_million_tokens
+                    .ok_or_else(|| unset(ENV_MAX_PRICE))?,
+                currency: price.currency.clone(),
+            },
+            overhead_tokens: self
+                .request_overhead_tokens
+                .ok_or_else(|| unset(ENV_OVERHEAD_TOKENS))?,
+        })
+    }
 }
 
 /// The endpoint is redacted: it can carry a credential.
@@ -118,6 +157,8 @@ impl fmt::Debug for RemoteConfig {
             .field("endpoint", &redacted_endpoint(&self.endpoint))
             .field("bytes_per_token", &self.bytes_per_token)
             .field("price", &self.price)
+            .field("maximum", &self.maximum_micros_per_million_tokens)
+            .field("overhead_tokens", &self.request_overhead_tokens)
             .finish()
     }
 }
@@ -248,20 +289,7 @@ impl EmbeddingConfig {
             return Err(Error::Config(format!("{ENV_DIMS} must be at least 1")));
         }
         match kind {
-            Kind::Remote => Ok(Self::Remote(RemoteConfig {
-                shape,
-                endpoint: required(env, ENV_ENDPOINT)?,
-                bytes_per_token: text(env, ENV_BYTES_PER_TOKEN)
-                    .map(|raw| {
-                        raw.parse().map_err(|_| {
-                            Error::Config(format!(
-                                "{ENV_BYTES_PER_TOKEN} must be a whole number of at least 1"
-                            ))
-                        })
-                    })
-                    .transpose()?,
-                price: declared_price(env)?,
-            })),
+            Kind::Remote => remote_config(env, shape),
             Kind::Local => {
                 let models_dir =
                     PathBuf::from(text(env, ENV_MODELS_DIR).unwrap_or_else(|| "models".to_owned()));
@@ -428,6 +456,10 @@ impl EmbeddingConfig {
                     transport,
                 )
                 .await?;
+                let provider = match remote.batch_price() {
+                    Ok(price) => provider.with_price(price),
+                    Err(_) => provider,
+                };
                 Ok(Some(ConfiguredProvider::Remote(provider)))
             }
         }
@@ -471,6 +503,20 @@ impl<T: EmbeddingTransport> EmbeddingProvider for ConfiguredProvider<T> {
             Self::Remote(provider) => provider.embed(batch).await,
         }
     }
+
+    fn billing(&self) -> Billing {
+        match self {
+            Self::Local(provider) => provider.billing(),
+            Self::Remote(provider) => provider.billing(),
+        }
+    }
+
+    async fn embed_billed(&self, batch: &[&str]) -> Result<Embedded, Error> {
+        match self {
+            Self::Local(provider) => provider.embed_billed(batch).await,
+            Self::Remote(provider) => provider.embed_billed(batch).await,
+        }
+    }
 }
 
 /// A transport for builds that link no remote client.
@@ -503,6 +549,45 @@ fn text(env: &dyn EnvReader, key: &str) -> Option<String> {
     env.get(key)
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+fn remote_config(env: &dyn EnvReader, shape: ModelShape) -> Result<EmbeddingConfig, Error> {
+    let price = declared_price(env)?;
+    let maximum = whole(env, ENV_MAX_PRICE)?;
+    if maximum.is_some_and(|most| {
+        price
+            .as_ref()
+            .is_none_or(|price| most < price.micros_per_million_tokens)
+    }) {
+        return Err(Error::Config(format!(
+            "{ENV_MAX_PRICE} needs a price in {ENV_PRICE} that is not above it"
+        )));
+    }
+    Ok(EmbeddingConfig::Remote(RemoteConfig {
+        shape,
+        endpoint: required(env, ENV_ENDPOINT)?,
+        bytes_per_token: text(env, ENV_BYTES_PER_TOKEN)
+            .map(|raw| {
+                raw.parse().map_err(|_| {
+                    Error::Config(format!(
+                        "{ENV_BYTES_PER_TOKEN} must be a whole number of at least 1"
+                    ))
+                })
+            })
+            .transpose()?,
+        price,
+        maximum_micros_per_million_tokens: maximum,
+        request_overhead_tokens: whole(env, ENV_OVERHEAD_TOKENS)?,
+    }))
+}
+
+fn whole(env: &dyn EnvReader, key: &str) -> Result<Option<u64>, Error> {
+    text(env, key)
+        .map(|raw| {
+            raw.parse()
+                .map_err(|_| Error::Config(format!("{key} must be a whole number of at least 0")))
+        })
+        .transpose()
 }
 
 fn declared_price(env: &dyn EnvReader) -> Result<Option<DeclaredPrice>, Error> {

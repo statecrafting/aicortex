@@ -17,7 +17,7 @@ use aicortex_claims::{
     TxStamp, ValidBound, ValidTime, project,
 };
 use aicortex_embed::{
-    ChunkConfig, Chunker, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry,
+    Billing, ChunkConfig, Chunker, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry,
     ModelRevision, Vector, WorkerConfig, embedding_work_key,
 };
 use aicortex_external_host_fixture::ExternalHost;
@@ -319,6 +319,10 @@ impl EmbeddingProvider for HostProvider {
             .iter()
             .map(|_| Vector::new(vec![1.0, 0.0, 0.0]))
             .collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 

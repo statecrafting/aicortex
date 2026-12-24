@@ -146,11 +146,13 @@ pub enum ReasonCode {
     CurationUndo,
     /// A held curation plan was released once (034 B-11).
     CurationRelease,
+    /// An operator authorized what a remote re-embedding pass may cost (049 B-4).
+    EmbeddingSpend,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -174,6 +176,7 @@ impl ReasonCode {
         Self::CurationRun,
         Self::CurationUndo,
         Self::CurationRelease,
+        Self::EmbeddingSpend,
     ];
 
     /// The wire form a Decision carries.
@@ -203,6 +206,7 @@ impl ReasonCode {
             Self::CurationRun => "curation_run",
             Self::CurationUndo => "curation_undo",
             Self::CurationRelease => "curation_release",
+            Self::EmbeddingSpend => "embedding_spend",
         }
     }
 

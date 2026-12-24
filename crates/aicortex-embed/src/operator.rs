@@ -5,7 +5,7 @@
 //! explicitly: the pipeline holds no scope inventory (D-17, D-18), so an
 //! operator names the scope, and a pass over many scopes is many calls.
 
-use aicortex_store::ReadStore;
+use aicortex_store::{Approval, Authorized, EmbeddingSpendRepo, ReadStore, ScopeRepo, SpendStatus};
 use rahi_kernel::{Egress, Governed, Manifest};
 use rahi_store::StoreHandle;
 use rahi_types::{Error, Sub, UnixSeconds};
@@ -13,8 +13,8 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use crate::activation::{Activation, activate_provider};
 use crate::chunk::Chunker;
 use crate::config::EmbeddingConfig;
-use crate::preview::{ReembeddingPreview, preview_reembedding};
-use crate::registry::ModelRegistry;
+use crate::preview::{CostEstimate, ReembeddingPreview, preview_reembedding};
+use crate::registry::{ModelRegistry, ModelRevision};
 use crate::remote::EmbeddingTransport;
 use crate::worker::{ReembeddingBatch, stage_reembedding_batch};
 
@@ -75,6 +75,118 @@ pub async fn reembed_scope(
         })
         .transpose()?;
     stage_reembedding_batch(store, scope_id, &active, cursor, limit, now).await
+}
+
+/// What an operator approves for a remote pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CostCap {
+    /// The total the pass may cost, over every authorization of it.
+    pub micros: u64,
+    /// The currency, which must be that of the declared price.
+    pub currency: String,
+}
+
+/// Ask for a pass over `scope_id` with the configured provider (spec 049 B-1,
+/// B-3, B-4, B-6), and return what [`reembed_scope`] staged.
+///
+/// A provider in this process takes no cap. With a remote one, a request with a
+/// cap previews the pass, records the authorization or raise with its Decision,
+/// and then stages. A request without a cap only goes on with a pass that has
+/// an authorization, so nothing is staged that nobody approved.
+///
+/// # Errors
+///
+/// [`Error::Validation`] for a cap of zero, in another currency, or given to a
+/// provider that takes none; [`Error::Conflict`] for a remote pass without an
+/// authorization, for unknown pricing, and for a cap that does not exceed the
+/// authorized total; [`Error::NotFound`] for an unknown scope; those of
+/// [`reembed_scope`].
+pub async fn request_pass(
+    store: &StoreHandle,
+    config: &EmbeddingConfig,
+    chunker: &Chunker,
+    pass: (&str, Option<&str>, u32),
+    cap: Option<(&CostCap, &Sub)>,
+    now: UnixSeconds,
+) -> Result<ReembeddingBatch, Error> {
+    let (scope_id, cursor, limit) = pass;
+    let EmbeddingConfig::Remote(remote) = config else {
+        if cap.is_some() {
+            return Err(Error::Validation(
+                "the configured provider costs nothing and takes no cap".to_owned(),
+            ));
+        }
+        return reembed_scope(store, scope_id, cursor, limit, now).await;
+    };
+    let active = ModelRegistry::active(store)
+        .await?
+        .ok_or_else(|| Error::Conflict("no embedding model is active".to_owned()))?;
+    let Some((cap, by)) = cap else {
+        let status = EmbeddingSpendRepo::new()
+            .status(store, scope_id, active.revision)
+            .await?;
+        if status.is_none() {
+            return Err(Error::Conflict(
+                "a remote re-embedding pass needs a total cost cap".to_owned(),
+            ));
+        }
+        return reembed_scope(store, scope_id, cursor, limit, now).await;
+    };
+    let price = remote
+        .batch_price()
+        .map_err(|why| Error::Conflict(format!("pricing unknown: {why}")))?;
+    if cap.micros == 0 || cap.currency != price.maximum.currency {
+        return Err(Error::Validation(format!(
+            "a cost cap must be above zero and in {}",
+            price.maximum.currency
+        )));
+    }
+    let scope = ScopeRepo::by_id(store, scope_id)
+        .await?
+        .ok_or_else(|| Error::NotFound("no such scope".to_owned()))?
+        .scope;
+    let preview = preview_reembedding(store, config, chunker, scope_id, &active).await?;
+    let approval = approval(&active, &preview, cap, by)?;
+    let authorized = EmbeddingSpendRepo::new()
+        .approve(store, &scope, &approval, now)
+        .await?;
+    if let Authorized::Refused(status) = authorized {
+        return Err(not_a_raise(&status));
+    }
+    reembed_scope(store, scope_id, cursor, limit, now).await
+}
+
+fn approval(
+    active: &ModelRevision,
+    preview: &ReembeddingPreview,
+    cap: &CostCap,
+    by: &Sub,
+) -> Result<Approval, Error> {
+    let estimated_micros = match &preview.cost {
+        CostEstimate::Declared { micros, .. } => *micros,
+        CostEstimate::Local => 0,
+        CostEstimate::Unknown { reason } => {
+            return Err(Error::Conflict(format!("pricing unknown: {reason}")));
+        }
+    };
+    Ok(Approval {
+        by: by.clone(),
+        model_id: active.model_id.as_str().to_owned(),
+        revision: active.revision,
+        cap_micros: cap.micros,
+        currency: cap.currency.clone(),
+        memories: preview.memories,
+        chunks_to_embed: preview.chunks_to_embed,
+        input_tokens: preview.input_tokens,
+        estimated_micros,
+    })
+}
+
+fn not_a_raise(status: &SpendStatus) -> Error {
+    Error::Conflict(format!(
+        "the cap must exceed the authorized total of {} {} micro-units, of which {} are spent",
+        status.authorized_micros, status.currency, status.spent_micros
+    ))
 }
 
 /// Preview the re-embedding of all of `scope_id` for the active revision

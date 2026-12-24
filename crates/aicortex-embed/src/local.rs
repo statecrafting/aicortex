@@ -14,6 +14,7 @@ use ring::digest::{Context, SHA256, digest};
 
 use crate::provider::{EmbeddingProvider, ModelId, Vector, validate_batch};
 use crate::remote::{parse_https_endpoint, redacted_endpoint};
+use crate::spend::Billing;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -616,6 +617,10 @@ impl<E: LocalEngine> EmbeddingProvider for LocalProvider<E> {
         let vectors = self.engine.infer(&self.weights, batch).await?;
         validate_batch(self, batch.len(), &vectors)?;
         Ok(vectors)
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 

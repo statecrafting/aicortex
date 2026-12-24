@@ -16,9 +16,9 @@ use aicortex_embed::migrations::{EMBEDDING_MIGRATION_VERSION, migration};
 use aicortex_embed::provider::{EmbeddingProvider, ModelId, Vector};
 use aicortex_embed::registry::{ModelRegistry, ModelRevision};
 use aicortex_embed::{
-    ActiveEmbedding, ChunkConfig, Chunker, EmbeddingPreflight, EmbeddingWorker, ServiceSettings,
-    WorkerConfig, activate_provider, embedding_processor, embedding_work_key, queue_health,
-    run_worker, stage_active_embedding, stage_embedding, stage_live_embedding,
+    ActiveEmbedding, Billing, ChunkConfig, Chunker, EmbeddingPreflight, EmbeddingWorker,
+    ServiceSettings, WorkerConfig, activate_provider, embedding_processor, embedding_work_key,
+    queue_health, run_worker, stage_active_embedding, stage_embedding, stage_live_embedding,
     stage_reembedding_batch,
 };
 use aicortex_store::is_pass_work;
@@ -131,6 +131,10 @@ impl EmbeddingProvider for ErasingProvider {
         }
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for QuarantiningProvider {
@@ -158,6 +162,10 @@ impl EmbeddingProvider for QuarantiningProvider {
             .await?;
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for SwitchingProvider {
@@ -178,6 +186,10 @@ impl EmbeddingProvider for SwitchingProvider {
         ModelRegistry::activate(&mut txn, &self.replacement)?;
         self.store.txn(txn.into_statements()).await?;
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 
@@ -202,6 +214,10 @@ impl EmbeddingProvider for DeactivatingProvider {
         }
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for TestProvider {
@@ -223,6 +239,10 @@ impl EmbeddingProvider for TestProvider {
         }
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for SlowProvider {
@@ -242,6 +262,10 @@ impl EmbeddingProvider for SlowProvider {
         tokio::time::sleep(self.delay).await;
         batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for OtherProvider {
@@ -259,6 +283,10 @@ impl EmbeddingProvider for OtherProvider {
 
     async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error> {
         batch.iter().map(|_| Vector::new(vec![0.0, 1.0])).collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 
@@ -286,6 +314,10 @@ impl EmbeddingProvider for OversizedProvider {
             })
             .collect()
     }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
 }
 
 impl EmbeddingProvider for LayoutProvider {
@@ -306,6 +338,10 @@ impl EmbeddingProvider for LayoutProvider {
             .iter()
             .map(|_| Vector::new(vec![0.0; usize::from(self.dims)]))
             .collect()
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 
@@ -2655,6 +2691,10 @@ impl EmbeddingProvider for CrashingProvider {
     async fn embed(&self, _batch: &[&str]) -> Result<Vec<Vector>, Error> {
         self.entered.notify_one();
         std::future::pending().await
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::InProcess
     }
 }
 

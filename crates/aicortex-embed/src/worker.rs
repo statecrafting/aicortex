@@ -1500,6 +1500,10 @@ mod tests {
         async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error> {
             batch.iter().map(|_| Vector::new(vec![1.0, 0.0])).collect()
         }
+
+        fn billing(&self) -> Billing {
+            Billing::InProcess
+        }
     }
 
     #[derive(Debug, Deserialize)]

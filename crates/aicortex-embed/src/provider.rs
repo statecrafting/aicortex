@@ -133,11 +133,10 @@ pub trait EmbeddingProvider: Send + Sync {
     /// vector per input and each vector must have [`Self::dims`] values.
     async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error>;
 
-    /// Whether calls to this provider cost money (spec 049 B-3, B-4). A
-    /// provider that sends text out of this process must override this.
-    fn billing(&self) -> Billing {
-        Billing::InProcess
-    }
+    /// Whether calls to this provider cost money (spec 049 B-3, B-4). It has no
+    /// default: a provider that sends text out, or wraps one that does, and does
+    /// not say so would run a pass without a cap (049 D-23).
+    fn billing(&self) -> Billing;
 
     /// [`Self::embed`], with the usage the provider reports for the call.
     ///
@@ -274,6 +273,10 @@ mod tests {
 
         async fn embed(&self, _batch: &[&str]) -> Result<Vec<Vector>, Error> {
             unreachable!()
+        }
+
+        fn billing(&self) -> Billing {
+            Billing::InProcess
         }
     }
 

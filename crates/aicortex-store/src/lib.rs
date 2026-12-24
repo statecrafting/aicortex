@@ -130,8 +130,8 @@ pub use embedding_memory::{
 };
 pub use embedding_pass_table::{is_pass_work, stage_pass_marker, stage_pass_marker_removal};
 pub use embedding_spend_table::{
-    Admission, Authorized, BatchDebit, CAP_REACHED, EmbeddingSpendRepo, MAX_SPEND_MICROS,
-    NOT_AUTHORIZED, Overrun, Settlement, SpendGrant, SpendStatus,
+    Admission, Approval, Authorized, BatchDebit, CAP_REACHED, EmbeddingSpendRepo, MAX_SPEND_MICROS,
+    NOT_AUTHORIZED, Overrun, Settlement, SpendGrant, SpendStatus, SpendTotals,
 };
 pub use erasure::{
     Authority, CASCADE_TOO_LARGE, DERIVATIVES, Derivative, Erased, Eraser, Erasure, KIND_ERASE,
