@@ -1934,7 +1934,61 @@ const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
          scope_id",
         "1, '', 1, 'USD', 0, 1, 1, $1",
     ),
+    (
+        "embedding_pass_marker",
+        "memory_id, model_revision, scope_id",
+        "'m', 1, $1",
+    ),
+    (
+        "review_item",
+        "item_id, kind, subject, created, state, scope_id",
+        "'i', 'contradiction', 's', 1, 'open', $1",
+    ),
 ];
+
+/// 049 B-8: erasing a memory removes its markers under every revision, and
+/// no other memory's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn erasing_a_memory_removes_its_pass_markers() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let scope_id = ScopeId::of(&alice);
+    let gone = capture(&node, &common::memory(&alice, "goes", 1_700_000_000)).await;
+    let kept = capture(&node, &common::memory(&alice, "stays", 1_700_000_001)).await;
+    let mut txn = TxnBuilder::new();
+    for memory in [gone, kept] {
+        for revision in [2, 3] {
+            let model = aicortex_store::ActiveEmbedding {
+                model_id: "test-local".to_owned(),
+                revision,
+            };
+            aicortex_store::stage_pass_marker(&mut txn, scope_id.as_str(), memory, &model).unwrap();
+        }
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    let marked = async |memory| {
+        let mut marked = Vec::new();
+        for revision in [2, 3] {
+            let read = aicortex_store::is_pass_work(&store, scope_id.as_str(), memory, revision);
+            marked.push(read.await.unwrap());
+        }
+        marked
+    };
+    assert_eq!(marked(gone).await, [true, true]);
+
+    Eraser::new()
+        .erase(
+            &store,
+            &node.ledger,
+            &Erasure::new(&alice, gone, &authority(), UnixSeconds::new(1_700_100_000)),
+        )
+        .await
+        .expect("the erasure runs");
+    assert_eq!(marked(gone).await, [false, false]);
+    assert_eq!(marked(kept).await, [true, true]);
+    node.shutdown().await;
+}
 
 /// A finished scope erasure is replayed only while the scope is still empty
 /// (B-9, D-17). A row written afterwards without a memory or a digest key,
@@ -2675,6 +2729,65 @@ async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
         .expect("an erasure that does not cascade does not conflict");
     assert_eq!(erased.marked, 1);
     assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+    node.shutdown().await;
+}
+
+/// D-23: when the erasure cascaded, what is derived later is refused, whether
+/// it names the memory the erasure was asked for or one that went with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_memory_derived_from_a_cascaded_erasure_is_refused() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let derived = |text, parents| {
+        common::derived_memory(
+            &alice,
+            text,
+            1_700_000_100,
+            MemoryKind::Observation,
+            parents,
+        )
+    };
+    let target = common::memory(&alice, "erased with what is derived", 1_700_000_000);
+    let kept = common::memory(&alice, "kept", 1_700_000_000);
+    let child = derived("a summary that goes too", vec![target.id]);
+    for memory in [&target, &kept, &child] {
+        capture(&node, memory).await;
+    }
+    let authority = authority();
+    let now = UnixSeconds::new(1_700_100_000);
+    let request = Erasure::new(&alice, target.id, &authority, now).cascading();
+    let done = Eraser::new()
+        .erase(&node.handle(), &node.ledger, &request)
+        .await
+        .expect("the erasure succeeds");
+    assert_eq!(done.cascaded, [child.id]);
+
+    for (text, parents) in [
+        ("late, from the target", vec![target.id]),
+        ("late, from what went with it", vec![kept.id, child.id]),
+    ] {
+        let late = derived(text, parents);
+        let mut txn = TxnBuilder::new();
+        Lifecycle::new()
+            .capture(
+                &node.handle(),
+                &mut txn,
+                &common::admit(&late),
+                &common::work(&late),
+            )
+            .await
+            .unwrap();
+        let refused = node.handle().txn(txn.into_statements()).await;
+        assert!(
+            matches!(refused, Err(rahi_types::Error::Conflict(_))),
+            "{refused:?}"
+        );
+        let sql = "SELECT COUNT(*) AS count FROM memory WHERE id = ?1";
+        let rows = common::count(&node, sql, vec![Value::from(late.id.to_string())]);
+        assert_eq!(rows.await, 0, "{text}");
+    }
+    // Another memory's derivatives are none of its business.
+    capture(&node, &derived("a summary of the kept one", vec![kept.id])).await;
     node.shutdown().await;
 }
 

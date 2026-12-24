@@ -323,7 +323,8 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
     // 015's embedding migration, whose erasure behavior older binaries do
     // not implement, and the same for 016's text index, 017's graph, 018's
     // recall traces, 068's override records, 034's curation runs, 032's webhook
-    // bindings, 065's source credentials, 049's spend record, and 042's imports.
+    // bindings, 065's source credentials, 049's spend record, 042's imports, and
+    // 049's pass markers.
     let recorded = runtime.block_on(async {
         let store = open_store(data_dir, ports).await?;
         let rows = store.handle().recorded_migrations().await;
@@ -355,6 +356,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
                 | aicortex_store::credential_repo::VERSION
                 | aicortex_store::embedding_spend_table::VERSION
                 | aicortex_store::import_tables::VERSION
+                | aicortex_store::embedding_pass_table::VERSION
         );
         assert_eq!(
             migration.additive, expected,
