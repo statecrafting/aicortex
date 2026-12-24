@@ -364,6 +364,11 @@ async fn stage(store: &StoreHandle, id: MemoryId, model: &ModelRevision) {
 
 /// Claim one staged job and exhaust its single attempt: a dead letter.
 async fn dead_letter_one(store: &StoreHandle, model: &ModelRevision) {
+    fail_one(store, model, "provider_error", 1).await;
+}
+
+/// Claim the next job and put it back under `class`.
+async fn fail_one(store: &StoreHandle, model: &ModelRevision, class: &str, max_attempts: u32) {
     let processor = aicortex_embed::embedding_processor(model.revision);
     let claims = Work::next(
         store,
@@ -382,11 +387,11 @@ async fn dead_letter_one(store: &StoreHandle, model: &ModelRevision) {
         &mut txn,
         claim,
         &FailureDetail {
-            class: "provider_error".to_owned(),
+            class: class.to_owned(),
             detail: None,
         },
         &RetryPolicy {
-            max_attempts: 1,
+            max_attempts,
             base: Duration::from_secs(1),
             cap: Duration::from_secs(1),
         },
@@ -511,7 +516,7 @@ async fn ac2_a_fresh_deployment_reports_no_model_and_an_empty_queue() {
     for line in [
         "provider: off (captures stage no embedding work)",
         "active model: none",
-        "queue: pending=0 dead=0 quarantined=0 oldest_pending_seconds=none",
+        "queue: pending=0 dead=0 quarantined=0 held=0 oldest_pending_seconds=none",
         "coverage: no model revision recorded",
         "scopes read: 0",
     ] {
@@ -540,7 +545,7 @@ async fn ac2_fr003_the_report_names_the_model_the_queue_and_warns_on_a_dead_lett
     assert_eq!(pending.outcome, AppOutcome::Warn, "{pending:?}");
     for line in [
         "active model: test-model@1 dims=2 normalized=true",
-        "queue: pending=1 dead=0 quarantined=0 oldest_pending_seconds=8",
+        "queue: pending=1 dead=0 quarantined=0 held=0 oldest_pending_seconds=8",
         "scopes read: 1",
     ] {
         assert!(
@@ -781,6 +786,54 @@ async fn b3_the_collector_publishes_the_dead_letter_count_and_stops_on_shutdown(
         .expect("the collector stops on shutdown")
         .expect("the collector does not panic");
     assert!(outcome.is_ok(), "{outcome:?}");
+    fixture.shutdown().await;
+}
+
+/// Work of a pass that waits at its cap is shown as held on every surface, and
+/// on none as pending, failed or dead (spec 049 D-17).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec049_held_work_is_shown_apart_from_failures() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    insert_scope(&store).await;
+    let model = test_model();
+    activate(&store, &model).await;
+    stage(&store, MemoryId::now_v7(), &model).await;
+    fail_one(&store, &model, aicortex_store::CAP_REACHED, u32::MAX).await;
+
+    let verdict = verdict(&no_env(), &shipped_manifest(), &store).await;
+    assert_eq!(verdict.outcome, AppOutcome::Pass, "{verdict:?}");
+    let line = "queue: pending=0 dead=0 quarantined=0 held=1 oldest_pending_seconds=none";
+    assert!(verdict.report.iter().any(|l| l == line), "{verdict:?}");
+    assert!(verdict.detail.contains(" held=1 "), "{verdict:?}");
+
+    let gauges = Gauges::new().expect("gauges");
+    let (sender, stop) = stop_signal();
+    let running = tokio::spawn(embedding_service::collect(
+        store.clone(),
+        gauges.clone(),
+        stop,
+    ));
+    eventually("the held gauge", || {
+        let gauges = gauges.clone();
+        async move { gauges.held() == 1 }
+    })
+    .await;
+    assert_eq!((gauges.pending(), gauges.dead()), (0, 0));
+    sender.send_replace(true);
+    running.await.expect("joins").expect("collects");
+
+    let origin = operator_surface(&store, &no_env()).await;
+    let answer = reqwest::get(format!("{origin}/embedding/status?scope_id={SCOPE}"))
+        .await
+        .expect("the route answers");
+    let body = answer.text().await.expect("a body");
+    let body: serde_json::Value = serde_json::from_str(&body).expect("a JSON body");
+    assert_eq!(body["queue"]["held"], 1);
+    for other in ["pending", "dead", "quarantined"] {
+        assert_eq!(body["queue"][other], 0, "{other}");
+    }
+    assert!(body["queue"]["oldest_pending_age_seconds"].is_null());
     fixture.shutdown().await;
 }
 

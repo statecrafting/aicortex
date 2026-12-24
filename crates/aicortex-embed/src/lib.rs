@@ -21,6 +21,7 @@ pub mod provider;
 pub mod registry;
 pub mod remote;
 pub mod service;
+pub mod spend;
 pub mod static_model;
 pub mod wordpiece;
 pub mod worker;
@@ -42,6 +43,7 @@ pub use service::{
     ServiceReport, ServiceSettings, default_chunk_config, default_chunker, default_worker_config,
     run_worker, unix_now,
 };
+pub use spend::{BatchPrice, Billing, Embedded};
 pub use static_model::StaticEmbeddingEngine;
 pub use wordpiece::WordPiece;
 pub use worker::{

@@ -21,8 +21,8 @@
 //! two admissions can never both be judged against the same remainder,
 //! whatever node or worker sends them. No lock in this process is involved.
 //!
-//! No production code calls the writes yet (049 D-12). The Decision of B-4 is
-//! the caller's to stage into [`EmbeddingSpendRepo::authorize`].
+//! The embedding worker admits and settles. No production code authorizes yet
+//! (049 D-12). The Decision of B-4 is the caller's to stage into [`EmbeddingSpendRepo::authorize`].
 
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -33,6 +33,14 @@ use crate::scope_repo::seconds_to_sql;
 
 /// The schema version of `embedding_spend` (049 section 2).
 pub const VERSION: u32 = crate::credential_repo::VERSION + 1;
+
+/// Why work of a pass waits: its cap is reached (B-5). The class of the queue
+/// attempt that put it back.
+pub const CAP_REACHED: &str = "cap_reached";
+
+/// Why work of a pass waits: no authorization in the provider's currency, or no
+/// price to admit it at (B-4).
+pub const NOT_AUTHORIZED: &str = "not_authorized";
 
 /// The largest amount one cap, ceiling or report may be: a thousand million
 /// units of a currency (049 D-10). It keeps the sum of a scope's debits

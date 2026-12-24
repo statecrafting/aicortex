@@ -40,13 +40,15 @@ pub struct EmbeddingMemory {
 /// Queue aggregates whose classification depends on memory lifecycle state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EmbeddingQueueCounts {
-    /// Pending, claimed, or retrying work.
+    /// Pending, claimed, or retrying work, without what is held.
     pub pending: i64,
+    /// Work that waits because nothing may be spent on it (049 B-5).
+    pub held: i64,
     /// Terminal work not currently held for quarantine review.
     pub dead: i64,
     /// Terminal work held for quarantine review.
     pub quarantined: i64,
-    /// Creation time of the oldest unfinished item.
+    /// Creation time of the oldest unfinished item that is not held.
     pub oldest_pending_created_at: Option<i64>,
 }
 
@@ -156,6 +158,7 @@ struct CoverageRow {
 #[derive(Debug, Deserialize)]
 struct QueueRow {
     pending: i64,
+    held: i64,
     dead: i64,
     quarantined: i64,
     oldest_pending_created_at: Option<i64>,
@@ -615,9 +618,11 @@ pub async fn embedding_queue_counts(
         .query_consistent(
             "SELECT
                COALESCE(SUM(CASE
-                 WHEN processing.state IN ('pending', 'claimed', 'failed') THEN 1
+                 WHEN processing.state IN ('pending', 'claimed', 'failed')
+                  AND NOT processing.held THEN 1
                  ELSE 0
                END), 0) AS pending,
+               COALESCE(SUM(processing.held), 0) AS held,
                COALESCE(SUM(CASE
                  WHEN processing.state = 'dead'
                   AND NOT (
@@ -634,9 +639,22 @@ pub async fn embedding_queue_counts(
                END), 0) AS quarantined,
                MIN(CASE
                  WHEN processing.state IN ('pending', 'claimed', 'failed')
+                  AND NOT processing.held
                  THEN processing.created_at
                END) AS oldest_pending_created_at
-             FROM rahi_processing AS processing
+             FROM (
+               SELECT queued.*, queued.state = 'failed' AND EXISTS (
+                 SELECT 1 FROM rahi_processing_attempt AS last
+                 WHERE last.key_digest = queued.key_digest
+                   AND last.revision = queued.revision
+                   AND last.processor = queued.processor
+                   AND last.processor_revision = queued.processor_revision
+                   AND last.attempt = queued.attempt
+                   AND last.error_class IN ('cap_reached', 'not_authorized')
+               ) AS held
+               FROM rahi_processing AS queued
+               WHERE queued.tenant = ?1 AND queued.namespace = ?2
+             ) AS processing
              LEFT JOIN rahi_processing_attempt AS attempt
                ON attempt.key_digest = processing.key_digest
               AND attempt.revision = processing.revision
@@ -679,6 +697,7 @@ pub async fn embedding_queue_counts(
         .ok_or_else(|| Error::Integrity("embedding queue count returned no row".to_owned()))?;
     Ok(EmbeddingQueueCounts {
         pending: row.pending,
+        held: row.held,
         dead: row.dead,
         quarantined: row.quarantined,
         oldest_pending_created_at: row.oldest_pending_created_at,

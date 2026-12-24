@@ -129,6 +129,54 @@
       },
       {
         "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/service.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/deployment.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/provider.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-embed/src/remote.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_service.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_preflight.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "012-store-schema-and-repositories",
         "unit": {
           "kind": "file",
@@ -216,7 +264,7 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "2bd911d7019614af04adcd9e1b09de9591e5f1c350523eab581c15f2f321d543",
+      "049-reembedding-preview-and-cost-cap": "1894b3c52f6f8c1e61e0f1cccb8c31f6569937fbd2de7683f7be9f144f260aa2",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
       "2-territory": "f013985b3f9bd423963a70d0048df77258084deea2c78e31ca6e0d3690726d17",
       "3-behavior": "3d6494d6ccf0a000f6614a39397cee9295937efd57baa6def9a6f64e573ab253",
@@ -224,7 +272,7 @@
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
       "7-resolved-decisions": "1101877cd4a3b116b1587dac6f20fc0ca57cec630174ba945e3607a4f730b4da",
-      "status-2026-12-22-in-progress": "a74bb4796b28c931494e98bd4f3c1ceab0e4bffaa2cadd8079217c4c4cae9b66",
+      "status-2026-12-22-in-progress": "fe9221e1ff5440d50b1f53b7a90cdaed999ce10c39508c7bde6f42fdcebb6b8e",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -244,6 +292,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "82ba53e82c1e8c1d38874cad4814173028ebe301c7f252910b7aef2803b21e50",
+  "shardHash": "b530ab13e0f783c8285da19036d025ce097998d929b4502a27469e5c234f241f",
   "specVersion": "1.11.0"
 }

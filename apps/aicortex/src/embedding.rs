@@ -117,6 +117,7 @@ async fn status(
         })),
         "queue": {
             "pending": report.queue.pending,
+            "held": report.queue.held,
             "dead": report.queue.dead,
             "quarantined": report.queue.quarantined,
             "oldest_pending_age_seconds": report.queue.oldest_pending_age_seconds,

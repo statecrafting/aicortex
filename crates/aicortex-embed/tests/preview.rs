@@ -1,5 +1,6 @@
 //! The re-embedding dry run (spec 049 B-2, B-3; FR-001, and the preview half
-//! of FR-005), against the product's real migrations.
+//! of FR-005) and the worker's admission at a cost cap (B-5, B-8; FR-003,
+//! FR-004, FR-007, FR-008), against the product's real migrations.
 
 #![allow(
     clippy::expect_used,
@@ -12,20 +13,25 @@ use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use aicortex_embed::operator::{preview_scope, reembed_scope};
 use aicortex_embed::{
-    ChunkConfig, Chunker, CostEstimate, DeclaredPrice, EmbeddingConfig, EmbeddingProvider,
-    EmbeddingWorker, ModelId, ModelRegistry, Vector, activate_provider, default_worker_config,
-    preview_reembedding,
+    BatchPrice, Billing, ChunkConfig, Chunker, CostEstimate, DeclaredPrice, EMBEDDING_NAMESPACE,
+    Embedded, EmbeddingConfig, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry,
+    QueueHealth, Vector, WorkerConfig, WorkerReport, activate_provider, default_worker_config,
+    embedding_processor, preview_reembedding, queue_health, stage_live_embedding,
+};
+use aicortex_store::{
+    Authorized, CAP_REACHED, EmbeddingSpendRepo, NOT_AUTHORIZED, SpendGrant, SpendStatus,
 };
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
     Scope, SourceRef, SourceSystem, TrustClass,
 };
 use rahi_store::{
-    EncKey, EncKeys, Store, StoreConfig, StoreHandle, StoreSecrets, Value, coordination_set,
-    receipt_set,
+    EncKey, EncKeys, FailureDetail, RetryPolicy, Store, StoreConfig, StoreHandle, StoreSecrets,
+    TxnBuilder, Value, Work, coordination_set, receipt_set,
 };
 use rahi_types::{Error, Sub, UnixSeconds};
 use ring::digest::{SHA256, digest};
@@ -161,7 +167,7 @@ fn store_config(directory: &Path) -> StoreConfig {
     }
 }
 
-async fn insert(store: &StoreHandle, scope: &str, status: &str, text: &str) {
+async fn insert(store: &StoreHandle, scope: &str, status: &str, text: &str) -> MemoryId {
     let at = UnixSeconds::new(2);
     let memory = Memory::new(MemoryParts {
         id: MemoryId::now_v7(),
@@ -192,6 +198,7 @@ async fn insert(store: &StoreHandle, scope: &str, status: &str, text: &str) {
         )
         .await
         .expect("memory inserts");
+    memory.id
 }
 
 #[derive(Debug, Deserialize)]
@@ -504,4 +511,383 @@ fn declared_prices_are_whole_micro_units_and_costs_round_up() {
     assert_eq!(price(20_000).cost_micros(50).expect("fits"), 1);
     assert_eq!(price(20_000).cost_micros(51).expect("fits"), 2);
     assert!(price(u64::MAX).cost_micros(u64::MAX).is_err());
+}
+
+/// A remote provider that costs one micro-unit a byte and one a request, and
+/// reports what the test tells it to.
+#[derive(Clone, Debug)]
+struct Billed {
+    seen: Recorder,
+    price: Option<BatchPrice>,
+    reports: Option<u64>,
+    fails: bool,
+}
+
+impl Billed {
+    fn new() -> Self {
+        Self {
+            seen: Recorder::default(),
+            price: Some(BatchPrice {
+                bytes_per_token: 1,
+                maximum: DeclaredPrice {
+                    micros_per_million_tokens: 1_000_000,
+                    currency: "USD".to_owned(),
+                },
+                overhead_tokens: 1,
+            }),
+            reports: None,
+            fails: false,
+        }
+    }
+}
+
+impl EmbeddingProvider for Billed {
+    fn id(&self) -> ModelId {
+        self.seen.id()
+    }
+
+    fn dims(&self) -> u16 {
+        self.seen.dims()
+    }
+
+    fn normalized(&self) -> bool {
+        self.seen.normalized()
+    }
+
+    async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error> {
+        let vectors = self.seen.embed(batch).await?;
+        if self.fails {
+            return Err(Error::Upstream("the provider failed".to_owned()));
+        }
+        Ok(vectors)
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::Remote(self.price.clone())
+    }
+
+    async fn embed_billed(&self, batch: &[&str]) -> Result<Embedded, Error> {
+        Ok(Embedded {
+            vectors: self.embed(batch).await?,
+            billed_tokens: self.reports,
+        })
+    }
+}
+
+/// The ceiling of a batch that is [`SHORT`].
+const CEILING: u64 = 10;
+
+/// Later than any wait of held work.
+const DAY: u64 = 24 * 60 * 60;
+
+/// A store with the model active and `memories` staged by a pass.
+async fn staged(memories: usize) -> (Fixture, StoreHandle) {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    activate_provider(&store, &Recorder::default(), UnixSeconds::new(3))
+        .await
+        .expect("activates");
+    for _ in 0..memories {
+        insert(&store, SCOPE, "active", SHORT).await;
+    }
+    let pass = reembed_scope(&store, SCOPE, None, 100, UnixSeconds::new(10))
+        .await
+        .expect("the pass stages");
+    assert_eq!(usize::try_from(pass.staged).unwrap(), memories);
+    (fixture, store)
+}
+
+async fn authorize(store: &StoreHandle, cap_micros: u64, currency: &str) -> SpendStatus {
+    authorize_at(store, cap_micros, currency, 10).await
+}
+
+async fn authorize_at(
+    store: &StoreHandle,
+    cap_micros: u64,
+    currency: &str,
+    now: u64,
+) -> SpendStatus {
+    let grant = SpendGrant {
+        scope_id: SCOPE.to_owned(),
+        revision: 1,
+        cap_micros,
+        currency: currency.to_owned(),
+    };
+    let nothing = TxnBuilder::new();
+    match EmbeddingSpendRepo::new()
+        .authorize(store, &grant, nothing, UnixSeconds::new(now))
+        .await
+        .expect("authorizes")
+    {
+        Authorized::Recorded(status) => status,
+        Authorized::Refused(status) => panic!("the cap is refused: {status:?}"),
+    }
+}
+
+async fn spent(store: &StoreHandle) -> SpendStatus {
+    let status = EmbeddingSpendRepo::new().status(store, SCOPE, 1).await;
+    status.expect("status reads").expect("authorized")
+}
+
+/// Drain with a retry budget of one attempt, so that whatever counts against
+/// it is dead at once.
+async fn drain(store: &StoreHandle, provider: &Billed, holder: &str, now: u64) -> WorkerReport {
+    let model = ModelRegistry::active(store).await.unwrap().unwrap();
+    let config = WorkerConfig {
+        retry: RetryPolicy {
+            max_attempts: 1,
+            ..default_worker_config().retry
+        },
+        ..default_worker_config()
+    };
+    EmbeddingWorker::new(provider.clone(), model, chunker(), config, holder)
+        .expect("worker")
+        .drain(store, UnixSeconds::new(now))
+        .await
+        .expect("drains")
+}
+
+async fn queue(store: &StoreHandle) -> QueueHealth {
+    let health = queue_health(store, SCOPE, UnixSeconds::new(20)).await;
+    health.expect("queue reads")
+}
+
+/// How many attempts were recorded under a class.
+async fn attempts(store: &StoreHandle, class: &str) -> i64 {
+    let rows: Vec<CountRow> = store
+        .query_consistent(
+            "SELECT COUNT(*) AS count FROM rahi_processing_attempt WHERE error_class = ?1",
+            vec![Value::from(class)],
+        )
+        .await
+        .expect("attempts count");
+    rows[0].count
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr003_fr004_a_pass_pauses_at_its_cap_and_a_raise_resumes_it() {
+    let (fixture, store) = staged(3).await;
+    let provider = Billed::new();
+    authorize(&store, 2 * CEILING + 5, "USD").await;
+    let report = drain(&store, &provider, "one", 11).await;
+    let expected = WorkerReport {
+        claimed: 3,
+        completed: 2,
+        held: 1,
+        ..WorkerReport::default()
+    };
+    assert_eq!(report, expected);
+    assert_eq!(provider.seen.calls().len(), 2);
+    let paused = spent(&store).await;
+    assert!(paused.paused);
+    assert_eq!((paused.spent_micros, paused.remaining_micros), (20, 5));
+    // Held work is neither pending nor dead, and sets no age to alert on.
+    let held = QueueHealth {
+        held: 1,
+        ..QueueHealth::default()
+    };
+    assert_eq!(queue(&store).await, held);
+
+    // No more work of the pass is staged, and a capture is embedded (B-8).
+    let capture = insert(&store, SCOPE, "active", SHORT).await;
+    let refused = reembed_scope(&store, SCOPE, None, 100, UnixSeconds::new(12)).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    let model = ModelRegistry::active(&store).await.unwrap().unwrap();
+    let mut txn = TxnBuilder::new();
+    stage_live_embedding(&mut txn, SCOPE, capture, &model, UnixSeconds::new(12)).unwrap();
+    store.txn(txn.into_statements()).await.unwrap();
+    let report = drain(&store, &provider, "one", 13).await;
+    assert_eq!((report.claimed, report.completed), (1, 1));
+    // Work that comes due while the pass is still paused is held again.
+    let report = drain(&store, &provider, "one", 11 + DAY).await;
+    assert_eq!((report.completed, report.held), (0, 1));
+    assert_eq!(
+        spent(&store).await.spent_micros,
+        20,
+        "the capture is not metered"
+    );
+
+    authorize(&store, 3 * CEILING, "USD").await;
+    let report = drain(&store, &provider, "another", 11 + 3 * DAY).await;
+    assert_eq!((report.completed, report.held), (1, 0));
+    assert_eq!(spent(&store).await.spent_micros, 30);
+    assert_eq!(queue(&store).await, QueueHealth::default());
+    assert_eq!(provider.seen.calls().len(), 4);
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_work_never_becomes_dead_however_often_it_is_held_or_its_claim_expires() {
+    let (fixture, store) = staged(1).await;
+    let provider = Billed::new();
+    authorize(&store, CEILING - 1, "USD").await;
+    let mut now = 11;
+    for _ in 0..5 {
+        let report = drain(&store, &provider, "one", now).await;
+        assert_eq!((report.held, report.dead, report.failed), (1, 0, 0));
+        now += DAY + 1;
+        // A worker claims it and is gone before it can put it back.
+        let claims = Work::next(
+            &store,
+            EMBEDDING_NAMESPACE,
+            &embedding_processor(1),
+            "gone",
+            Duration::from_secs(60),
+            UnixSeconds::new(now),
+            1,
+        )
+        .await
+        .expect("claims");
+        assert_eq!(claims.len(), 1);
+        now += 61;
+    }
+    assert_eq!(attempts(&store, CAP_REACHED).await, 5);
+    assert_eq!(queue(&store).await.dead, 0);
+    assert!(provider.seen.calls().is_empty());
+
+    // Nor does it when the cap is raised: the claim that expired since it was
+    // last held was made while nothing could be spent on it.
+    authorize_at(&store, CEILING, "USD", now).await;
+    let report = drain(&store, &provider, "one", now + 1).await;
+    assert_eq!((report.completed, report.dead), (1, 0));
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_that_failed_for_another_reason_is_not_counted_as_held() {
+    let (fixture, store) = staged(1).await;
+    let claims = Work::next(
+        &store,
+        EMBEDDING_NAMESPACE,
+        &embedding_processor(1),
+        "one",
+        Duration::from_secs(60),
+        UnixSeconds::new(11),
+        1,
+    )
+    .await
+    .expect("claims");
+    let mut txn = TxnBuilder::new();
+    let failure = FailureDetail {
+        class: "upstream".to_owned(),
+        detail: None,
+    };
+    let retry = default_worker_config().retry;
+    Work::fail(&mut txn, &claims[0], &failure, &retry, UnixSeconds::new(12)).unwrap();
+    store.txn(txn.into_statements()).await.unwrap();
+    let health = queue(&store).await;
+    assert_eq!((health.held, health.pending), (0, 1));
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_nothing_of_a_pass_is_sent_without_a_cap_or_a_price() {
+    let (fixture, store) = staged(1).await;
+    let provider = Billed::new();
+    let unpriced = Billed {
+        price: None,
+        ..provider.clone()
+    };
+    assert_eq!(drain(&store, &provider, "one", 11).await.held, 1);
+    authorize(&store, 1000, "EUR").await;
+    let mut now = 11;
+    for provider in [&provider, &unpriced] {
+        now += DAY + 1;
+        let report = drain(&store, provider, "one", now).await;
+        assert_eq!((report.held, report.dead), (1, 0));
+    }
+    assert_eq!(attempts(&store, NOT_AUTHORIZED).await, 3);
+    assert_eq!(spent(&store).await.spent_micros, 0);
+    assert!(provider.seen.calls().is_empty());
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr007_a_report_above_the_ceiling_is_settled_and_pauses_the_pass() {
+    let (fixture, store) = staged(2).await;
+    let provider = Billed {
+        reports: Some(25),
+        ..Billed::new()
+    };
+    authorize(&store, 2 * CEILING, "USD").await;
+    let report = drain(&store, &provider, "one", 11).await;
+    assert_eq!((report.completed, report.held), (1, 1));
+    let status = spent(&store).await;
+    assert!(status.paused);
+    assert_eq!((status.spent_micros, status.overrun_micros), (25, 15));
+    let repo = EmbeddingSpendRepo::new();
+    let overruns = repo.overruns(&store, SCOPE, 1, 10).await.unwrap();
+    assert_eq!(overruns.len(), 1);
+    assert_eq!(
+        (overruns[0].ceiling_micros, overruns[0].reported_micros),
+        (10, 25)
+    );
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_a_report_frees_what_was_not_billed_and_a_failed_call_frees_nothing() {
+    let (fixture, store) = staged(3).await;
+    let cheap = Billed {
+        reports: Some(4),
+        ..Billed::new()
+    };
+    authorize(&store, 2 * CEILING, "USD").await;
+    let report = drain(&store, &cheap, "one", 11).await;
+    assert_eq!((report.completed, report.held), (3, 0));
+    assert_eq!(spent(&store).await.spent_micros, 12);
+    fixture.shutdown().await;
+
+    let (fixture, store) = staged(1).await;
+    let failing = Billed {
+        fails: true,
+        ..Billed::new()
+    };
+    authorize(&store, 2 * CEILING, "USD").await;
+    let report = drain(&store, &failing, "one", 11).await;
+    assert_eq!(
+        (report.dead, report.held),
+        (1, 0),
+        "a real failure still counts"
+    );
+    assert_eq!(spent(&store).await.spent_micros, CEILING);
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr008_two_workers_dispatch_one_batch_against_a_cap_for_one() {
+    let (fixture, store) = staged(2).await;
+    let provider = Billed::new();
+    authorize(&store, CEILING, "USD").await;
+    let (one, two) = tokio::join!(
+        drain(&store, &provider, "one", 11),
+        drain(&store, &provider, "two", 11)
+    );
+    assert_eq!(one.completed + two.completed, 1);
+    assert_eq!(one.held + two.held, 1);
+    assert_eq!(provider.seen.calls().len(), 1);
+    assert_eq!(spent(&store).await.spent_micros, CEILING);
+    fixture.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn claims_that_expire_after_a_raise_still_use_up_the_budget() {
+    let (fixture, store) = staged(1).await;
+    let provider = Billed::new();
+    authorize(&store, CEILING, "USD").await;
+    let claims = Work::next(
+        &store,
+        EMBEDDING_NAMESPACE,
+        &embedding_processor(1),
+        "gone",
+        Duration::from_secs(60),
+        UnixSeconds::new(11),
+        1,
+    )
+    .await
+    .expect("claims");
+    assert_eq!(claims.len(), 1);
+    let report = drain(&store, &provider, "one", 100).await;
+    assert_eq!((report.dead, report.held, report.completed), (1, 0, 0));
+    fixture.shutdown().await;
 }

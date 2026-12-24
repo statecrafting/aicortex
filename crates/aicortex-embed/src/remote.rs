@@ -6,6 +6,7 @@ use rahi_kernel::{Egress, Governed, Permit};
 use rahi_types::{Error, Sub};
 
 use crate::provider::{EmbeddingProvider, ModelId, Vector, validate_batch};
+use crate::spend::{BatchPrice, Billing, Embedded};
 
 /// The application-selected HTTP client.
 ///
@@ -26,6 +27,21 @@ pub trait EmbeddingTransport: Send + Sync {
         model: &ModelId,
         batch: &[&str],
     ) -> Result<Vec<Vector>, Error>;
+
+    /// [`Self::embed`], with the input tokens the provider says it billed. A
+    /// transport that can read them overrides this.
+    async fn embed_billed(
+        &self,
+        permit: &Permit,
+        path: &str,
+        model: &ModelId,
+        batch: &[&str],
+    ) -> Result<Embedded, Error> {
+        Ok(Embedded {
+            vectors: self.embed(permit, path, model, batch).await?,
+            billed_tokens: None,
+        })
+    }
 }
 
 /// An opt-in provider whose destination is admitted once at boot.
@@ -37,6 +53,7 @@ pub struct RemoteProvider<T> {
     path: String,
     permit: Permit,
     transport: T,
+    price: Option<BatchPrice>,
 }
 
 /// The path is left out: a query can carry a credential.
@@ -87,7 +104,16 @@ impl<T> RemoteProvider<T> {
             path: parsed.path,
             permit,
             transport,
+            price: None,
         })
+    }
+
+    /// Declare the most a batch may cost. Without it, no batch of a
+    /// re-embedding pass is admitted (spec 049 B-4).
+    #[must_use]
+    pub fn with_price(mut self, price: BatchPrice) -> Self {
+        self.price = Some(price);
+        self
     }
 
     /// The admitted host, for preflight reporting.
@@ -117,6 +143,18 @@ impl<T: EmbeddingTransport> EmbeddingProvider for RemoteProvider<T> {
             .await?;
         validate_batch(self, batch.len(), &vectors)?;
         Ok(vectors)
+    }
+
+    fn billing(&self) -> Billing {
+        Billing::Remote(self.price.clone())
+    }
+
+    async fn embed_billed(&self, batch: &[&str]) -> Result<Embedded, Error> {
+        // The worker validates the vectors once the batch is settled: an
+        // unusable answer is billed as well.
+        self.transport
+            .embed_billed(&self.permit, &self.path, &self.id, batch)
+            .await
     }
 }
 

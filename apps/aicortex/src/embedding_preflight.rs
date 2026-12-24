@@ -136,8 +136,8 @@ pub async fn verdict<E: EnvReader + Sync>(
         |age| age.to_string(),
     );
     report.push(format!(
-        "queue: pending={} dead={} quarantined={} oldest_pending_seconds={oldest}",
-        state.queue.pending, state.queue.dead, state.queue.quarantined
+        "queue: pending={} dead={} quarantined={} held={} oldest_pending_seconds={oldest}",
+        state.queue.pending, state.queue.dead, state.queue.quarantined, state.queue.held
     ));
     report.push(format!("live memories: {}", state.live_memories));
     if state.coverage.is_empty() {
