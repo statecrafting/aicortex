@@ -365,6 +365,10 @@ consume this spec and belong to the spec that builds mail import (section
 - **D-14 (2026-12-24, build, dependency).** The dependency D-10 decided:
   `aicortex-store` depends on `zeroize`, at the version already locked. It lands
   before the code that uses it (044 section 3.3).
+- **D-15 (2026-12-24, build, the zeroing of D-12).** `SourceSecret` keeps its
+  bytes in a buffer that `zeroize` overwrites on drop, spare capacity included,
+  so B-5's zeroing is met. D-12's other points stay open, and until they are
+  closed no production code calls the module.
 
 ## Verification
 
