@@ -6,7 +6,8 @@ use aicortex_ingest::portable::import::{ImportError, Note};
 use aicortex_store::ImportRepo;
 
 use super::importing::{
-    NOW, archive_of, noted, notes, origin_of, read_from, record, said, take, uuid, with,
+    NOW, archive_of, noted, notes, origin_of, read_from, read_through, record, said, take, uuid,
+    with,
 };
 use super::reading::{Files, file, good, ndjson};
 use super::*;
@@ -561,5 +562,85 @@ async fn one_entity_at_every_limit_fits_a_transaction() {
         let found = rows.iter().filter(|row| row.starts_with(kind)).count();
         assert_eq!(found, count, "{kind}");
     }
+    node.shutdown().await;
+}
+
+/// An archive during whose reading something else happens, before file `at`.
+struct Meanwhile<F> {
+    inner: std::io::Cursor<Vec<u8>>,
+    at: usize,
+    then: Option<F>,
+}
+
+impl<F> std::io::Read for Meanwhile<F> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(into)
+    }
+}
+
+impl<F: FnOnce()> std::io::Seek for Meanwhile<F> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        if self.at == 0
+            && let Some(then) = self.then.take()
+        {
+            then();
+        }
+        self.at = self.at.saturating_sub(1);
+        self.inner.seek(to)
+    }
+}
+
+/// D-37: this instance's own extraction makes an entity of a name while an
+/// import is under way, at each point where the import reads a file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_that_gets_an_entity_during_an_import_has_one() {
+    let node = node().await;
+    let text = "Acme Corp moved.";
+    let files: Files = vec![
+        file("memories/000001.ndjson", ndjson(&[record(1, text)])),
+        file(
+            "entities/000001.ndjson",
+            ndjson(&[entity("acme", "organization", &["Acme Corp"])]),
+        ),
+        file(
+            "entities/000002.ndjson",
+            ndjson(&[entity("other", "person", &["Nobody"])]),
+        ),
+        file(
+            "mentions/000001.ndjson",
+            ndjson(&[mention(1, text, "acme", "Acme Corp")]),
+        ),
+    ];
+    let bytes = good(&files);
+    let mut stopped = 0;
+    for at in 0.. {
+        let bob = scope(&format!("bob{at}"));
+        let here = capture(&node, parts(&bob, TEXT)).await;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let runtime = tokio::runtime::Handle::current();
+        let source = Meanwhile {
+            inner: std::io::Cursor::new(bytes.clone()),
+            at,
+            then: Some(|| {
+                let run = || runtime.block_on(extract(&node, &bob, here));
+                std::thread::scope(|threads| threads.spawn(run).join().unwrap());
+                done.store(true, std::sync::atomic::Ordering::SeqCst);
+            }),
+        };
+        match read_through(&node, &bob, &bytes, source).await {
+            Ok(_) => {}
+            Err(ImportError::Store(rahi_types::Error::Conflict(_))) => stopped += 1,
+            Err(error) => panic!("{error}"),
+        }
+        if !done.into_inner() {
+            break;
+        }
+        take(&node, &bob, &bytes).await;
+        let known = entities(&node, &bob).await;
+        let acme = known.iter().filter(|row| row.starts_with("Acme Corp "));
+        assert_eq!(acme.count(), 1, "before file {at}: {known:?}");
+        assert_eq!(mentions(&node, &bob).await.len(), 3, "before file {at}");
+    }
+    assert_eq!(stopped, 1);
     node.shutdown().await;
 }

@@ -454,6 +454,12 @@ which would create two authorities.
     principal who imports, with the reason `cascaded_origin` and the erasure it
     follows, because that principal's import carries it out. The alternative is
     the subject of that earlier erasure, who decided it but did not act now.
+- **D-37 (2026-12-24, build).** This instance's own extraction can make an
+  entity of a name after the import looked the name up (D-29) and before the
+  import stores its entity. The import's transaction then stops with a conflict,
+  and the next call finds the entity, so the name has one. 017 D-14 has the same
+  rule for the extraction. Entities that the same archive keeps apart still stay
+  apart.
 
 ## Verification
 
