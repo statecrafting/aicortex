@@ -436,7 +436,8 @@ isolation (012 B-9).
   - While an open review item or an open contradiction is about one of the two,
     they are not merged but go to review: a person is deciding on that text.
   - A merge is recorded as an action of its run with the status before and
-    after (D-13), which is what B-7's undo reverses. The undo is not built yet.
+    after (D-13), which is what B-7's undo reverses
+    (D-29).
   - The similarity is a guess to be measured.
 - **D-29 (2026-12-24, build, what an undo does).** The scope's owner undoes a
   run, as with a held plan (D-12), within 30 days of its start; the number is a
@@ -444,7 +445,9 @@ isolation (012 B-9).
   so repeating an interrupted undo finishes it. The Decision is
   `curation.undo`, one per run.
   - A memory comes back only while it is as the run left it. One that was
-    erased or changed since stays as it is and is named in the answer.
+    erased or changed since stays as it is and is named in the answer. When
+    the earlier memory of a merge was erased in between, the later one still
+    comes back active, with its own text and source: the owner asked for it.
   - Without more, the next pass would do the same again. An expired memory
     that came back therefore expires only at an end later than the undo, and a
     memory a person brought back is never merged automatically: its pairs go to

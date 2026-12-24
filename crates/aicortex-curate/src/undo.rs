@@ -19,9 +19,12 @@ pub const KIND_UNDO: &str = "curation.undo";
 /// How long after it started a run can be undone: 30 days.
 pub const UNDO_WINDOW_SECS: u64 = 30 * 86_400;
 
-/// Whether a person undid what a curator did to the row `memory` of scope
-/// `?1`, with one more condition on the reference `d` to the undo. A curator
-/// does not do it again by itself (D-29).
+/// The condition that a person undid what a curator did to a memory, which a
+/// curator then does not do again by itself (D-29).
+///
+/// As [`crate::worker::SETTLED`], it goes into a statement that reads the row
+/// `memory` and binds `?1` to the id of its scope. `and` is one more condition
+/// on `d`, the reference to the undo.
 pub(crate) fn undone(and: &str) -> String {
     format!(
         "EXISTS (SELECT 1 FROM decision_ref d
