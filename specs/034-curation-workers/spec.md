@@ -15,6 +15,7 @@ establishes:
   - "crates/aicortex-curate/src/worker.rs"
   - "crates/aicortex-curate/src/expire.rs"
   - "crates/aicortex-curate/src/stale.rs"
+  - "crates/aicortex-curate/src/split.rs"
   - "crates/aicortex-curate/src/atomize.rs"
   - "crates/aicortex-curate/src/consolidate.rs"
   - "crates/aicortex-curate/src/enrich.rs"
@@ -379,6 +380,28 @@ isolation (012 B-9).
   the item was opened, both answers are refused, in the transaction that would
   record them. Such an item, and one whose memory is no longer active, is
   withdrawn. This is what D-15 left to the worker.
+- **D-23 (2026-12-24, build, what the atomizer splits).** An active memory over
+  `atomize_over_bytes` (default 1200). Left alone are memories that a split
+  would damage: an instruction (B-9), a correction, a conversation turn (its
+  neighbours are its context), one with media, one that is due to expire, and
+  the atomizer's own output. So is a memory one of whose parts the gate would
+  not admit, or whose text the scope holds in a memory that is no longer
+  active, because the split would take that claim out of recall. That also
+  keeps a split that was undone from being made again.
+  - A text is cut at blank lines, headings, list items and sentence ends. A
+    sentence under `atomize_min_bytes` (default 80) joins the next one. A part
+    has at most `atomize_max_bytes` (default 600); only a longer sentence is
+    cut inside, between words. All three defaults are guesses to be measured.
+  - A long text gets longer parts, about 32 at most, so that one memory's
+    parts fit one transaction.
+- **D-24 (2026-12-24, build, a memory superseded by a set).** The record names
+  one successor (011), so the original names its first part. The set is the
+  memories that name the original in `derived_from`. A part keeps the
+  original's kind, actor, source, title, trust class, importance, time and
+  `valid_until`, and names `curate.atomize` as its extractor. When the scope
+  already holds a part's text in an active memory, that memory gains the
+  source instead of a second one being made. It is not recorded as created by
+  the run, so an undo will not retire it.
 
 ## Verification
 

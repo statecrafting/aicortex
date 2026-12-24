@@ -10,6 +10,7 @@
 
 mod common;
 
+use aicortex_curate::atomize::atomize;
 use aicortex_curate::expire::expire;
 use aicortex_curate::stale::flag_stale;
 use aicortex_curate::worker::Pass;
@@ -18,8 +19,8 @@ use aicortex_curate::{
 };
 use aicortex_store::curation_runs::{Admission, CurationRun, CurationState, RunPlan};
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
-use aicortex_store::{CurationRepo, Lifecycle, ScopeId};
-use aicortex_types::{MemoryId, Scope, Status, TrustClass};
+use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
+use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
 use common::{add_memory, count, node, person, scope};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -502,5 +503,136 @@ async fn d22_a_memory_that_changed_since_is_not_answered_for() {
         store.txn(vec![fresh]).await.unwrap();
     }
     assert_eq!(memories(&store, &alice, "active").await, 4);
+    node.shutdown().await;
+}
+
+/// A memory of `text` with the size column the atomizer reads.
+async fn long(store: &StoreHandle, scope: &Scope, text: &str, trust: TrustClass) -> MemoryId {
+    let id = add_memory(store, scope, text, Status::Active, trust, NOW - 9).await;
+    let sized = Statement::with_params(
+        "UPDATE memory SET body_bytes = ?2 WHERE id = ?1",
+        vec![
+            Value::from(id.to_string()),
+            Value::Integer(i64::try_from(text.len()).unwrap()),
+        ],
+    );
+    store.txn(vec![sized]).await.unwrap();
+    id
+}
+
+fn sentence(name: &str, index: usize) -> String {
+    format!(
+        "The {name} note says in its sentence number {index} that the {name} kite number {index} flies over the bay."
+    )
+}
+
+fn note(name: &str, sentences: usize) -> String {
+    let all: Vec<_> = (0..sentences).map(|index| sentence(name, index)).collect();
+    all.join(" ")
+}
+
+async fn read(store: &StoreHandle, scope: &Scope, id: MemoryId) -> Memory {
+    MemoryRepo::new()
+        .get(store, scope, id)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+/// B-2, FR-001: a long memory becomes one memory per claim, each naming it,
+/// and it stays behind, superseded. Nothing else changes, and once is enough.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_a_long_memory_becomes_its_claims() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    let trust = TrustClass::Evidence;
+    let whole = long(&store, &alice, &note("red", 20), trust.clone()).await;
+    let short = long(&store, &alice, &note("blue", 3), trust.clone()).await;
+    // This text is in the scope already, so it is used and not made again.
+    let text = sentence("red", 4);
+    let known = long(&store, &alice, &text, TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, known).await);
+    let until = UnixSeconds::new(NOW + 60);
+    let mut txn = TxnBuilder::new();
+    txn.push(Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2 WHERE id = ?1",
+        vec![Value::from(known.to_string()), Value::from(digest)],
+    ));
+    Lifecycle::set_valid_until(&mut txn, &alice, whole, Some(until));
+    store.txn(txn.into_statements()).await.unwrap();
+
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Off);
+    enable(&store, &alice, Worker::Atomize).await;
+    let run = ran(atomize(&store, &alice, now).await.unwrap());
+    assert_eq!((run.state, run.retired), (CurationState::Completed, 1));
+    assert_eq!((run.planned_creations, run.created), (19, 19));
+    assert_eq!(memories(&store, &alice, "active").await, 21);
+    assert_eq!(memories(&store, &alice, "superseded").await, 1);
+    assert_eq!(read(&store, &alice, short).await.status, Status::Active);
+
+    let actions = CurationRepo::actions(&store, &alice, &run.id, 0)
+        .await
+        .unwrap();
+    assert_eq!(actions.len(), 20);
+    let mut texts = Vec::new();
+    for made in &actions[..19] {
+        let id = MemoryId::parse(&made.action.subject).unwrap();
+        let part = read(&store, &alice, id).await;
+        assert_eq!(part.provenance.derived_from, [whole]);
+        assert_eq!((&part.trust, part.created.get()), (&trust, NOW - 9));
+        texts.push(part.body.text);
+    }
+    let expected: Vec<_> = (0..20).filter(|index| *index != 4).collect();
+    let expected: Vec<_> = expected
+        .iter()
+        .map(|index| sentence("red", *index))
+        .collect();
+    assert_eq!(texts, expected);
+    // A part is true for as long as the whole was.
+    let inherited = "SELECT COUNT(*) AS count FROM memory
+        WHERE scope_id = ?1 AND status = 'active' AND valid_until IS NOT NULL";
+    assert_eq!(count(&store, &alice, inherited).await, 19);
+    // The whole still reads, and says what replaced it.
+    let first = MemoryId::parse(&actions[0].action.subject).unwrap();
+    let left = read(&store, &alice, whole).await;
+    assert_eq!(left.status, Status::Superseded(first));
+    assert_eq!(left.body.text, note("red", 20));
+    let successor = Lifecycle::new().successor(&store, &alice, whole).await;
+    assert_eq!(successor.unwrap(), Some(first));
+
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    assert_eq!(node.decisions(aicortex_curate::worker::KIND_RUN).await, 1);
+    node.shutdown().await;
+}
+
+/// B-9, D-23: what a client may act on is not split, nor a memory one of
+/// whose claims the scope holds in a memory that is no longer active.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d23_a_memory_that_would_lose_something_is_left_alone() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let now = UnixSeconds::new(NOW);
+    enable(&store, &alice, Worker::Atomize).await;
+    let whole = long(&store, &alice, &note("red", 20), TrustClass::Assertion).await;
+    let gone = long(&store, &alice, &sentence("red", 7), TrustClass::Assertion).await;
+    let digest = aicortex_store::fingerprint::of_memory(&read(&store, &alice, gone).await);
+    let retire = Statement::with_params(
+        "UPDATE memory SET fingerprint = ?2, status = 'expired',
+             record = json_set(record, '$.status', json('{\"state\":\"expired\"}'))
+         WHERE id = ?1",
+        vec![Value::from(gone.to_string()), Value::from(digest)],
+    );
+    store.txn(vec![retire]).await.unwrap();
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
+    assert_eq!(read(&store, &alice, whole).await.status, Status::Active);
+
+    let promoted = long(&store, &alice, &note("green", 20), TrustClass::Assertion).await;
+    let raised = "UPDATE memory SET trust = 'instruction' WHERE id = ?1";
+    let raised = Statement::with_params(raised, vec![Value::from(promoted.to_string())]);
+    store.txn(vec![raised]).await.unwrap();
+    assert_eq!(atomize(&store, &alice, now).await.unwrap(), Pass::Idle);
     node.shutdown().await;
 }
