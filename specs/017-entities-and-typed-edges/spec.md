@@ -303,13 +303,15 @@ language over the graph, which no consumer needs.
   this is where it shows. A second name for one range is not counted. The
   column is an additive migration (046 B-2).
 - **D-14 (2026-12-24, build, the owner's decision of 2026-12-23, decisions item
-  128).** The id of a new entity and of a new edge is random. Nothing needs it
-  to be repeatable: a claim commits once, a mention finds an entity by its name,
-  and one active edge per fact is a rule of the table. An edge that a run finds it made before, for the same memory and
-  version, is not made again, also when it has ended since. Both are decided
-  by the inserting statement, so runs that plan the same fact at once all commit,
-  and each memory becomes a source of the one edge. A merge's id is made of ids and its time, and 042 makes the ids of
-  what it imports from the archive's digest and the original ids.
+  128).** New entities and new edges get random ids. Nothing needs these ids to
+  be repeatable: a claim commits once, a mention finds an entity by its name,
+  and the table allows one active edge per fact. A run does not make an edge
+  again that it made earlier for the same memory and version, even when that
+  edge has ended since. The inserting statement decides both cases, so runs that
+  plan the same fact at the same time all commit, and each memory becomes a
+  source of the one edge. The ids of merges are still made from the ids of the
+  two entities and the time, and those of imported rows from the archive's
+  digest and the original ids (042).
 
 ## Status
 
