@@ -271,7 +271,8 @@ isolation (012 B-9).
   run planned and has not yet made, so an admitted plan is reserved in the
   transaction that admits it. A run that ends gives back what it did not
   use. The allowance is the lesser of the count limit and the greater of the
-  floor and the share. "The worker's own live outputs" are the memories and
+  floor and the share, so a floor at or above the count limit switches the
+  share rule off and the count limit still holds. "The worker's own live outputs" are the memories and
   edges its runs recorded creating that are still active. A worker with none
   (consolidation and expiry never create any) has a share of zero, so the
   floor is its whole allowance: 25 per window by default, not 100. That is

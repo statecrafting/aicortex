@@ -230,7 +230,8 @@ pub struct Valve {
     pub window_secs: u32,
     /// The most of the worker's live outputs a window may retire, in percent.
     pub share_percent: u32,
-    /// Retirements a window always allows, whatever the share comes to.
+    /// Retirements a window allows whatever the share comes to, and never more
+    /// than `retirement_limit`: a floor at or above it leaves only that limit.
     pub share_floor: u32,
 }
 
