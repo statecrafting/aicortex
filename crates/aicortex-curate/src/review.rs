@@ -1477,6 +1477,11 @@ fn open_statement(
     )
 }
 
+/// The subject of a near-duplicate item (034 D-26).
+pub(crate) fn pair_subject(earlier: MemoryId, later: MemoryId) -> String {
+    format!("{earlier}+{later}")
+}
+
 /// Whether an open contradiction rests on the memory `?2` or `?3`.
 const CONTRADICTED: &str = "EXISTS (SELECT 1 FROM contradiction c
     JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)

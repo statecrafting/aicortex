@@ -9,9 +9,9 @@
 use aicortex_store::curation_runs::{Admission, CurationRun, CurationState, RunPlan};
 use aicortex_store::curation_tables::Worker;
 use aicortex_store::{CurationRepo, ReasonCode, ScopeId};
-use aicortex_types::Scope;
+use aicortex_types::{MemoryId, Scope};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
-use rahi_store::StoreHandle;
+use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 
 /// The Decision kind of a run's changes (B-7).
@@ -62,6 +62,83 @@ pub(crate) async fn end_abandoned(
         for run in open {
             CurationRepo::finish(store, scope, &run.id, CurationState::Failed, now).await?;
         }
+    }
+}
+
+/// What a worker would do next.
+pub(crate) trait Planned {
+    /// The plan the valve judges.
+    fn plan(&self) -> &RunPlan;
+
+    /// Whether a pass has nothing to do.
+    fn is_idle(&self) -> bool {
+        self.plan().retirements.is_empty()
+    }
+}
+
+/// Whether a pass has something to run.
+pub(crate) enum Next<P> {
+    /// This plan, made for at most so many items.
+    Plan(P, u32),
+    /// Nothing: the pass ends so.
+    End(Pass),
+}
+
+/// The plan of this pass, which `make` builds for at most a number of items.
+///
+/// A list of due items grows, so without this every pass would hold another
+/// plan. The plan that waits is made again at its own size: items come in one
+/// order, so it is the same plan until one of them is no longer due. Then it
+/// is withdrawn and what is due now is judged afresh (D-17).
+pub(crate) async fn next_plan<P, F>(
+    store: &StoreHandle,
+    scope: &Scope,
+    worker: Worker,
+    batch: u32,
+    now: UnixSeconds,
+    make: impl Fn(u32) -> F,
+) -> Result<Next<P>, Error>
+where
+    P: Planned,
+    F: Future<Output = Result<P, Error>>,
+{
+    if let Some(held) = CurationRepo::waiting(store, scope, worker).await? {
+        let again = make(held.retirements).await?;
+        if again.plan().digest() == held.digest {
+            return Ok(if held.released {
+                Next::Plan(again, held.retirements)
+            } else {
+                Next::End(Pass::Waiting { plan: held.plan })
+            });
+        }
+        CurationRepo::withdraw(store, scope, &held.plan, now).await?;
+    }
+    let plan = make(batch).await?;
+    Ok(if plan.is_idle() {
+        Next::End(Pass::Idle)
+    } else {
+        Next::Plan(plan, batch)
+    })
+}
+
+/// Commit one unit of `run`. A conflict means that a memory changed, which is
+/// no failure, or that the run was ended by whoever holds the lease now, which
+/// stops this pass.
+pub(crate) async fn commit(
+    store: &StoreHandle,
+    scope: &Scope,
+    run: &CurationRun,
+    txn: TxnBuilder,
+) -> Result<(), Error> {
+    match store.txn(txn.into_statements()).await {
+        Err(Error::Conflict(detail)) => {
+            let current = CurationRepo::run(store, scope, &run.id).await?;
+            if current.is_some_and(|run| run.state == CurationState::Running) {
+                return Ok(());
+            }
+            Err(Error::Conflict(detail))
+        }
+        other => other.map(|_| ()),
     }
 }
 
@@ -127,4 +204,25 @@ pub(crate) fn decision(scope: &Scope, run: &CurationRun, configured_by: &Sub) ->
         "planned_retirements": run.planned_retirements,
         "planned_creations": run.planned_creations,
     }))
+}
+
+/// The condition that nothing about the row `memory` of scope `?1` waits for a
+/// person: no open review item names it, alone or in a pair, and no open
+/// contradiction rests on an edge it is a source of (D-28).
+pub(crate) const SETTLED: &str = "NOT EXISTS (SELECT 1 FROM review_item r
+        WHERE r.scope_id = ?1 AND r.state = 'open' AND instr(r.subject, memory.id) > 0)
+    AND NOT EXISTS (SELECT 1 FROM contradiction c
+        JOIN edge_source s ON s.scope_id = c.scope_id AND s.edge_id IN (c.edge_a, c.edge_b)
+        WHERE c.scope_id = ?1 AND c.status = 'open' AND s.memory_id = memory.id)";
+
+/// Abort the transaction unless `id` is still [`SETTLED`]: a NULL status is
+/// refused.
+pub(crate) fn still_settled(scope_id: &ScopeId, id: MemoryId) -> Statement {
+    Statement::with_params(
+        format!(
+            "UPDATE memory SET status = CASE WHEN {SETTLED} THEN status END
+             WHERE scope_id = ?1 AND id = ?2"
+        ),
+        vec![Value::from(scope_id), Value::from(id.to_string())],
+    )
 }
