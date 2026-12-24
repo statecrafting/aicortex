@@ -709,6 +709,11 @@ which are deployment configuration.
   list is what its edges name when the migration runs; a memory they no longer
   name then cannot be found again. The migration is not additive (046 B-2):
   an older binary would resolve without the list and erase without reading it.
+- **D-27 (2026-12-24, build, the size of a re-digest batch).** A batch of
+  `Lifecycle::redigest` is bounded by bytes as well as by rows, because one
+  transaction must fit the engine's log entry. It takes about 2 MiB of records,
+  as a page of 030 D-13 does, and at least one row. So a batch can end early,
+  and only a result of zero says that nothing is left.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
