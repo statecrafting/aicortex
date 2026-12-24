@@ -67,6 +67,7 @@ impl EmbeddingPreflight {
                 }
                 let health = queue_health(store, scope_id, now).await?;
                 queue.pending = queue.pending.saturating_add(health.pending);
+                queue.held = queue.held.saturating_add(health.held);
                 queue.dead = queue.dead.saturating_add(health.dead);
                 queue.quarantined = queue.quarantined.saturating_add(health.quarantined);
                 queue.oldest_pending_age_seconds = match (

@@ -4,6 +4,8 @@ use core::fmt;
 
 use rahi_types::Error;
 
+use crate::spend::{Billing, Embedded};
+
 /// A configured embedding model, separate from its numeric revision.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModelId(String);
@@ -130,6 +132,24 @@ pub trait EmbeddingProvider: Send + Sync {
     /// Provider or validation error. A successful result must contain one
     /// vector per input and each vector must have [`Self::dims`] values.
     async fn embed(&self, batch: &[&str]) -> Result<Vec<Vector>, Error>;
+
+    /// Whether calls to this provider cost money (spec 049 B-3, B-4). A
+    /// provider that sends text out of this process must override this.
+    fn billing(&self) -> Billing {
+        Billing::InProcess
+    }
+
+    /// [`Self::embed`], with the usage the provider reports for the call.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::embed`].
+    async fn embed_billed(&self, batch: &[&str]) -> Result<Embedded, Error> {
+        Ok(Embedded {
+            vectors: self.embed(batch).await?,
+            billed_tokens: None,
+        })
+    }
 }
 
 /// Validate the common result invariants at the provider boundary.

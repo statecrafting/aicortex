@@ -59,6 +59,8 @@ pub struct ServiceReport {
     pub dead: u64,
     /// Claims held as quarantined work.
     pub quarantined: u64,
+    /// Claims of a re-embedding pass put back to wait at its cap (049 B-5).
+    pub held: u64,
     /// Drains that failed on the store and were retried after a backoff.
     pub store_errors: u64,
     /// The most recent store error, for the operator.
@@ -170,6 +172,7 @@ fn record(
             report.failed = report.failed.saturating_add(drained.failed);
             report.dead = report.dead.saturating_add(drained.dead);
             report.quarantined = report.quarantined.saturating_add(drained.quarantined);
+            report.held = report.held.saturating_add(drained.held);
             if drained.claimed == 0 {
                 Pause::Idle
             } else {

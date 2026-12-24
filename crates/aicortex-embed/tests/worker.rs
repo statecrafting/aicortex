@@ -433,10 +433,12 @@ async fn apply_fixture_schema(handle: &StoreHandle) -> Result<(), Error> {
     // Spec 049's marker table: a pass writes it and the worker clears it.
     let text_index = aicortex_store::text_index_migration();
     let pass_marker = aicortex_store::embedding_pass_table::migration();
+    let spend = aicortex_store::embedding_spend_table::migration();
     for statement in migration()
         .sql
         .split(';')
         .chain(pass_marker.sql.split(';'))
+        .chain(spend.sql.split(';'))
         .chain(text_index.sql.split(';'))
         .map(str::trim)
     {

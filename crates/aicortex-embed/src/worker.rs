@@ -8,7 +8,8 @@ use aicortex_index::text::ChunkText;
 use aicortex_index::tokenize::TokenizerConfig;
 use aicortex_store::text_postings;
 use aicortex_store::{
-    ReadStore, embedding_memory, embedding_queue_counts, memories_missing_embedding,
+    Admission, BatchDebit, CAP_REACHED, EmbeddingSpendRepo, MAX_SPEND_MICROS, NOT_AUTHORIZED,
+    ReadStore, embedding_memory, embedding_queue_counts, is_pass_work, memories_missing_embedding,
     stage_live_memory_guard, stage_pass_marker, stage_pass_marker_removal,
     stage_quarantined_memory_guard,
 };
@@ -28,6 +29,7 @@ pub use aicortex_store::{
 use crate::chunk::{Chunk, Chunker};
 use crate::provider::{EmbeddingProvider, validate_batch};
 use crate::registry::{Coverage, ModelRegistry, ModelRevision, seconds_to_sql};
+use crate::spend::{Billing, HOLD};
 
 /// Maximum number of memories one re-embedding scheduler pass may stage.
 pub const MAX_REEMBED_BATCH: u32 = 500;
@@ -81,18 +83,23 @@ pub struct WorkerReport {
     pub dead: u64,
     /// Claims retained as quarantined work for later governed admission.
     pub quarantined: u64,
+    /// Claims of a re-embedding pass put back to wait, because nothing may be
+    /// spent on them now (049 B-5). They are not failures.
+    pub held: u64,
 }
 
 /// Queue state surfaced by preflight and metrics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QueueHealth {
-    /// Pending, claimed, or retrying jobs.
+    /// Pending, claimed, or retrying jobs. Held ones are not among them.
     pub pending: u64,
+    /// Jobs of a re-embedding pass that wait at its cost cap (049 B-5).
+    pub held: u64,
     /// Failed jobs that exhausted the configured attempt ceiling.
     pub dead: u64,
     /// Quarantined jobs retained for later governed admission.
     pub quarantined: u64,
-    /// Age in seconds of the oldest unfinished job.
+    /// Age in seconds of the oldest unfinished job that is not held.
     pub oldest_pending_age_seconds: Option<u64>,
 }
 
@@ -180,8 +187,8 @@ impl std::fmt::Display for EmbeddingScope<'_> {
         );
         write!(
             formatter,
-            "active={active} pending={} dead={} quarantined={} oldest_pending_seconds={oldest}",
-            self.0.queue.pending, self.0.queue.dead, self.0.queue.quarantined
+            "active={active} pending={} dead={} quarantined={} held={} oldest_pending_seconds={oldest}",
+            self.0.queue.pending, self.0.queue.dead, self.0.queue.quarantined, self.0.queue.held
         )?;
         if let Some(warning) = self.0.readiness_warning() {
             write!(formatter, " warning={warning}")?;
@@ -294,6 +301,17 @@ enum ProcessOutcome {
     Completed,
     Deferred,
     Quarantined(Claim),
+    Held,
+}
+
+/// Whether a batch may be sent.
+enum Entry {
+    /// It costs nothing, or is not work of a pass.
+    Free,
+    /// Its ceiling is debited.
+    Debited(BatchDebit),
+    /// Nothing may be spent on it now, for this reason.
+    Closed(&'static str),
 }
 
 #[derive(Debug)]
@@ -436,7 +454,11 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                 };
                 report.claimed = report.claimed.saturating_add(1);
                 let effective_retry = self.provider_retry_policy(store, &claim).await?;
-                if claim.attempt > effective_retry.max_attempts {
+                // Held work never becomes dead, also when its claims expired
+                // more often than the budget allows, so this comes first.
+                if claim.attempt > effective_retry.max_attempts
+                    && self.closed_to(store, &claim).await?.is_none()
+                {
                     match self
                         .record_expired_budget(store, &claim, elapsed_now(now, started))
                         .await
@@ -452,6 +474,9 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                 match self.process(store, &claim, now, started).await {
                     Ok(ProcessOutcome::Completed) => {
                         report.completed = report.completed.saturating_add(1);
+                    }
+                    Ok(ProcessOutcome::Held) => {
+                        report.held = report.held.saturating_add(1);
                     }
                     Ok(ProcessOutcome::Deferred) => break,
                     Ok(ProcessOutcome::Quarantined(quarantined_claim)) => {
@@ -577,8 +602,37 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         )
         .await
         .map_err(ProcessError::Infrastructure)?;
-        let vectors = tokio::time::timeout(self.config.hold_for / 2, self.provider.embed(&text))
-            .await
+        let debit = match self
+            .admit(
+                store,
+                &claim,
+                memory_id,
+                &text,
+                elapsed_now(origin, started),
+            )
+            .await?
+        {
+            Entry::Free => None,
+            Entry::Debited(debit) => Some(debit),
+            Entry::Closed(class) => {
+                self.hold(store, &claim, class, elapsed_now(origin, started))
+                    .await?;
+                return Ok(ProcessOutcome::Held);
+            }
+        };
+        let answer =
+            tokio::time::timeout(self.config.hold_for / 2, self.provider.embed_billed(&text)).await;
+        // A call that failed or gave no usage may have been billed, and keeps
+        // its ceiling (049 B-5).
+        if let Some(debit) = debit {
+            let billed = match &answer {
+                Ok(Ok(embedded)) => embedded.billed_tokens,
+                _ => None,
+            };
+            self.settle(store, &debit, billed, elapsed_now(origin, started))
+                .await?;
+        }
+        let vectors = answer
             .map_err(|_| {
                 ProcessError::item(
                     Error::Upstream(format!(
@@ -588,7 +642,8 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                     &claim,
                 )
             })?
-            .map_err(|error| ProcessError::item(error, &claim))?;
+            .map_err(|error| ProcessError::item(error, &claim))?
+            .vectors;
         validate_batch(&self.provider, chunks.len(), &vectors)
             .map_err(|error| ProcessError::item(error, &claim))?;
         let now = elapsed_now(origin, started);
@@ -750,6 +805,137 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
         Err(ProcessError::item(error, claim))
     }
 
+    /// Why nothing may be spent on this claim now, if it is work of a pass
+    /// that is paused or has no authorization. Ordinary work is never closed
+    /// to (B-8), and nor is any work of a provider in this process (B-3).
+    async fn closed_to(
+        &self,
+        store: &StoreHandle,
+        claim: &Claim,
+    ) -> Result<Option<&'static str>, Error> {
+        let Billing::Remote(price) = self.provider.billing() else {
+            return Ok(None);
+        };
+        let scope_id = claim.key.receipt.tenant.as_str();
+        let revision = claim.key.revision;
+        let Ok(memory_id) = claim.key.receipt.key.parse::<MemoryId>() else {
+            return Ok(None);
+        };
+        if !is_pass_work(store, scope_id, memory_id, revision).await? {
+            return Ok(None);
+        }
+        let status = EmbeddingSpendRepo::new()
+            .status(store, scope_id, revision)
+            .await?;
+        Ok(match (price, status) {
+            (Some(price), Some(status)) if status.currency == price.maximum.currency => {
+                status.paused.then_some(CAP_REACHED)
+            }
+            _ => Some(NOT_AUTHORIZED),
+        })
+    }
+
+    /// Debit the ceiling of a remote batch of a pass, before it is sent (B-5).
+    async fn admit(
+        &self,
+        store: &StoreHandle,
+        claim: &Claim,
+        memory_id: MemoryId,
+        batch: &[&str],
+        now: UnixSeconds,
+    ) -> Result<Entry, ProcessError> {
+        let Billing::Remote(price) = self.provider.billing() else {
+            return Ok(Entry::Free);
+        };
+        let scope_id = claim.key.receipt.tenant.as_str();
+        let marked = is_pass_work(store, scope_id, memory_id, claim.key.revision)
+            .await
+            .map_err(ProcessError::Infrastructure)?;
+        if !marked {
+            return Ok(Entry::Free);
+        }
+        let Some(price) = price else {
+            return Ok(Entry::Closed(NOT_AUTHORIZED));
+        };
+        let debit = BatchDebit {
+            scope_id: scope_id.to_owned(),
+            revision: claim.key.revision,
+            // The attempt number only grows, so a retry is another dispatch.
+            batch_id: format!("{memory_id}/{}", claim.attempt),
+            ceiling_micros: price
+                .ceiling_micros(batch)
+                .map_err(|error| ProcessError::item(error, claim))?,
+            currency: price.maximum.currency,
+        };
+        let admission = EmbeddingSpendRepo::new()
+            .admit(store, &debit, now)
+            .await
+            .map_err(|error| match error {
+                Error::Validation(_) => ProcessError::item(error, claim),
+                error => ProcessError::Infrastructure(error),
+            })?;
+        Ok(match admission {
+            Admission::Admitted => Entry::Debited(debit),
+            Admission::CapReached(_) => Entry::Closed(CAP_REACHED),
+            Admission::NotAuthorized | Admission::CurrencyMismatch(_) => {
+                Entry::Closed(NOT_AUTHORIZED)
+            }
+        })
+    }
+
+    /// Replace the ceiling with what the provider billed, at its maximum
+    /// price. A report too large to record keeps the ceiling (D-10).
+    async fn settle(
+        &self,
+        store: &StoreHandle,
+        debit: &BatchDebit,
+        billed_tokens: Option<u64>,
+        now: UnixSeconds,
+    ) -> Result<(), ProcessError> {
+        let price = match self.provider.billing() {
+            Billing::Remote(price) => price,
+            Billing::InProcess => None,
+        };
+        let reported = billed_tokens
+            .zip(price)
+            .and_then(|(tokens, price)| price.maximum.cost_micros(tokens).ok())
+            .filter(|micros| *micros <= MAX_SPEND_MICROS);
+        EmbeddingSpendRepo::new()
+            .settle(
+                store,
+                &debit.scope_id,
+                debit.revision,
+                &debit.batch_id,
+                reported,
+                now,
+            )
+            .await
+            .map_err(ProcessError::Infrastructure)?;
+        Ok(())
+    }
+
+    /// Put work of a pass back to wait. It keeps its marker, does not count
+    /// against the retry budget and never becomes dead (049 D-17).
+    async fn hold(
+        &self,
+        store: &StoreHandle,
+        claim: &Claim,
+        class: &str,
+        now: UnixSeconds,
+    ) -> Result<(), ProcessError> {
+        let mut txn = TxnBuilder::new();
+        let held = FailureDetail {
+            class: class.to_owned(),
+            detail: None,
+        };
+        Work::fail(&mut txn, claim, &held, &HOLD, now).map_err(ProcessError::Infrastructure)?;
+        store
+            .txn(txn.into_statements())
+            .await
+            .map_err(ProcessError::Infrastructure)?;
+        Ok(())
+    }
+
     async fn defer_inactive_model(
         &self,
         store: &StoreHandle,
@@ -859,7 +1045,8 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                 "SELECT COUNT(*) AS count FROM rahi_processing_attempt
                  WHERE key_digest = ?1 AND revision = ?2 AND processor = ?3
                    AND processor_revision = ?4
-                   AND error_class IN ('model_deactivated', 'quarantined')",
+                   AND error_class IN ('model_deactivated', 'quarantined', 'cap_reached',
+                                       'not_authorized')",
                 vec![
                     Value::from(claim.key.receipt.key_digest()),
                     Value::Integer(i64::from(claim.key.revision)),
@@ -1112,6 +1299,14 @@ async fn reembed_under_lease(
     limit: u32,
     now: UnixSeconds,
 ) -> Result<ReembeddingBatch, Error> {
+    let spend = EmbeddingSpendRepo::new()
+        .status(store, scope_id, model.revision)
+        .await?;
+    if spend.is_some_and(|status| status.paused) {
+        return Err(Error::Conflict(
+            "the re-embedding pass is paused at its cost cap; raise the cap first".to_owned(),
+        ));
+    }
     let after = cursor.map_or_else(String::new, |id| id.to_string());
     let fetch = i64::from(limit).saturating_add(1);
     let rows = memories_missing_embedding(store, scope_id, model.revision, &after, fetch).await?;
@@ -1195,6 +1390,8 @@ pub async fn queue_health(
     .await?;
     let pending = u64::try_from(row.pending)
         .map_err(|_| Error::Integrity("pending embedding work count is negative".to_owned()))?;
+    let held = u64::try_from(row.held)
+        .map_err(|_| Error::Integrity("held embedding work count is negative".to_owned()))?;
     let dead = u64::try_from(row.dead)
         .map_err(|_| Error::Integrity("dead embedding work count is negative".to_owned()))?;
     let quarantined = u64::try_from(row.quarantined)
@@ -1207,6 +1404,7 @@ pub async fn queue_health(
         .map(|created_at| now.get().saturating_sub(created_at));
     Ok(QueueHealth {
         pending,
+        held,
         dead,
         quarantined,
         oldest_pending_age_seconds,
@@ -1327,8 +1525,10 @@ mod tests {
         let memory = "CREATE TABLE memory (scope_id TEXT NOT NULL, id TEXT NOT NULL,
              status TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (scope_id, id))";
         let pass_marker = aicortex_store::embedding_pass_table::migration();
+        let spend = aicortex_store::embedding_spend_table::migration();
         for statement in std::iter::once(memory)
             .chain(pass_marker.sql.split(';'))
+            .chain(spend.sql.split(';'))
             .chain(migration().sql.split(';'))
             .chain(text_index.sql.split(';'))
             .map(str::trim)

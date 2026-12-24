@@ -6,8 +6,8 @@
 //! ordinary. Rows hold ids only.
 //!
 //! The table lives here, below the embed crate, because the migration list
-//! and erasure do. The worker writes and clears markers and does not read them
-//! yet (049 D-16).
+//! and erasure do. A pass writes markers, and the worker reads them before
+//! a remote batch and clears them (049 D-16, D-17).
 
 use aicortex_types::MemoryId;
 use rahi_store::{Migration, ReceiptKey, Statement, TxnBuilder, Value};

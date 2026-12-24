@@ -31,6 +31,12 @@ extends:
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-store/src/embedding_memory.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/service.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/deployment.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/provider.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/remote.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_service.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_preflight.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -307,14 +313,27 @@ operator configuration.
 ## Status (2026-12-22, in progress)
 
 Built: B-2 and B-3, with FR-001 and the preview half of FR-005, and the spend
-record with its store operations (D-8), which nothing calls (D-12), and the
-pass marker, which the worker writes and clears and does not read yet (D-15,
-D-16). Not built:
-B-4 to B-7 and what B-1 takes from them, with FR-002 to FR-004 and FR-006 to
-FR-008, including the overrun exposure B-5 asks the preview to state. Until
-they land, a re-embed request that is not a dry run is staged as 015 stages it,
-for a remote provider too; the build links no remote transport (015 D-27), so
-no such pass can call one.
+record with its store operations (D-8), the pass marker (D-15, D-16), and the
+worker's admission of each remote batch of a pass (B-5, B-8, D-17 to D-19),
+with FR-003, FR-004, FR-007 and FR-008. Not built: the operator's request and
+its Decision (B-4, B-6), so nothing in production authorizes a pass yet, the
+status of B-7, and what B-1 takes from them, with FR-002 and FR-006, including
+the overrun exposure B-5 asks the preview to state. Until they land, a re-embed
+request that is not a dry run is staged as 015 stages it, for a remote provider
+too, and its work is held for want of an authorization; the build links no
+remote transport (015 D-27), so no such pass can call one.
+
+**Before a remote provider is linked,** a raise must wake the work it frees.
+Today held work resumes by itself, up to a day after the raise (D-18). The call
+this needs is requested of Rahi.
+
+**Open question for the owner (B-5, D-17).** B-5 says that a batch which would
+cross the cap "leaves its outbox rows pending". As built, a held row is in state
+`failed` in Rahi's queue table, with the time of its next attempt. It is not
+lost, does not become dead, and is counted as held and never as a failure. A
+row left in state `pending` would be claimed again before every newer capture,
+because the queue serves the oldest first, and that is against B-8. Whether B-5
+allows this is not settled here.
 
 - **D-13 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
   item 128).** Drafted 2026-12-22 and approved with D-14. B-8 exempts a new capture from the cap,
@@ -352,6 +371,32 @@ no such pass can call one.
   because the model was switched off, or because a quarantine was lifted
   meanwhile, has not ended and keeps it. Nothing reads the marker until
   admission is built, so what is embedded does not change.
+
+- **D-17 (2026-12-23, build, held work).** The worker holds an item of a pass
+  when its cap is reached (class `cap_reached`), or when there is no
+  authorization in the provider's currency or no declared maximum price (class
+  `not_authorized`). Held work keeps its marker, does not count against the
+  retry budget, and never becomes dead: a paused pass is checked before the
+  budget is, so claims that expired do not end it either. The worker's report,
+  the queue figures, the status route, `preflight` and the metrics count it as
+  held, apart from pending and dead, and it does not set the age of the oldest
+  pending item. A pass that is paused stages no more work.
+- **D-18 (2026-12-23, build, how long held work waits).** The delay starts at
+  one hour and doubles to 24 hours; Rahi waits between half of it and all of
+  it. Every check of a held item writes one attempt record, which stays until
+  its receipt's retention ends. By calculation, not measurement, that is about
+  6 records on the first day and 1 to 2 a day after it for each item, so for
+  20,000 items about 120,000 and then about 27,000 a day. The number of items
+  does not grow during a pause (D-17).
+- **D-19 (2026-12-23, build, ceiling and settlement).** A ceiling is the bytes
+  of each text divided by the fewest bytes a token stands for, rounded up, plus
+  the request's own tokens, at the maximum price. Usage the provider reports in
+  tokens is settled at the same price. A call that failed, timed out or
+  reported nothing keeps its ceiling, because it may have been billed; so does
+  a batch whose worker stopped before settling. The provider says whether its
+  calls are billed. The maximum price and the overhead are not configured yet:
+  that comes with the operator's request, and until then a remote provider has
+  no price and its pass work is held.
 
 ## Verification
 
