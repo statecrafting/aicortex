@@ -13,6 +13,8 @@
     clippy::panic
 )]
 
+pub mod grant;
+
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 
@@ -26,6 +28,13 @@ use rahi_store::{
     EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets, TxnBuilder, Value,
 };
 use rahi_types::{Sub, UnixSeconds};
+
+/// An instruction-grade trust as a stored row holds it.
+pub fn promoted(by: &str, decision: &str) -> TrustClass {
+    let promotion = serde_json::json!({ "by": by, "decision": decision });
+    serde_json::from_value(serde_json::json!({ "class": "instruction", "promotion": promotion }))
+        .unwrap()
+}
 
 /// A node and its chain, stopped when the fixture is shut down.
 pub struct Node {

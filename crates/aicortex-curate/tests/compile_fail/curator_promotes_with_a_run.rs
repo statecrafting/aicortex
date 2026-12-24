@@ -2,10 +2,10 @@
 //! person and a decision, and neither a worker nor a run is one.
 
 use aicortex_store::curation_runs::CurationRun;
-use aicortex_types::{Promotion, TrustClass};
+use aicortex_types::{Promotion, PromotionGrant, TrustClass};
 
-fn raise(run: &CurationRun) -> TrustClass {
-    TrustClass::instruction(Promotion::new(run.worker, run.id.clone()))
+fn raise(grant: &PromotionGrant, run: &CurationRun) -> TrustClass {
+    TrustClass::instruction(Promotion::new(grant, run.worker, run.id.clone()))
 }
 
 fn main() {

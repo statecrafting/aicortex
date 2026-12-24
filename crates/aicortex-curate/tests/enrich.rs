@@ -16,7 +16,7 @@ use aicortex_curate::worker::Pass;
 use aicortex_store::curation_runs::CurationRun;
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{CurationRepo, Lifecycle, MemoryRepo, ScopeId};
-use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
+use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
 use common::{add_memory, node, person, scope};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
@@ -102,8 +102,7 @@ async fn b4_a_stated_end_is_set_only_when_asked_for() {
     let past = note(&store, &alice, "The old pass expires on 2026-03-01.").await;
     let own = note(&store, &alice, TEXT).await;
     set(&store, &alice, own, Some(END + 5)).await;
-    let decision = DecisionRef::new("dec-1").unwrap();
-    let promoted = TrustClass::instruction(Promotion::new(person("alice"), decision));
+    let promoted = common::promoted("alice", "dec-1");
     let rule = add_memory(&store, &alice, TEXT, Status::Active, promoted, NOW).await;
     let foreign = note(&store, &bob, TEXT).await;
     let later = at(NOW + 120);

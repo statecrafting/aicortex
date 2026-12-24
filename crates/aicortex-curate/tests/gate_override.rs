@@ -8,6 +8,8 @@
 
 #[path = "../../aicortex-api/tests/common/mod.rs"]
 mod common;
+#[path = "common/grant.rs"]
+mod grant;
 
 use aicortex_store::{Authority, Eraser, MemoryRepo, ScopeId};
 use aicortex_types::{MemoryId, Scope, Status, TrustClass};
@@ -35,7 +37,7 @@ fn scope() -> Scope {
     Scope::personal(Sub::new("sub-alice"))
 }
 async fn boot() -> Cell {
-    common::boot_routed(aicortex_curate::routes::routes()).await
+    common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await
 }
 
 async fn send(
@@ -326,7 +328,7 @@ async fn fr008_mcp_has_no_override_tool() {
             router: aicortex_mcp::router(api.clone()),
             bearer: aicortex_mcp::bearer_routes(aicortex_api::bearer_routes()),
         }),
-        aicortex_curate::routes::routes(),
+        aicortex_curate::routes::routes(Some(grant::grant())),
     )
     .await;
     for (method, params) in [

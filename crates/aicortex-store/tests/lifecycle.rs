@@ -24,8 +24,7 @@ use aicortex_store::{
     ScopeId, StatusFilter, fingerprint, lifecycle_lease_key,
 };
 use aicortex_types::{
-    AicortexTime, DecisionRef, MediaDigest, MediaRef, MemoryBody, MemoryId, MemoryKind, Promotion,
-    Status, TrustClass,
+    AicortexTime, MediaDigest, MediaRef, MemoryBody, MemoryId, MemoryKind, Status,
 };
 use rahi_store::{LEASE_TTL_SECONDS, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
@@ -680,10 +679,11 @@ async fn b4_a_correction_that_does_not_correct_is_refused() {
         aicortex_types::ActorId::new("agent:summarizer").expect("a legal actor id"),
         aicortex_types::AgentOrigin::default(),
     );
-    by_agent.trust = TrustClass::instruction(Promotion::new(
-        common::sub("alice"),
-        DecisionRef::new("01JC5X6Q0000000000000000").expect("a legal decision id"),
-    ));
+    by_agent.trust = serde_json::from_value(serde_json::json!({
+    "class": "instruction",
+    "promotion": { "by": common::sub("alice"), "decision": "01JC5X6Q0000000000000000" },
+    }))
+    .expect("a stored promotion reads");
     assert!(by_agent.trust.is_actionable());
     let admitted = common::admit(&by_agent);
     let work = common::work(&by_agent);

@@ -23,14 +23,14 @@ use aicortex_store::{
     Eraser, Erasure, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
     stage_active_embedding, stage_review_sources, validate_decision,
 };
-use aicortex_types::{AicortexTime, Memory, MemoryId, Scope, Status, TrustClass};
+use aicortex_types::{AicortexTime, Memory, MemoryId, PromotionGrant, Scope, Status, TrustClass};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
 use rahi_store::{ProcessingKey, ReceiptKey, Statement, StoreHandle, TxnBuilder, Value, Work};
 use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::promotion::Promoter;
+use crate::promotion::{Promoter, PromotionAsk};
 
 /// Rows in a page when the caller names no limit.
 pub const DEFAULT_PAGE_ROWS: u32 = 25;
@@ -800,13 +800,23 @@ impl ReviewQueue {
 pub struct Reviewer<'a> {
     store: &'a StoreHandle,
     ledger: &'a Ledger,
+    grant: &'a PromotionGrant,
 }
 
 impl<'a> Reviewer<'a> {
     /// The reviewer, over the store it decides in and the ledger it records in.
+    /// To approve a promotion request is to promote, which takes the grant.
     #[must_use]
-    pub const fn new(store: &'a StoreHandle, ledger: &'a Ledger) -> Self {
-        Self { store, ledger }
+    pub const fn new(
+        store: &'a StoreHandle,
+        ledger: &'a Ledger,
+        grant: &'a PromotionGrant,
+    ) -> Self {
+        Self {
+            store,
+            ledger,
+            grant,
+        }
     }
 
     /// Resolve the open item `id` of `scope` as `by`.
@@ -872,10 +882,17 @@ impl<'a> Reviewer<'a> {
             Resolution::Approve { interval_secs } => {
                 let memory = MemoryId::parse(&item.subject)
                     .map_err(|_| Error::Integrity(format!("review item {id} names no memory")))?;
+                let ask = PromotionAsk {
+                    scope,
+                    memory,
+                    by,
+                    interval_secs: *interval_secs,
+                    now,
+                };
                 // Promotion closes this item, with the others open for the
                 // memory, in its own transaction (B-5).
                 Promoter::new(self.store, self.ledger)
-                    .promote_for_item(scope, memory, by, *interval_secs, now, id)
+                    .promote_for_item(self.grant, ask, id)
                     .await?;
             }
             Resolution::Decline => {

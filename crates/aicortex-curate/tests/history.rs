@@ -15,6 +15,8 @@
 // The API's own harness, included by path so there is one (as 023's tests do).
 #[path = "../../aicortex-api/tests/common/mod.rs"]
 mod common;
+#[path = "common/grant.rs"]
+mod grant;
 
 use aicortex_curate::Promoter;
 use aicortex_store::{Counters, ScopeId, validate_decision};
@@ -173,7 +175,7 @@ async fn history(cell: &common::Cell, who: &Who, id: &str) -> Json {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac2_the_history_route_returns_the_full_timeline_of_a_memory() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
 
     // The memory that is later corrected.
@@ -291,7 +293,7 @@ async fn ac2_the_history_route_returns_the_full_timeline_of_a_memory() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_fr005_every_emitting_path_validates_and_the_chain_verifies() {
-    let cell = common::boot_routed(aicortex_curate::routes::routes()).await;
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
     let who = alice();
     let scope = Scope::personal(Sub::new("sub-alice"));
 

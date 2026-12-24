@@ -12,7 +12,9 @@
 //! the route's (B-8), and a [`Sub`] is not something an agent has (011 B-7).
 
 use aicortex_store::{DecisionOutbox, DecisionRefRepo, ReasonCode, RefKind, ScopeId};
-use aicortex_types::{DecisionRef, Memory, MemoryId, Promotion, Scope, Status, TrustClass};
+use aicortex_types::{
+    DecisionRef, Memory, MemoryId, Promotion, PromotionGrant, Scope, Status, TrustClass,
+};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
@@ -82,6 +84,21 @@ struct DueRow {
     promoted_by: String,
 }
 
+/// What a person asked to promote, and for how long.
+#[derive(Clone, Copy)]
+pub struct PromotionAsk<'a> {
+    /// The memory's scope.
+    pub scope: &'a Scope,
+    /// The memory.
+    pub memory: MemoryId,
+    /// The person.
+    pub by: &'a Sub,
+    /// The review interval, or the default.
+    pub interval_secs: Option<u64>,
+    /// When.
+    pub now: UnixSeconds,
+}
+
 /// The only code that writes `Instruction` as a trust class.
 #[derive(Clone, Copy)]
 pub struct Promoter<'a> {
@@ -131,7 +148,7 @@ impl<'a> Promoter<'a> {
     /// resolves every promotion request open for the memory. `interval_secs`
     /// is the review interval; the default applies when it is absent.
     ///
-    /// A lost race rolls back the act, reference, and Decision together.
+    /// A lost race rolls back the ask, reference, and Decision together.
     /// Ledger outages do not refuse a promotion.
     ///
     /// # Errors
@@ -142,14 +159,21 @@ impl<'a> Promoter<'a> {
     /// grade, or changed before commit; store or Decision validation errors.
     pub async fn promote(
         &self,
+        grant: &PromotionGrant,
         scope: &Scope,
         memory: MemoryId,
         by: &Sub,
         interval_secs: Option<u64>,
         now: UnixSeconds,
     ) -> Result<Promoted, Error> {
-        self.promote_inner(scope, memory, by, interval_secs, now, None)
-            .await
+        let ask = PromotionAsk {
+            scope,
+            memory,
+            by,
+            interval_secs,
+            now,
+        };
+        self.promote_inner(grant, ask, None).await
     }
 
     /// [`Self::promote`] as the approval of review item `item`: the
@@ -162,26 +186,26 @@ impl<'a> Promoter<'a> {
     /// open at commit.
     pub async fn promote_for_item(
         &self,
-        scope: &Scope,
-        memory: MemoryId,
-        by: &Sub,
-        interval_secs: Option<u64>,
-        now: UnixSeconds,
+        grant: &PromotionGrant,
+        ask: PromotionAsk<'_>,
         item: &str,
     ) -> Result<Promoted, Error> {
-        self.promote_inner(scope, memory, by, interval_secs, now, Some(item))
-            .await
+        self.promote_inner(grant, ask, Some(item)).await
     }
 
     async fn promote_inner(
         &self,
-        scope: &Scope,
-        memory: MemoryId,
-        by: &Sub,
-        interval_secs: Option<u64>,
-        now: UnixSeconds,
+        grant: &PromotionGrant,
+        ask: PromotionAsk<'_>,
         item: Option<&str>,
     ) -> Result<Promoted, Error> {
+        let PromotionAsk {
+            scope,
+            memory,
+            by,
+            interval_secs,
+            now,
+        } = ask;
         let interval = interval_secs.unwrap_or(DEFAULT_REVIEW_INTERVAL_SECS);
         if !(MIN_REVIEW_INTERVAL_SECS..=MAX_REVIEW_INTERVAL_SECS).contains(&interval) {
             return Err(Error::Validation(format!(
@@ -224,7 +248,7 @@ impl<'a> Promoter<'a> {
             "review_due": review_due.get(),
         }));
 
-        found.trust = TrustClass::instruction(Promotion::new(by.clone(), reference));
+        found.trust = TrustClass::instruction(Promotion::new(grant, by.clone(), reference));
         found.updated = now;
         let mut txn = TxnBuilder::new();
         txn.push(DecisionOutbox::stage(scope, &decision, now)?);

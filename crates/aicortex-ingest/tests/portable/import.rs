@@ -14,8 +14,8 @@ use aicortex_store::{
     Counters, ImportPosition, ImportRepo, MAX_NOTED_ROWS, MemoryRepo, NotedRecord,
 };
 use aicortex_types::{
-    ActorKind, ContentDigest, ConversationId, ConversationRef, DecisionRef, Hex, MediaDigest,
-    MediaRef, Memory, PartLocator, Promotion, SourceSpan, SpanRange, SpanUnit, Status,
+    ActorKind, ContentDigest, ConversationId, ConversationRef, Hex, MediaDigest, MediaRef, Memory,
+    PartLocator, SourceSpan, SpanRange, SpanUnit, Status,
 };
 
 use super::reading::{Files, file, good, ndjson};
@@ -274,10 +274,11 @@ async fn full_scope(node: &Node, alice: &Scope) -> (Vec<u8>, BTreeMap<&'static s
     capture(node, again).await;
 
     let mut told = parts(alice, "Always answer in French.");
-    told.trust = TrustClass::instruction(Promotion::new(
-        Sub::new("alice"),
-        DecisionRef::new("promotion-1").unwrap(),
-    ));
+    told.trust = serde_json::from_value(serde_json::json!({
+    "class": "instruction",
+    "promotion": { "by": "alice", "decision": "promotion-1" },
+    }))
+    .unwrap();
     ids.insert("told", capture(node, told).await);
 
     let mut derived = parts(alice, "Dana has one employer.");

@@ -83,7 +83,7 @@ pub use provenance::{
 };
 pub use scope::{ProjectKey, Scope, ScopeKind, ShareKey};
 pub use span::{ContentDigest, Hex, PartKind, PartLocator, SourceSpan, SpanRange, SpanUnit};
-pub use trust::{DecisionRef, Promotion, TrustClass};
+pub use trust::{DecisionRef, Promotion, PromotionGrant, TrustClass};
 
 /// The neutral record clock used across Aicortex lifecycle APIs.
 ///
