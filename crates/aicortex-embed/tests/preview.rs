@@ -994,6 +994,15 @@ async fn fr002_fr006_a_remote_pass_needs_a_cap_and_each_cap_is_one_decision() {
         let error = error.expect_err(what).to_string();
         assert!(error.contains("pricing unknown"), "{what}: {error}");
     }
+    for (cursor, limit) in [(Some("nothing"), 1), (None, 0), (None, 100_000)] {
+        let approved = cap(100, "USD");
+        let pass = (id.as_str(), cursor, limit);
+        let approved = Some((&approved, &by));
+        let at = UnixSeconds::new(10);
+        request_pass(&store, &priced, &chunker(), pass, approved, at)
+            .await
+            .expect_err("a request that can stage nothing approves nothing");
+    }
     for refused in [None, Some(cap(0, "USD")), Some(cap(100, "EUR"))] {
         ask(&priced, refused.as_ref(), None)
             .await
@@ -1044,5 +1053,120 @@ async fn fr002_fr006_a_remote_pass_needs_a_cap_and_each_cap_is_one_decision() {
     let status = EmbeddingSpendRepo::new().status(&store, &id, 1).await;
     assert_eq!(status.unwrap().unwrap().authorized_micros, 150);
     assert!(provider.calls().is_empty());
+    fixture.shutdown().await;
+}
+
+/// D-20: a later page carries no cap, and is staged only under an open
+/// authorization of its own scope and revision in the provider's currency. One
+/// that does carry a cap is a raise.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_later_page_needs_the_authorization_and_its_cap_is_a_raise() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    activate_provider(&store, &Recorder::default(), UnixSeconds::new(3))
+        .await
+        .expect("activates");
+    let scopes = ["owner", "other"].map(|owner| {
+        let scope = Scope::personal(Sub::new(owner));
+        (owner, ScopeId::of(&scope).as_str().to_owned())
+    });
+    for (owner, id) in &scopes {
+        store
+            .execute(
+                "INSERT INTO scope (scope_id, owner, kind, key, created)
+                 VALUES (?1, ?2, 'personal', '', 1)",
+                vec![Value::from(id.as_str()), Value::from(*owner)],
+            )
+            .await
+            .expect("the scope inserts");
+        for _ in 0..4 {
+            insert(&store, id, "active", SHORT).await;
+        }
+    }
+    let [(_, id), (_, other)] = &scopes;
+    let priced = remote(&[BYTES, PRICE, CURRENCY, MAXIMUM, OVERHEAD]).expect("parses");
+    let euros = [BYTES, PRICE, (CURRENCY.0, "EUR"), MAXIMUM, OVERHEAD];
+    let euros = remote(&euros).expect("parses");
+    let unpriced = remote(&[BYTES, OVERHEAD]).expect("parses");
+    let by = Sub::new("operator-1");
+    let ask = async |config: &EmbeddingConfig, id: &str, cursor: &str, cap: Option<&CostCap>| {
+        let approved = cap.map(|cap| (cap, &by));
+        let pass = (id, Some(cursor).filter(|cursor| !cursor.is_empty()), 1);
+        request_pass(
+            &store,
+            config,
+            &chunker(),
+            pass,
+            approved,
+            UnixSeconds::new(10),
+        )
+        .await
+    };
+    let recorded = async || {
+        let status = EmbeddingSpendRepo::new().status(&store, id, 1).await;
+        let status = status.unwrap().unwrap();
+        (status.authorized_micros, approvals(&store).await.len())
+    };
+
+    let first = ask(&priced, id, "", Some(&cap(100, "USD"))).await;
+    let page = first
+        .expect("authorized")
+        .cursor
+        .expect("a cursor")
+        .to_string();
+    let before = row_counts(&store).await;
+
+    // Another scope, another currency, or no price: not this authorization.
+    for (what, config, scope) in [
+        ("another scope", &priced, other),
+        ("another currency", &euros, id),
+        ("no price", &unpriced, id),
+    ] {
+        let answer = ask(config, scope, &page, None).await;
+        assert!(answer.is_err(), "{what}: {answer:?}");
+    }
+    // A cap on a later page is a raise, or it is refused.
+    for micros in [99, 100] {
+        let answer = ask(&priced, id, &page, Some(&cap(micros, "USD"))).await;
+        assert!(answer.is_err(), "{micros}: {answer:?}");
+    }
+    assert_eq!(
+        row_counts(&store).await,
+        before,
+        "a refusal wrote something"
+    );
+    assert_eq!(recorded().await, (100, 1));
+
+    let second = ask(&priced, id, &page, None).await.expect("goes on");
+    let page = second.cursor.expect("a cursor").to_string();
+
+    // A paused pass stages no page until a raise, which carries on from there.
+    store
+        .execute(
+            "UPDATE embedding_spend SET paused = 1 WHERE scope_id = ?1 AND batch_id = ''",
+            vec![Value::from(id.as_str())],
+        )
+        .await
+        .expect("pauses");
+    let before = row_counts(&store).await;
+    ask(&priced, id, &page, None)
+        .await
+        .expect_err("it is paused");
+    assert_eq!(row_counts(&store).await, before);
+    let raised = ask(&priced, id, &page, Some(&cap(150, "USD"))).await;
+    assert_eq!(raised.expect("a raise").staged, 1);
+    assert_eq!(recorded().await, (150, 2));
+
+    // Another revision is another pass.
+    store
+        .execute(
+            "UPDATE embedding_spend SET model_revision = 2 WHERE scope_id = ?1",
+            vec![Value::from(id.as_str())],
+        )
+        .await
+        .expect("moves the authorization");
+    ask(&priced, id, &page, None)
+        .await
+        .expect_err("this revision has none");
     fixture.shutdown().await;
 }

@@ -6,6 +6,7 @@
 //! operator names the scope, and a pass over many scopes is many calls.
 
 use aicortex_store::{Approval, Authorized, EmbeddingSpendRepo, ReadStore, ScopeRepo, SpendStatus};
+use aicortex_types::MemoryId;
 use rahi_kernel::{Egress, Governed, Manifest};
 use rahi_store::StoreHandle;
 use rahi_types::{Error, Sub, UnixSeconds};
@@ -16,7 +17,7 @@ use crate::config::EmbeddingConfig;
 use crate::preview::{CostEstimate, ReembeddingPreview, preview_reembedding};
 use crate::registry::{ModelRegistry, ModelRevision};
 use crate::remote::EmbeddingTransport;
-use crate::worker::{ReembeddingBatch, stage_reembedding_batch};
+use crate::worker::{MAX_REEMBED_BATCH, ReembeddingBatch, stage_reembedding_batch};
 
 /// Check the configuration against the manifest ceiling, resolve the
 /// provider, and make its model the active revision.
@@ -68,13 +69,16 @@ pub async fn reembed_scope(
     let active = ModelRegistry::active(store)
         .await?
         .ok_or_else(|| Error::Conflict("no embedding model is active".to_owned()))?;
-    let cursor = cursor
+    stage_reembedding_batch(store, scope_id, &active, memory_id(cursor)?, limit, now).await
+}
+
+fn memory_id(cursor: Option<&str>) -> Result<Option<MemoryId>, Error> {
+    cursor
         .map(|raw| {
             raw.parse()
                 .map_err(|_| Error::Validation(format!("cursor {raw:?} is not a memory id")))
         })
-        .transpose()?;
-    stage_reembedding_batch(store, scope_id, &active, cursor, limit, now).await
+        .transpose()
 }
 
 /// What an operator approves for a remote pass.
@@ -92,7 +96,8 @@ pub struct CostCap {
 /// A provider in this process takes no cap. With a remote one, a request with a
 /// cap previews the pass, records the authorization or raise with its Decision,
 /// and then stages. A request without a cap only goes on with a pass that has
-/// an authorization, so nothing is staged that nobody approved.
+/// an authorization in the provider's currency, so nothing is staged that
+/// nobody approved.
 ///
 /// # Errors
 ///
@@ -118,23 +123,33 @@ pub async fn request_pass(
         }
         return reembed_scope(store, scope_id, cursor, limit, now).await;
     };
+    let cursor = memory_id(cursor)?;
+    if limit == 0 || limit > MAX_REEMBED_BATCH {
+        return Err(Error::Config(format!(
+            "re-embedding batch limit must be in 1..={MAX_REEMBED_BATCH}"
+        )));
+    }
+    // Read once: what is staged is staged for the revision that was approved,
+    // also when another model becomes active meanwhile.
     let active = ModelRegistry::active(store)
         .await?
         .ok_or_else(|| Error::Conflict("no embedding model is active".to_owned()))?;
-    let Some((cap, by)) = cap else {
-        let status = EmbeddingSpendRepo::new()
-            .status(store, scope_id, active.revision)
-            .await?;
-        if status.is_none() {
-            return Err(Error::Conflict(
-                "a remote re-embedding pass needs a total cost cap".to_owned(),
-            ));
-        }
-        return reembed_scope(store, scope_id, cursor, limit, now).await;
-    };
     let price = remote
         .batch_price()
         .map_err(|why| Error::Conflict(format!("pricing unknown: {why}")))?;
+    let Some((cap, by)) = cap else {
+        // The worker would hold what is staged under a cap in another currency.
+        let status = EmbeddingSpendRepo::new()
+            .status(store, scope_id, active.revision)
+            .await?;
+        if status.is_none_or(|status| status.currency != price.maximum.currency) {
+            return Err(Error::Conflict(format!(
+                "a remote re-embedding pass needs a total cost cap in {}",
+                price.maximum.currency
+            )));
+        }
+        return stage_reembedding_batch(store, scope_id, &active, cursor, limit, now).await;
+    };
     if cap.micros == 0 || cap.currency != price.maximum.currency {
         return Err(Error::Validation(format!(
             "a cost cap must be above zero and in {}",
@@ -153,7 +168,7 @@ pub async fn request_pass(
     if let Authorized::Refused(status) = authorized {
         return Err(not_a_raise(&status));
     }
-    reembed_scope(store, scope_id, cursor, limit, now).await
+    stage_reembedding_batch(store, scope_id, &active, cursor, limit, now).await
 }
 
 fn approval(

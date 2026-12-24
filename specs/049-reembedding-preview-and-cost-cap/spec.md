@@ -328,6 +328,17 @@ yet. This spec stays `in-progress` until 041 completes (D-4).
 Today held work resumes by itself, up to a day after the raise (D-18). The call
 this needs is requested of Rahi.
 
+**Open question for the owner (FR-002, D-20).** FR-002 says that a remote
+re-embed request without a cap is refused. A pass over a large scope takes
+several requests, one for each page, and each is such a request. As built, a
+request without a cap is accepted while an authorization exists for exactly that
+scope and revision, in the provider's currency, and the pass is not paused; in
+every other case it is refused. A request that carries a cap is always a new
+authorization or a raise under B-6, also on a later page: it is refused unless
+the cap is larger. What can be spent is the same under either reading, because
+the cap is a total (B-6). Read strictly, FR-002 needs a larger cap for every
+page. Which reading holds is not settled here.
+
 **Open question for the owner (B-5, D-17).** B-5 says that a batch which would
 cross the cap "leaves its outbox rows pending". As built, a held row is in state
 `failed` in Rahi's queue table, with the time of its next attempt. It is not
@@ -404,12 +415,12 @@ allows this is not settled here.
   with `currency`. It previews the pass, then records the authorization or the
   raise together with one Decision, `embedding.authorize_spend`, and then
   stages the work. The Decision names the operator's subject, the scope, the
-  target, the cap and the preview's counts and estimate. A pass is staged in
-  pages, so a later request for the same scope and revision needs no cap of its
-  own: it goes on under the authorization that B-6 says covers both. Without
-  that authorization it is refused. If staging fails after the authorization
-  is recorded, the authorization stands and the request is repeated without a
-  cap. A cap given to a local provider, or with a dry run, is refused.
+  target, the cap and the preview's counts and estimate. The work is
+  staged for the revision that was approved, also when another model becomes
+  active meanwhile. A pass is staged in pages. As built, a later page needs no
+  cap of its own; whether FR-002 allows that is an open question for the owner
+  (Status). If staging fails after the authorization is recorded, the
+  authorization stands and the request is repeated without a cap. A cap given to a local provider, or with a dry run, is refused.
 - **D-21 (2026-12-23, build, the declared maximum).** The maximum price is
   `AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS`, in the currency of the
   price and not below it, and the overhead is
