@@ -1,4 +1,5 @@
-//! Curation runs: the retirement valve, held plans and run actions (spec 034 B-7, B-11 to B-13), over [`crate::curation_tables`].
+//! Curation runs: the retirement valve, held plans, run actions and the
+//! budget (spec 034 B-7, B-10 to B-13), over [`crate::curation_tables`].
 //!
 //! The valve is decided by the statement that opens a run, not by a read
 //! before it, so two concurrent runs cannot both pass on the same allowance.
@@ -8,14 +9,20 @@
 use std::collections::BTreeSet;
 
 use aicortex_types::{Scope, Status};
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::ScopeId;
-use crate::curation_tables::{CurationRepo, Worker, check_label, labels};
+use crate::curation_tables::{
+    CurationRepo, DEFAULT_BUDGET_UNITS, DEFAULT_WINDOW_SECS, Worker, check_label, labels,
+};
 use crate::scope_repo::seconds_to_sql;
+use crate::{DecisionOutbox, ReasonCode, ScopeId};
+
+/// The Decision kind of an operator's release of a held plan (B-11).
+pub const KIND_RELEASE: &str = "curation.release";
 
 /// The most actions one page of a run's record returns.
 pub const MAX_ACTION_ROWS: u32 = 500;
@@ -303,6 +310,16 @@ struct ActionRow {
     new_by: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct PlanRow {
+    run_id: String,
+    worker: String,
+    plan_digest: String,
+    state: String,
+    retirements: u32,
+    creations: u32,
+}
+
 /// Open a run, or record it held, by one statement (B-11, FR-008).
 ///
 /// Innermost first: what the window already holds (each retirement made in
@@ -353,6 +370,59 @@ const RUN_COLUMNS: &str = "run_id, worker, state, hold_reason, planned_retiremen
     created, started";
 
 impl CurationRepo {
+    /// Spend `units` of the scope's budget before doing the work they pay
+    /// for (B-10). False means the period cannot afford them, or `run` is no
+    /// longer running: nothing was spent and the run stops.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn spend(
+        store: &StoreHandle,
+        scope: &Scope,
+        run: &str,
+        units: u32,
+        now: UnixSeconds,
+    ) -> Result<bool, Error> {
+        let scope_id = ScopeId::of(scope);
+        let results = store
+            .txn(vec![
+                Statement::with_params(
+                    "INSERT INTO curation_budget (scope_id, unit_limit, period_secs)
+                     SELECT ?1, ?3, ?4 WHERE EXISTS (SELECT 1 FROM curation_run
+                         WHERE scope_id = ?1 AND run_id = ?2 AND state = 'running')
+                     ON CONFLICT DO NOTHING",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(run),
+                        Value::from(DEFAULT_BUDGET_UNITS),
+                        Value::from(DEFAULT_WINDOW_SECS),
+                    ],
+                ),
+                Statement::with_params(
+                    "UPDATE curation_budget SET
+                         used = ?3 + CASE WHEN ?4 >= period_start + period_secs THEN 0 ELSE used END,
+                         period_start = CASE WHEN ?4 >= period_start + period_secs
+                             THEN ?4 ELSE period_start END
+                     WHERE scope_id = ?1
+                       AND ?3 + CASE WHEN ?4 >= period_start + period_secs THEN 0 ELSE used END
+                           <= unit_limit
+                       AND EXISTS (SELECT 1 FROM curation_run
+                           WHERE scope_id = ?1 AND run_id = ?2 AND state = 'running')",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(run),
+                        Value::from(units),
+                        Value::Integer(seconds_to_sql(now)),
+                    ],
+                ),
+            ])
+            .await?;
+        Ok(results
+            .last()
+            .is_some_and(|result| result.rows_affected == 1))
+    }
+
     /// Ask to run `plan` (B-8, B-11 to B-13).
     ///
     /// The valve is judged inside the transaction that opens the run, over
@@ -683,6 +753,110 @@ impl CurationRepo {
             ));
         }
         Ok(())
+    }
+
+    /// Release the held plan `plan`, once, as the scope's owner (B-11).
+    ///
+    /// The Decision, the release and the close of the review item commit
+    /// together. The valve is unchanged: the next [`Self::begin`] of exactly
+    /// this plan is admitted, and no other.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unauthorized`] when `by` does not own the scope;
+    /// [`Error::NotFound`] when the scope holds no such plan;
+    /// [`Error::Conflict`] when it is not open; the store's error.
+    pub async fn release(
+        store: &StoreHandle,
+        scope: &Scope,
+        plan: &str,
+        by: &Sub,
+        now: UnixSeconds,
+    ) -> Result<DecisionId, Error> {
+        if *by != scope.owner {
+            return Err(Error::Unauthorized(
+                "only the scope's owner releases a held plan".to_owned(),
+            ));
+        }
+        let scope_id = ScopeId::of(scope);
+        let rows: Vec<PlanRow> = store
+            .query_consistent(
+                "SELECT h.run_id, h.worker, h.plan_digest, h.state,
+                        r.planned_retirements AS retirements, r.planned_creations AS creations
+                 FROM curation_held_plan h
+                 JOIN curation_run r ON r.scope_id = h.scope_id AND r.run_id = h.run_id
+                 WHERE h.scope_id = ?1 AND h.run_id = ?2",
+                vec![Value::from(&scope_id), Value::from(plan)],
+            )
+            .await?;
+        let held = rows
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::NotFound(format!("held plan {plan} is not in this scope")))?;
+        if held.state != "open" {
+            return Err(Error::Conflict(format!(
+                "held plan {plan} was already released"
+            )));
+        }
+        let id = DecisionId::new(format!("{KIND_RELEASE}-{}", held.run_id));
+        let decision = Decision::new(
+            id.clone(),
+            DecisionKind::new(KIND_RELEASE),
+            by.clone(),
+            Outcome::Allow,
+            "a held curation plan was released once",
+        )
+        .with_payload(serde_json::json!({
+            "scope": scope.to_string(),
+            "reason_code": ReasonCode::CurationRelease.label(),
+            "run": held.run_id,
+            "worker": held.worker,
+            "plan_digest": held.plan_digest,
+            "retirements": held.retirements,
+            "creations": held.creations,
+        }));
+        let at = seconds_to_sql(now);
+        store
+            .txn(vec![
+                // Lost the race, to another release or an erasure: the NULL
+                // scope aborts the transaction and its Decision.
+                Statement::with_params(
+                    "INSERT INTO curation_held_plan
+                         (run_id, scope_id, worker, plan_digest, state, held)
+                     SELECT ?2, NULL, '', '', 'open', 0
+                     WHERE NOT EXISTS (SELECT 1 FROM curation_held_plan
+                         WHERE scope_id = ?1 AND run_id = ?2 AND state = 'open')",
+                    vec![Value::from(&scope_id), Value::from(plan)],
+                ),
+                DecisionOutbox::stage(scope, &decision, now)?,
+                Statement::with_params(
+                    "UPDATE curation_held_plan SET state = 'released', released_by = ?3,
+                         released_at = ?4, decision_id = ?5
+                     WHERE scope_id = ?1 AND run_id = ?2",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(plan),
+                        Value::from(by.as_str()),
+                        Value::Integer(at),
+                        Value::from(id.as_str()),
+                    ],
+                ),
+                Statement::with_params(
+                    "UPDATE review_item SET state = 'resolved', resolved_by = ?3,
+                         resolved_at = ?4, resolution = 'release', decision_id = ?5
+                     WHERE scope_id = ?1 AND kind = 'held_run' AND subject = ?2
+                       AND state = 'open'",
+                    vec![
+                        Value::from(&scope_id),
+                        Value::from(plan),
+                        Value::from(by.as_str()),
+                        Value::Integer(at),
+                        Value::from(id.as_str()),
+                    ],
+                ),
+            ])
+            .await?;
+        Ok(id)
     }
 }
 

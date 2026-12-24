@@ -295,6 +295,11 @@ isolation (012 B-9).
   is already recorded. A run marked partial has no retirements left; it may
   still create what it produced, up to the number it planned (B-13). It keeps the prior and new status with any successor id; a
   reclassification keeps kind labels in the same columns.
+- **D-14 (2026-12-22, build, the budget).** The budget is per scope and
+  shared by its workers (B-10). A unit is one memory examined, spent before
+  the work it pays for and only if the whole request fits. A period starts
+  at the first spend after the last one ended. The default is 10000 units
+  per 24 hours, a guess to be measured, like D-3's.
 - **D-15 (2026-12-22, build, the new review kinds).** The queue lists and
   counts the three kinds. A stale item's subject is the memory, shown to the
   reviewer; a held run's is the held plan's id, which names no memory; a

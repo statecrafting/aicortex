@@ -1,5 +1,5 @@
-//! Curation runs (spec 034 B-7, B-11 to B-13, FR-008): the valve, the hold
-//! and the record.
+//! Curation runs (spec 034 B-7, B-10 to B-13, FR-008): the valve, the hold,
+//! the release, the budget and the record.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -10,11 +10,11 @@
 mod common;
 
 use aicortex_store::curation_runs::{
-    ActionKind, Admission, CurationRun, CurationState, HoldReason, Mark, Retirement, RunAction,
-    RunPlan, SubjectKind,
+    ActionKind, Admission, CurationRun, CurationState, HoldReason, KIND_RELEASE, Mark, Retirement,
+    RunAction, RunPlan, SubjectKind,
 };
 use aicortex_store::curation_tables::{DEFAULT_WINDOW_SECS, Valve, Worker, WorkerConfig};
-use aicortex_store::{CurationRepo, ScopeId};
+use aicortex_store::{Authority, CurationRepo, Eraser, ScopeId};
 use aicortex_types::{MemoryId, Scope, Status};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -302,6 +302,87 @@ async fn b11_concurrent_runs_cannot_both_pass() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr008_a_release_admits_one_plan_once_and_leaves_the_valve() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let owner = common::sub("alice");
+    enable(&store, &alice, Worker::Expire, count_only()).await;
+    let over = plan(Worker::Expire, "m", 101);
+    let (_, waiting) = held(begin(&store, &alice, &over, START).await);
+
+    let release = |scope, by| CurationRepo::release(&store, scope, &waiting, by, NOW);
+    let stranger = common::sub("operator");
+    let refused = release(&alice, &stranger).await;
+    assert!(
+        matches!(refused, Err(Error::Unauthorized(_))),
+        "{refused:?}"
+    );
+    let bob = common::scope("bob");
+    let elsewhere = release(&bob, &bob.owner).await;
+    assert!(
+        matches!(elsewhere, Err(Error::NotFound(_))),
+        "{elsewhere:?}"
+    );
+    assert_eq!(count(&node, &alice, "decision_outbox", "1 = 1").await, 0);
+
+    let (one, two) = tokio::join!(release(&alice, &owner), release(&alice, &owner));
+    assert!(one.is_ok() != two.is_ok(), "{one:?} {two:?}");
+    let decision = one.or(two).unwrap();
+    assert!(decision.as_str().starts_with(KIND_RELEASE));
+    for (table, filter) in [
+        (
+            "decision_outbox",
+            format!("decision_id = '{}'", decision.as_str()),
+        ),
+        (
+            "review_item",
+            format!(
+                "state = 'resolved' AND resolution = 'release' AND decision_id = '{}'",
+                decision.as_str()
+            ),
+        ),
+        (
+            "curation_held_plan",
+            "state = 'released' AND released_by = 'sub-alice'".to_owned(),
+        ),
+    ] {
+        assert_eq!(count(&node, &alice, table, &filter).await, 1, "{table}");
+    }
+
+    // Another plan of the same size is not the one released.
+    held(
+        begin(
+            &store,
+            &alice,
+            &plan(Worker::Expire, "other", 101),
+            START + 1,
+        )
+        .await,
+    );
+    let run = running(begin(&store, &alice, &over, START + 2).await);
+    assert_eq!(run.released_plan.as_deref(), Some(waiting.as_str()));
+    assert_eq!(run.valve_limit, 100);
+    CurationRepo::finish(&store, &alice, &run.id, CurationState::Failed, NOW)
+        .await
+        .unwrap();
+    // Consumed, though the run retired nothing: once is once.
+    let (_, fresh) = held(begin(&store, &alice, &over, START + 3).await);
+    assert_ne!(fresh, waiting);
+    let config = CurationRepo::config(&store, &alice, Worker::Expire).await;
+    assert_eq!(config.unwrap().valve, count_only());
+
+    // What a released plan retires still fills the window.
+    CurationRepo::release(&store, &alice, &fresh, &owner, NOW)
+        .await
+        .unwrap();
+    complete(&store, &alice, &over, START + 4).await;
+    let (after, _) = held(begin(&store, &alice, &plan(Worker::Expire, "z", 1), START + 5).await);
+    assert_eq!(after.window_used, 101);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b12_b13_an_unproven_empty_result_is_held_and_a_partial_one_retires_nothing() {
     let node = common::node().await;
     let store = node.handle();
@@ -393,5 +474,80 @@ async fn b7_a_run_records_every_change_with_its_prior_and_new_status() {
     };
     let refused = record(&store, &alice, &run.id, &[prose], NOW).await;
     assert!(matches!(refused, Err(Error::Validation(_))), "{refused:?}");
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b10_a_scope_spends_its_budget_once_per_period_across_workers() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    for scope in [&alice, &bob] {
+        enable(&store, scope, Worker::Atomize, Valve::default()).await;
+        enable(&store, scope, Worker::Enrich, Valve::default()).await;
+    }
+    let one = running(begin(&store, &alice, &plan(Worker::Atomize, "m", 0), START).await).id;
+    let two = running(begin(&store, &alice, &plan(Worker::Enrich, "m", 0), START).await).id;
+    let bobs = running(begin(&store, &bob, &plan(Worker::Enrich, "m", 0), START).await).id;
+    let spend = |scope, run, units, at| {
+        let store = store.clone();
+        async move {
+            CurationRepo::spend(&store, scope, run, units, UnixSeconds::new(at))
+                .await
+                .unwrap()
+        }
+    };
+    CurationRepo::set_budget(&store, &alice, 10, 100)
+        .await
+        .unwrap();
+    assert!(spend(&alice, &one, 6, START).await);
+    assert!(!spend(&alice, &two, 5, START + 1).await, "over the budget");
+    assert!(spend(&alice, &two, 4, START + 1).await);
+    assert!(!spend(&alice, &one, 1, START + 99).await);
+    assert!(spend(&alice, &one, 1, START + 100).await, "a new period");
+    // An unconfigured scope has the default, and its own count.
+    assert!(!spend(&bob, &bobs, 10_001, START).await);
+    assert!(spend(&bob, &bobs, 10_000, START).await);
+    assert!(!spend(&bob, &one, 1, START).await, "not this scope's run");
+    CurationRepo::finish(&store, &alice, &one, CurationState::Completed, NOW)
+        .await
+        .unwrap();
+    assert!(!spend(&alice, &one, 1, START + 101).await, "a closed run");
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_caught_by_a_scope_erasure_writes_nothing_more() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    enable(&store, &alice, Worker::Expire, Valve::default()).await;
+    let run = running(begin(&store, &alice, &plan(Worker::Expire, "m", 1), START).await);
+    let (_, waiting) = held(begin(&store, &alice, &plan(Worker::Expire, "n", 99), START).await);
+    Eraser::new()
+        .erase_scope(
+            &store,
+            &node.ledger,
+            &alice,
+            &Authority::of(alice.owner.clone()).because("subject_request"),
+            100,
+            NOW,
+        )
+        .await
+        .unwrap();
+    let act = record(&store, &alice, &run.id, &[retired("m-0")], NOW).await;
+    assert!(matches!(act, Err(Error::Conflict(_))), "{act:?}");
+    assert!(
+        !CurationRepo::spend(&store, &alice, &run.id, 1, NOW)
+            .await
+            .unwrap()
+    );
+    let next = begin(&store, &alice, &plan(Worker::Expire, "m", 1), START).await;
+    assert_eq!(next, Admission::Off);
+    let release = CurationRepo::release(&store, &alice, &waiting, &alice.owner, NOW).await;
+    assert!(matches!(release, Err(Error::NotFound(_))), "{release:?}");
+    for table in ["curation_run", "curation_action", "curation_budget"] {
+        assert_eq!(count(&node, &alice, table, "1 = 1").await, 0, "{table}");
+    }
     node.shutdown().await;
 }
