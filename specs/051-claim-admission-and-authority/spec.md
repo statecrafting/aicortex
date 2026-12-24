@@ -46,7 +46,6 @@ obligations:
   - { id: "I-6", kind: invariant, text: "Under the initial policy no proposal is admitted without a human review.", anchor: "3-3-the-gate-and-the-record" }
   - { id: "R-2", kind: requirement, text: "The ledger receives one Decision per admission batch listing claim ids, and one per refusal, hold, correction and policy change, never a claim value.", anchor: "3-3-the-gate-and-the-record" }
   - { id: "R-1", kind: requirement, text: "Claim admission is pure and reproducible from the proposal, the registry snapshot, and the policy version.", anchor: "3-3-the-gate-and-the-record" }
-  - { id: "R-3", kind: requirement, text: "A table of the memories each proposal cites exists before any production code appends a proposal.", anchor: "3-1-three-layers" }
 summary: >
   Three things that ingest pipelines routinely blur are kept apart: an
   observation (the source as received, stored as a memory through 013's
@@ -106,8 +105,7 @@ admitted claim is appended, is 052's.
   are removed, and its ids, policy, authority, verdict and time stay. The
   admitted claim itself follows 052 B-12. Erasing an admitted claim removes the
   content of its proposal too, and a proposal that cites an erased memory is
-  not stored (D-10). A table of the memories each proposal cites exists before
-  any production code appends a proposal (D-11).
+  not stored (D-10).
 - **B-3 (admitted claim).** An admitted claim is a proposal the gate
   accepted. Only an `AdmittedClaim` value can be appended to claim history
   (052), and only `ClaimVerdict::Admit` produces one, by the same
@@ -408,10 +406,6 @@ supersession ordering, and projection (052).
   proposal that cites an erased memory is refused when it is appended, as a
   claim is, so none arrives after the erasure. The repair verb the same
   decision asks for is 014's and has its own change.
-- **D-11 (2026-12-23, build, a condition on the first caller).** Nothing in the
-  product writes proposals yet, so the scan of D-10 costs nothing. The table of
-  citations lands before the first production caller of
-  `ClaimProposalRepo::stage_append` does (B-2, obligation R-3).
 
 ## 8. Open questions
 
@@ -424,6 +418,13 @@ Q-1 to Q-3 were resolved by D-4 to D-6, and Q-6 by D-7.
 - **Q-5 (quarantine for claims).** 013 stores a quarantined memory with a
   status. This draft holds a claim as a proposal instead of storing a
   quarantined claim. Is a quarantined-claim status needed for recall?
+- **Q-7 (citations before a caller).** An erasure reads every proposal of its
+  scope to find those that cite the memory (D-10). That costs nothing while
+  nothing in the product writes proposals. Should this spec require the table
+  of citations before the first production caller of
+  `ClaimProposalRepo::stage_append`? That is a new requirement, so it needs a
+  human's approval; until then the function's documentation warns the caller.
+
 ## 9. Obligations
 
 Declared in the frontmatter `obligations` key (spec-spine 106 grammar),
