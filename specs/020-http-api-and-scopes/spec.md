@@ -396,6 +396,10 @@ documents.
   most 100. Nothing more is erased: 014 says what an erasure removes, and this
   only reports it. Repeating the request reads the list again, so it names
   what is left once some of them are erased.
+  - The list is in the order of the ids. One of exactly 100 may be incomplete.
+  - It is read after the erasure has committed. When that read fails, the
+    answer is an error although the erasure stands, and repeating the request
+    is safe: it returns the recorded erasure and the list.
 
 ## Status
 

@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use aicortex_api::Search;
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor};
 use aicortex_recall::FRAMING_STATEMENT;
-use aicortex_store::{ScopeId, stage_extraction};
+use aicortex_store::{MemoryRepo, ScopeId, stage_extraction};
 use aicortex_types::{MemoryId, Scope};
 use common::{Who, capture_body};
 use rahi_store::TxnBuilder;
@@ -1154,6 +1154,16 @@ async fn d24_an_erasure_names_what_it_had_superseded() {
         let by = Some(json!({ "superseded_by": ids[new] }));
         let (status, _, text) = send(&cell, Method::PATCH, &path, &alice, by).await;
         assert_eq!(status, StatusCode::OK, "{text}");
+    }
+    // A list that is cut names the lowest ids, not whichever were found first.
+    let scope = Scope::personal(Sub::new("sub-alice"));
+    let newest = [MemoryId::parse(&ids[2]).unwrap()];
+    for _ in 0..2 {
+        let cut = MemoryRepo::new()
+            .replaced_by(&cell.store.handle(), &scope, &newest, 1)
+            .await
+            .unwrap();
+        assert_eq!(cut, [MemoryId::parse(&ids[0]).unwrap()]);
     }
     let erase = async |id: &str| {
         let path = format!("/api/v1/memories/{id}");

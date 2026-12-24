@@ -461,7 +461,7 @@ pub struct EraseResponse {
     pub cascaded: Vec<MemoryId>,
     /// Older memories the erased ones had superseded. Search does not show
     /// them, and they keep their content until they are erased themselves
-    /// (020 D-24). At most [`MAX_KEPT`].
+    /// (020 D-24). At most [`MAX_KEPT`]: a list that long may be incomplete.
     #[serde(default)]
     pub kept_superseded: Vec<MemoryId>,
     /// The ledger decision recording the erasure.

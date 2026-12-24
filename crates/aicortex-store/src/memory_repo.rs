@@ -185,7 +185,8 @@ const REPLACED_SQL: &str = "WITH RECURSIVE replaced (id) AS (
         UNION
         SELECT m.id FROM memory m JOIN replaced r ON m.superseded_by = r.id
         WHERE m.scope_id = ?1 AND m.status = 'superseded')
-    SELECT id FROM replaced WHERE id NOT IN (SELECT value FROM json_each(?2)) LIMIT ?3";
+    SELECT id FROM replaced WHERE id NOT IN (SELECT value FROM json_each(?2))
+    ORDER BY id LIMIT ?3";
 
 /// Mark a memory just stored when one of its parents is already erased (spec
 /// 014 D-21). It runs in the storing transaction, after the derivation rows, so
@@ -572,7 +573,7 @@ impl MemoryRepo {
     }
 
     /// At most `limit` memories that `ids` had superseded, directly or through
-    /// another one. They keep their own content when the ones in `ids` are
+    /// another one, in the order of their ids. They keep their own content when the ones in `ids` are
     /// erased (spec 020 D-24). `query_consistent`, the leader: it is read right
     /// after the erasure.
     ///
