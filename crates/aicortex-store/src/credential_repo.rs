@@ -11,14 +11,12 @@
 //! bytes (B-2). The key arrives as a [`SealingKey`], which this crate never
 //! generates, stores or logs (B-3, FR-001).
 //!
-//! Three parts of the spec are not here yet (065 D-12):
+//! Two parts of the spec are not here yet (065 D-12):
 //!
 //! - **The Decisions of B-7.** No write, rotation, deletion or opening is
 //!   ledgered by this module. Writes and deletions are staged into the
 //!   caller's transaction so that the Decision can commit with them. No
 //!   caller outside the tests exists, and none may be added without it.
-//! - **The zeroing of B-5.** Dropping a [`SourceSecret`] overwrites its
-//!   buffer, but safe Rust cannot promise that the write is kept.
 //! - **Who may open.** [`CredentialRepo::open`] is for the ingest runner
 //!   alone (B-5), and nothing in this crate can enforce that.
 
@@ -30,6 +28,7 @@ use rahi_types::{Error, UnixSeconds};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
+use zeroize::Zeroizing;
 
 use crate::scope_repo::seconds_to_sql;
 use crate::{ScopeId, ScopeRepo};
@@ -129,9 +128,8 @@ impl From<Error> for CredentialError {
 ///
 /// It prints a fixed redaction and implements neither `Serialize` nor
 /// `Clone`, so it cannot reach a log line, a response or a second buffer by
-/// accident. Its buffer is overwritten on drop as far as safe Rust allows;
-/// the guarantee B-5 asks for is still open (065 D-12).
-pub struct SourceSecret(Vec<u8>);
+/// accident. Its buffer is zeroed on drop, its spare capacity included.
+pub struct SourceSecret(Zeroizing<Vec<u8>>);
 
 impl SourceSecret {
     /// Take ownership of a secret the scope's owner supplied.
@@ -141,7 +139,7 @@ impl SourceSecret {
     /// [`Error::Validation`] when it is empty or longer than
     /// [`MAX_SECRET_BYTES`]. The message never quotes it.
     pub fn new(bytes: Vec<u8>) -> Result<Self, Error> {
-        let secret = Self(bytes);
+        let secret = Self(Zeroizing::new(bytes));
         if secret.0.is_empty() || secret.0.len() > MAX_SECRET_BYTES {
             return Err(Error::Validation(format!(
                 "a source secret holds between 1 and {MAX_SECRET_BYTES} bytes"
@@ -166,14 +164,6 @@ impl fmt::Debug for SourceSecret {
 impl fmt::Display for SourceSecret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(REDACTED)
-    }
-}
-
-impl Drop for SourceSecret {
-    fn drop(&mut self) {
-        self.0.fill(0);
-        // Best effort: it discourages the optimizer from removing the fill.
-        core::hint::black_box(&self.0);
     }
 }
 
@@ -284,7 +274,7 @@ impl SealingKey {
         let nonce = Nonce::try_assume_unique_for_key(&sealed.nonce)
             .map_err(|_| CredentialError::Tampered)?;
         // Opened in place, so the secret is only ever in this one buffer.
-        let mut secret = SourceSecret(sealed.bytes);
+        let mut secret = SourceSecret(Zeroizing::new(sealed.bytes));
         let length = self
             .key
             .open_in_place(nonce, Aad::from(row.aad(&self.id)), &mut secret.0)
@@ -646,4 +636,17 @@ pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
         "DELETE FROM source_credentials WHERE scope_id = ?1",
         vec![Value::from(scope_id)],
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SourceSecret;
+
+    /// 065 B-5: the buffer itself zeroes on drop. This compiles only while the
+    /// field's own type does so.
+    #[test]
+    fn b5_a_secrets_buffer_is_zeroed_on_drop() {
+        fn zeroed_on_drop<T: zeroize::ZeroizeOnDrop>(_: &T) {}
+        zeroed_on_drop(&SourceSecret(Default::default()).0);
+    }
 }
