@@ -87,6 +87,7 @@ pub mod decision_outbox;
 pub mod decision_ref;
 pub use decision_outbox::{DecisionOutbox, DrainReport, OutboxStatus};
 pub mod embedding_memory;
+pub mod embedding_pass_table;
 pub mod embedding_spend_table;
 pub mod erasure;
 pub mod fingerprint;
@@ -127,6 +128,7 @@ pub use embedding_memory::{
     stage_active_embedding, stage_complete_embedding_coverage_guard, stage_live_memory_guard,
     stage_quarantined_memory_guard,
 };
+pub use embedding_pass_table::{is_pass_work, stage_pass_marker, stage_pass_marker_removal};
 pub use embedding_spend_table::{
     Admission, Authorized, BatchDebit, EmbeddingSpendRepo, MAX_SPEND_MICROS, Overrun, Settlement,
     SpendGrant, SpendStatus,

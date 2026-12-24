@@ -288,6 +288,9 @@ impl Lifecycle {
         // job already drained for this revision has nothing new to embed,
         // and staging the identity again is a no-op.
         embedding.stage(txn, scope_id.as_str(), existing_id, existing.updated)?;
+        // Work a re-embedding pass left pending becomes ordinary (049 D-14).
+        let ids = serde_json::json!([existing_id]).to_string();
+        crate::embedding_pass_table::stage_memories_unmarked(txn, scope_id.as_str(), &ids);
         // The work is staged either way: a merge changed the row, so whatever
         // the capture implies downstream (re-embedding, re-indexing) is owed
         // for the merged row as much as for a new one. Losing it here would
