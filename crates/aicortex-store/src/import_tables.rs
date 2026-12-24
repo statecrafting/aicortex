@@ -16,7 +16,8 @@
 //! - `import_erased`: markers of original ids whose local row was erased. An
 //!   erasure removes the mapping and leaves the marker, a digest nobody can
 //!   read an id out of, so that a later import does not bring the memory back
-//!   (D-19).
+//!   (D-19). When the erasure cascaded, the marker names its Decision, so that
+//!   an import can refuse what was derived from the memory (D-36).
 //!
 //! No row holds memory content. The original actor, trust, and provenance are
 //! in `memory_source.claimed`, on the row of the capture they belong to, which
@@ -99,8 +100,24 @@ pub fn migration() -> Migration {
     )
 }
 
+/// The schema version of `import_erased.cascaded_by`.
+pub const CASCADED_VERSION: u32 = crate::graph_tables::DROPPED_MENTIONS_VERSION + 1;
+
+/// Let a marker name the cascading erasure that left it (D-36). A marker from
+/// before holds no id its receipt could be found by, so it stays without one.
+#[must_use]
+pub fn cascaded_migration() -> Migration {
+    Migration::new(
+        CASCADED_VERSION,
+        "aicortex markers of cascading erasures",
+        "ALTER TABLE import_erased ADD COLUMN cascaded_by TEXT",
+    )
+    .additive()
+}
+
 /// Replace the mapping of `memories`, a batch being erased, by its markers
-/// (014 B-7). A fixed number of statements, whatever the batch.
+/// (014 B-7). A fixed number of statements, whatever the batch. `cascade` is
+/// the Decision of the erasure when it cascades.
 ///
 /// # Errors
 ///
@@ -109,12 +126,22 @@ pub fn stage_memory_erasure(
     txn: &mut TxnBuilder,
     scope_id: &str,
     memories: &[String],
+    cascade: Option<&str>,
 ) -> Result<(), Error> {
     let ids = list(memories)?;
+    txn.push(Statement::with_params(
+        "INSERT INTO import_erased (scope_id, marker, cascaded_by)
+         SELECT scope_id, marker, ?3 FROM import_map WHERE scope_id = ?1 AND kind = 'memories'
+            AND local_id IN (SELECT value FROM json_each(?2))
+         ON CONFLICT (scope_id, marker)
+            DO UPDATE SET cascaded_by = COALESCE(cascaded_by, excluded.cascaded_by)",
+        vec![
+            Value::from(scope_id),
+            Value::from(ids.clone()),
+            Value::from(cascade.map(str::to_owned)),
+        ],
+    ));
     for sql in [
-        "INSERT OR IGNORE INTO import_erased (scope_id, marker)
-         SELECT scope_id, marker FROM import_map WHERE scope_id = ?1 AND kind = 'memories'
-            AND local_id IN (SELECT value FROM json_each(?2))",
         "DELETE FROM import_note WHERE scope_id = ?1 AND kind = 'memories'
             AND (archive, record) IN (SELECT archive, original_id FROM import_map
                 WHERE scope_id = ?1 AND kind = 'memories'
@@ -517,6 +544,44 @@ impl ImportRepo {
             }
         }
         Ok(false)
+    }
+
+    /// The Decision of a cascading erasure that removed a memory of
+    /// `originals`, of any number, if there is one: by its marker, or by the
+    /// receipt when the archive names it by its id here.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn cascaded_by(
+        &self,
+        store: &StoreHandle,
+        originals: &[String],
+    ) -> Result<Option<String>, Error> {
+        for some in originals.chunks(1000) {
+            let mut params = self.erased_params(some)?;
+            params.push(Value::from(crate::KIND_ERASE));
+            let rows: Vec<Ids> = store
+                .query_consistent(
+                    "SELECT cascaded_by AS id FROM import_erased WHERE scope_id = ?1
+                        AND marker IN (SELECT value FROM json_each(?2))
+                        AND cascaded_by IS NOT NULL
+                     UNION SELECT ?4 || '-' || target FROM erasure_receipt WHERE scope_id = ?1
+                        AND EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1
+                            AND status = 'erased' AND id IN (SELECT value FROM json_each(?3)))
+                        AND json_extract(decision, '$.payload.cascade') = 1
+                        AND (target IN (SELECT value FROM json_each(?3))
+                            OR EXISTS (SELECT 1 FROM json_each(decision, '$.payload.cascaded')
+                                WHERE value IN (SELECT value FROM json_each(?3))))
+                     ORDER BY id LIMIT 1",
+                    params,
+                )
+                .await?;
+            if let Some(row) = rows.into_iter().next() {
+                return Ok(Some(row.id));
+            }
+        }
+        Ok(None)
     }
 
     /// What each of `originals` became. One that is not here has no mapping.

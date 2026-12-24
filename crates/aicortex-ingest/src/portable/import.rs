@@ -1,4 +1,4 @@
-//! Importing an archive (spec 042 B-4, B-5, B-8, D-17 to D-33): its memories
+//! Importing an archive (spec 042 B-4, B-5, B-8, D-17 to D-36): its memories
 //! here, and its graph in `import_graph.rs`.
 //!
 //! An archive is a file anyone can edit, and an import must be able to stop
@@ -39,8 +39,8 @@ use aicortex_gate::{
     Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
 };
 use aicortex_store::{
-    ClaimedCapture, Counters, DecisionOutbox, ImportPosition, ImportRepo, MemoryRepo, ScopeId,
-    fingerprint,
+    Authority, CASCADE_TOO_LARGE, ClaimedCapture, Counters, DecisionOutbox, Eraser, ImportPosition,
+    ImportRepo, MemoryRepo, ReasonCode, ScopeId, fingerprint,
 };
 use aicortex_types::{
     Actor, ActorId, ConversationId, ConversationRef, ExtractorVersion, Importance, MediaDigest,
@@ -443,7 +443,7 @@ impl Run<'_> {
                 && self.repo.erasures(self.store).await? != count
             {
                 return Err(Error::Conflict(
-                    "a memory was erased while its graph was imported; import again to go on"
+                    "a memory was erased while the import read what names it; import again to go on"
                         .to_owned(),
                 )
                 .into());
@@ -744,8 +744,8 @@ impl Run<'_> {
         let mut parents: Vec<String> = Vec::new();
         let mut named = BTreeSet::new();
         let mut unresolved = 0_u32;
-        // Named, but not kept as a reference.
-        let mut dropped: Vec<String> = Vec::new();
+        // Named, but not kept as a reference: `over` are parents.
+        let (mut over, mut dropped) = (Vec::new(), Vec::new());
         for parent in origin.derived_from.take().unwrap_or_default() {
             match canonical(&parent) {
                 Some(parent) if named.contains(&parent) => {}
@@ -753,7 +753,7 @@ impl Run<'_> {
                     named.insert(parent.clone());
                     parents.push(parent);
                 }
-                Some(parent) => dropped.push(parent),
+                Some(parent) => over.push(parent),
                 None => unresolved += 1,
             }
         }
@@ -768,6 +768,10 @@ impl Run<'_> {
         let wanted: Vec<String> = wanted.into_iter().collect();
         let keys = vec![format!("{id}/{}", record.ordinal)];
         self.settle(&keys).await?;
+        if wanted.len() > 1 || !over.is_empty() || !dropped.is_empty() {
+            // What is read of the origins holds only while none is erased.
+            self.look().await?;
+        }
         let found = self.repo.resolve(self.store, &wanted).await?;
         let Some(mapped) = found.get(&id) else {
             let known = self.repo.known(self.store, std::slice::from_ref(&id));
@@ -785,6 +789,19 @@ impl Run<'_> {
             return self.only(at, KIND, &place(at), Note::Duplicate).await;
         }
 
+        let first = record.ordinal == 0;
+        // Only the first capture says what a memory was made from, and only a
+        // memory this import made takes its word for it.
+        let made = first && mapped.created;
+        if made {
+            over.extend(parents.iter().cloned());
+            if let Some(cause) = self.repo.cascaded_by(self.store, &over).await? {
+                return self.withdraw(at, &id, local, cause).await;
+            }
+            over.truncate(over.len() - parents.len());
+        }
+        dropped.append(&mut over);
+
         let mut item = TxnBuilder::new();
         // Without the ids of other memories, which the live provenance has.
         let mut claimed = serde_json::to_string(&origin).map_err(unserialized)?;
@@ -795,7 +812,6 @@ impl Run<'_> {
         if claimed.len() > MAX_CLAIM_BYTES {
             claimed = text(&json!({"omitted": true}));
         }
-        let first = record.ordinal == 0;
         if !first {
             claimed = format!(
                 "{{\"ordinal\":{},\"provenance\":{claimed}}}",
@@ -820,9 +836,7 @@ impl Run<'_> {
         } else {
             self.repo.stage_later_capture(&mut item, &capture);
         }
-        // Only the first capture says what a memory was made from, and only a
-        // memory this import made takes its word for it.
-        if first && mapped.created {
+        if made {
             let mut live = Provenance::captured(
                 SourceRef::new(SourceSystem::new(SOURCE_SYSTEM).map_err(invalid)?),
                 UnixSeconds::new(captured),
@@ -882,6 +896,43 @@ impl Run<'_> {
             )?;
         }
         self.stage(at, item, keys).await
+    }
+
+    /// Remove a memory this import stored before it knew that a cascading
+    /// erasure, of Decision `cause`, had removed what it was made from: a
+    /// capture would have been refused (014 D-23). What was derived from it
+    /// here goes with it, as it would have with the first erasure (D-36).
+    async fn withdraw(
+        &mut self,
+        at: Position,
+        id: &str,
+        local: MemoryId,
+        cause: String,
+    ) -> Result<(), ImportError> {
+        // By itself: an erasure can be as large as a transaction may be.
+        self.flush().await?;
+        self.erasures = Some(self.repo.erasures(self.store).await?);
+        let authority = Authority::of(self.principal.clone())
+            .because(ReasonCode::CascadedOrigin.label())
+            .following(cause);
+        let eraser = Eraser::new();
+        let prepare = async |cascade| {
+            eraser
+                .prepare_erase(self.store, self.scope, local, cascade, &authority, self.now)
+                .await
+        };
+        let prepared = match prepare(true).await {
+            // More than one cascade reaches: the rest is marked (014 B-8).
+            Err(Error::Validation(detail)) if detail.starts_with(CASCADE_TOO_LARGE) => {
+                prepare(false).await?
+            }
+            prepared => prepared?,
+        };
+        let mut item = TxnBuilder::new();
+        Eraser::stage_erase(&mut item, prepared)?;
+        self.note(&mut item, Kind::Memories, id, Note::ErasedHere);
+        self.stage(at, item, Vec::new()).await?;
+        self.flush().await
     }
 
     // ---- phase 3: supersession ----

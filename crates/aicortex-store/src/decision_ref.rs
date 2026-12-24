@@ -148,11 +148,14 @@ pub enum ReasonCode {
     CurationRelease,
     /// An operator authorized what a remote re-embedding pass may cost (049 B-4).
     EmbeddingSpend,
+    /// An import removed a memory it had stored, because a cascading erasure
+    /// had removed what the memory was derived from (042 D-36).
+    CascadedOrigin,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -177,6 +180,7 @@ impl ReasonCode {
         Self::CurationUndo,
         Self::CurationRelease,
         Self::EmbeddingSpend,
+        Self::CascadedOrigin,
     ];
 
     /// The wire form a Decision carries.
@@ -207,6 +211,7 @@ impl ReasonCode {
             Self::CurationUndo => "curation_undo",
             Self::CurationRelease => "curation_release",
             Self::EmbeddingSpend => "embedding_spend",
+            Self::CascadedOrigin => "cascaded_origin",
         }
     }
 
