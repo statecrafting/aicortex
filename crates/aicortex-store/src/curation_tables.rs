@@ -257,6 +257,10 @@ labels! {
 /// workers know one.
 pub const DIGESTER: &str = "curate.digest";
 
+/// The extractor every part of a split memory names (034 B-2), by which an
+/// erasure of the memory finds them (014 B-8).
+pub const ATOMIZER: &str = "curate.atomize";
+
 /// The retirement valve of one `(scope, worker)` (B-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Valve {

@@ -56,6 +56,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 use crate::DecisionOutbox;
+use crate::curation_tables::ATOMIZER;
 use crate::decision_key::DecisionKeyRepo;
 use crate::decision_ref::{DecisionRefRepo, RefKind, validate_decision};
 use crate::embedding_memory::EMBEDDING_NAMESPACE;
@@ -273,7 +274,8 @@ pub struct Erased {
     /// How many memories derived from this one were marked `origin_erased`
     /// rather than erased (B-8).
     pub marked: u64,
-    /// The memories erased along with this one, when cascading was asked for.
+    /// The memories erased along with this one: its parts, when the atomizer
+    /// split it, and everything derived from it when cascading was asked for.
     pub cascaded: Vec<MemoryId>,
     /// The Decision this erasure appended.
     pub decision: DecisionId,
@@ -337,7 +339,8 @@ pub struct Erasure<'a> {
 }
 
 impl<'a> Erasure<'a> {
-    /// Erase one memory, leaving what was derived from it standing.
+    /// Erase one memory, leaving what was derived from it standing, except
+    /// the parts the atomizer made of it (B-8).
     #[must_use]
     pub const fn new(
         scope: &'a Scope,
@@ -488,21 +491,35 @@ const REDACT_CITING_RETRACTIONS_SQL: &str = "UPDATE claim_retraction
             WHERE json_extract(span.value, '$.source') IN (SELECT value FROM json_each(?2)))
     ELSE 0 END";
 
-/// Finish a single-memory erasure that does not cascade.
-const READY_SQL: &str = "UPDATE erasure_receipt SET ready = 1 WHERE scope_id = $1 AND target = $2";
+/// Finish a single-memory erasure that does not cascade, or abort its
+/// transaction when a part of the memory is still live (B-8, D-28), as
+/// [`READY_CASCADE_SQL`] does. `?3` is the list of the erased ids.
+const READY_SQL: &str = "UPDATE erasure_receipt SET ready = CASE WHEN EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN provenance ON provenance.scope_id = memory_derivation.scope_id
+            AND provenance.memory_id = memory_derivation.memory_id
+        WHERE memory_derivation.scope_id = ?1 AND provenance.extractor_name = ?4
+            AND memory_derivation.parent_id IN (SELECT value FROM json_each(?3))
+    ) THEN NULL ELSE 1 END WHERE scope_id = ?1 AND target = ?2";
 
 /// Finish a cascade, or abort its transaction when a memory derived from the
-/// target is still live (B-8, D-20).
+/// target is still live (B-8, D-20), or a part of any memory it erases (D-28).
 ///
 /// `ready` is NOT NULL. This runs after the tombstones, so a live derivative
 /// is one the prepared list does not hold: it was stored after the list was
-/// read. It names the target only, so its size does not grow with the cascade.
+/// read.
 const READY_CASCADE_SQL: &str = "UPDATE erasure_receipt SET ready = CASE WHEN EXISTS (
         SELECT 1 FROM memory_derivation
         JOIN memory ON memory.scope_id = memory_derivation.scope_id
             AND memory.id = memory_derivation.memory_id
         WHERE memory_derivation.scope_id = ?1 AND memory_derivation.parent_id = ?2
             AND memory.status <> 'erased'
+    ) OR EXISTS (
+        SELECT 1 FROM memory_derivation
+        JOIN provenance ON provenance.scope_id = memory_derivation.scope_id
+            AND provenance.memory_id = memory_derivation.memory_id
+        WHERE memory_derivation.scope_id = ?1 AND provenance.extractor_name = ?4
+            AND memory_derivation.parent_id IN (SELECT value FROM json_each(?3))
     ) THEN NULL ELSE 1 END WHERE scope_id = ?1 AND target = ?2";
 
 /// Whether a scope holds anything a finished erasure did not see (B-9, D-17).
@@ -542,6 +559,16 @@ const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
 
 const DERIVED_SQL: &str = "SELECT memory_id AS id FROM memory_derivation
     WHERE scope_id = ?1 AND parent_id = ?2 ORDER BY memory_id LIMIT ?3";
+
+/// The parts the atomizer made of any memory in the list `?2` (B-8, D-28), by
+/// the extractor each part names. An erased memory has no provenance row.
+const PARTS_SQL: &str = "SELECT memory_derivation.memory_id AS id FROM memory_derivation
+    JOIN provenance ON provenance.scope_id = memory_derivation.scope_id
+        AND provenance.memory_id = memory_derivation.memory_id
+    WHERE memory_derivation.scope_id = ?1
+        AND memory_derivation.parent_id IN (SELECT value FROM json_each(?2))
+        AND provenance.extractor_name = ?3
+    ORDER BY memory_derivation.memory_id LIMIT ?4";
 
 const SHELL_SQL: &str = "SELECT id, kind, status, created FROM memory
     WHERE scope_id = $1 AND id = $2 AND status <> 'erased'";
@@ -644,9 +671,10 @@ impl Eraser {
 
     /// Prepare one memory erasure without opening or committing a transaction.
     ///
-    /// A cascade lists the derived memories it erases here. If another one is
-    /// stored before the caller commits, the commit fails with
-    /// [`Error::Conflict`] and changes nothing: see
+    /// The derived memories it erases are listed here: all of them for a
+    /// cascade, and the atomizer's parts of the memory for any erasure (B-8,
+    /// D-28). If another one is stored before the caller commits, the commit
+    /// fails with [`Error::Conflict`] and changes nothing: see
     /// [`Self::must_prepare_again`].
     ///
     /// # Errors
@@ -676,15 +704,20 @@ impl Eraser {
             )));
         };
 
-        let cascaded = if cascade {
+        let mut cascaded = if cascade {
             self.derived_of(store, &scope_id, id).await?
         } else {
             Vec::new()
         };
+        for part in self.parts_of(store, &scope_id, id, &cascaded).await? {
+            if !cascaded.contains(&part) {
+                cascaded.push(part);
+            }
+        }
         if cascaded.len() >= MAX_CASCADE_MEMORIES {
             let first: Vec<String> = cascaded.iter().take(10).map(ToString::to_string).collect();
             return Err(Error::Validation(format!(
-                "{CASCADE_TOO_LARGE}: a cascade erases at most {MAX_CASCADE_MEMORIES} memories, \
+                "{CASCADE_TOO_LARGE}: one erasure removes at most {MAX_CASCADE_MEMORIES} memories, \
                  the one asked for included, and memory {id} has more than {} derived ones; \
                  nothing was erased. Erase some derived memories on their own, then repeat \
                  this. The first are {}",
@@ -756,7 +789,7 @@ impl Eraser {
                 REDACT_CITING_RETRACTIONS_SQL,
                 vec![
                     Value::from(&scope_id),
-                    Value::from(erased),
+                    Value::from(erased.clone()),
                     Value::from(ERASED),
                 ],
             ));
@@ -815,7 +848,12 @@ impl Eraser {
             } else {
                 READY_SQL
             },
-            vec![Value::from(&scope_id), Value::from(target.clone())],
+            vec![
+                Value::from(&scope_id),
+                Value::from(target.clone()),
+                Value::from(erased),
+                Value::from(ATOMIZER),
+            ],
         ));
         self.inject_journal_failure(&mut statements);
 
@@ -953,7 +991,7 @@ impl Eraser {
             }
             if attempt == CASCADE_ATTEMPTS {
                 return Err(Error::Conflict(format!(
-                    "memories derived from {id} kept arriving while its cascade was prepared, \
+                    "memories derived from {id} kept arriving while its erasure was prepared, \
                      {CASCADE_ATTEMPTS} times over; nothing was erased. Repeat the erasure"
                 )));
             }
@@ -1395,6 +1433,33 @@ impl Eraser {
         rows.into_iter().next().map(Shell::try_from).transpose()
     }
 
+    /// The parts the atomizer made of `id` or of a memory of `also` (D-28), and
+    /// at most one more than one erasure may remove (D-19).
+    async fn parts_of(
+        &self,
+        store: &StoreHandle,
+        scope: &ScopeId,
+        id: MemoryId,
+        also: &[MemoryId],
+    ) -> Result<Vec<MemoryId>, Error> {
+        let whole: Vec<String> = core::iter::once(&id)
+            .chain(also)
+            .map(ToString::to_string)
+            .collect();
+        let rows: Vec<IdRow> = store
+            .query_consistent(
+                PARTS_SQL,
+                vec![
+                    Value::from(scope),
+                    Value::from(serde_json::to_string(&whole).map_err(json_error)?),
+                    Value::from(ATOMIZER),
+                    Value::Integer(MAX_CASCADE_MEMORIES as i64),
+                ],
+            )
+            .await?;
+        ids(rows)
+    }
+
     /// The memories derived from `id`, in this scope (B-8), and at most one
     /// more than a cascade may erase (D-19).
     async fn derived_of(
@@ -1413,16 +1478,20 @@ impl Eraser {
                 ],
             )
             .await?;
-        rows.into_iter()
-            .map(|row| {
-                MemoryId::parse(&row.id).map_err(|error| {
-                    Error::Integrity(format!(
-                        "a derivation row holds an id that is not a memory id: {error}"
-                    ))
-                })
-            })
-            .collect()
+        ids(rows)
     }
+}
+
+fn ids(rows: Vec<IdRow>) -> Result<Vec<MemoryId>, Error> {
+    rows.into_iter()
+        .map(|row| {
+            MemoryId::parse(&row.id).map_err(|error| {
+                Error::Integrity(format!(
+                    "a derivation row holds an id that is not a memory id: {error}"
+                ))
+            })
+        })
+        .collect()
 }
 
 fn stage_embedding_queue_erasure(

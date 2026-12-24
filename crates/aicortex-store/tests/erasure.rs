@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::backup_bytes;
 
 use aicortex_gate::{Candidate, DigestRef, Gate, KIND_QUARANTINE, Origin, Verdict};
+use aicortex_store::curation_tables::ATOMIZER;
 use aicortex_store::{
     Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
     Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
@@ -2739,6 +2740,160 @@ async fn b8_a_standalone_cascade_stops_retrying_with_a_conflict() {
         .expect("an erasure that does not cascade does not conflict");
     assert_eq!(erased.marked, 1);
     assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+    node.shutdown().await;
+}
+
+/// D-28: the same bound holds without cascading when what keeps arriving is a
+/// part of the memory. The erasure gives up, having erased nothing, and says
+/// so; once parts stop arriving it goes through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_an_erasure_stops_retrying_when_parts_keep_arriving() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let whole = common::memory(&alice, "a note that keeps being split", 1_700_000_000);
+    let late = common::memory(&alice, "becomes a part in the window", 1_700_000_100);
+    capture(&node, &whole).await;
+    capture(&node, &late).await;
+    let sql = [
+        format!(
+            "UPDATE provenance SET extractor_name = '{ATOMIZER}' WHERE memory_id = '{}'",
+            late.id
+        ),
+        format!(
+            "CREATE TRIGGER split_late AFTER INSERT ON erasure_receipt BEGIN
+                 INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+                 VALUES ('{}', '{}', 0, NEW.scope_id);
+             END",
+            late.id, whole.id
+        ),
+    ];
+    let handle = node.handle();
+    handle
+        .txn(sql.into_iter().map(Statement::new).collect::<Vec<_>>())
+        .await
+        .unwrap();
+    let authority = authority();
+    let erasure = Erasure::new(&alice, whole.id, &authority, now);
+    let outcome = Eraser::new().erase(&handle, &node.ledger, &erasure).await;
+    assert!(
+        matches!(&outcome, Err(rahi_types::Error::Conflict(detail))
+            if detail.contains("nothing was erased")),
+        "{outcome:?}"
+    );
+    for id in [whole.id, late.id] {
+        assert_eq!(status_of(&node, &alice, id).await, Status::Active);
+    }
+
+    handle
+        .txn(vec![Statement::new("DROP TRIGGER split_late")])
+        .await
+        .unwrap();
+    let erased = Eraser::new().erase(&handle, &node.ledger, &erasure).await;
+    assert!(erased.unwrap().cascaded.is_empty());
+    assert_eq!(status_of(&node, &alice, late.id).await, Status::Active);
+    node.shutdown().await;
+}
+
+fn part_of(scope: &Scope, whole: &Memory, text: &str) -> Memory {
+    let kind = MemoryKind::Observation;
+    let mut part = common::derived_memory(scope, text, 1_700_000_100, kind, vec![whole.id]);
+    if let Some(extractor) = part.provenance.extractor.as_mut() {
+        extractor.name = ATOMIZER.to_owned();
+    }
+    part
+}
+
+/// B-8, D-28: the parts the atomizer made of a memory go with it, although no
+/// cascade was asked for. A summary of it stays and is marked, and so is one of
+/// a part. A cascade reaches the parts of what it erases.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_the_parts_of_a_split_memory_are_erased_with_it() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let kind = MemoryKind::Observation;
+    let summary = |text: &str, of: &Memory| {
+        common::derived_memory(&alice, text, 1_700_000_200, kind, vec![of.id])
+    };
+    let whole = common::memory(&alice, "a long note about two things", 1_700_000_000);
+    let parts = [
+        part_of(&alice, &whole, "one thing"),
+        part_of(&alice, &whole, "the other thing"),
+    ];
+    let of_whole = summary("what the note says", &whole);
+    let of_part = summary("what one part says", &parts[0]);
+    let origin = common::memory(&alice, "an origin", 1_700_000_000);
+    let long = summary("a long summary of the origin", &origin);
+    let piece = part_of(&alice, &long, "a piece of the summary");
+    let all = [&whole, &parts[0], &parts[1], &of_whole, &of_part, &origin];
+    for memory in all.into_iter().chain([&long, &piece]) {
+        capture(&node, memory).await;
+    }
+
+    let (authority, handle) = (authority(), node.handle());
+    let erase = async |erasure: Erasure<'_>| {
+        Eraser::new()
+            .erase(&handle, &node.ledger, &erasure)
+            .await
+            .unwrap()
+    };
+    let erased = erase(Erasure::new(&alice, whole.id, &authority, now)).await;
+    assert_eq!(erased.cascaded, parts.each_ref().map(|part| part.id));
+    assert_eq!(erased.marked, 2);
+    for part in &parts {
+        assert_eq!(status_of(&node, &alice, part.id).await, Status::Erased);
+    }
+    for kept in [&of_whole, &of_part, &piece] {
+        assert_eq!(status_of(&node, &alice, kept.id).await, Status::Active);
+    }
+
+    let erased = erase(Erasure::new(&alice, origin.id, &authority, now).cascading()).await;
+    assert_eq!(erased.cascaded, [long.id, piece.id]);
+    assert_eq!(status_of(&node, &alice, piece.id).await, Status::Erased);
+    node.shutdown().await;
+}
+
+/// D-28: a split that commits between preparing and committing an erasure
+/// leaves no part behind. The commit conflicts and preparing again reaches it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_part_that_arrived_after_preparing_is_not_left_behind() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let now = UnixSeconds::new(1_700_100_000);
+    let kind = MemoryKind::Observation;
+    let origin = common::memory(&alice, "an origin", 1_700_000_000);
+    let long = common::derived_memory(&alice, "long", 1_700_000_100, kind, vec![origin.id]);
+    capture(&node, &origin).await;
+    capture(&node, &long).await;
+    let (authority, handle) = (authority(), node.handle());
+    let eraser = Eraser::new();
+    // The cascade reads `long` as derived; the late part is one of `long`.
+    for (target, cascade, text) in [(long.id, false, "a late part"), (origin.id, true, "later")] {
+        let prepared = eraser
+            .prepare_erase(&handle, &alice, target, cascade, &authority, now)
+            .await
+            .unwrap();
+        capture(&node, &part_of(&alice, &long, text)).await;
+        let mut txn = TxnBuilder::new();
+        Eraser::stage_erase(&mut txn, prepared).unwrap();
+        let outcome = handle.txn(txn.into_statements()).await;
+        assert!(
+            matches!(&outcome, Err(error) if Eraser::must_prepare_again(error)),
+            "cascade {cascade}: the commit did not conflict"
+        );
+        assert_eq!(status_of(&node, &alice, target).await, Status::Active);
+    }
+    // One more preparation is enough: no try but the first meets a new part.
+    let mut txn = TxnBuilder::new();
+    let prepared = eraser
+        .prepare_erase(&handle, &alice, long.id, false, &authority, now)
+        .await
+        .unwrap();
+    let erased = Eraser::stage_erase(&mut txn, prepared).unwrap();
+    handle.txn(txn.into_statements()).await.unwrap();
+    assert_eq!(erased.cascaded.len(), 2);
+    assert_eq!(status_of(&node, &alice, long.id).await, Status::Erased);
     node.shutdown().await;
 }
 

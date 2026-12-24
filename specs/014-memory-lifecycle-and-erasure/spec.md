@@ -22,6 +22,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
   - { spec: "034-curation-workers", unit: "crates/aicortex-store/src/curation_tables.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-store/src/review_tables.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
@@ -119,6 +120,8 @@ prohibition stays 013's.
   may be independently valuable, but it marks each derivative
   `origin_erased` and makes that visible in recall traces. Cascading
   erasure is an explicit flag on the call and is reported in the Decision.
+  The parts a curator made by splitting a memory (034 B-2) are not such
+  derivatives: they are erased with it without the flag, and reported (D-28).
 - **B-9 (scope erasure).** `erase_scope` is the same operation over every
   memory in a scope, run in bounded batches under a lease, resumable, and
   reported by a single Decision at completion with the per-batch progress
@@ -714,6 +717,27 @@ which are deployment configuration.
   transaction must fit the engine's log entry. It takes about 2 MiB of records,
   as a page of 030 D-13 does, and at least one row. So a batch can end early,
   and only a result of zero says that nothing is left.
+- **D-28 (2026-12-24, the owner's decision of 2026-12-24, parts of a split
+  memory).** When a memory that the atomizer split (034 B-2) is erased, the parts
+  are erased with it, although no cascade was asked for. Together they are the
+  text its owner asked to forget. This amends B-8 for those parts only: a summary
+  of the memory, or of a part, is still marked `origin_erased`.
+  - *Which memories* (this build's choice): those derived from it that name the
+    atomizer, `curate.atomize`, as their extractor. A cascade also reaches the
+    parts of every memory it erases.
+  - They count toward D-19's bound and are listed with the memories a cascade
+    erased. A part stored after the erasure was prepared makes its commit fail,
+    as D-20 does for a cascade, and the erasure is prepared again. After four
+    tries the caller gets a conflict that says nothing was erased and to repeat
+    the erasure.
+  - Such a conflict cannot last. The atomizer stores the parts of a memory in the
+    transaction that supersedes it, only while it is unchanged and active, and
+    never splits one twice (034 D-24). So once a memory is erased no part of it
+    can be stored, and an erasure that does not cascade meets at most one split
+    and succeeds at its second try. A cascade can meet one split for each memory
+    it erases, so only a cascade over several long memories could use up its
+    tries, and repeating it succeeds once those are split.
+  - Erasing one part erases that part only.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
