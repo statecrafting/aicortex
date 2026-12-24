@@ -225,12 +225,14 @@ macro_rules! bearers {
 /// planner has no statistics and can choose to read the scope once per alias.
 /// A range that cannot state the name is passed over before its memory is
 /// read: one too short, and a longer one unless the entity, or one merged with
-/// it, is a concept. Only a concept is named by a link.
+/// it, is a concept. Only a concept is named by a link. The `+` keeps that
+/// check on the entity's id, not on an index over every concept of the scope.
 macro_rules! stating {
     () => {
         concat!(
-            "FROM (SELECT EXISTS (SELECT 1 FROM entity c WHERE c.kind = 'concept'
-                AND c.entity_id IN (SELECT entity_id FROM entity WHERE entity_id IN ",
+            "FROM (SELECT EXISTS (SELECT 1 FROM entity c
+                WHERE +c.scope_id = ?1 AND +c.kind = 'concept' AND c.entity_id IN (
+                    SELECT entity_id FROM entity WHERE +scope_id = ?1 AND entity_id IN ",
             bearers!(),
             " UNION ALL SELECT absorbed FROM entity_merge WHERE scope_id = ?1 AND survivor IN ",
             bearers!(),
