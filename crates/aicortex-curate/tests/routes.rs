@@ -886,3 +886,77 @@ async fn d30_nobody_else_reaches_a_scopes_curation() {
     assert_eq!(decisions(&cell, "curation.release").await, 0);
     cell.shutdown().await;
 }
+
+/// 034 B-8, B-10, D-39: the owner turns a worker on with its thresholds, and
+/// what no worker reads is refused rather than stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_the_owner_configures_a_worker() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let owner = curator("sub-alice");
+    let expire = "/api/v1/curation/workers/expire";
+    let budget = "/api/v1/curation/budget";
+    let on = json!({"enabled": true, "thresholds": {"task_stale_days": 30}});
+
+    let (status, text) = send(&cell, Method::PUT, expire, &owner, Some(on.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let (_, text) = send(&cell, Method::GET, "/api/v1/curation", &owner, None).await;
+    let stored = parse(&text)["workers"]["expire"].clone();
+    assert_eq!(stored["enabled"], true);
+    assert_eq!(stored["thresholds"], json!({"task_stale_days": 30}));
+    assert_eq!(stored["retirement_limit"], 100, "left out, so the default");
+
+    let (atomize, digest) = (
+        "/api/v1/curation/workers/atomize",
+        "/api/v1/curation/workers/digest",
+    );
+    let enrich = "/api/v1/curation/workers/enrich";
+    for (path, body) in [
+        (atomize, json!({"thresholds": {"atomize_max_bytes": 400}})),
+        (digest, json!({"thresholds": {"digest_period_days": 1}})),
+        (enrich, json!({"enabled": true})),
+    ] {
+        let (status, text) = send(&cell, Method::PUT, path, &owner, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {text}");
+    }
+
+    for (path, body) in [
+        (expire, json!({"enabled": true, "threshholds": {}})),
+        (expire, json!({"thresholds": {"stale_days": 3}})),
+        (expire, json!({"thresholds": {"task_stale_days": -1}})),
+        (expire, json!({"window_secs": 0})),
+        (expire, json!({"share_percent": 101})),
+        (digest, json!({"thresholds": {"digest_period_days": 0}})),
+        (atomize, json!({"thresholds": {"atomize_min_bytes": 500}})),
+        // An enrichment asks a person; no threshold lets it act by itself (D-37).
+        (enrich, json!({"thresholds": {"enrich_stated_ends": 1}})),
+        (budget, json!({"units": 5, "period_secs": 0})),
+        (budget, json!({"units": 5})),
+    ] {
+        let (status, text) = send(&cell, Method::PUT, path, &owner, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path} {body}: {text}");
+    }
+    let unknown = "/api/v1/curation/workers/sweeper";
+    let (status, _) = send(&cell, Method::PUT, unknown, &owner, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, text) = send(&cell, Method::GET, "/api/v1/curation", &owner, None).await;
+    assert_eq!(parse(&text)["workers"]["expire"], stored, "nothing changed");
+
+    let spend = json!({"units": 5, "period_secs": 3600});
+    let (status, _) = send(&cell, Method::PUT, budget, &owner, Some(spend.clone())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let every: Vec<&'static str> = ApiScope::ALL.iter().map(|scope| scope.as_str()).collect();
+    let service = Who::service("sub-alice", &every);
+    let writer = alice();
+    let bob = curator("sub-bob");
+    for (path, body) in [(expire, on), (budget, spend)] {
+        for who in [&service, &writer] {
+            let (status, _) = send(&cell, Method::PUT, path, who, Some(body.clone())).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        }
+        let named = format!("{path}?owner=sub-alice");
+        let (status, _) = send(&cell, Method::PUT, &named, &bob, Some(body)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    cell.shutdown().await;
+}

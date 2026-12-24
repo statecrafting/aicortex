@@ -542,8 +542,7 @@ isolation (012 B-9).
   - The read needs `memory.read`. The other two need `memory.admin`, which
     today gates `POST /gate/overrides` (068 B-2): each lets a person set aside
     what an automatic check or worker decided.
-  - No route configures a worker yet, so none can be enabled through the API,
-    and nothing schedules one.
+  - Nothing schedules a worker yet. D-39 has the routes that configure one.
 - **D-31 (2026-12-24, build, the digest).** One memory per scope and period, for
   B-6 and FR-005.
   - Its body is the period, four counts and at most 50 memory ids under each of
@@ -656,7 +655,6 @@ isolation (012 B-9).
     a run partial yet.
   - B-13 stands as it is, the rule for any batch that is cut short. It also names
     the budget, which cuts no batch short today.
-
 - **D-37 (2026-12-24, amendment, the owner's decision of 2026-12-24, "034
   kinds: ask me; 034 dates: ask me").** B-4 had enrichment set a stated date and
   change a kind by itself. Now each raises a review item, and nothing about the
@@ -688,6 +686,15 @@ isolation (012 B-9).
   waits for the scope's owner, however long that takes (D-17). `Observation` and
   `Task` go stale and no other kind does (D-21); the two periods stay guesses to
   be measured.
+- **D-39 (2026-12-24, build, the routes to configure).** For B-8 and B-10.
+  - `PUT /curation/workers/{worker}` replaces a worker's configuration whole,
+    and what the body leaves out takes its default. `PUT /curation/budget` sets
+    what the scope's workers may examine per period. Who may use them is as in
+    D-30, with `memory.admin`.
+  - A threshold the worker does not read, or one out of range, is refused, so a
+    misspelled name is an error and not a silent default. The ranges keep the
+    atomizer's smallest part no larger than its largest.
+  - Enabling a worker does not run it: nothing schedules one yet.
 - **D-41 (2026-12-24, build, edges that nothing backs; FR-009).** The enrichment
   worker has a second pass, over edges. A source backs an edge while it is
   active, or waits in quarantine. The pass retires an active edge that no source

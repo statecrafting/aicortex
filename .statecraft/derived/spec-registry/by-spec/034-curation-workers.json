@@ -389,14 +389,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "2214f52520c2b7c844ea00f77afd448c1c2db5e11c089956e9b603df77151dfc",
+      "034-curation": "f45007c79c208026b0533f60975667d80f423fed8c148370678658571c8892ca",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "46a17233a14abc97bd3a177e5b242a1843ec684c2f9ee372c23fe0596033703c",
       "4-functional-requirements": "b990edfb3f0d8cf22cff208960ad2cebad5bea87d7ca824e89c89bb73b18f041",
       "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "63a33028b107eb553fa47ab5b027a0cd033ac40665a6899e5c5c88992e9e6aaf",
+      "7-resolved-decisions": "3214ee1209b7517d04916f47dd5fb775d7611669472719a838d78aff2458b20b",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -415,6 +415,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "33c63714b67cca08c6433124c6c4d18100ec0ce4ee8016f1a6731b966b16be81",
+  "shardHash": "485ed6fafc282cc31abba0cf5d85ea7aadc00410ea219ce59a92a21fadbe03a5",
   "specVersion": "1.11.0"
 }
