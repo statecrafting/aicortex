@@ -11,6 +11,8 @@
 mod common;
 #[path = "portable/import.rs"]
 mod importing;
+#[path = "portable/import_graph.rs"]
+mod importing_graph;
 #[path = "portable/read.rs"]
 mod reading;
 
