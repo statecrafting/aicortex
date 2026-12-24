@@ -49,6 +49,29 @@ impl ScopeRef {
         }
     }
 
+    /// The scope a path names: `personal`, `project:<key>`, or `shared:<key>`,
+    /// of the caller. No other scope can be written down, so none is told apart
+    /// from one that does not exist.
+    ///
+    /// # Errors
+    ///
+    /// [`ApiError::invalid`] for a name that is none of these.
+    pub fn in_path(id: &str, caller: &Sub) -> ApiResult<Scope> {
+        let (kind, key) = id
+            .split_once(':')
+            .map_or((id, None), |(kind, key)| (kind, Some(key.to_owned())));
+        let mut named = Self {
+            kind: kind.to_owned(),
+            ..Self::personal()
+        };
+        if kind == "shared" {
+            named.share = key;
+        } else {
+            named.project = key;
+        }
+        named.resolve(caller)
+    }
+
     /// The scope this names, if `caller` can reach it (B-2).
     ///
     /// A malformed scope is a 400; a well-formed scope the caller cannot

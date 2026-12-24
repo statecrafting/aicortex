@@ -147,7 +147,10 @@ impl Cell for Aicortex {
             state.kernel().manifest(),
             grants().opener.as_ref(),
         );
+        let sources = runner.registry().iter();
+        let sources = sources.map(|source| source.id().to_string()).collect();
         let env = rahi_cli::process_env();
+        let credential_key = credential_key::reader(env.clone());
         let webhooks = aicortex_ingest::webhook::Webhooks::new(rahi_kernel::Secrets::new(
             std::sync::Arc::new(move |name: &str| {
                 (name == aicortex_ingest::webhook::SLACK_SECRET)
@@ -162,6 +165,7 @@ impl Cell for Aicortex {
             .with_routes(aicortex_curate::routes::routes(grants().promotion.as_ref()))
             .with_routes(aicortex_ingest::routes::routes(runner))
             .with_routes(aicortex_ingest::upload::routes(staging))
+            .with_routes(aicortex_api::credentials::routes(credential_key, sources))
             .with_routes(aicortex_ingest::portable::route::routes())
             .with_routes(aicortex_ingest::sources::decision_feed::routes())
             .with_routes(webhooks.routes())

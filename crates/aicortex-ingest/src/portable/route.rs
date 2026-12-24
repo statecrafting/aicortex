@@ -83,25 +83,6 @@ struct ExportBody {
     embeddings: bool,
 }
 
-/// The scope a path names: `personal`, `project:<key>`, or `shared:<key>`, of
-/// the caller. No other scope can be written down, so none is told apart from
-/// one that does not exist.
-fn scope_of(id: &str, caller: &Sub) -> ApiResult<Scope> {
-    let (kind, key) = id
-        .split_once(':')
-        .map_or((id, None), |(kind, key)| (kind, Some(key.to_owned())));
-    let mut named = ScopeRef {
-        kind: kind.to_owned(),
-        ..ScopeRef::personal()
-    };
-    if kind == "shared" {
-        named.share = key;
-    } else {
-        named.project = key;
-    }
-    named.resolve(caller)
-}
-
 async fn start(
     running: &Running,
     stalled: Stalled,
@@ -110,7 +91,7 @@ async fn start(
     id: &str,
     body: &Bytes,
 ) -> ApiResult<Response> {
-    let scope = scope_of(id, caller.sub())?;
+    let scope = ScopeRef::in_path(id, caller.sub())?;
     if body.len() > MAX_REQUEST_BYTES {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,

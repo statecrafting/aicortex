@@ -6,6 +6,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use aicortex::{Aicortex, credential_key};
+use aicortex_api::credentials::KeyError;
 use aicortex_store::{
     CredentialAccount, CredentialLabel, CredentialRepo, OpenerGrant, ReadStore, RunOpener, ScopeId,
     SealingKey, SourceSecret,
@@ -213,6 +214,14 @@ async fn b8_a_boot_with_both_keys_reseals_and_any_other_boot_changes_nothing() {
         assert_eq!(report.unwrap().resealed, 0);
     }
     assert_eq!(held(&store).await, one(1));
+
+    // The routes read the same key, and keep its three states apart.
+    let read =
+        |current: Option<&str>| credential_key::reader(deployment(current, None))(state.clone());
+    assert_eq!(read(Some(&new)).await.unwrap().id(), key(2).id());
+    let malformed = read(Some("not a key")).await.unwrap_err();
+    assert!(matches!(malformed, KeyError::Malformed));
+    assert!(matches!(read(None).await.unwrap_err(), KeyError::Absent));
 
     // The service reseals, then stays up until it is told to stop.
     let env = deployment(Some(&new), Some(&old));
