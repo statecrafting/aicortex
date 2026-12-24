@@ -443,6 +443,9 @@ impl From<ScopeStats> for StatsResponse {
     }
 }
 
+/// The most ids [`EraseResponse::kept_superseded`] names.
+pub const MAX_KEPT: u32 = 100;
+
 /// The answer to `DELETE /memories/{id}` (014 B-7).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct EraseResponse {
@@ -456,20 +459,28 @@ pub struct EraseResponse {
     pub marked: u64,
     /// Derived memories erased with it, when the erasure cascaded.
     pub cascaded: Vec<MemoryId>,
+    /// Older memories the erased ones had superseded. Search does not show
+    /// them, and they keep their content until they are erased themselves
+    /// (020 D-24). At most [`MAX_KEPT`].
+    #[serde(default)]
+    pub kept_superseded: Vec<MemoryId>,
     /// The ledger decision recording the erasure.
     pub decision: String,
     /// What erasure does not reach (014 B-11).
     pub caveat: String,
 }
 
-impl From<Erased> for EraseResponse {
-    fn from(erased: Erased) -> Self {
+impl EraseResponse {
+    /// The answer for `erased`, naming what it had superseded.
+    #[must_use]
+    pub fn new(erased: Erased, kept_superseded: Vec<MemoryId>) -> Self {
         Self {
             id: erased.memory,
             removed_derivatives: erased.removed_derivatives,
             keys_destroyed: erased.keys_destroyed,
             marked: erased.marked,
             cascaded: erased.cascaded,
+            kept_superseded,
             decision: erased.decision.to_string(),
             caveat: Erased::caveat().to_owned(),
         }

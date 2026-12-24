@@ -1132,3 +1132,42 @@ async fn b9_the_truncation_hook_fires_exactly_when_the_trace_is_truncated() {
     }
     cell.shutdown().await;
 }
+
+/// D-24: the answer to an erasure names the older memories that the erased one
+/// had superseded, until they are erased as well.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d24_an_erasure_names_what_it_had_superseded() {
+    let cell = common::boot().await;
+    let alice = Who::person("sub-alice", ALL);
+    let mut ids = Vec::new();
+    for text in ["the desk is red", "the desk is blue", "the desk is green"] {
+        let body = Some(capture_body(text));
+        let (_, _, body) = send(&cell, Method::POST, "/api/v1/capture", &alice, body).await;
+        let id = parse(&body)["results"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        ids.push(id);
+    }
+    for (old, new) in [(0, 1), (1, 2)] {
+        let path = format!("/api/v1/memories/{}", ids[old]);
+        let by = Some(json!({ "superseded_by": ids[new] }));
+        let (status, _, text) = send(&cell, Method::PATCH, &path, &alice, by).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+    }
+    let erase = async |id: &str| {
+        let path = format!("/api/v1/memories/{id}");
+        let (status, _, text) = send(&cell, Method::DELETE, &path, &alice, None).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let mut kept: Vec<String> =
+            serde_json::from_value(parse(&text)["kept_superseded"].clone()).unwrap();
+        kept.sort();
+        kept
+    };
+    let mut both = ids[..2].to_vec();
+    both.sort();
+    assert_eq!(erase(&ids[2]).await, both);
+    assert_eq!(erase(&ids[0]).await, Vec::<String>::new());
+    assert_eq!(erase(&ids[2]).await, [ids[1].clone()]);
+    cell.shutdown().await;
+}

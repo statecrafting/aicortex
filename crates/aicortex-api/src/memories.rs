@@ -25,8 +25,8 @@ use rahi_store::TxnBuilder;
 
 use crate::capture::{commit, now, parts};
 use crate::dto::{
-    CandidateIn, EraseQuery, EraseResponse, ListQuery, MemoriesResponse, MemoryMeta, PatchRequest,
-    PatchResponse, ScopeQuery, ScopeRef, StatsResponse,
+    CandidateIn, EraseQuery, EraseResponse, ListQuery, MAX_KEPT, MemoriesResponse, MemoryMeta,
+    PatchRequest, PatchResponse, ScopeQuery, ScopeRef, StatsResponse,
 };
 use crate::error::{ApiError, ApiResult};
 use crate::events::{ApiEvent, EventData, scope_label};
@@ -225,7 +225,12 @@ pub async fn erase(
         .erase(api.app.store(), api.app.ledger(), &erasure)
         .await?;
     changed(&api, &scope, id, "erased");
-    Ok(Json(EraseResponse::from(erased)))
+    let mut gone = erased.cascaded.clone();
+    gone.push(id);
+    let kept = MemoryRepo::new()
+        .replaced_by(api.app.store(), &scope, &gone, MAX_KEPT)
+        .await?;
+    Ok(Json(EraseResponse::new(erased, kept)))
 }
 
 /// `GET /memories/{id}/history`: the memory's audit timeline (spec 024 B-4).
