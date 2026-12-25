@@ -340,10 +340,6 @@ impl<E: Extractor> ExtractionWorker<E> {
         let mut txn = TxnBuilder::new();
         stage_live_memory_guard(&mut txn, scope_id, memory_id);
         let mut cache: BTreeMap<(EntityKind, String), EntityId> = BTreeMap::new();
-        txn.push(Statement::with_params(
-            "DELETE FROM mention WHERE scope_id = ?1 AND memory_id = ?2",
-            vec![Value::from(scope_id), Value::from(memory_id.to_string())],
-        ));
         // A name is only what the memory says where its mention points, so an
         // erasure can tell whether another memory still says it (B-11).
         let (said, dropped): (Vec<_>, Vec<_>) = validated
@@ -354,8 +350,19 @@ impl<E: Extractor> ExtractionWorker<E> {
         let mut ranges = BTreeSet::new();
         let said = said
             .into_iter()
-            .filter(|mention| ranges.insert((mention.start, mention.end)));
-        for mention in said.take(MAX_MENTIONS) {
+            .filter(|mention| ranges.insert((mention.start, mention.end)))
+            .take(MAX_MENTIONS)
+            .collect::<Vec<_>>();
+        // No name found says nothing about what an earlier version found, so
+        // that stays (B-7, D-16). An edge needs a name, so none is lost here.
+        let empty = said.is_empty();
+        if !empty {
+            txn.push(Statement::with_params(
+                "DELETE FROM mention WHERE scope_id = ?1 AND memory_id = ?2",
+                vec![Value::from(scope_id), Value::from(memory_id.to_string())],
+            ));
+        }
+        for mention in said {
             let key = (mention.kind, normalize(&mention.surface));
             let entity = if let Some(found) = cache.get(&key) {
                 found.clone()
@@ -446,8 +453,10 @@ impl<E: Extractor> ExtractionWorker<E> {
             valid_from: seen,
             now,
         };
-        for statement in plan_edges(store, &run, &planned).await? {
-            txn.push(statement);
+        if !empty {
+            for statement in plan_edges(store, &run, &planned).await? {
+                txn.push(statement);
+            }
         }
         txn.push(Statement::with_params(
             "INSERT INTO extraction

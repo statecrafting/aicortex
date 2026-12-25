@@ -88,6 +88,69 @@ async fn fr003_re_extraction_supersedes_the_prior_version_and_keeps_the_count() 
     node.shutdown().await;
 }
 
+/// An extractor that finds nothing in any text.
+#[derive(Clone, Copy, Debug)]
+struct Blind(u32);
+
+impl Extractor for Blind {
+    fn name(&self) -> &str {
+        "blind"
+    }
+
+    fn version(&self) -> u32 {
+        self.0
+    }
+
+    fn extract(&self, _: &str, _: &[KnownEntity]) -> Result<Extraction, Error> {
+        Ok(Extraction::default())
+    }
+}
+
+/// B-7, D-16: a re-extraction that finds nothing keeps what an earlier version
+/// found, and a later one that finds something replaces it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d16_an_empty_re_extraction_changes_nothing() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct Row {
+        row: String,
+    }
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let m = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    let config = ExtractionConfig::standard;
+    let graph = || async {
+        let sql = "SELECT 'mention ' || entity_id || byte_start || extractor_version AS row
+                FROM mention WHERE scope_id = ?1
+             UNION ALL SELECT 'edge ' || e.edge_id || e.status || e.extractor_version || s.memory_id
+                FROM edge e JOIN edge_source s ON s.scope_id = e.scope_id AND s.edge_id = e.edge_id
+                WHERE e.scope_id = ?1
+             UNION ALL SELECT 'entity ' || entity_id || canonical FROM entity WHERE scope_id = ?1
+             ORDER BY row";
+        let rows: Result<Vec<Row>, _> = store
+            .query_consistent(sql, vec![scope_id.as_str().into()])
+            .await;
+        rows.unwrap()
+    };
+    common::extract_with(&store, &scope_id, m, Versioned(1), config()).await;
+    let before = graph().await;
+    assert_eq!(before.len(), 5, "{before:?}");
+
+    let report = common::extract_with(&store, &scope_id, m, Blind(2), config()).await;
+    assert_eq!(report.completed, 1);
+    assert_eq!(graph().await, before);
+    let again = common::extract_with(&store, &scope_id, m, Blind(2), config()).await;
+    assert_eq!(again.claimed, 0, "the empty version is not run again");
+
+    common::extract_with(&store, &scope_id, m, Versioned(3), config()).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let edges = edges_of(&store, &scope_id, &dana, Some(EdgeStatus::Active), 10).await;
+    let versions: Vec<_> = edges.unwrap().iter().map(|e| e.extractor_version).collect();
+    assert_eq!(versions, [3]);
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b7_extraction_is_idempotent_per_memory_and_version() {
     let node = common::migrated().await;
