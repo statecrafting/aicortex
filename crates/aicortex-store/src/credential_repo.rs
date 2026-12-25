@@ -21,8 +21,12 @@
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use aicortex_types::{Scope, SourceSystem};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rahi_store::{Migration, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
@@ -31,7 +35,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::scope_repo::seconds_to_sql;
-use crate::{ScopeId, ScopeRepo};
+use crate::{ReadStore, ScopeId, ScopeRepo, scope_keys_after};
 
 /// The schema version of `source_credentials` (065 section 2).
 pub const VERSION: u32 = crate::curation_tables::CURATION_VERSION + 1;
@@ -239,6 +243,24 @@ impl SealingKey {
             key: LessSafeKey::new(UnboundKey::from(okm)),
             id: crate::webhook_tables::hex(id),
         })
+    }
+
+    /// Derive the data key from a key-encryption key in base64, the form a
+    /// deployment sets it in (B-3). The decoded key is zeroed.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] when `text` is not 32 bytes in padded base64. The
+    /// message never quotes it.
+    pub fn from_base64(text: &str) -> Result<Self, Error> {
+        // Reserved whole, so that decoding leaves no copy behind.
+        let mut kek = Zeroizing::new(Vec::with_capacity(48));
+        if text.len() == 44 {
+            STANDARD
+                .decode_vec(text, &mut kek)
+                .map_err(|_| Error::Config("a credential key is not base64".to_owned()))?;
+        }
+        Self::derive(&kek)
     }
 
     /// The key id: the first 8 bytes of SHA-256 over the key, in hex (B-3).
@@ -460,6 +482,24 @@ struct SealedRow {
     key_id: String,
 }
 
+/// Credentials by the key they are sealed under (AC-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyCounts {
+    /// How many each key id seals.
+    pub by_key: BTreeMap<String, u64>,
+    /// False when the time budget ran out, so the counts are a lower bound.
+    pub complete: bool,
+}
+
+/// Scopes read in one page of [`CredentialRepo::counts_by_key`].
+const SCOPE_PAGE: u32 = 100;
+
+#[derive(Deserialize)]
+struct KeyCount {
+    key_id: String,
+    count: u64,
+}
+
 #[derive(Deserialize)]
 struct InfoRow {
     credential_id: String,
@@ -621,6 +661,47 @@ impl CredentialRepo {
             .next()
             .map(|row| row.open(key).map(|(secret, _)| secret))
             .transpose()
+    }
+
+    /// How many credentials are sealed under each key id (AC-3), read one scope
+    /// at a time. It reads no sealed value and names no scope.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn counts_by_key(
+        store: &impl ReadStore,
+        budget: Duration,
+    ) -> Result<KeyCounts, Error> {
+        let started = Instant::now();
+        let mut counts = KeyCounts {
+            by_key: BTreeMap::new(),
+            complete: true,
+        };
+        let mut after: Option<String> = None;
+        loop {
+            let page = scope_keys_after(store, after.as_deref(), SCOPE_PAGE).await?;
+            for scope_id in &page {
+                if started.elapsed() >= budget {
+                    counts.complete = false;
+                    return Ok(counts);
+                }
+                let rows: Vec<KeyCount> = store
+                    .query(
+                        "SELECT key_id, COUNT(*) AS count FROM source_credentials
+                         WHERE scope_id = ?1 GROUP BY key_id",
+                        vec![Value::from(scope_id.as_str())],
+                    )
+                    .await?;
+                for row in rows {
+                    *counts.by_key.entry(row.key_id).or_default() += row.count;
+                }
+            }
+            let Some(last) = page.into_iter().next_back() else {
+                return Ok(counts);
+            };
+            after = Some(last);
+        }
     }
 
     /// Reseal every credential under `previous` with `current` (B-8).

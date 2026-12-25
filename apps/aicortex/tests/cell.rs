@@ -463,26 +463,45 @@ fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome
             .iter()
             .map(|s| s.as_str())
             .collect::<Vec<_>>(),
-        vec!["slack-signing-secret"]
+        vec![
+            "slack-signing-secret",
+            "credential_kek",
+            "credential_kek_previous"
+        ],
+        "032 D-3, 065 D-9: three secrets and no more"
     );
-    assert_eq!(manifest.capabilities.len(), 1);
-    for capability in &manifest.capabilities {
-        assert_eq!(capability.id.as_str(), "slack-signing-secret");
-        assert_eq!(capability.kind, rahi_kernel::CapabilityKind::SecretRead);
-        assert_eq!(capability.resource.as_str(), "slack-signing-secret");
-    }
-    assert_eq!(manifest.services.len(), 1);
-    for (name, service) in &manifest.services {
-        assert_eq!(name.as_str(), "webhooks");
-        assert_eq!(
-            service
-                .capabilities
-                .iter()
-                .map(|c| c.as_str())
-                .collect::<Vec<_>>(),
-            vec!["slack-signing-secret"]
-        );
-    }
+    let grants: Vec<_> = manifest
+        .capabilities
+        .iter()
+        .map(|c| (c.id.as_str(), c.kind, c.resource.as_str()))
+        .collect();
+    let read = rahi_kernel::CapabilityKind::SecretRead;
+    assert_eq!(
+        grants,
+        [
+            ("slack-signing-secret", read, "slack-signing-secret"),
+            ("credential-kek", read, "credential_kek"),
+            ("credential-kek-previous", read, "credential_kek_previous"),
+        ]
+    );
+    let services: Vec<(&str, Vec<&str>)> = manifest
+        .services
+        .iter()
+        .map(|(name, service)| {
+            let granted = service.capabilities.iter().map(|c| c.as_str()).collect();
+            (name.as_str(), granted)
+        })
+        .collect();
+    assert_eq!(
+        services,
+        [
+            (
+                "credentials",
+                vec!["credential-kek", "credential-kek-previous"]
+            ),
+            ("webhooks", vec!["slack-signing-secret"]),
+        ]
+    );
     // FR-003 asserted an empty list while no crate owned schema. Spec 012
     // made `aicortex-store` the first that does, so what B-1 requires of this
     // seam is now observable: the list is exactly the one that crate
@@ -571,6 +590,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     expected.push("app.graph");
     expected.push("app.decision_outbox");
     expected.push("app.ingest");
+    expected.push("app.credentials");
     assert_eq!(names, expected, "report:\n{report}");
 
     let failed: Vec<&str> = checks
@@ -588,6 +608,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "app.graph",
         "app.decision_outbox",
         "app.ingest",
+        "app.credentials",
     ] {
         assert!(
             checks.contains(&("SKIP", name)),

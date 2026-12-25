@@ -12,8 +12,10 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use aicortex_store::credential_repo::{MAX_LABEL_BYTES, MAX_RESEAL_BATCH, MAX_SECRET_BYTES};
 use aicortex_store::{
@@ -384,6 +386,25 @@ async fn fr003_no_table_log_or_backup_holds_the_plaintext() {
     node.shutdown().await;
 }
 
+/// B-3: a deployment sets the key as 32 bytes in base64, and nothing else is
+/// accepted as one.
+#[test]
+fn b3_a_key_is_read_from_base64() {
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let read = SealingKey::from_base64(&encode(&[1; 32])).unwrap();
+    assert_eq!(read.id(), key(1).id());
+    for bad in [
+        String::new(),
+        "!".repeat(44),
+        encode(&[1; 31]),
+        encode(&[1; 33]),
+        encode(&[1; 32]) + "\n",
+    ] {
+        let refused = SealingKey::from_base64(&bad).unwrap_err().to_string();
+        assert!(bad.is_empty() || !refused.contains(&bad), "{refused}");
+    }
+}
+
 #[test]
 fn fr004_a_secret_prints_a_redaction_and_is_not_serialize() {
     let held = secret(PLAINTEXT);
@@ -612,6 +633,17 @@ async fn fr008_an_interrupted_reseal_resumes_and_the_new_key_opens_every_row() {
         rows.iter().map(|row| row.key_id == current.id()).collect()
     };
     assert_eq!(moved(&partial), [true, true, false, false, false]);
+    let counts = CredentialRepo::counts_by_key(&node.handle(), Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert!(counts.complete);
+    assert_eq!(
+        counts.by_key,
+        BTreeMap::from([(previous.id().to_owned(), 3), (current.id().to_owned(), 2)]),
+        "AC-3 counts what is left"
+    );
+    let cut = CredentialRepo::counts_by_key(&node.handle(), Duration::ZERO).await;
+    assert!(!cut.unwrap().complete);
     assert_eq!(
         partial[2..],
         original[2..],

@@ -17,6 +17,18 @@ id = "slack-signing-secret"
 kind = "secret.read"
 resource = "slack-signing-secret"
 
+# The key that source credentials are sealed under, and the one it replaced
+# while a rotation is under way (065 B-3, B-8, D-9). Nothing else reads them.
+[[capabilities]]
+id = "credential-kek"
+kind = "secret.read"
+resource = "credential_kek"
+
+[[capabilities]]
+id = "credential-kek-previous"
+kind = "secret.read"
+resource = "credential_kek_previous"
+
 [app]
 name = "aicortex"
 org = "statecrafting"
@@ -25,8 +37,11 @@ org = "statecrafting"
 tables = []
 kv = []
 counters = []
-secrets = ["slack-signing-secret"]
+secrets = ["slack-signing-secret", "credential_kek", "credential_kek_previous"]
 egress = []
+
+[services.credentials]
+capabilities = ["credential-kek", "credential-kek-previous"]
 
 [services.webhooks]
 capabilities = ["slack-signing-secret"]
