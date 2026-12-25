@@ -121,6 +121,15 @@ where
     })
 }
 
+/// A value for the `status` column of `memory` or `edge` that refuses the whole
+/// transaction unless `condition` holds: without an `ELSE` the value is NULL
+/// then, and both columns are `status TEXT NOT NULL` (`migrations.rs` and
+/// `graph_tables.rs` of the store). So no row ever gets a NULL status, and
+/// [`commit`] takes the refusal for an item that changed.
+pub(crate) fn status_only_while(condition: &str, status: &str) -> String {
+    format!("CASE WHEN {condition} THEN {status} END")
+}
+
 /// Commit one unit of `run`. A conflict means that a memory changed, which is
 /// no failure, or that the run was ended by whoever holds the lease now, which
 /// stops this pass.

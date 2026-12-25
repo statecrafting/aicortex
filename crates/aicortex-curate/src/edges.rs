@@ -16,10 +16,22 @@ use serde::Deserialize;
 
 use crate::worker::{
     Next, Pass, admit, commit, decision, end_abandoned, finish, lease_key, next_plan,
+    status_only_while,
 };
 
 /// The most edges one run retires.
 pub const EDGE_BATCH: u32 = 100;
+
+/// That the latest extraction of the memory `m` is newer than the edge and
+/// found nothing.
+const EMPTIED: &str = "EXISTS (SELECT 1 FROM extraction x
+    WHERE x.scope_id = ?1 AND x.memory_id = m.id
+      AND x.extractor_version > edge.extractor_version
+      AND x.extractor_version = (SELECT MAX(l.extractor_version) FROM extraction l
+          WHERE l.scope_id = ?1 AND l.memory_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM mention n
+          WHERE n.scope_id = ?1 AND n.memory_id = m.id
+            AND n.extractor_version = x.extractor_version))";
 
 /// The edges of scope `?1` that no source backs. A source backs an edge while
 /// it is active, or waits in quarantine, unless the latest extraction of it is
@@ -27,26 +39,23 @@ pub const EDGE_BATCH: u32 = 100;
 ///
 /// Left alone are an edge in an open contradiction, which a person decides, and
 /// one that this worker retired before: a person brought it back.
-const UNBACKED: &str = "edge.scope_id = ?1 AND edge.status = 'active'
+fn is_unbacked() -> String {
+    format!(
+        "edge.scope_id = ?1 AND edge.status = 'active'
     AND EXISTS (SELECT 1 FROM edge_source s
         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id)
     AND NOT EXISTS (SELECT 1 FROM edge_source s
         JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id
           AND m.status IN ('active', 'quarantined')
-          AND NOT EXISTS (SELECT 1 FROM extraction x
-              WHERE x.scope_id = ?1 AND x.memory_id = m.id
-                AND x.extractor_version > edge.extractor_version
-                AND x.extractor_version = (SELECT MAX(l.extractor_version) FROM extraction l
-                    WHERE l.scope_id = ?1 AND l.memory_id = m.id)
-                AND NOT EXISTS (SELECT 1 FROM mention n
-                    WHERE n.scope_id = ?1 AND n.memory_id = m.id
-                      AND n.extractor_version = x.extractor_version)))
+          AND NOT {EMPTIED})
     AND NOT EXISTS (SELECT 1 FROM contradiction c
         WHERE c.scope_id = ?1 AND c.status = 'open' AND edge.edge_id IN (c.edge_a, c.edge_b))
     AND NOT EXISTS (SELECT 1 FROM curation_action a
         WHERE a.scope_id = ?1 AND a.worker = 'enrich' AND a.retires = 1
-          AND a.subject_kind = 'edge' AND a.subject = edge.edge_id)";
+          AND a.subject_kind = 'edge' AND a.subject = edge.edge_id)"
+    )
+}
 
 #[derive(Deserialize)]
 struct EdgeRow {
@@ -127,8 +136,9 @@ async fn unbacked(store: &StoreHandle, scope: &Scope, limit: u32) -> Result<RunP
                         FROM edge_source s
                         JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
                         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id) AS since
-                 FROM edge WHERE {UNBACKED}
-                 ORDER BY unproven DESC, since, edge_id LIMIT ?2"
+                 FROM edge WHERE {}
+                 ORDER BY unproven DESC, since, edge_id LIMIT ?2",
+                is_unbacked()
             ),
             vec![Value::from(&ScopeId::of(scope)), Value::from(limit)],
         )
@@ -161,8 +171,9 @@ fn mark(status: &str) -> Mark {
 }
 
 /// Retire the edge `id` while nothing backs it: its status, the run's record of
-/// it and the Decision, in one transaction. A NULL status is refused, and the
-/// edge is then left for the next pass.
+/// it and the Decision, in one transaction. When something backs it by now, the
+/// store refuses the transaction, because `edge.status` is NOT NULL
+/// ([`status_only_while`]), and the edge stays as it is.
 async fn retire_one(
     store: &StoreHandle,
     scope: &Scope,
@@ -175,8 +186,8 @@ async fn retire_one(
     txn.push(DecisionOutbox::stage(scope, decision, now)?);
     txn.push(Statement::with_params(
         format!(
-            "UPDATE edge SET status = CASE WHEN {UNBACKED} THEN 'superseded' END
-             WHERE scope_id = ?1 AND edge_id = ?2"
+            "UPDATE edge SET status = {} WHERE scope_id = ?1 AND edge_id = ?2",
+            status_only_while(&is_unbacked(), "'superseded'")
         ),
         vec![Value::from(&ScopeId::of(scope)), Value::from(id)],
     ));
@@ -193,15 +204,24 @@ async fn retire_one(
 
 /// Stage that the edges this worker retired and the memory `?2` is a source of
 /// are active again, because the memory is. One whose fact another active edge
-/// states by now stays as it is.
+/// states by now stays as it is. So does one that the owner released because an
+/// extraction found nothing, unless this memory still backs it: bringing the
+/// memory back does not take back their word.
 pub(crate) fn stage_edges_back(txn: &mut TxnBuilder, scope_id: &ScopeId, memory: &str) {
     txn.push(Statement::with_params(
-        "UPDATE OR IGNORE edge SET status = 'active'
-         WHERE scope_id = ?1 AND status = 'superseded'
-           AND edge_id IN (SELECT s.edge_id FROM edge_source s
-               JOIN curation_action a ON a.scope_id = s.scope_id AND a.subject = s.edge_id
-               WHERE s.scope_id = ?1 AND s.memory_id = ?2 AND a.worker = 'enrich'
-                 AND a.retires = 1 AND a.subject_kind = 'edge')",
+        format!(
+            "UPDATE OR IGNORE edge SET status = 'active'
+             WHERE scope_id = ?1 AND status = 'superseded'
+               AND EXISTS (SELECT 1 FROM edge_source s
+                   JOIN curation_action a ON a.scope_id = s.scope_id AND a.subject = s.edge_id
+                   JOIN curation_run r ON r.scope_id = a.scope_id AND r.run_id = a.run_id
+                   LEFT JOIN curation_run h
+                       ON h.scope_id = r.scope_id AND h.run_id = r.released_plan
+                   JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
+                   WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id AND s.memory_id = ?2
+                     AND a.worker = 'enrich' AND a.retires = 1 AND a.subject_kind = 'edge'
+                     AND (h.hold_reason IS NOT 'empty_result' OR NOT {EMPTIED}))"
+        ),
         vec![Value::from(scope_id), Value::from(memory)],
     ));
 }

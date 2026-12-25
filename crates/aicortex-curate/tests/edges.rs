@@ -152,6 +152,57 @@ async fn d41_a_release_retires_and_an_undo_brings_back() {
     node.shutdown().await;
 }
 
+/// D-41: what the owner released stays retired when a later merge of its memory
+/// is undone, unless that memory still backs it. An edge that went without the
+/// owner's word comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d41_an_undone_merge_does_not_undo_a_release() {
+    let node = node().await;
+    let store = node.handle();
+    let (alice, owner) = (scope("alice"), person("alice"));
+    let text = "Alice works on Apollo.";
+    let earlier = note(&store, &alice, text, NOW - 90).await;
+    let later = note(&store, &alice, text, NOW - 80).await;
+    let gone = note(&store, &alice, "Alice is on Gemini.", NOW - 70).await;
+    for id in [earlier, later] {
+        embed(&store, &alice, id, [1.0, 0.0], NOW - 70).await;
+    }
+    enable(&store, &alice, Worker::Consolidate).await;
+    enable(&store, &alice, Worker::Enrich).await;
+    // The later memory was read again and nothing was found in it.
+    add_edge(&store, &alice, "e-empty", "apollo", 5, None, later).await;
+    empty_extraction(&store, &alice, later, 2).await;
+    let Pass::Waiting { plan } = retire_edges(&store, &alice, at(NOW)).await.unwrap() else {
+        panic!("held");
+    };
+    CurationRepo::release(&store, &alice, &plan, &owner, at(NOW))
+        .await
+        .unwrap();
+    ran(retire_edges(&store, &alice, at(NOW)).await.unwrap());
+    // This one is retired only once both of its sources are gone.
+    add_edge(&store, &alice, "e-gone", "gemini", 5, None, gone).await;
+    let second = Statement::with_params(
+        "INSERT INTO edge_source (scope_id, edge_id, memory_id) VALUES (?1, 'e-gone', ?2)",
+        vec![
+            Value::from(&ScopeId::of(&alice)),
+            Value::from(later.to_string()),
+        ],
+    );
+    store.txn(vec![second]).await.unwrap();
+    supersede(&store, gone).await;
+
+    let merge = ran(consolidate(&store, &alice, at(NOW + 1)).await.unwrap());
+    assert_eq!(merge.retired, 1);
+    let run = ran(retire_edges(&store, &alice, at(NOW + 2)).await.unwrap());
+    assert_eq!((run.released_plan, run.retired), (None, 1));
+    undo(&store, &alice, &merge.id, &owner, at(NOW + 60))
+        .await
+        .unwrap();
+    assert_eq!(status(&store, &alice, "e-empty").await, "superseded");
+    assert_eq!(status(&store, &alice, "e-gone").await, "active");
+    node.shutdown().await;
+}
+
 /// D-41: an edge that another memory backs, or that a person has yet to decide
 /// on, stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
