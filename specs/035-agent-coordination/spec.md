@@ -17,9 +17,19 @@ establishes:
   - "crates/aicortex-store/src/claims_repo.rs"
   - "crates/aicortex-api/tests/claims.rs"
   - "crates/aicortex-store/tests/work_claims.rs"
+  - "crates/aicortex-store/src/working_repo.rs"
+  - "crates/aicortex-store/tests/working_notes.rs"
+  - "apps/aicortex/src/working_notes_service.rs"
+  - "apps/aicortex/tests/working_notes.rs"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/scope.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
+  - { spec: "011-memory-model", unit: "crates/aicortex-types/tests/model.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/scope_repo.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
@@ -239,6 +249,18 @@ concern and would wrap the subject this product already uses.
     nothing for a claim to guard, and a lost claim must not hide a refusal from
     the ledger.
   - Not covered yet: erasing a memory, the MCP tools, and review and promotion.
+- **D-10 (2026-12-24, build, the working notes).** `working` is a fourth scope
+  kind, named by a work key, and its notes are in `working_memory`, never in
+  `memory`. Recall, the indexes, the embedding queue, curation and export read
+  `memory`, so none of them can meet a note (B-6, FR-003, FR-004). The store
+  refuses a memory in a working scope and a note in any other.
+  - A note is a memory record that the gate admitted without reserve and that is
+    a plain assertion. It lives for an hour unless its writer says otherwise, and
+    a day at the most.
+  - A read shows no expired note. A managed service removes the rows once a
+    minute, over all scopes. A scope holds at most 200 live notes at once (B-8).
+  - A working scope has no row in `scope`, because nothing is ever captured into
+    it. Erasing it removes its notes and its claims at once.
 - **D-11 (2026-12-25, the owner's decision of 2026-12-25, "035 scopes: declare
   both").** The native client `aicortex-cli` declares `coordination.read` and
   `coordination.write`, so that an agent on a deployment can ask for them. By 021

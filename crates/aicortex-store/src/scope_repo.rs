@@ -193,9 +193,12 @@ fn row_to_scope(row: Row) -> Result<ScopeRow, Error> {
         "shared" => ScopeKind::Shared {
             share: aicortex_types::ShareKey::new(row.key)?,
         },
+        "working" => ScopeKind::Working {
+            work: aicortex_types::WorkKey::new(row.key)?,
+        },
         other => {
             return Err(Error::Integrity(format!(
-                "scope row {} holds the kind {other:?}, which is not one of the three",
+                "scope row {} holds the kind {other:?}, which is not one of the four",
                 row.scope_id
             )));
         }

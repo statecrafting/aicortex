@@ -325,7 +325,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
     // recall traces, 068's override records, 034's curation runs, 032's webhook
     // bindings, 065's source credentials, 049's spend record, 042's imports,
     // 049's pass markers, 014's memories of a resolved contradiction, and 035's
-    // work claims.
+    // work claims and working notes.
     let recorded = runtime.block_on(async {
         let store = open_store(data_dir, ports).await?;
         let rows = store.handle().recorded_migrations().await;
@@ -346,7 +346,8 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
         );
         let not_additive = matches!(
             migration.version,
-            aicortex_store::claims_repo::VERSION
+            aicortex_store::working_repo::VERSION
+                | aicortex_store::claims_repo::VERSION
                 | aicortex_store::migrations::ERASURE_RECEIPTS_VERSION
                 | aicortex_store::migrations::EMBEDDING_MIGRATION_VERSION
                 | aicortex_store::migrations::TEXT_INDEX_VERSION

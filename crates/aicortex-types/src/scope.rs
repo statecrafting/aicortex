@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::error::{Result, TypeError, unknown_variant, validate_key};
 
 /// The vocabulary of [`ScopeKind`], for the refusal message of FR-002.
-const SCOPE_KINDS: &[&str] = &["personal", "project", "shared"];
+const SCOPE_KINDS: &[&str] = &["personal", "project", "shared", "working"];
 
 /// An opaque project key: the caller's name for one body of work.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -31,11 +31,16 @@ pub struct ProjectKey(String);
 #[serde(transparent)]
 pub struct ShareKey(String);
 
+/// An opaque work key: the name of one piece of work that agents share.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+pub struct WorkKey(String);
+
 /// Generate the constructor, accessor, `Display`, and validating
 /// `Deserialize` of an opaque key newtype.
 ///
-/// The three are identical but for the field they refuse under, and writing
-/// them out three times is how one of them quietly loses its validation.
+/// They are identical but for the field they refuse under, and writing
+/// them out each time is how one of them quietly loses its validation.
 macro_rules! opaque_key {
     ($type:ident, $field:literal) => {
         impl $type {
@@ -78,8 +83,9 @@ macro_rules! opaque_key {
 
 opaque_key!(ProjectKey, "project");
 opaque_key!(ShareKey, "share");
+opaque_key!(WorkKey, "work");
 
-/// Which of the three shapes a scope has.
+/// Which of the four shapes a scope has.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ScopeKind {
@@ -95,6 +101,12 @@ pub enum ScopeKind {
         /// The name of the share.
         share: ShareKey,
     },
+    /// Short-lived notes between agents in one piece of work (spec 035 B-5).
+    /// Its notes are never memories, so no durable read reaches them.
+    Working {
+        /// The agents' name for the work.
+        work: WorkKey,
+    },
 }
 
 impl ScopeKind {
@@ -105,16 +117,18 @@ impl ScopeKind {
             Self::Personal => "personal",
             Self::Project { .. } => "project",
             Self::Shared { .. } => "shared",
+            Self::Working { .. } => "working",
         }
     }
 
-    /// The key, for the two shapes that carry one.
+    /// The key, for the shapes that carry one.
     #[must_use]
     pub fn key(&self) -> Option<&str> {
         match self {
             Self::Personal => None,
             Self::Project { project } => Some(project.as_str()),
             Self::Shared { share } => Some(share.as_str()),
+            Self::Working { work } => Some(work.as_str()),
         }
     }
 }
@@ -131,6 +145,8 @@ struct ScopeKindWire {
     project: Option<ProjectKey>,
     #[serde(default)]
     share: Option<ShareKey>,
+    #[serde(default)]
+    work: Option<WorkKey>,
 }
 
 impl<'de> Deserialize<'de> for ScopeKind {
@@ -156,6 +172,15 @@ impl<'de> Deserialize<'de> for ScopeKind {
                     })
                     .map_err(serde::de::Error::custom)?,
             },
+            "working" => Self::Working {
+                work: wire
+                    .work
+                    .ok_or(TypeError::MissingField {
+                        field: "scope.work",
+                        context: "a working scope",
+                    })
+                    .map_err(serde::de::Error::custom)?,
+            },
             other => {
                 return Err(serde::de::Error::custom(unknown_variant(
                     "scope.kind",
@@ -176,7 +201,7 @@ impl<'de> Deserialize<'de> for ScopeKind {
 pub struct Scope {
     /// The IdP's subject, verbatim. The only identity this product knows.
     pub owner: Sub,
-    /// Which of the three shapes this scope has.
+    /// Which of the four shapes this scope has.
     #[serde(flatten)]
     pub kind: ScopeKind,
 }
@@ -208,10 +233,20 @@ impl Scope {
             kind: ScopeKind::Shared { share },
         }
     }
+
+    /// One piece of work of one owner's agents (spec 035 B-5).
+    #[must_use]
+    pub fn working(owner: Sub, work: WorkKey) -> Self {
+        Self {
+            owner,
+            kind: ScopeKind::Working { work },
+        }
+    }
 }
 
 impl fmt::Display for Scope {
-    /// `<sub>/personal`, `<sub>/project/<key>`, `<sub>/shared/<key>`.
+    /// `<sub>/personal`, `<sub>/project/<key>`, `<sub>/shared/<key>`,
+    /// `<sub>/working/<key>`.
     ///
     /// A stable rendering for a log line or an error, never a parsed wire
     /// format: the wire format is the serde one.

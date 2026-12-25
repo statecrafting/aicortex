@@ -457,6 +457,10 @@ fn d006_a_variant_without_its_payload_is_refused() -> Outcome {
             "scope.share",
             format!(r#"{{"owner":{owner},"kind":"shared"}}"#),
         ),
+        (
+            "scope.work",
+            format!(r#"{{"owner":{owner},"kind":"working"}}"#),
+        ),
     ];
     for (field, json) in &scope_cases {
         match serde_json::from_str::<Scope>(json) {

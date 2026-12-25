@@ -21,7 +21,7 @@
 //! land the row and lose the work (constitution XI).
 
 use aicortex_gate::Admitted;
-use aicortex_types::{Memory, MemoryId, MemoryKind, Provenance, Scope, Status};
+use aicortex_types::{Memory, MemoryId, MemoryKind, Provenance, Scope, ScopeKind, Status};
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
@@ -328,6 +328,12 @@ impl MemoryRepo {
                 "the provenance offered for memory {} is not the one the record carries",
                 memory.id
             )));
+        }
+        // 035 B-6: what is said in a working scope is never a memory.
+        if matches!(memory.scope.kind, ScopeKind::Working { .. }) {
+            return Err(Error::Validation(
+                "a working scope holds notes and no memories".to_owned(),
+            ));
         }
         let body_bytes = memory.body.len();
         if body_bytes > self.max_body_bytes {
