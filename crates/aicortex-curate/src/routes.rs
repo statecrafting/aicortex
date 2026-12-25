@@ -127,7 +127,7 @@ pub(crate) fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> 
         .map_err(|rejection| ApiError::invalid(rejection.body_text()))
 }
 
-fn body<T: for<'de> Deserialize<'de>>(bytes: &Bytes, what: &str) -> ApiResult<T> {
+pub(crate) fn body<T: for<'de> Deserialize<'de>>(bytes: &Bytes, what: &str) -> ApiResult<T> {
     serde_json::from_slice(bytes)
         .map_err(|error| ApiError::invalid(format!("the {what} is malformed: {error}")))
 }
