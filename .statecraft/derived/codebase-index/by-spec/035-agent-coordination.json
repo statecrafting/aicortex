@@ -6,16 +6,6 @@
         "code": "W-001",
         "message": "spec '035-agent-coordination' file unit 'crates/aicortex-api/src/agents.rs' does not exist",
         "path": "crates/aicortex-api/src/agents.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '035-agent-coordination' file unit 'crates/aicortex-api/src/claims.rs' does not exist",
-        "path": "crates/aicortex-api/src/claims.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '035-agent-coordination' file unit 'crates/aicortex-api/tests/claims.rs' does not exist",
-        "path": "crates/aicortex-api/tests/claims.rs"
       }
     ]
   },
@@ -29,7 +19,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/claims.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/router.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/claims.rs",
         "source": "spec-edge"
       },
       {
@@ -72,7 +74,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/claims.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -81,7 +87,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/claims.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -126,6 +136,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
         }
       },
       {
@@ -211,5 +234,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "58ed14584a3fa33b124dd667bea0724c181d90d5518d96bcbf464ac009b8d3e0"
+  "shardHash": "62bf73fc47530c990f8b0bf94b556cb84cb13d6849cc6cee281de41d8bacb259"
 }
