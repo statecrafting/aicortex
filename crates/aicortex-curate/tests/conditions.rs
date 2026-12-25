@@ -11,7 +11,6 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::time::Duration;
 
 use aicortex_curate::atomize::atomize;
 use aicortex_curate::consolidate::consolidate;
@@ -350,13 +349,17 @@ async fn b1_every_worker_waits_for_its_lease() {
         enable(&store, &other, worker, &[]).await;
         let lease = store.lease(&lease_key(&ScopeId::of(&scope), worker)).await;
         let lease = lease.unwrap();
-        let mut waiting = tokio::spawn({
+        let waiting = tokio::spawn({
             let (store, scope) = (store.clone(), scope.clone());
             async move { pass(name, &store, &scope, now).await }
         });
-        pass(name, &store, &other, now).await.unwrap();
-        let early = tokio::time::timeout(Duration::from_millis(300), &mut waiting).await;
-        assert!(early.is_err(), "{name}: {early:?}");
+        // Counted in whole passes, not in time: others start later and finish,
+        // and this one has not. While the lease is held it never can, however
+        // slow the machine is.
+        for _ in 0..5 {
+            pass(name, &store, &other, now).await.unwrap();
+        }
+        assert!(!waiting.is_finished(), "{name}: did not wait");
         lease.release().await;
         waiting.await.unwrap().unwrap();
     }
