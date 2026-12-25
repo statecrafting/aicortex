@@ -412,6 +412,8 @@ pub(crate) async fn commit(
         }
         None => None,
     };
+    // A refusal staged no guard, so its failure is never the claim's (D-9).
+    let claim = claim.filter(|_| captured.is_some());
 
     let Some(reason) = verdict.reason() else {
         claims::commit(api, txn, caller, &candidate.parts.scope, claim).await?;

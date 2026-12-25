@@ -88,6 +88,11 @@ async fn pass(cell: &Cell, seconds: i64) {
         .unwrap();
 }
 
+async fn sql(cell: &Cell, statement: &str) {
+    let statement = rahi_store::Statement::new(statement);
+    cell.store.handle().txn(vec![statement]).await.unwrap();
+}
+
 /// FR-001, FR-006, FR-007, B-4: two agents of one person ask at once. One gets
 /// the claim, the other a 409 naming the holder and the end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -327,6 +332,14 @@ async fn fr002_a_write_under_a_lost_claim_changes_nothing() {
         .filter_map(|record| record.decision().ok())
         .any(|decision| decision.kind.as_str() == aicortex_gate::KIND_REFUSE);
     assert!(recorded, "the refusal is in the chain");
+    // When the record of a refusal cannot be stored, the lost claim is not why.
+    let reject = "CREATE TRIGGER reject BEFORE INSERT ON decision_outbox
+        BEGIN SELECT RAISE(ABORT, 'rejected'); END";
+    sql(&cell, reject).await;
+    let (status, body) = call(&cell, Method::POST, capture, &one, &secret).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "conflict", "{body}");
+    sql(&cell, "DROP TRIGGER reject").await;
 
     // The new holder writes, and so does a client that names no claim.
     let held = json!({ "key": "vellichor", "token": next["token"] });
