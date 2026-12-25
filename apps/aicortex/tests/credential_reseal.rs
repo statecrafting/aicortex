@@ -7,8 +7,8 @@
 
 use aicortex::{Aicortex, credential_key};
 use aicortex_store::{
-    CredentialLabel, CredentialRepo, OpenerGrant, ReadStore, RunOpener, ScopeId, SealingKey,
-    SourceSecret,
+    CredentialAccount, CredentialLabel, CredentialRepo, OpenerGrant, ReadStore, RunOpener, ScopeId,
+    SealingKey, SourceSecret,
 };
 use aicortex_types::{Scope, SourceSystem};
 use base64::Engine as _;
@@ -18,7 +18,7 @@ use rahi_edge::AppState;
 use rahi_kernel::{Kernel, Manifest};
 use rahi_ledger::{Ledger, LedgerSigner};
 use rahi_store::{
-    EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets, TxnBuilder, Value,
+    EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets, Value,
 };
 use rahi_types::{Config, Sub, UnixSeconds};
 use serde::Deserialize;
@@ -190,9 +190,14 @@ async fn b8_a_boot_with_both_keys_reseals_and_any_other_boot_changes_nothing() {
     for owner in ["alice", "bob"] {
         let secret = SourceSecret::new(owner.as_bytes().to_vec()).unwrap();
         let scope = Scope::personal(Sub::new(owner));
-        let mut txn = TxnBuilder::new();
-        CredentialRepo::stage_put(&mut txn, &scope, &mail, &label, &secret, &key(1), NOW).unwrap();
-        store.txn(txn.into_statements()).await.unwrap();
+        let account = CredentialAccount {
+            scope: &scope,
+            source: &mail,
+            label: &label,
+        };
+        CredentialRepo::put(&store, &account, &secret, &key(1), &scope.owner, NOW)
+            .await
+            .unwrap();
     }
 
     let (old, new) = (kek(1), kek(2));
@@ -252,12 +257,10 @@ async fn b8_a_boot_with_both_keys_reseals_and_any_other_boot_changes_nothing() {
         ReadStore::query_consistent(&store, "SELECT decision FROM decision_outbox", vec![])
             .await
             .unwrap();
-    assert_eq!(queued.len(), 2, "one Decision for each credential");
-    assert!(
-        queued
-            .iter()
-            .all(|row| row.decision.contains("credential_reseal"))
-    );
+    let resealed = queued
+        .iter()
+        .filter(|row| row.decision.contains("credential_reseal"));
+    assert_eq!(resealed.count(), 2, "one Decision for each credential");
 
     drop(state);
     drop(ledger);

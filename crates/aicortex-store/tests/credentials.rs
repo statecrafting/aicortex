@@ -19,8 +19,9 @@ use std::time::Duration;
 
 use aicortex_store::credential_repo::{MAX_LABEL_BYTES, MAX_RESEAL_BATCH, MAX_SECRET_BYTES};
 use aicortex_store::{
-    Authority, CredentialError, CredentialLabel, CredentialRepo, Eraser, Lifecycle, OpenerGrant,
-    RunOpener, ScopeId, ScopeRepo, SealingKey, SourceSecret,
+    Authority, CredentialAccount, CredentialError, CredentialLabel, CredentialRepo, Eraser,
+    Lifecycle, OpenerGrant, RunOpener, ScopeId, ScopeRepo, SealingKey, SourceSecret,
+    WrittenCredential,
 };
 use aicortex_types::{Scope, SourceSystem};
 use base64::Engine as _;
@@ -51,19 +52,37 @@ fn secret(text: &str) -> SourceSecret {
     SourceSecret::new(text.as_bytes().to_vec()).unwrap()
 }
 
-async fn put(store: &StoreHandle, scope: &Scope, name: &str, text: &str, key: &SealingKey) {
-    let mut txn = TxnBuilder::new();
-    CredentialRepo::stage_put(
-        &mut txn,
+/// The owner of `scope`, who supplies and removes its credentials.
+fn owner(scope: &Scope) -> Sub {
+    scope.owner.clone()
+}
+
+async fn put(
+    store: &StoreHandle,
+    scope: &Scope,
+    name: &str,
+    text: &str,
+    key: &SealingKey,
+) -> WrittenCredential {
+    put_at(store, scope, name, text, key, NOW).await
+}
+
+async fn put_at(
+    store: &StoreHandle,
+    scope: &Scope,
+    name: &str,
+    text: &str,
+    key: &SealingKey,
+    now: UnixSeconds,
+) -> WrittenCredential {
+    let account = CredentialAccount {
         scope,
-        &mail(),
-        &label(name),
-        &secret(text),
-        key,
-        NOW,
-    )
-    .unwrap();
-    store.txn(txn.into_statements()).await.unwrap();
+        source: &mail(),
+        label: &label(name),
+    };
+    CredentialRepo::put(store, &account, &secret(text), key, &owner(scope), now)
+        .await
+        .unwrap()
 }
 
 async fn open(
@@ -268,18 +287,9 @@ async fn b1_b8_a_replacement_keeps_the_row_and_a_deletion_removes_it() {
     assert_ne!(before[0].nonce, before[1].nonce);
 
     let later = UnixSeconds::new(NOW.get() + 60);
-    let mut txn = TxnBuilder::new();
-    CredentialRepo::stage_put(
-        &mut txn,
-        &alice,
-        &mail(),
-        &label("work"),
-        &secret("second-secret"),
-        &current,
-        later,
-    )
-    .unwrap();
-    store.txn(txn.into_statements()).await.unwrap();
+    let written = put_at(&store, &alice, "work", "second-secret", &current, later).await;
+    assert!(written.replaced);
+    assert_eq!(written.id, before[1].credential_id);
     let after = stored(&store).await;
     assert_eq!(after.len(), 2, "one credential per source and label");
     assert_eq!(after[1].credential_id, before[1].credential_id);
@@ -303,12 +313,114 @@ async fn b1_b8_a_replacement_keeps_the_row_and_a_deletion_removes_it() {
             .is_empty()
     );
 
-    let mut txn = TxnBuilder::new();
-    CredentialRepo::stage_delete(&mut txn, &common::scope("bob"), &mail(), &label("work"));
-    CredentialRepo::stage_delete(&mut txn, &alice, &mail(), &label("home"));
-    store.txn(txn.into_statements()).await.unwrap();
+    let home = before[0].credential_id.as_str();
+    let bob = common::scope("bob");
+    for (scope, id, gone) in [
+        (&bob, home, false),
+        (&alice, "no such id", false),
+        (&alice, home, true),
+        (&alice, home, false),
+    ] {
+        let deleted = CredentialRepo::delete(&store, scope, id, &owner(scope), later).await;
+        assert_eq!(deleted.unwrap(), gone);
+    }
     let left = stored(&store).await;
     assert_eq!(left, after[1..].to_vec(), "only alice's own row went");
+    fixture.shutdown().await;
+}
+
+/// B-7: a write, a replacement and a deletion each leave one Decision, which
+/// names the credential by its id. What did not happen leaves none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_each_write_replacement_and_deletion_is_one_decision() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let alice = common::scope("alice");
+    let (old, current) = (key(1), key(2));
+    let name = "home@example.org";
+    let id = put(&store, &alice, name, PLAINTEXT, &old).await.id;
+    put(&store, &alice, name, PLAINTEXT, &current).await;
+    let by = owner(&alice);
+    assert!(
+        !CredentialRepo::delete(&store, &alice, "none", &by, NOW)
+            .await
+            .unwrap()
+    );
+    assert!(
+        CredentialRepo::delete(&store, &alice, &id, &by, NOW)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !CredentialRepo::delete(&store, &alice, &id, &by, NOW)
+            .await
+            .unwrap()
+    );
+
+    let queued: Vec<Queued> = store
+        .query_consistent(
+            "SELECT decision FROM decision_outbox ORDER BY rowid",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    for row in &queued {
+        assert!(!row.decision.contains("example.org") && !row.decision.contains(PLAINTEXT));
+        let decision: serde_json::Value = serde_json::from_str(&row.decision).unwrap();
+        assert_eq!(decision["actor"], alice.owner.as_str());
+        seen.push(decision["payload"].clone());
+    }
+    let expected = |reason: &str, key: &SealingKey| {
+        serde_json::json!({
+            "scope": alice.to_string(),
+            "reason_code": reason,
+            "source_id": "mail",
+            "credential_id": id,
+            "key_id": key.id(),
+        })
+    };
+    assert_eq!(
+        seen,
+        [
+            expected("credential_write", &old),
+            expected("credential_replace", &current),
+            expected("credential_delete", &current),
+        ]
+    );
+    fixture.shutdown().await;
+}
+
+/// B-7: the Decision and the change are one transaction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_a_change_that_cannot_be_recorded_does_not_happen() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let alice = common::scope("alice");
+    let current = key(1);
+    let id = put(&store, &alice, "work", PLAINTEXT, &current).await.id;
+    let before = stored(&store).await;
+    run(
+        &store,
+        "CREATE TRIGGER no_record BEFORE INSERT ON decision_outbox
+         BEGIN SELECT RAISE(ABORT, 'injected outbox failure'); END",
+    )
+    .await;
+    for name in ["work", "new"] {
+        let account = CredentialAccount {
+            scope: &alice,
+            source: &mail(),
+            label: &label(name),
+        };
+        let by = owner(&alice);
+        CredentialRepo::put(&store, &account, &secret("other"), &current, &by, NOW)
+            .await
+            .unwrap_err();
+    }
+    CredentialRepo::delete(&store, &alice, &id, &owner(&alice), NOW)
+        .await
+        .unwrap_err();
+    assert_eq!(stored(&store).await, before);
     fixture.shutdown().await;
 }
 
@@ -710,7 +822,10 @@ async fn b7_each_reseal_is_a_decision_that_names_no_label() {
         .unwrap();
     assert_eq!((report.resealed, report.tampered), (1, 0));
     let queued: Vec<Queued> = store
-        .query_consistent("SELECT decision FROM decision_outbox", vec![])
+        .query_consistent(
+            "SELECT decision FROM decision_outbox WHERE decision LIKE '%credential_reseal%'",
+            vec![],
+        )
         .await
         .unwrap();
     assert_eq!(queued.len(), 1, "{queued:?}");

@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use aicortex_ingest::{IngestPolicy, Registry, Runner};
 use aicortex_store::{
-    CredentialError, CredentialLabel, CredentialRepo, OpenerGrant, ScopeId, SealingKey,
-    SourceSecret,
+    CredentialAccount, CredentialError, CredentialLabel, CredentialRepo, OpenerGrant, ScopeId,
+    SealingKey, SourceSecret,
 };
 use aicortex_types::SourceSystem;
-use rahi_store::{TxnBuilder, Value};
+use rahi_store::Value;
 use rahi_types::UnixSeconds;
 
 /// The stored credential, its key and its run are all in order, so the grant is
@@ -25,10 +25,15 @@ async fn d16_a_runner_without_the_grant_fails_closed() {
     let label = CredentialLabel::new("home").unwrap();
     let key = SealingKey::derive(&[1; 32]).unwrap();
     let secret = SourceSecret::new(b"not a real one".to_vec()).unwrap();
-    let mut txn = TxnBuilder::new();
+    let account = CredentialAccount {
+        scope: &alice,
+        source: &mail,
+        label: &label,
+    };
     let now = UnixSeconds::new(1);
-    CredentialRepo::stage_put(&mut txn, &alice, &mail, &label, &secret, &key, now).unwrap();
-    store.txn(txn.into_statements()).await.unwrap();
+    CredentialRepo::put(&store, &account, &secret, &key, &alice.owner, now)
+        .await
+        .unwrap();
     node.exec(
         "INSERT INTO ingest_run
              (run_id, scope_id, source_id, started_by, state, item_budget, rate_per_second,
