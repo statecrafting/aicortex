@@ -476,6 +476,11 @@ which are deployment configuration.
   tombstones and no destroyed key, including after outbox redrive and
   exact-body recapture. This exercises app-store snapshot recovery, not
   the operator's encrypted archive or identity-store restore.
+- **D-1 (2026-09-03, this spec).** Erasure retains a tombstone row rather
+  than deleting it outright. A hard delete breaks referential integrity
+  from derived memories and from recall traces, and produces a system that
+  cannot explain why a citation is missing. The tombstone carries no
+  content, which is what the erasure right requires.
 - **D-2 (2026-09-17, amendment, human-authorized).** Spec 013 originally
   froze "erasure destroys the B-9 digest key of every Decision about the
   erased memory or scope" on `crates/aicortex-store/src/erasure.rs`, a file
@@ -562,6 +567,10 @@ which are deployment configuration.
   row's own record, which is the source of truth for what a memory says
   (012 D-3), and written back in one transaction. It is resumable by
   construction and converges when it reports zero.
+- **D-8 (2026-09-17, build session).** Every write in this spec takes the
+  time from its caller rather than reading a clock. The crate reads no
+  clock anywhere else either, and a pass whose timestamps a test could not
+  choose is a pass a test could not assert about.
 - **D-10 (2026-09-17, build session; accepted by the maintainer
   2026-09-19).** B-1 mixes the
   scope into the content digest, and that changed the value spec 012's
@@ -762,15 +771,6 @@ which are deployment configuration.
   also names the second memory it corrects in `derived_from`, as B-4 asks of
   every correction. So the erasure of either memory marks the correction, or
   erases it with the cascade flag (B-8).
-- **D-8 (2026-09-17, build session).** Every write in this spec takes the
-  time from its caller rather than reading a clock. The crate reads no
-  clock anywhere else either, and a pass whose timestamps a test could not
-  choose is a pass a test could not assert about.
-- **D-1 (2026-09-03, this spec).** Erasure retains a tombstone row rather
-  than deleting it outright. A hard delete breaks referential integrity
-  from derived memories and from recall traces, and produces a system that
-  cannot explain why a citation is missing. The tombstone carries no
-  content, which is what the erasure right requires.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored
