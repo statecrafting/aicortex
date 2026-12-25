@@ -50,6 +50,8 @@ extends:
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/route.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
@@ -164,9 +166,11 @@ consume this spec and belong to the spec that builds mail import (section
   first 8 bytes of SHA-256 over the key; opening under a different key id
   answers `credential_key_mismatch`, never garbage.
 - **B-4 (write-only surface).** The owner of a scope MAY `PUT
-  /scopes/{scope}/credentials/{source}/{label}` with the secret in the body,
-  `GET /scopes/{scope}/credentials` to list (credential id, source id, label,
-  key id, created, rotated) and nothing else, and `DELETE` one. No route, response,
+  /scopes/{scope}/credentials/{source}` with the label and the secret in the
+  body, `GET /scopes/{scope}/credentials` to list (credential id, source id,
+  label, key id, created, rotated) and nothing else, and `DELETE
+  /scopes/{scope}/credentials/{credential id}`. A label never appears in a
+  request path (amended 2026-12-24, D-20). No route, response,
   error body, or event ever contains the secret or any derivative of it. The
   routes are person-only (a delegated agent token is refused, as 023's
   person-only routes are) and require the scope's write scope.
@@ -452,6 +456,24 @@ consume this spec and belong to the spec that builds mail import (section
   - *A credential is deleted by its id,* which the listing gives.
   - *They outlive the scope,* as its other Decisions do (014 D-24), and hold no
     label.
+- **D-20 (2026-12-24, amendment, the owner's decision of 2026-12-24, "065 label:
+  out of the URL").** B-4 had the label in the path of a `PUT` and a `DELETE`.
+  A label never appears in a request path: a `PUT` carries it in the body beside
+  the secret, and a `DELETE` names the opaque credential id that the listing
+  returns (D-8).
+- **D-21 (2026-12-24, build, the routes).** `crates/aicortex-api/src/credentials.rs`
+  answers B-4 for the caller's own scope. The scope in the path is written as
+  an export writes it: `personal`, `project:<key>` or `shared:<key>`.
+  - *All three need `memory.write`,* the listing included, and a person's token.
+  - *A `PUT` answers* the credential id and whether it replaced an earlier
+    secret, with 201 or 200. A source that no adapter is registered for is a 404.
+    A refused body is never quoted.
+  - *Without a key every route answers 503:* `credentials_unavailable` when none
+    is set, and `credential_key_malformed` when the value is not a key, so the
+    two are never confused (D-17). The key is read through the kernel for each
+    request and not kept.
+  - *What is left of D-12:* opening for a run records no Decision yet. It comes
+    with the first adapter that opens one.
 
 ## Verification
 

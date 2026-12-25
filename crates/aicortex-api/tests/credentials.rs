@@ -1,0 +1,239 @@
+//! The credential routes (spec 065 B-4, B-7, FR-003, FR-006, FR-007, AC-2).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+
+use aicortex_api::credentials::{KeyError, KeyReader, routes};
+use aicortex_store::SealingKey;
+use common::{Cell, Who};
+use reqwest::Method;
+use serde_json::{Value, json};
+
+const PLAINTEXT: &str = "abcd-efgh-ijkl-mnop-app-password";
+const LABEL: &str = "home@example.org";
+const MINE: &str = "/api/v1/scopes/personal/credentials";
+const MAIL: &str = "/api/v1/scopes/personal/credentials/mail";
+
+/// What a deployment set as its key.
+type Key = fn() -> Result<SealingKey, KeyError>;
+
+/// A cell whose deployment set `key`: a key, nothing, or no key at all.
+async fn cell(key: Key) -> Cell {
+    let reader: KeyReader = Arc::new(move |_| Box::pin(async move { key() }));
+    common::boot_routed(routes(reader, ["mail".to_owned()].into())).await
+}
+
+fn ready() -> Result<SealingKey, KeyError> {
+    Ok(SealingKey::derive(&[1; 32]).unwrap())
+}
+
+fn alice() -> Who {
+    Who::person("alice", &["memory.write"])
+}
+
+fn body(secret: &str) -> Value {
+    json!({ "label": LABEL, "secret": secret })
+}
+
+/// Send one request and keep the answer's text in `seen`.
+async fn send(
+    cell: &Cell,
+    seen: &Mutex<Vec<String>>,
+    (method, path, body): (Method, &str, Option<String>),
+    who: &Who,
+) -> (u16, Value) {
+    let mut request = cell.request(method, path, Some(who));
+    if let Some(body) = body {
+        request = request
+            .header("content-type", "application/json")
+            .body(body);
+    }
+    let answer = request.send().await.unwrap();
+    let status = answer.status().as_u16();
+    let headers = format!("{:?}", answer.headers());
+    let text = answer.text().await.unwrap();
+    let json = serde_json::from_str(&text).unwrap_or(Value::Null);
+    seen.lock().unwrap().extend([headers, text]);
+    (status, json)
+}
+
+/// B-4, B-7, B-8, FR-003: a credential is stored, replaced, listed and deleted,
+/// and neither an answer nor the ledger holds the secret, nor the ledger the
+/// label.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_a_person_stores_lists_and_deletes_and_never_reads_a_secret() {
+    let cell = cell(ready).await;
+    let mut events = cell.events.subscribe();
+    let (seen, alice) = (Mutex::default(), alice());
+    let put = |secret: &str| (Method::PUT, MAIL, Some(body(secret).to_string()));
+
+    let (status, first) = send(&cell, &seen, put(PLAINTEXT), &alice).await;
+    assert_eq!((status, &first["replaced"]), (201, &json!(false)));
+    let (status, again) = send(&cell, &seen, put(PLAINTEXT), &alice).await;
+    assert_eq!((status, &again["replaced"]), (200, &json!(true)));
+    assert_eq!(first["credential_id"], again["credential_id"]);
+
+    let (status, listing) = send(&cell, &seen, (Method::GET, MINE, None), &alice).await;
+    assert_eq!(status, 200);
+    let held = listing["credentials"].as_array().unwrap();
+    assert_eq!(held.len(), 1);
+    let fields: Vec<_> = held[0].as_object().unwrap().keys().collect();
+    assert_eq!(
+        fields,
+        [
+            "created",
+            "credential_id",
+            "key_id",
+            "label",
+            "rotated",
+            "source_id"
+        ]
+    );
+    assert_eq!(
+        (&held[0]["label"], &held[0]["source_id"]),
+        (&json!(LABEL), &json!("mail"))
+    );
+    assert_eq!(held[0]["key_id"], ready().unwrap().id());
+
+    let id = first["credential_id"].as_str().unwrap();
+    let one = format!("{MINE}/{id}");
+    // Not another person's to see or to delete.
+    let bob = Who::person("bob", &["memory.write"]);
+    let (status, listing) = send(&cell, &seen, (Method::GET, MINE, None), &bob).await;
+    assert_eq!((status, listing), (200, json!({ "credentials": [] })));
+    for (who, expected) in [(&bob, 404), (&alice, 204), (&alice, 404)] {
+        let (status, _) = send(&cell, &seen, (Method::DELETE, &one, None), who).await;
+        assert_eq!(status, expected);
+    }
+    assert_eq!(cell.rows("source_credentials").await, 0);
+    assert!(
+        events.try_recv().is_err(),
+        "nothing goes to the event stream"
+    );
+
+    let records: Vec<_> = cell.records().await;
+    let ledger = format!("{records:?}");
+    for reason in [
+        "credential_write",
+        "credential_replace",
+        "credential_delete",
+    ] {
+        assert!(ledger.contains(reason), "{reason}");
+    }
+    assert!(!ledger.contains(LABEL) && !ledger.contains(PLAINTEXT));
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|text| !text.contains(PLAINTEXT))
+    );
+    cell.shutdown().await;
+}
+
+/// FR-003: a body that is refused is not quoted, whatever is wrong with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr003_a_refused_body_is_not_quoted() {
+    let cell = cell(ready).await;
+    let (seen, alice) = (Mutex::default(), alice());
+    let long = PLAINTEXT.repeat(200);
+    for (text, expected) in [
+        (json!(PLAINTEXT).to_string(), 400),
+        (
+            json!({ "label": LABEL, "secret": [PLAINTEXT] }).to_string(),
+            400,
+        ),
+        (
+            json!({ "label": LABEL, "secret": "x", PLAINTEXT: 1 }).to_string(),
+            400,
+        ),
+        (format!("{{\"label\":\"x\",\"secret\":\"{PLAINTEXT}"), 400),
+        (
+            json!({ "label": "a\nb", "secret": PLAINTEXT }).to_string(),
+            400,
+        ),
+        (json!({ "label": "", "secret": PLAINTEXT }).to_string(), 400),
+        (body("").to_string(), 400),
+        (body(&long).to_string(), 400),
+        (body(&long.repeat(6)).to_string(), 413),
+    ] {
+        let (status, _) = send(&cell, &seen, (Method::PUT, MAIL, Some(text)), &alice).await;
+        assert_eq!(status, expected);
+    }
+    // No adapter of that name is registered.
+    let other = format!("{MINE}/chat");
+    let stored = Some(body(PLAINTEXT).to_string());
+    let (status, _) = send(&cell, &seen, (Method::PUT, &other, stored), &alice).await;
+    assert_eq!(status, 404);
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|text| !text.contains(PLAINTEXT))
+    );
+    assert_eq!(cell.rows("source_credentials").await, 0);
+    cell.shutdown().await;
+}
+
+fn all() -> [(Method, &'static str, Option<String>); 3] {
+    [
+        (Method::GET, MINE, None),
+        (Method::PUT, MAIL, Some(body(PLAINTEXT).to_string())),
+        (Method::DELETE, MAIL, None),
+    ]
+}
+
+/// FR-007: a client acting as itself, a token without the write scope, and
+/// another person's scope are refused on every route.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr007_only_the_owner_in_person_reaches_a_credential() {
+    let cell = cell(ready).await;
+    let seen = Mutex::default();
+    let agent = Who::service("agent", &["memory.write"]);
+    let reader = Who::person("alice", &["memory.read"]);
+    for request in all() {
+        let (status, problem) = send(&cell, &seen, request.clone(), &agent).await;
+        assert_eq!(
+            (status, &problem["code"]),
+            (403, &json!("interactive_principal_required"))
+        );
+        let (status, _) = send(&cell, &seen, request, &reader).await;
+        assert_eq!(status, 403);
+    }
+    let elsewhere = "/api/v1/scopes/personal:bob/credentials";
+    let (status, _) = send(&cell, &seen, (Method::GET, elsewhere, None), &alice()).await;
+    assert_eq!(status, 400, "a path cannot name another person's scope");
+    assert_eq!(cell.rows("source_credentials").await, 0);
+    assert!(!format!("{:?}", cell.records().await).contains(LABEL));
+    cell.shutdown().await;
+}
+
+/// B-3, FR-006: without a usable key every credential route is refused, each
+/// state by its own name, and the rest of the cell serves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr006_without_a_key_only_the_credential_routes_are_refused() {
+    let states: [(Key, &str); 2] = [
+        (|| Err(KeyError::Absent), "credentials_unavailable"),
+        (|| Err(KeyError::Malformed), "credential_key_malformed"),
+    ];
+    for (key, code) in states {
+        let cell = cell(key).await;
+        let seen = Mutex::default();
+        for request in all() {
+            let (status, problem) = send(&cell, &seen, request, &alice()).await;
+            assert_eq!((status, &problem["code"]), (503, &json!(code)));
+        }
+        let memory = Some(common::capture_body("the cell still serves").to_string());
+        let capture = (Method::POST, "/api/v1/capture", memory);
+        let (status, _) = send(&cell, &seen, capture, &alice()).await;
+        assert!((200..300).contains(&status), "{status}");
+        cell.shutdown().await;
+    }
+}

@@ -20,6 +20,7 @@
 //! - [`search`] and [`entities`]: `POST /search` (018, 025) and the entity
 //!   routes (017), staged by 020 D-3.
 //! - [`pointers`]: the entity pointer block a search may carry (026).
+//! - [`credentials`]: the secrets a person stores for their sources (065).
 //! - [`dto`]: the wire types; inputs reject unknown fields.
 //! - [`error`]: RFC 9457 problem documents with a stable type per reason.
 //!
@@ -31,6 +32,7 @@
 
 pub mod capture;
 pub mod clients;
+pub mod credentials;
 pub mod dto;
 pub mod entities;
 pub mod error;

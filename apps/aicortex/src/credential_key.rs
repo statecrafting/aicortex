@@ -9,6 +9,7 @@
 
 use std::{collections::BTreeMap, future::Future, sync::Arc, sync::OnceLock, time::Duration};
 
+use aicortex_api::credentials::{KeyError, KeyReader};
 use aicortex_embed::unix_now;
 use aicortex_store::credential_repo::MAX_RESEAL_BATCH;
 use aicortex_store::{CredentialRepo, ReadStore, Resealed, SealingKey};
@@ -227,6 +228,24 @@ pub async fn governed(state: &AppState, secrets: &Secrets, secret: &str) -> Resu
         Err(Error::NotFound(_)) => Ok(KeyState::Absent),
         Err(error) => Err(error),
     }
+}
+
+/// The key the credential routes seal under, read anew for each request so that
+/// no copy of it is kept (B-3). Absent and malformed stay two states (D-17).
+#[must_use]
+pub fn reader(env: BTreeMap<String, String>) -> KeyReader {
+    let secrets = secrets(env);
+    Arc::new(move |state| {
+        let secrets = secrets.clone();
+        Box::pin(async move {
+            match governed(&state, &secrets, CREDENTIAL_KEK).await {
+                Ok(KeyState::Ready(key)) => Ok(*key),
+                Ok(KeyState::Absent) => Err(KeyError::Absent),
+                Ok(KeyState::Malformed) => Err(KeyError::Malformed),
+                Err(error) => Err(KeyError::Failed(error)),
+            }
+        })
+    })
 }
 
 /// Reseal what the previous key still seals, when the deployment set both keys
