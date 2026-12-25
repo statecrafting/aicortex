@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use aicortex_graph::worker::IMPORT_HOLD;
 use aicortex_graph::{
-    Extraction, ExtractionConfig, Extractor, KnownEntity, PatternExtractor, read_scope, schedule,
+    Extraction, ExtractionConfig, ExtractionWorker, Extractor, KnownEntity, PatternExtractor,
+    read_scope, schedule,
 };
 use rahi_store::{RetryPolicy, Statement, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -109,6 +110,49 @@ async fn b7_scheduling_stages_each_missing_extraction_once() {
         third.staged, 0,
         "an extracted memory is not scheduled again"
     );
+    node.shutdown().await;
+}
+
+/// D-18: as many dead letters as one pass stages do not keep the memories after
+/// them from their first extraction, nor from one by a newer version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d18_dead_letters_do_not_hold_up_the_memories_after_them() {
+    const LIMIT: u32 = 2;
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let mut once = ExtractionConfig::standard();
+    once.retry.max_attempts = 1;
+    for _ in 0..LIMIT {
+        let bad = common::add_corrupt_memory(&store, &scope).await;
+        common::extract_with(&store, &scope_id, bad, PatternExtractor, once).await;
+    }
+    let good = [
+        "Dana Whitfield works on Apollo.",
+        "Lee Park works on Hermes.",
+        "Kim Stone works on Zephyr.",
+    ];
+    for text in good {
+        common::add_memory(&store, &scope, text, 1_700_000_000).await;
+    }
+    let now = UnixSeconds::new(1_700_000_200);
+    let staged = async |extractor: &dyn Extractor| {
+        let batch = schedule(&store, &scope_id, extractor, None, LIMIT, now).await;
+        batch.unwrap().staged
+    };
+    assert_eq!(staged(&PatternExtractor).await, 2);
+    // What waits still counts, so the queue does not grow past the limit.
+    assert_eq!(staged(&PatternExtractor).await, 0);
+    let worker = ExtractionWorker::new(PatternExtractor, once, "graph-test-worker").unwrap();
+    assert_eq!(worker.drain(&store, now).await.unwrap().completed, 2);
+    assert_eq!(staged(&PatternExtractor).await, 1);
+    assert_eq!(worker.drain(&store, now).await.unwrap().completed, 1);
+    assert_eq!(staged(&PatternExtractor).await, 0);
+    let graph = read_scope(&store, &scope_id).await.unwrap();
+    assert_eq!((graph.entities, graph.dead), (6, u64::from(LIMIT)));
+
+    // A dead letter of one version says nothing about the next.
+    assert_eq!(staged(&common::Versioned(2)).await, LIMIT);
     node.shutdown().await;
 }
 

@@ -614,6 +614,10 @@ pub struct ScheduleBatch {
 /// and how memories captured while no model was active get their first
 /// extraction. Staging is idempotent under Rahi's processing key.
 ///
+/// A memory whose job at this version is a dead letter is passed over, so that
+/// it does not take the place of one that has no job yet (D-18). One that still
+/// waits is not: it keeps the queue of a scope to about `limit`.
+///
 /// A memory that an archive import stored waits until that import is finished
 /// (042 D-34): the archive's own graph comes last, and names extracted before
 /// it would count as known here. It waits no longer than [`IMPORT_HOLD`] after
@@ -636,6 +640,8 @@ pub async fn schedule(
             "extraction scheduling limit must be in 1..={MAX_SCHEDULE_BATCH}"
         )));
     }
+    // `NOT IN` is safe here: `rahi_processing.key` is declared NOT NULL. It reads
+    // the dead letters once, where `NOT EXISTS` would do so for every memory.
     let rows: Vec<IdRow> = store
         .query_consistent(
             "SELECT m.id AS id FROM memory m
@@ -643,6 +649,10 @@ pub async fn schedule(
                AND NOT EXISTS (
                  SELECT 1 FROM extraction x
                  WHERE x.scope_id = ?1 AND x.memory_id = m.id AND x.extractor_version = ?3)
+               AND m.id NOT IN (
+                 SELECT w.key FROM rahi_processing w
+                 WHERE w.namespace = ?6 AND w.processor = ?7 AND w.state = 'dead'
+                   AND w.tenant = ?1 AND w.processor_revision = ?8)
                AND NOT EXISTS (
                  SELECT 1 FROM import_map i JOIN import_run r
                    ON r.scope_id = i.scope_id AND r.archive = i.archive
@@ -655,6 +665,9 @@ pub async fn schedule(
                 Value::Integer(i64::from(extractor.version())),
                 Value::Integer(i64::from(limit) + 1),
                 Value::from(UnixSeconds::new(now.get().saturating_sub(IMPORT_HOLD))),
+                Value::from(EMBEDDING_NAMESPACE),
+                Value::from(extraction_processor(extractor.version())),
+                Value::from(extractor.name()),
             ],
         )
         .await?;

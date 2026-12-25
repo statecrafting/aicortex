@@ -342,6 +342,17 @@ language over the graph, which no consumer needs.
   contradiction (B-10), a walk after a merge and an absorber that is not merged
   (D-7), the bounds of a walk (B-9), one name in two scopes (B-1), and a memory
   erased while it is being read (FR-006). No code and no requirement changes.
+- **D-18 (2026-12-25, build, a dead letter holds up no other memory).** The
+  scheduling pass of D-5 takes the first memories, by id, without an
+  `extraction` row, and a job that is a dead letter never writes one. So the
+  dead letters of a scope took places in every pass, and as many of them as a
+  pass stages (100, D-10) took all: later memories got no job, against B-7. The
+  pass now leaves out a memory whose job at the extractor's version is a dead
+  letter. A job that still waits keeps its place. Leaving those out
+  too would let every pass queue the next memories while the first still wait,
+  until a whole scope is queued; as it is, a scope has about one pass of jobs.
+  A dead letter is still warned of (D-10) and is not tried
+  again at that version; a newer version tries the memory afresh.
 
 ## Status
 
