@@ -1298,3 +1298,71 @@ async fn admit_and_promotion_commit_during_ledger_outage_and_deliver_after_heali
     ledger.verify().await.unwrap();
     node.shutdown().await;
 }
+
+/// 014 B-4: a correction no person made can neither be promoted nor be asked
+/// about. A person's can, and so can an agent's other memories.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_only_a_persons_correction_can_be_promoted() {
+    let node = node().await;
+    let handle = node.handle();
+    let scope = scope("alice");
+    let (alice, asks) = (person("alice"), person("agent-client"));
+    let promoter = Promoter::new(&handle, &node.ledger);
+    let grant = common::grant::grant();
+    let queue = ReviewQueue::new();
+    let mut promoted = 0;
+    for (kind, actor, allowed) in [
+        ("correction", "human", true),
+        ("observation", "agent", true),
+        ("correction", "agent", false),
+        ("correction", "system", false),
+        ("correction", "import", false),
+    ] {
+        let name = format!("{kind} by {actor}");
+        let memory = active(&node, &scope, &name).await;
+        let make = |kind: &str, actor: &str| {
+            Statement::with_params(
+                "UPDATE memory SET kind = ?2,
+                 record = json_set(record, '$.kind', ?2, '$.actor.kind', ?3) WHERE id = ?1",
+                vec![memory.to_string().into(), kind.into(), actor.into()],
+            )
+        };
+        if allowed {
+            node.handle().txn(vec![make(kind, actor)]).await.unwrap();
+            let asked = queue.request_promotion(&handle, &scope, memory, &asks, at(1));
+            asked.await.unwrap();
+            let done = promoter.promote(grant, &scope, memory, &alice, None, at(2));
+            done.await.unwrap();
+            promoted += 1;
+            assert!(read(&node, &scope, memory).await.trust.is_actionable());
+            continue;
+        }
+
+        // One that was promoted before this rule lapses, and nobody is asked.
+        let done = promoter.promote(grant, &scope, memory, &alice, Some(3_600), at(2));
+        done.await.unwrap();
+        promoted += 1;
+        node.handle().txn(vec![make(kind, actor)]).await.unwrap();
+        let lapsed = promoter.expire_due(&scope, at(3_602)).await.unwrap();
+        assert_eq!(lapsed.len(), 1, "{name}");
+        let open = queue.open_count(&handle, &scope, None).await.unwrap();
+        assert_eq!(open, 0, "{name}");
+
+        let asked = queue.request_promotion(&handle, &scope, memory, &asks, at(4_000));
+        let asked = asked.await;
+        assert!(
+            matches!(asked, Err(Error::Conflict(_))),
+            "{name}: {asked:?}"
+        );
+        let refused = promoter.promote(grant, &scope, memory, &alice, None, at(4_000));
+        let refused = refused.await;
+        assert!(
+            matches!(refused, Err(Error::Conflict(_))),
+            "{name}: {refused:?}"
+        );
+        let trust = read(&node, &scope, memory).await.trust;
+        assert_eq!(trust, TrustClass::Assertion, "{name}");
+    }
+    assert_eq!(node.decisions("memory.promote").await, promoted);
+    node.shutdown().await;
+}

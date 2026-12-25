@@ -26,6 +26,7 @@ extends:
   - { spec: "034-curation-workers", unit: "crates/aicortex-store/src/curation_tables.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-store/src/review_tables.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/promotion.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/tests/review.rs", nature: additive }
   - { spec: "034-curation-workers", unit: "crates/aicortex-store/tests/curation_tables.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/Cargo.toml", nature: additive }
@@ -771,6 +772,19 @@ which are deployment configuration.
   also names the second memory it corrects in `derived_from`, as B-4 asks of
   every correction. So the erasure of either memory marks the correction, or
   erases it with the cascade flag (B-8).
+- **D-31 (2026-12-25, the owner's decision of 2026-12-25, "014 promote: never an
+  agent's").** B-4's last sentence means what it says: a correction that no person
+  made is never promoted, also when a person asks. It is refused as a conflict,
+  and so is a request to promote it. The same holds for a correction by a worker
+  or an import, because B-4 allows only a human's.
+  - A person who agrees makes a correction of their own. It needs other words:
+    the same text merges with the correction that is there (B-2), which stays
+    the agent's. This holds until a capture records who made it: the owner's
+    decision of 2026-12-25, "lets go with your recommendations".
+  - An agent's other memories can be promoted as before (023 B-5).
+  - Such a correction that was promoted before this rule keeps its grade until
+    its review date, as every promotion does. It then lapses, and no request to
+    renew it is opened (the same decision).
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored
