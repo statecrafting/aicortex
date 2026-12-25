@@ -393,6 +393,7 @@ struct CaptureRow {
     extractor_name: Option<String>,
     extractor_version: Option<String>,
     claimed: Option<String>,
+    actor: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -464,7 +465,7 @@ const ENTITIES_SQL: &str = "SELECT e.entity_id AS id, e.kind AS kind, e.canonica
     FROM entity e WHERE e.scope_id = ?1 AND e.entity_id > ?3 ORDER BY e.entity_id LIMIT ?2";
 
 const CAPTURES_SQL: &str = "SELECT memory_id, ordinal, source_system, source_external_id,
-        source_locator, captured_at, ingested_at, extractor_name, extractor_version, claimed
+        source_locator, captured_at, ingested_at, extractor_name, extractor_version, claimed, actor
     FROM memory_source WHERE scope_id = ?1 AND ordinal > 0 AND (memory_id, ordinal) > (?3, ?4)
     ORDER BY memory_id, ordinal LIMIT ?2";
 
@@ -725,6 +726,7 @@ pub(super) fn origin(provenance: &Provenance, known: &Known) -> Result<Origin, E
             decision: by.decision.as_str().to_owned(),
         }),
         claimed: None,
+        actor: None,
     })
 }
 
@@ -746,6 +748,10 @@ fn capture(row: CaptureRow) -> Result<ProvenanceRecord, Error> {
                 .zip(row.extractor_version)
                 .map(|(name, version)| ExtractorRecord { name, version }),
             claimed: claimed(row.claimed.as_deref())?,
+            actor: row
+                .actor
+                .map(|by| parse("capture's actor", &by).map(actor))
+                .transpose()?,
             ..Default::default()
         },
     })

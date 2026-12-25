@@ -37,6 +37,30 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-ingest/src/portable/export.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/format.md",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/import.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/portable.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/portable/import.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-ingest/tests/run.rs",
         "source": "spec-edge"
       },
@@ -58,6 +82,10 @@
       },
       {
         "path": "crates/aicortex-store/src/fingerprint.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/import_tables.rs",
         "source": "spec-edge"
       },
       {
@@ -282,6 +310,84 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-ingest/src/portable/export.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/export.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/format.md"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/format.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/import.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/import.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/mod.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/portable.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/portable/import.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/portable/import.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-ingest/tests/run.rs"
           }
         ],
@@ -329,6 +435,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/curation_tables.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/import_tables.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/import_tables.rs"
         }
       },
       {
@@ -492,5 +611,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "a3841f5a9a4f81f48b7e85d69ff51c9fa868d321ec47c03166a3583bbc85f130"
+  "shardHash": "a6b21635cd9918303a3c5828401fba1b2971a8791a622fe5e7275f17cd18783d"
 }

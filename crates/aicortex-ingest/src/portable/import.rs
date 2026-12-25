@@ -846,9 +846,12 @@ impl Run<'_> {
             self.repo
                 .stage_note_known(&mut item, &id, Note::TimeAdjusted.label());
         }
+        let actor = Actor::import(self.actor.clone());
+        let actor = serde_json::to_string(&actor).map_err(unserialized)?;
         let capture = ClaimedCapture {
             local,
             system: SOURCE_SYSTEM,
+            actor: &actor,
             original: &id,
             times: (UnixSeconds::new(captured), UnixSeconds::new(ingested)),
             claimed: &claimed,
@@ -1083,11 +1086,14 @@ mod tests {
         let repo = ImportRepo::new(&scope, &"a".repeat(64));
         let mut item = TxnBuilder::new();
         let claimed = "x".repeat(MAX_CLAIM_BYTES);
+        let import = ActorId::new(format!("import-{}", "a".repeat(64))).unwrap();
+        let actor = serde_json::to_string(&Actor::import(import)).unwrap();
         repo.stage_first_capture(
             &mut item,
             &ClaimedCapture {
                 local: MemoryId::now_v7(),
                 system: SOURCE_SYSTEM,
+                actor: &actor,
                 original: &id,
                 times: (at, at),
                 claimed: &claimed,

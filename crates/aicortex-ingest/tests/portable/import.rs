@@ -401,7 +401,7 @@ async fn fr001_a_round_trip_reproduces_memories_and_states_and_names_what_it_lea
     assert_eq!(events(&theirs), events(&ours));
     records_are_as_the_store_writes_them(&node, &bob).await;
     let origins = |archive: &Archive| {
-        let live = ["source", "ingested_at", "claimed", "extractor"];
+        let live = ["source", "ingested_at", "claimed", "extractor", "actor"];
         without(by_text(archive, "provenance"), &live)
     };
     let mut expected = origins(&ours);
@@ -441,6 +441,11 @@ async fn fr001_a_round_trip_reproduces_memories_and_states_and_names_what_it_lea
     assert_eq!(first["provenance"]["source"]["locator"], "notes://first");
     let second = claims.iter().find(|claim| claim["ordinal"] == 1).unwrap();
     assert_eq!(second["provenance"]["source"]["external_id"], "m-7");
+    // The import made both captures here, and the claim says who made it there.
+    assert_eq!(second["provenance"]["actor"]["kind"], "agent");
+    let captures = theirs.records("provenance");
+    let later = captures.iter().find(|record| record["ordinal"] == 1);
+    assert_eq!(later.unwrap()["actor"]["kind"], "import");
     let told = said(&node, &bob, "Always answer in French.").await;
     let told = theirs.find("provenance", "memory_id", &told.id.to_string());
     assert_eq!(told["claimed"]["trust"]["class"], "instruction");

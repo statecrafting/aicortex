@@ -11,7 +11,7 @@
 //! reaches them from an automated client: the interactive-principal check is
 //! the route's (B-8), and a [`Sub`] is not something an agent has (011 B-7).
 
-use aicortex_store::{DecisionOutbox, DecisionRefRepo, ReasonCode, RefKind, ScopeId};
+use aicortex_store::{DecisionOutbox, DecisionRefRepo, Lifecycle, ReasonCode, RefKind, ScopeId};
 use aicortex_types::{
     DecisionRef, Memory, MemoryId, MemoryKind, Promotion, PromotionGrant, Scope, Status, TrustClass,
 };
@@ -230,7 +230,7 @@ impl<'a> Promoter<'a> {
                 "memory {memory} is already instruction grade; demote it before promoting again"
             )));
         }
-        promotable(&found)?;
+        refuse_unpromotable(self.store, &found).await?;
 
         let decision_id = format!("{KIND_PROMOTE}-{memory}-{}", Uuid::now_v7().simple());
         let reference = DecisionRef::new(decision_id.clone())
@@ -482,7 +482,7 @@ impl<'a> Promoter<'a> {
             txn.push(delete_promotion_if(&scope_id, memory, &row.decision_id));
             DecisionRefRepo::stage(&mut txn, scope, memory, &decision_id, RefKind::Lapse, now);
             // What cannot be promoted again is not asked about.
-            if promotable(current).is_ok() {
+            if promotable(self.store, current).await? {
                 txn.push(Statement::with_params(
                     "INSERT INTO review_item
                    (item_id, scope_id, kind, subject, created, state)
@@ -515,17 +515,27 @@ impl<'a> Promoter<'a> {
 }
 
 /// Only a person's correction can be promoted (014 B-4): what an agent, a
-/// worker or an import says was wrong stays an assertion. A person who agrees
-/// makes a correction of their own, in other words: the same text merges.
-pub(crate) fn promotable(memory: &Memory) -> Result<(), Error> {
-    if memory.kind == MemoryKind::Correction && !memory.actor.is_human() {
-        return Err(Error::Conflict(format!(
-            "memory {} is a correction no person made and cannot be promoted; a person who \
-             agrees can make a correction in their own words",
-            memory.id
-        )));
+/// worker or an import says was wrong stays an assertion. It is a person's when
+/// a person made it, first or again in the same words (014 D-32).
+pub(crate) async fn promotable(store: &StoreHandle, memory: &Memory) -> Result<bool, Error> {
+    if memory.kind != MemoryKind::Correction || memory.actor.is_human() {
+        return Ok(true);
     }
-    Ok(())
+    Lifecycle::new()
+        .captured_by_person(store, &memory.scope, memory.id)
+        .await
+}
+
+/// Refuse what is not [`promotable`].
+pub(crate) async fn refuse_unpromotable(store: &StoreHandle, memory: &Memory) -> Result<(), Error> {
+    if promotable(store, memory).await? {
+        return Ok(());
+    }
+    Err(Error::Conflict(format!(
+        "memory {} is a correction no person made and cannot be promoted; a person who agrees \
+         can make the same correction",
+        memory.id
+    )))
 }
 
 async fn existing(
