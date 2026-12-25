@@ -12,8 +12,12 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use aicortex_api::credentials::{KeyError, KeyReader, routes};
-use aicortex_store::SealingKey;
+use aicortex_store::{
+    CredentialAccount, CredentialLabel, CredentialRepo, SealingKey, SourceSecret,
+};
+use aicortex_types::{Scope, SourceSystem};
 use common::{Cell, Who};
+use rahi_types::{Sub, UnixSeconds};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -215,24 +219,69 @@ async fn fr007_only_the_owner_in_person_reaches_a_credential() {
     cell.shutdown().await;
 }
 
-/// B-3, FR-006: without a usable key every credential route is refused, each
-/// state by its own name, and the rest of the cell serves.
+/// Store a credential for alice, as an earlier boot with a key did.
+async fn held(cell: &Cell) -> String {
+    let by = Sub::new("alice");
+    let (scope, source) = (
+        Scope::personal(by.clone()),
+        SourceSystem::new("mail").unwrap(),
+    );
+    let label = CredentialLabel::new(LABEL.to_owned()).unwrap();
+    let account = CredentialAccount {
+        scope: &scope,
+        source: &source,
+        label: &label,
+    };
+    let secret = SourceSecret::new(PLAINTEXT.as_bytes().to_vec()).unwrap();
+    let (key, at) = (ready().unwrap(), UnixSeconds::new(1_800_000_000));
+    CredentialRepo::put(&cell.store.handle(), &account, &secret, &key, &by, at)
+        .await
+        .unwrap()
+        .id
+}
+
+/// B-3, FR-006, D-22: without a usable key nothing is stored, and each state is
+/// refused by its own name. Listing and deleting work, a deletion is recorded,
+/// and the rest of the cell serves.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn fr006_without_a_key_only_the_credential_routes_are_refused() {
+async fn fr006_without_a_key_only_storing_is_refused() {
     let states: [(Key, &str); 2] = [
         (|| Err(KeyError::Absent), "credentials_unavailable"),
         (|| Err(KeyError::Malformed), "credential_key_malformed"),
     ];
     for (key, code) in states {
         let cell = cell(key).await;
-        let seen = Mutex::default();
-        for request in all() {
-            let (status, problem) = send(&cell, &seen, request, &alice()).await;
-            assert_eq!((status, &problem["code"]), (503, &json!(code)));
+        let (seen, alice) = (Mutex::default(), alice());
+        let id = held(&cell).await;
+
+        let put = (Method::PUT, MAIL, Some(body(PLAINTEXT).to_string()));
+        let (status, problem) = send(&cell, &seen, put, &alice).await;
+        assert_eq!((status, &problem["code"]), (503, &json!(code)));
+
+        let (status, listing) = send(&cell, &seen, (Method::GET, MINE, None), &alice).await;
+        assert_eq!(status, 200, "{code}: {listing}");
+        assert_eq!(listing["credentials"][0]["credential_id"], id.as_str());
+        assert_eq!(listing["credentials"][0]["rotated"], Value::Null);
+
+        let one = format!("{MINE}/{id}");
+        for expected in [204, 404] {
+            let (status, _) = send(&cell, &seen, (Method::DELETE, &one, None), &alice).await;
+            assert_eq!(status, expected, "{code}");
         }
+        assert_eq!(cell.rows("source_credentials").await, 0);
+        let ledger = format!("{:?}", cell.records().await);
+        assert!(ledger.contains("credential_delete"), "{code}");
+        assert!(!ledger.contains(LABEL) && !ledger.contains(PLAINTEXT));
+        assert!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .all(|text| !text.contains(PLAINTEXT))
+        );
+
         let memory = Some(common::capture_body("the cell still serves").to_string());
         let capture = (Method::POST, "/api/v1/capture", memory);
-        let (status, _) = send(&cell, &seen, capture, &alice()).await;
+        let (status, _) = send(&cell, &seen, capture, &alice).await;
         assert!((200..300).contains(&status), "{status}");
         cell.shutdown().await;
     }
