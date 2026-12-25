@@ -305,6 +305,10 @@ async fn compare(
         }
         // The earliest first, so a group is merged into one memory.
         alike.sort_by_key(|other| age(&other.memory));
+        let beside = alike
+            .iter()
+            .map(|other| in_order(&this.memory, &other.memory));
+        let apart = kept_apart(store, &scope_id, beside.collect()).await?;
         for other in alike {
             if gone.contains(&this.memory.id) {
                 break;
@@ -317,6 +321,9 @@ async fn compare(
             } else {
                 (this.clone(), other)
             };
+            if apart.contains(&pair_subject(earlier.memory.id, later.memory.id)) {
+                continue;
+            }
             if !says_the_same(&earlier, &later, bounds.confirm) {
                 found.pairs.insert((earlier.memory.id, later.memory.id));
             } else {
@@ -339,6 +346,15 @@ async fn compare(
             merge.earlier = *earlier;
         }
     }
+    // Following it can end at one that a person kept apart from the first.
+    let ends = found
+        .merges
+        .iter()
+        .map(|merge| pair_subject(merge.earlier, merge.later.memory.id));
+    let apart = kept_apart(store, &scope_id, ends.collect()).await?;
+    found
+        .merges
+        .retain(|merge| !apart.contains(&pair_subject(merge.earlier, merge.later.memory.id)));
     found
         .pairs
         .retain(|(earlier, later)| !gone.contains(earlier) && !gone.contains(later));
@@ -556,6 +572,40 @@ fn words(text: &str) -> Vec<String> {
         .map(|word| word.trim_matches(quiet).to_lowercase())
         .filter(|word| !word.is_empty() && !FILLERS.contains(&word.as_str()))
         .collect()
+}
+
+/// The subject of the review item that would ask about two memories.
+fn in_order(one: &Memory, other: &Memory) -> String {
+    let (earlier, later) = if age(one) < age(other) {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    pair_subject(earlier.id, later.id)
+}
+
+/// Those of `subjects` that a person answered with `distinct` (D-44).
+async fn kept_apart(
+    store: &StoreHandle,
+    scope_id: &ScopeId,
+    subjects: Vec<String>,
+) -> Result<BTreeSet<String>, Error> {
+    if subjects.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let rows: Vec<SubjectRow> = store
+        .query_consistent(
+            "SELECT DISTINCT subject FROM review_item
+             WHERE scope_id = ?1 AND kind = 'near_duplicate' AND state = 'resolved'
+               AND resolution = 'distinct'
+               AND subject IN (SELECT value FROM json_each(?2))",
+            vec![
+                Value::from(scope_id),
+                Value::from(serde_json::json!(subjects).to_string()),
+            ],
+        )
+        .await?;
+    Ok(rows.into_iter().map(|row| row.subject).collect())
 }
 
 /// Drop the pairs a person was already asked about, whatever the answer.

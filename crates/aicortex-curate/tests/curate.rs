@@ -849,6 +849,93 @@ async fn fr003_a_borderline_pair_is_asked_about_once() {
     node.shutdown().await;
 }
 
+/// D-44: two memories that say the same stay two when a person kept them apart,
+/// also when a third one says it too. The third is merged as ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d44_what_a_person_kept_apart_is_not_merged() {
+    let node = node().await;
+    let store = node.handle();
+    let now = UnixSeconds::new(NOW);
+    let write = async |sql: String| {
+        store.txn(vec![Statement::new(sql)]).await.unwrap();
+    };
+    let same = [("Oslo is cold", [1.0, 0.0]), ("Oslo is cold.", [1.0, 0.0])];
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
+    for (name, answer, retired) in [("alice", Some(Resolution::Distinct), 0), ("bob", None, 1)] {
+        let scope = scope(name);
+        let scope_id = ScopeId::of(&scope);
+        enable(&store, &scope, Worker::Consolidate).await;
+        let ids = embedded(&store, &scope, &same).await;
+        if let Some(answer) = answer {
+            ask(&store, &scope, ids[0], ids[1]).await;
+            let asked = pairs(&store, &scope).await;
+            let by = person(name);
+            let done = reviewer.resolve(&scope, &asked[0].id, &by, &answer, now);
+            done.await.unwrap();
+        }
+        let run = ran(consolidate(&store, &scope, now).await.unwrap());
+        assert_eq!(
+            (run.state, run.retired),
+            (CurationState::Completed, retired)
+        );
+        assert!(
+            pairs(&store, &scope).await.is_empty(),
+            "nobody is asked again"
+        );
+
+        // A third one, made between the two and compared after the second, so
+        // that the second finds it before the first does.
+        write(format!(
+            "DELETE FROM curation_position WHERE scope_id = '{scope_id}'"
+        ))
+        .await;
+        let between = NOW - 1000;
+        write(format!(
+            "UPDATE memory SET created = {}, record = json_set(record, '$.created', {0})
+             WHERE id = '{}'",
+            between + 5,
+            ids[1]
+        ))
+        .await;
+        let (active, trust) = (Status::Active, TrustClass::Assertion);
+        let third = add_memory(&store, &scope, "oslo is cold", active, trust, between + 2).await;
+        embed(&store, &scope, third, [1.0, 0.0], NOW - 400).await;
+        write(format!(
+            "UPDATE embedding SET updated = {} WHERE memory_id = '{}'",
+            NOW - 600,
+            ids[1]
+        ))
+        .await;
+        let run = ran(consolidate(&store, &scope, now).await.unwrap());
+        assert_eq!((run.state, run.retired), (CurationState::Completed, 1));
+        let first = Status::Superseded(ids[0]);
+        assert_eq!(read(&store, &scope, third).await.status, first);
+        let second = if retired == 0 { Status::Active } else { first };
+        assert_eq!(read(&store, &scope, ids[1]).await.status, second);
+    }
+
+    // The answer closes no other question: both are still compared with a third
+    // that is only alike.
+    let dave = scope("dave");
+    enable(&store, &dave, Worker::Consolidate).await;
+    let all = [same[0], same[1], ("Oslo is cold today", [1.0, 0.0])];
+    let ids = embedded(&store, &dave, &all).await;
+    ask(&store, &dave, ids[0], ids[1]).await;
+    let asked = pairs(&store, &dave).await;
+    let by = person("dave");
+    let done = reviewer.resolve(&dave, &asked[0].id, &by, &Resolution::Distinct, now);
+    done.await.unwrap();
+    let run = ran(consolidate(&store, &dave, now).await.unwrap());
+    assert_eq!(run.retired, 0);
+    let open = pairs(&store, &dave).await;
+    let mut open: Vec<_> = open.into_iter().map(|item| item.subject).collect();
+    open.sort_unstable();
+    let mut expected = [0, 1].map(|index| format!("{}+{}", ids[index], ids[2]));
+    expected.sort_unstable();
+    assert_eq!(open, expected);
+    node.shutdown().await;
+}
+
 /// D-28: while a person has yet to decide something about one of two memories
 /// that say the same, a person decides about the two as well.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
