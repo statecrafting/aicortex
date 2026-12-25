@@ -10,7 +10,7 @@
 mod common;
 
 use aicortex_curate::consolidate::consolidate;
-use aicortex_curate::edges::retire_edges;
+use aicortex_curate::edges::{retire_edges, unbacked_sql};
 use aicortex_curate::enrich::enrich;
 use aicortex_curate::undo::undo;
 use aicortex_curate::worker::Pass;
@@ -258,5 +258,41 @@ async fn d41_a_restored_memory_has_its_edges_again() {
     let done = undo(&store, &alice, &merge.id, &owner, at(NOW + 60)).await;
     assert_eq!(done.unwrap().restored, 1);
     assert_eq!(status(&store, &alice, "e-1").await, "active");
+    node.shutdown().await;
+}
+
+#[derive(serde::Deserialize)]
+struct Step {
+    detail: String,
+}
+
+/// D-41: the pass goes from an edge to its sources, never over every memory of
+/// the scope for each edge, or its time grows with the square of the scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d41_the_pass_reads_a_memory_by_its_id() {
+    let node = node().await;
+    let store = node.handle();
+    let steps: Vec<Step> = store
+        .query_consistent(
+            format!("EXPLAIN QUERY PLAN {}", unbacked_sql()),
+            vec![
+                Value::from(&ScopeId::of(&scope("alice"))),
+                Value::Integer(100),
+            ],
+        )
+        .await
+        .unwrap();
+    let reads: Vec<&str> = steps
+        .iter()
+        .map(|step| step.detail.as_str())
+        .filter(|detail| detail.contains(" m "))
+        .collect();
+    assert_eq!(reads.len(), 3, "{reads:?}");
+    for read in reads {
+        assert!(
+            read.starts_with("SEARCH m ") && read.ends_with("(id=?)"),
+            "{read}"
+        );
+    }
     node.shutdown().await;
 }
