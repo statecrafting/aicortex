@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::digest::is_digest;
 use crate::review::{ReviewKind, pair_subject, sql_seconds, stage_supersede};
-use crate::undo::{NOT_OF_ENRICH, undone};
+use crate::undo::undone;
 use crate::worker::{
     Next, Pass, Planned, SETTLED, admit, commit, decision, end_abandoned, finish, lease_key,
     next_plan, still_settled,
@@ -447,7 +447,7 @@ async fn load(
             format!(
                 "SELECT record, valid_until, ({SETTLED} AND NOT {}) AS settled FROM memory
                  WHERE scope_id = ?1 AND id = ?2",
-                undone(NOT_OF_ENRICH)
+                undone("")
             ),
             vec![Value::from(&ScopeId::of(scope)), Value::from(id)],
         )

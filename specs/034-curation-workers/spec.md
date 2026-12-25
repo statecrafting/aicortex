@@ -585,8 +585,8 @@ isolation (012 B-9).
 - **D-32 (2026-12-24, build, dependency).** `aicortex-curate` depends on
   `chrono`, the workspace's entry and the version already locked, to read a date
   that a memory's text states (B-4). It lands before the code that uses it.
-- **D-33 (2026-12-24, build, stated ends; what a run does with an end
-  is to be replaced, D-37).** The first part of B-4: the end a
+- **D-33 (2026-12-24, build, stated ends; what a run does with an end is
+  replaced by D-37).** The first part of B-4: the end a
   memory's own text states. Entities and edges, and a change of kind, come
   later.
   - It is off even where the worker is enabled, until the threshold
@@ -657,23 +657,26 @@ isolation (012 B-9).
 - **D-37 (2026-12-24, amendment, the owner's decision of 2026-12-24, "034
   kinds: ask me; 034 dates: ask me").** B-4 had enrichment set a stated date and
   change a kind by itself. Now each raises a review item, and nothing about the
-  memory changes until a person answers. How a date is read, and which memories
-  are left alone, stay as D-33 has them.
-  - *Built first is the question for a date,* with its answers. The worker does
-    not ask it yet. Until the change after this one it still sets an end by
-    itself where the threshold `enrich_stated_ends` is 1 (D-33); that is off by
-    default, no route turns it on, and no schedule runs it.
-  - The item is of kind `stated_end` and names the memory. It
+  memory changes until a person answers. This replaces what D-33 says of the
+  threshold, of the item a run records, and of undoing it. How a date is read,
+  and which memories are left alone, stay as D-33 has them.
+  - *Dates are built.* The item is of kind `stated_end` and names the memory. It
     holds no date, because the curation tables hold no memory content; the listing
     reads the date from the text and shows it as `stated_end` beside the memory.
   - The answers are `set_end`, after which the memory ends at that time, and
-    `no_end`, which leaves it as it is. Either is a `review.end` Decision.
+    `no_end`, which leaves it as it is. Either is a `review.end` Decision. A
+    memory that was answered for is not asked about again, since its text does
+    not change.
   - The answer is about the memory as the person was shown it. When it changed
     or got an end since, both answers are refused, in the transaction that would
-    record them, and the item is withdrawn.
+    record them, and the item is withdrawn. If the memory only changed, the
+    worker asks anew.
   - While the question waits, the other workers pass over the memory (D-28).
   - A person's `set_end` is no run, so no undo takes it back, and no route
     clears an end yet.
+  - The threshold `enrich_stated_ends` is gone: the worker asks where it is
+    enabled. An enrichment run records no change, so there is none to undo. No
+    schedule ever ran the worker, so no end that it set is left over.
   - *Kinds are not built.* Nothing proposes a kind yet. The store admits the
     item kind `wrong_kind` already, because a new kind means rebuilding
     `review_item` (D-10), and one migration is better than two.

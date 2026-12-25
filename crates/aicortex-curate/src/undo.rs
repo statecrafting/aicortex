@@ -11,8 +11,7 @@ use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 
-use crate::enrich::{end_set, stated_end};
-use crate::review::{load, memory_update, sql_seconds, stage_embedding};
+use crate::review::{load, memory_update, stage_embedding};
 
 /// The Decision kind of an undo.
 pub const KIND_UNDO: &str = "curation.undo";
@@ -34,15 +33,6 @@ pub(crate) fn undone(and: &str) -> String {
     )
 }
 
-/// For [`undone`]: the run that was undone was one of the enrichment worker's.
-pub(crate) const OF_ENRICH: &str = "AND (SELECT r.worker FROM curation_run r
-    WHERE r.scope_id = d.scope_id AND r.run_id = substr(d.decision_id, 15)) = 'enrich'";
-
-/// For [`undone`]: it was another worker's. An end that was taken back says
-/// nothing against a merge.
-pub(crate) const NOT_OF_ENRICH: &str = "AND (SELECT r.worker FROM curation_run r
-    WHERE r.scope_id = d.scope_id AND r.run_id = substr(d.decision_id, 15)) IS NOT 'enrich'";
-
 /// What an undo did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undone {
@@ -51,8 +41,7 @@ pub struct Undone {
     /// How many memories came back now. One that an earlier call brought back
     /// is not counted again.
     pub restored: u32,
-    /// How much of what the run had made is taken back now: memories that
-    /// expired, and ends that were removed.
+    /// How many memories the run had made are expired now.
     pub withdrawn: u32,
     /// What was left as it is, by id: it changed after the run.
     pub left: Vec<String>,
@@ -130,17 +119,6 @@ pub async fn undo(
     };
     for action in actions.into_iter().rev() {
         let made = action.action == ActionKind::Create;
-        if made
-            && action.subject_kind == SubjectKind::Derived
-            && let Some(id) = end_set(&action.subject)
-        {
-            match remove_end(store, scope, &decision, id, now).await? {
-                Restored::Now => done.withdrawn = done.withdrawn.saturating_add(1),
-                Restored::Before => {}
-                Restored::Not => done.left.push(action.subject),
-            }
-            continue;
-        }
         let undoes = action.subject_kind == SubjectKind::Memory
             && (made
                 || matches!(action.action, ActionKind::Supersede | ActionKind::Expire)
@@ -215,70 +193,6 @@ async fn restore(
     );
     match store.txn(txn.into_statements()).await {
         // It changed since it was read.
-        Err(Error::Conflict(_)) => Ok(Restored::Not),
-        other => other.map(|_| Restored::Now),
-    }
-}
-
-/// Remove the end a run set on the memory `id`, while it is still the one the
-/// memory's text states (D-33). The memory's status stays as it is.
-async fn remove_end(
-    store: &StoreHandle,
-    scope: &Scope,
-    decision: &Decision,
-    id: MemoryId,
-    now: UnixSeconds,
-) -> Result<Restored, Error> {
-    #[derive(serde::Deserialize)]
-    struct EndRow {
-        valid_until: Option<i64>,
-    }
-    let scope_id = ScopeId::of(scope);
-    let rows: Vec<EndRow> = store
-        .query_consistent(
-            "SELECT valid_until FROM memory
-             WHERE scope_id = ?1 AND id = ?2 AND status <> 'erased'",
-            vec![Value::from(&scope_id), Value::from(id.to_string())],
-        )
-        .await?;
-    let Some(found) = rows.first() else {
-        return Ok(Restored::Not);
-    };
-    let Some(found) = found.valid_until else {
-        return Ok(Restored::Before);
-    };
-    let Some((memory, _)) = load(store, scope, id).await? else {
-        return Ok(Restored::Not);
-    };
-    let end = match stated_end(&memory.body.text) {
-        Some(end) => sql_seconds(end)?,
-        None => return Ok(Restored::Not),
-    };
-    if found != end {
-        return Ok(Restored::Not);
-    }
-    let mut txn = TxnBuilder::new();
-    txn.push(DecisionOutbox::stage(scope, decision, now)?);
-    // A NULL status is refused: the end was moved since it was read.
-    txn.push(Statement::with_params(
-        "UPDATE memory SET status = CASE WHEN valid_until = ?3 THEN status END,
-             valid_until = NULL
-         WHERE scope_id = ?1 AND id = ?2",
-        vec![
-            Value::from(&scope_id),
-            Value::from(id.to_string()),
-            Value::Integer(end),
-        ],
-    ));
-    DecisionRefRepo::stage(
-        &mut txn,
-        scope,
-        id,
-        decision.id.as_str(),
-        RefKind::Curate,
-        now,
-    );
-    match store.txn(txn.into_statements()).await {
         Err(Error::Conflict(_)) => Ok(Restored::Not),
         other => other.map(|_| Restored::Now),
     }

@@ -1,35 +1,26 @@
-//! Enrichment (spec 034 B-4, D-33): so far, the end a memory's own text states.
+//! Enrichment (spec 034 B-4, D-37): so far, the end a memory's own text states.
 //!
-//! The end is a column of the memory, so its body, its record and the time it
-//! last changed stay as they are.
+//! The worker changes no memory. It asks a person whether the memory ends on
+//! that day, and only their answer sets the end.
 
 use std::collections::BTreeSet;
 
-use aicortex_store::curation_runs::{
-    ActionKind, CurationRun, CurationState, Mark, RunAction, RunPlan, SubjectKind,
-};
+use aicortex_store::curation_runs::{CurationRun, CurationState, RunPlan};
 use aicortex_store::curation_tables::{Position, Worker};
-use aicortex_store::{CurationRepo, DecisionOutbox, DecisionRefRepo, Lifecycle, RefKind, ScopeId};
-use aicortex_types::{Memory, MemoryId, Scope, Status, TrustClass};
+use aicortex_store::{CurationRepo, ScopeId};
+use aicortex_types::{Memory, Scope, TrustClass};
 use chrono::{NaiveDate, NaiveTime};
-use rahi_ledger::Decision;
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
+use uuid::Uuid;
 
 use crate::digest::is_digest;
-use crate::review::sql_seconds;
-use crate::undo::{OF_ENRICH, undone};
-use crate::worker::{
-    Next, Pass, Planned, admit, commit, decision, end_abandoned, finish, lease_key, next_plan,
-};
+use crate::review::{ReviewKind, sql_seconds};
+use crate::worker::{Next, Pass, Planned, admit, end_abandoned, finish, lease_key, next_plan};
 
 /// The most memories one run reads.
 pub const ENRICH_BATCH: u32 = 100;
-
-/// The threshold that lets the worker set ends: 1 does, and anything else, or
-/// nothing, does not.
-pub const STATED_ENDS: &str = "enrich_stated_ends";
 
 /// What the text must say right before the date.
 const FORMS: [&str; 2] = ["valid until ", "expires on "];
@@ -42,10 +33,13 @@ const NEGATIONS: [&str; 6] = ["no", "not", "never", "none", "without", "cannot"]
 const SETTLED_SECS: i64 = 60;
 
 /// The next memories after a position, in the order they last changed or came
-/// in, so one a person admits or brings back is read again.
+/// in, so one a person admits or brings back is read again. One that a person
+/// has answered for is not open again: its text is still the same.
 const NEXT_SQL: &str = "SELECT memory.id AS id, memory.record AS record,
         MAX(memory.updated, p.ingested_at) AS at,
-        (memory.status = 'active' AND memory.valid_until IS NULL AND NOT {undone}) AS open
+        (memory.status = 'active' AND memory.valid_until IS NULL AND NOT EXISTS (
+            SELECT 1 FROM review_item r WHERE r.scope_id = ?1 AND r.kind = 'stated_end'
+                AND r.subject = memory.id AND r.state = 'resolved')) AS open
     FROM memory JOIN provenance p ON p.scope_id = memory.scope_id AND p.memory_id = memory.id
     WHERE memory.scope_id = ?1 AND memory.status <> 'erased'
       AND (MAX(memory.updated, p.ingested_at), memory.id) > (?2, ?3)
@@ -62,9 +56,8 @@ struct NextRow {
 
 /// A memory whose text states its end.
 struct Stated {
-    id: MemoryId,
+    id: String,
     record: String,
-    end: UnixSeconds,
 }
 
 struct Reading {
@@ -85,8 +78,8 @@ impl Planned for Reading {
     }
 }
 
-/// Read one bounded batch of the scope's memories at `now` and set the end of
-/// each one whose text states it.
+/// Read one bounded batch of the scope's memories at `now` and ask a person
+/// about each one whose text states its end.
 ///
 /// # Errors
 ///
@@ -96,9 +89,6 @@ pub async fn enrich(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Res
     let config = CurationRepo::config(store, scope, Worker::Enrich).await?;
     if !config.enabled {
         return Ok(Pass::Off);
-    }
-    if config.thresholds.get(STATED_ENDS) != Some(&1) {
-        return Ok(Pass::Idle);
     }
     let lease = store
         .lease(&lease_key(&ScopeId::of(scope), Worker::Enrich))
@@ -123,18 +113,15 @@ async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Re
         Ok(run) => run,
         Err(pass) => return Ok(pass),
     };
-    let Some(by) = CurationRepo::configured_by(store, scope, worker).await? else {
-        return finish(store, scope, &run, CurationState::Failed, false, now).await;
-    };
-    let decision = decision(scope, &run, &by);
+    let (scope_id, at) = (ScopeId::of(scope), sql_seconds(now)?);
+    let mut txn = TxnBuilder::new();
     for stated in &found.stated {
-        set_end(store, scope, &run, &decision, stated, now).await?;
+        stage_question(&mut txn, &scope_id, &run, stated, at);
     }
     if let Some(position) = &found.position {
-        let mut txn = TxnBuilder::new();
         CurationRepo::stage_position(&mut txn, scope, &run.id, position)?;
-        store.txn(txn.into_statements()).await?;
     }
+    store.txn(txn.into_statements()).await?;
     let more = found.read == ENRICH_BATCH;
     finish(store, scope, &run, CurationState::Completed, more, now).await
 }
@@ -149,7 +136,7 @@ async fn read(
     let from = CurationRepo::position(store, scope, Worker::Enrich).await?;
     let rows: Vec<NextRow> = store
         .query_consistent(
-            NEXT_SQL.replace("{undone}", &undone(OF_ENRICH)),
+            NEXT_SQL,
             vec![
                 Value::from(&ScopeId::of(scope)),
                 Value::Integer(from.at),
@@ -193,11 +180,9 @@ async fn read(
         if let Some(end) = stated_end(&memory.body.text)
             && end > now
         {
-            found.plan.creations = found.plan.creations.saturating_add(1);
             found.stated.push(Stated {
-                id: memory.id,
+                id: row.id,
                 record: row.record,
-                end,
             });
         }
     }
@@ -256,65 +241,50 @@ fn day_after(date: &str) -> Option<UnixSeconds> {
     u64::try_from(at).ok().map(UnixSeconds::new)
 }
 
-/// What a run records an end it set as: the memory, and never the date, which
-/// is the memory's own text.
-fn subject(id: MemoryId) -> String {
-    format!("{id}{END}")
-}
-
-const END: &str = ":end";
-
-/// The memory that a [`subject`] names.
-pub(crate) fn end_set(subject: &str) -> Option<MemoryId> {
-    MemoryId::parse(subject.strip_suffix(END)?).ok()
-}
-
-/// Set one end, with the run's record of it, the Decision and the reference to
-/// it, in one transaction. A memory that changed or got an end since it was
-/// read is left alone.
-async fn set_end(
-    store: &StoreHandle,
-    scope: &Scope,
+/// Stage the question whether `stated` ends on the day its text states, unless
+/// it changed, got an end or was asked about since it was read. An open question
+/// from before the memory last changed can no longer be answered, so it is
+/// withdrawn first; the worker would not come back to ask in its place.
+fn stage_question(
+    txn: &mut TxnBuilder,
+    scope_id: &ScopeId,
     run: &CurationRun,
-    decision: &Decision,
     stated: &Stated,
-    now: UnixSeconds,
-) -> Result<(), Error> {
-    let mut txn = TxnBuilder::new();
-    txn.push(DecisionOutbox::stage(scope, decision, now)?);
-    // A NULL status is refused.
+    now: i64,
+) {
     txn.push(Statement::with_params(
-        "UPDATE memory SET status = CASE
-             WHEN status = ?3 AND record = ?4 AND valid_until IS NULL THEN status END
-         WHERE scope_id = ?1 AND id = ?2",
+        "UPDATE review_item SET state = 'withdrawn', resolved_at = ?4
+         WHERE scope_id = ?1 AND state = 'open' AND kind = ?2 AND subject = ?3
+           AND EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1 AND m.id = ?3
+               AND m.updated >= review_item.created)
+           AND EXISTS (SELECT 1 FROM curation_run
+               WHERE scope_id = ?1 AND run_id = ?5 AND state = 'running')",
         vec![
-            Value::from(&ScopeId::of(scope)),
-            Value::from(stated.id.to_string()),
-            Value::from(Status::Active.label()),
-            Value::from(stated.record.as_str()),
+            Value::from(scope_id),
+            Value::from(ReviewKind::StatedEnd.label()),
+            Value::from(stated.id.as_str()),
+            Value::Integer(now),
+            Value::from(run.id.as_str()),
         ],
     ));
-    Lifecycle::set_valid_until(&mut txn, scope, stated.id, Some(stated.end));
-    DecisionRefRepo::stage(
-        &mut txn,
-        scope,
-        stated.id,
-        decision.id.as_str(),
-        RefKind::Curate,
-        now,
-    );
-    let action = RunAction {
-        action: ActionKind::Create,
-        subject_kind: SubjectKind::Derived,
-        subject: subject(stated.id),
-        prior: None,
-        new: Mark {
-            status: "set".to_owned(),
-            by: None,
-        },
-    };
-    CurationRepo::stage_action(&mut txn, scope, &run.id, &action, now)?;
-    commit(store, scope, run, txn).await
+    txn.push(Statement::with_params(
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         SELECT ?2, ?1, ?3, m.id, ?4, 'open' FROM memory m
+         WHERE m.scope_id = ?1 AND m.id = ?5 AND m.status = 'active' AND m.record = ?6
+           AND m.valid_until IS NULL AND m.updated < ?4
+           AND EXISTS (SELECT 1 FROM curation_run
+               WHERE scope_id = ?1 AND run_id = ?7 AND state = 'running')
+         ON CONFLICT DO NOTHING",
+        vec![
+            Value::from(scope_id),
+            Value::from(format!("rvw-{}", Uuid::now_v7().simple())),
+            Value::from(ReviewKind::StatedEnd.label()),
+            Value::Integer(now),
+            Value::from(stated.id.as_str()),
+            Value::from(stated.record.as_str()),
+            Value::from(run.id.as_str()),
+        ],
+    ));
 }
 
 #[cfg(test)]
