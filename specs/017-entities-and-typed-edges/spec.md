@@ -353,6 +353,14 @@ language over the graph, which no consumer needs.
   until a whole scope is queued; as it is, a scope has about one pass of jobs.
   A dead letter is still warned of (D-10) and is not tried
   again at that version; a newer version tries the memory afresh.
+- **D-19 (2026-12-25, build, names after a memory is read again).** When a new
+  version of the extractor reads a memory again, it replaces the memory's
+  mentions (B-7). B-11 now holds there as it does in an erasure: a name goes
+  with the last mention that states it. One that is found again stays with the
+  entity that had it, also when another has absorbed that entity, and an entity
+  stays shown under the same name while it has it. The entity's row and id stay.
+  - As in an erasure, the vector of an entity that the memory mentioned goes, and
+    the next mention that has an embedding gives it a new one.
 
 ## Status
 
