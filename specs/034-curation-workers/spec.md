@@ -28,6 +28,7 @@ establishes:
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
+  - "crates/aicortex-curate/tests/conditions.rs"
   - "crates/aicortex-curate/tests/schedule.rs"
   - "apps/aicortex/src/curation_service.rs"
   - "crates/aicortex-curate/tests/enrich.rs"
@@ -798,6 +799,13 @@ isolation (012 B-9).
   - The rule is about the pair. Either of the two is still merged with a third
     memory that says the same. When one run would merge both into one memory
     that way, the later of the two is left as it is.
+- **D-45 (2026-12-25, build, tests only).** `tests/conditions.rs` holds the
+  conditions that rules of this spec turn on and that no test showed from both
+  sides: each condition of a merge and what the workers leave alone (D-23, D-27,
+  D-28), what a part keeps (D-24), the lease and the open runs of every worker
+  (B-1, D-16), the digest's counts (B-6), the periods of D-21, and what makes two
+  plans one (D-12). A test of the routes posts the answers of D-22 and D-26. No
+  code and no requirement changes.
 
 ## Verification
 
