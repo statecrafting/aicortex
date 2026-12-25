@@ -595,6 +595,34 @@ async fn d37_a_stated_end_is_shown_and_set_by_the_answer() {
     // The first second of 2096-10-03.
     assert_eq!(item["stated_end"], json!(4_000_060_800_u64));
 
+    // One that was left without an end, and one that changed since it was asked.
+    let kept = capture(&cell, &who, "The card is valid until 2096-10-02.").await;
+    let changed = capture(&cell, &who, "The ticket is valid until 2096-10-02.").await;
+    let mut asked = Vec::new();
+    for (item, memory, after) in [("rvw-kept", &kept, 60), ("rvw-changed", &changed, 0)] {
+        asked.push(Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             SELECT ?2, scope_id, 'stated_end', id, updated + ?3, 'open'
+             FROM memory WHERE id = ?1",
+            vec![
+                Value::from(memory.as_str()),
+                Value::from(item),
+                Value::Integer(after),
+            ],
+        ));
+    }
+    store.txn(asked).await.unwrap();
+    for (item, answer, expected) in [
+        ("rvw-kept", "no_end", StatusCode::OK),
+        ("rvw-changed", "set_end", StatusCode::CONFLICT),
+        ("rvw-changed", "no_end", StatusCode::CONFLICT),
+    ] {
+        let path = format!("/api/v1/review/{item}/resolve");
+        let answer = json!({ "resolution": answer });
+        let (status, text) = send(&cell, Method::POST, &path, &who, Some(answer)).await;
+        assert_eq!(status, expected, "{item}: {text}");
+    }
+
     let path = "/api/v1/review/rvw-end/resolve";
     let extra = json!({ "resolution": "set_end", "boundary": 5 });
     let (status, _) = send(&cell, Method::POST, path, &who, Some(extra)).await;
@@ -613,6 +641,14 @@ async fn d37_a_stated_end_is_shown_and_set_by_the_answer() {
         .await
         .unwrap();
     assert_eq!(rows[0].valid_until, 4_000_060_800);
+    #[derive(serde::Deserialize)]
+    struct Ends {
+        count: u64,
+    }
+    let sql = "SELECT COUNT(*) AS count FROM memory WHERE valid_until IS NOT NULL";
+    let ends: Vec<Ends> = store.query_consistent(sql, vec![]).await.unwrap();
+    assert_eq!(ends[0].count, 1);
+    assert_eq!(decisions(&cell, "review.end").await, 2);
     cell.shutdown().await;
 }
 

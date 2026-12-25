@@ -123,7 +123,9 @@ gains an extraction job kind.
   embedding, idempotent per `(memory_id, extractor_version)`, with the same
   backoff and dead-letter behavior. Re-extraction with a new version
   supersedes the prior version's edges for that memory rather than
-  duplicating them.
+  duplicating them. A re-extraction that finds no entity changes nothing: what
+  an earlier version found stays, and retiring it is curation's to do, under
+  the valve and the hold of 034 (amended 2026-12-24, D-16).
 - **B-8 (the extractor).** The default extractor is deterministic and
   local: pattern and gazetteer based for people and projects seen before,
   plus the entities already known in the scope. A model-based extractor is
@@ -320,6 +322,17 @@ language over the graph, which no consumer needs.
 - **D-15 (2026-12-24, build).** An extractor can fail: `Extractor::extract`
   returns a `Result`, and an error takes the job to the retry and dead letter of
   B-7, while what an earlier version found stays.
+- **D-16 (2026-12-24, amendment and build, the owner's decision of 2026-12-24,
+  "017 empty: keep the old").** A re-extraction that found nothing used to
+  remove a memory's mentions and end its edges. Finding nothing is no proof that
+  nothing is there (034 B-12), so it now leaves both as they are. The run is
+  recorded, so the same version does not read the memory again, and a later
+  version that finds something replaces them as before.
+  - Empty means that no mention can be stored: the extractor gave none at or
+    above the floor, or every one was dropped (D-13). An edge needs a mention of
+    its subject, so an empty run has no edge either.
+  - A run that finds a name and no edge is not empty. It ends the earlier
+    version's edges, as B-7 says.
 
 ## Status
 
