@@ -292,6 +292,9 @@ thesis.
   `memory.delete` stays in, because without it `forget` (B-5) answers no
   client. Widening the native client's scopes widens what every
   self-registered client is granted, so it is a change to this decision.
+  Changed on 2026-12-25 by the owner's decision "035 scopes: declare both":
+  `aicortex-cli` also declares `coordination.read` and `coordination.write`,
+  for 035's claim routes and not for a tool (035 D-11).
 
 - **D-15 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-4
   assumes open registration, and states it. The AC-2 run of 2026-12-21

@@ -63,13 +63,23 @@ operator_role = "aicortex_operator"
 # Spec 021 D-14, the owner's ruling on rahi 052 D-7. A client that registers
 # itself (rahi 052 B-4) is granted `openid` plus the union of the scopes the
 # native clients below declare, so this declaration is what lets an MCP
-# client that bootstraps itself (021 B-4) reach the seven tools. Exactly the
-# tools' scopes (021 B-5): not `memory.promote`, which stays a human act, and
-# not `memory.admin`. Each scope is one a bearer route requires (038 B-2).
+# client that bootstraps itself (021 B-4) reach the seven tools. The tools'
+# scopes (021 B-5): not `memory.promote`, which stays a human act, and not
+# `memory.admin`. Each scope is one a bearer route requires (038 B-2).
+#
+# The two coordination scopes are the owner's decision (035 D-11). They let an
+# agent list, take, renew and release work claims in the scopes of the person
+# who signed it in, and reach no memory. Every self-registered client gets them.
 [[auth.native_clients]]
 id = "aicortex-cli"
 flows = ["device_code", "refresh_token"]
-scopes = ["memory.read", "memory.write", "memory.delete"]
+scopes = [
+    "memory.read",
+    "memory.write",
+    "memory.delete",
+    "coordination.read",
+    "coordination.write",
+]
 
 # Spec 033 B-2 and D-6. statecraft-cli posts session events with a token its
 # person obtained by device sign-in. Writing only: it can neither read, delete
