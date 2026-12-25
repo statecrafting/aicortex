@@ -313,6 +313,17 @@ async fn fr002_a_write_under_a_lost_claim_changes_nothing() {
     assert_eq!(status, StatusCode::CREATED, "{next}");
     refused(one.clone()).await;
 
+    // When the claims cannot be read to tell why, it is still a conflict.
+    let broken = "INSERT INTO work_claim (scope_id, claim_key, holder, token, expires, renewed)
+        SELECT scope_id, 'broken', '', 1, expires, renewed FROM work_claim";
+    sql(&cell, broken).await;
+    let third = note("a third note", &claim);
+    let (status, body) = call(&cell, Method::POST, capture, &one, &third).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "conflict", "{body}");
+    assert_eq!(cell.rows("memory").await, 2);
+    sql(&cell, "DELETE FROM work_claim WHERE claim_key = 'broken'").await;
+
     // What the gate refuses is refused and recorded for its own reason (013).
     let before = cell.records().await.len();
     let secret = note(

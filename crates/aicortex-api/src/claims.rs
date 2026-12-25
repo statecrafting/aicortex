@@ -163,7 +163,8 @@ pub(crate) fn guard(
 /// Commit `txn`. When the store refuses it, say whether the claim was why.
 ///
 /// The transaction has already decided; the read after it only picks the
-/// reason, so a claim that ended between the two is still told as lost.
+/// reason, so a claim that ended between the two is still told as lost. When that
+/// read fails, the answer is the store's own refusal.
 pub(crate) async fn commit(
     api: &Api,
     txn: TxnBuilder,
@@ -176,12 +177,13 @@ pub(crate) async fn commit(
         return Ok(());
     };
     if let (Some(claim), Error::Conflict(_)) = (claim, &error) {
-        let holder = holder(caller)?;
-        let holds = WorkClaimRepo::active(store, scope, now())
-            .await?
-            .iter()
-            .any(|row| row.key == claim.key && row.holder == holder && row.token == claim.token);
-        if !holds {
+        let holder = holder(caller);
+        let active = WorkClaimRepo::active(store, scope, now()).await;
+        if let (Ok(holder), Ok(active)) = (holder, active)
+            && !active
+                .iter()
+                .any(|row| row.key == claim.key && row.holder == holder && row.token == claim.token)
+        {
             return Err(lost());
         }
     }
