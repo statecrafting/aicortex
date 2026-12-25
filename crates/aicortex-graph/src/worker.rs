@@ -640,6 +640,8 @@ pub async fn schedule(
             "extraction scheduling limit must be in 1..={MAX_SCHEDULE_BATCH}"
         )));
     }
+    // `NOT IN` is safe here: `rahi_processing.key` is declared NOT NULL. It reads
+    // the dead letters once, where `NOT EXISTS` would do so for every memory.
     let rows: Vec<IdRow> = store
         .query_consistent(
             "SELECT m.id AS id FROM memory m
