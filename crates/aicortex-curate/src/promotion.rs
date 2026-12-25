@@ -13,7 +13,7 @@
 
 use aicortex_store::{DecisionOutbox, DecisionRefRepo, ReasonCode, RefKind, ScopeId};
 use aicortex_types::{
-    DecisionRef, Memory, MemoryId, Promotion, PromotionGrant, Scope, Status, TrustClass,
+    DecisionRef, Memory, MemoryId, MemoryKind, Promotion, PromotionGrant, Scope, Status, TrustClass,
 };
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
@@ -156,7 +156,8 @@ impl<'a> Promoter<'a> {
     /// [`Error::Validation`] for an interval outside the bounds;
     /// [`Error::NotFound`] when the memory is not in the scope;
     /// [`Error::Conflict`] when it is not active, is already instruction
-    /// grade, or changed before commit; store or Decision validation errors.
+    /// grade, is a correction no person made (014 B-4), or changed before
+    /// commit; store or Decision validation errors.
     pub async fn promote(
         &self,
         grant: &PromotionGrant,
@@ -229,6 +230,7 @@ impl<'a> Promoter<'a> {
                 "memory {memory} is already instruction grade; demote it before promoting again"
             )));
         }
+        promotable(&found)?;
 
         let decision_id = format!("{KIND_PROMOTE}-{memory}-{}", Uuid::now_v7().simple());
         let reference = DecisionRef::new(decision_id.clone())
@@ -479,19 +481,22 @@ impl<'a> Promoter<'a> {
             txn.push(memory_update(&scope_id, current, status, expected)?);
             txn.push(delete_promotion_if(&scope_id, memory, &row.decision_id));
             DecisionRefRepo::stage(&mut txn, scope, memory, &decision_id, RefKind::Lapse, now);
-            txn.push(Statement::with_params(
-                "INSERT INTO review_item
+            // What cannot be promoted again is not asked about.
+            if promotable(current).is_ok() {
+                txn.push(Statement::with_params(
+                    "INSERT INTO review_item
                    (item_id, scope_id, kind, subject, created, state)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'open')
                  ON CONFLICT DO NOTHING",
-                vec![
-                    Value::from(format!("rvw-{}", Uuid::now_v7().simple())),
-                    Value::from(&scope_id),
-                    Value::from(ReviewKind::PromotionRequest.label()),
-                    Value::from(memory.to_string()),
-                    Value::Integer(sql_seconds(now)?),
-                ],
-            ));
+                    vec![
+                        Value::from(format!("rvw-{}", Uuid::now_v7().simple())),
+                        Value::from(&scope_id),
+                        Value::from(ReviewKind::PromotionRequest.label()),
+                        Value::from(memory.to_string()),
+                        Value::Integer(sql_seconds(now)?),
+                    ],
+                ));
+            }
             match self.store.txn(txn.into_statements()).await {
                 Ok(_) => lapsed.push(Lapsed {
                     memory,
@@ -507,6 +512,20 @@ impl<'a> Promoter<'a> {
         }
         Ok(lapsed)
     }
+}
+
+/// Only a person's correction can be promoted (014 B-4): what an agent, a
+/// worker or an import says was wrong stays an assertion. A person who agrees
+/// makes a correction of their own, in other words: the same text merges.
+pub(crate) fn promotable(memory: &Memory) -> Result<(), Error> {
+    if memory.kind == MemoryKind::Correction && !memory.actor.is_human() {
+        return Err(Error::Conflict(format!(
+            "memory {} is a correction no person made and cannot be promoted; a person who \
+             agrees can make a correction in their own words",
+            memory.id
+        )));
+    }
+    Ok(())
 }
 
 async fn existing(

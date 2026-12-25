@@ -665,9 +665,9 @@ impl ReviewQueue {
     /// # Errors
     ///
     /// [`Error::NotFound`] when the memory is not in the scope;
-    /// [`Error::Conflict`] when it is not active or is already instruction
-    /// grade, or stopped being so while the request was opened; the store's
-    /// error.
+    /// [`Error::Conflict`] when it is not active, is already instruction
+    /// grade or is a correction no person made (014 B-4), or changed while the
+    /// request was opened; the store's error.
     pub async fn request_promotion(
         &self,
         store: &StoreHandle,
@@ -691,6 +691,7 @@ impl ReviewQueue {
                 "memory {memory} is already instruction grade"
             )));
         }
+        crate::promotion::promotable(&found)?;
         let scope_id = ScopeId::of(scope);
         let statement = open_statement(
             &scope_id,
