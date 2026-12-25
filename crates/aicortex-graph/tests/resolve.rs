@@ -349,3 +349,135 @@ async fn b11_a_mention_of_an_absorbed_name_does_not_copy_the_name() {
     assert_eq!(common::count(&store, aliases, params).await, 1);
     node.shutdown().await;
 }
+
+/// The default extractor, without the names it is told to pass over.
+#[derive(Clone)]
+struct Without(u32, &'static [&'static str]);
+
+impl Extractor for Without {
+    fn name(&self) -> &str {
+        "without"
+    }
+
+    fn version(&self) -> u32 {
+        self.0
+    }
+
+    fn extract(&self, text: &str, known: &[KnownEntity]) -> Result<Extraction, Error> {
+        let mut found = aicortex_graph::PatternExtractor.extract(text, known)?;
+        found.mentions.retain(|m| !self.1.contains(&&*m.surface));
+        found.edges.clear();
+        Ok(found)
+    }
+}
+
+/// B-11: after a new version read a memory again, every name the graph holds is
+/// one that a mention states, and what is found again keeps its entity.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_name_goes_with_the_last_mention_that_states_it() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let text = "Dana Whitfield works on Apollo.";
+    let mut memories = Vec::new();
+    for text in [text, "Lee Park works on Apollo."] {
+        let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+        common::embed(&store, &scope_id, memory, text.len(), [1.0, 0.0]).await;
+        memories.push(memory);
+    }
+    let read_again = async |memory, version, without| {
+        let standard = ExtractionConfig::standard();
+        let extractor = Without(version, without);
+        common::extract_with(&store, &scope_id, memory, extractor, standard).await;
+    };
+    let counts = async || {
+        let mut all = Vec::new();
+        for sql in [
+            "SELECT COUNT(*) AS count FROM entity_alias WHERE scope_id = ?1",
+            "SELECT COUNT(*) AS count FROM entity WHERE scope_id = ?1 AND canonical <> ''",
+            "SELECT COUNT(*) AS count FROM entity WHERE scope_id = ?1 AND vector IS NOT NULL",
+            "SELECT COUNT(*) AS count FROM entity WHERE scope_id = ?1",
+        ] {
+            all.push(common::count(&store, sql, vec![scope_id.as_str().into()]).await);
+        }
+        all
+    };
+    read_again(memories[0], 1, &[]).await;
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let apollo = common::entity_named(&store, &scope_id, "Apollo").await;
+    read_again(memories[1], 1, &["Lee Park"]).await;
+    assert_eq!(counts().await, [2, 2, 2, 2]);
+
+    // Read again with nothing lost.
+    read_again(memories[0], 2, &[]).await;
+    assert_eq!(counts().await, [2, 2, 2, 2]);
+    let again = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    assert_eq!(again, dana);
+
+    // Read again without one of the names: it goes, and its row stays.
+    read_again(memories[0], 3, &["Dana Whitfield"]).await;
+    assert_eq!(counts().await, [1, 1, 1, 2]);
+    let still = common::entity_named(&store, &scope_id, "Apollo").await;
+    assert_eq!(still, apollo);
+    node.shutdown().await;
+}
+
+/// B-11: a memory that is read again and says the same leaves every name where
+/// it was: the one an entity is shown under when others write it another way,
+/// and those of an entity that another has absorbed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_reading_again_what_a_memory_says_moves_no_name() {
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct Row {
+        entity_id: String,
+        name: String,
+    }
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let mut memories = Vec::new();
+    let read = async |memory, version| {
+        let standard = ExtractionConfig::standard();
+        common::extract_with(&store, &scope_id, memory, Without(version, &[]), standard).await;
+    };
+    // Lee's memory is about something else, so that Lee is an entity of their own.
+    for (text, vector) in [
+        ("Dana Whitfield works at Acme Corp.", [1.0, 0.0]),
+        (
+            "ACME CORP hired again: Dana Whitfield works at ACME CORP.",
+            [1.0, 0.0],
+        ),
+        ("Lee Park works at Globex.", [0.0, 1.0]),
+    ] {
+        let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+        common::embed(&store, &scope_id, memory, text.len(), vector).await;
+        read(memory, 1).await;
+        memories.push(memory);
+    }
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let lee = common::entity_named(&store, &scope_id, "Lee Park").await;
+    let names = async || -> Vec<Row> {
+        let sql = "SELECT entity_id, 'shown as ' || canonical AS name FROM entity
+                WHERE scope_id = ?1
+             UNION ALL SELECT entity_id, alias FROM entity_alias WHERE scope_id = ?1
+             ORDER BY entity_id, name";
+        let params = vec![scope_id.as_str().into()];
+        store.query_consistent(sql, params).await.unwrap()
+    };
+    let before = names().await;
+    let has = |name: &str| before.iter().any(|row| row.name == name);
+    assert!(has("shown as Acme Corp") && has("ACME CORP"), "{before:?}");
+    for memory in &memories {
+        read(*memory, 2).await;
+        assert_eq!(names().await, before);
+    }
+
+    let now = UnixSeconds::new(1_700_000_100);
+    merge(&store, &scope_id, &dana, &lee, now).await.unwrap();
+    let before = names().await;
+    for memory in &memories {
+        read(*memory, 3).await;
+        assert_eq!(names().await, before);
+    }
+    node.shutdown().await;
+}

@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use aicortex_index::{decode, normalize as normalize_vector};
+use aicortex_store::graph_tables::{
+    HeldName, held_names, stage_forget_names, stage_held_canonical, stage_held_name,
+};
 use aicortex_store::{
     EMBEDDING_NAMESPACE, embedding_memory, extraction_processor, scope_keys_after,
     stage_extraction, stage_live_memory_guard,
@@ -356,7 +359,19 @@ impl<E: Extractor> ExtractionWorker<E> {
         // No name found says nothing about what an earlier version found, so
         // that stays (B-7, D-16). An edge needs a name, so none is lost here.
         let empty = said.is_empty();
+        let mut kept = Kept {
+            scope_id,
+            text: &memory.body.text,
+            held: Vec::new(),
+            given: BTreeSet::new(),
+        };
         if !empty {
+            // A name goes with the last mention that states it, here as in an
+            // erasure, which finds names by the mentions there are (B-11). One
+            // that is found again is given back below, to the entity that had it.
+            let these = format!("[\"{memory_id}\"]");
+            kept.held = held_names(store, scope_id, &these).await?;
+            stage_forget_names(&mut txn, scope_id, &these);
             txn.push(Statement::with_params(
                 "DELETE FROM mention WHERE scope_id = ?1 AND memory_id = ?2",
                 vec![Value::from(scope_id), Value::from(memory_id.to_string())],
@@ -365,6 +380,7 @@ impl<E: Extractor> ExtractionWorker<E> {
         for mention in said {
             let key = (mention.kind, normalize(&mention.surface));
             let entity = if let Some(found) = cache.get(&key) {
+                kept.stage(&mut txn, mention, found);
                 found.clone()
             } else {
                 let context =
@@ -382,6 +398,7 @@ impl<E: Extractor> ExtractionWorker<E> {
                 let id = match resolution {
                     Resolution::Existing { entity, .. } => {
                         let vector = context.as_ref();
+                        kept.stage(&mut txn, mention, &entity);
                         stage_known(&mut txn, scope_id, &entity, &mention.surface, vector);
                         entity
                     }
@@ -424,6 +441,7 @@ impl<E: Extractor> ExtractionWorker<E> {
                 ],
             ));
         }
+        kept.finish(&mut txn);
         let lookup =
             |surface: &str, kind: EntityKind| cache.get(&(kind, normalize(surface))).cloned();
         let planned: Vec<PlannedEdge> = validated
@@ -485,15 +503,49 @@ impl<E: Extractor> ExtractionWorker<E> {
 /// waits for its claim to end.
 const COMMIT_ATTEMPTS: u32 = 3;
 
-/// Whether the range of `mention` says its surface: it is the surface, or a
-/// wiki link around it, which only a concept has (031 B-5).
+/// The names a memory's entities had before it was read again (B-11).
+struct Kept<'a> {
+    scope_id: &'a str,
+    text: &'a str,
+    held: Vec<HeldName>,
+    given: BTreeSet<(usize, String)>,
+}
+
+impl Kept<'_> {
+    /// Give back the names that `mention` states of `entity`, each once.
+    fn stage(&mut self, txn: &mut TxnBuilder, mention: &MentionProposal, entity: &EntityId) {
+        for (at, name) in self.held.iter().enumerate() {
+            if says(self.text, mention, &name.alias)
+                && self.given.insert((at, entity.as_str().to_owned()))
+            {
+                stage_held_name(txn, self.scope_id, name, entity.as_str());
+            }
+        }
+    }
+
+    /// Show each entity that kept its name under it, once all are given back.
+    fn finish(mut self, txn: &mut TxnBuilder) {
+        self.held.dedup_by(|a, b| a.entity_id == b.entity_id);
+        for name in &self.held {
+            stage_held_canonical(txn, self.scope_id, name);
+        }
+    }
+}
+
+/// Whether the range of `mention` says its surface.
 fn states(text: &str, mention: &MentionProposal) -> bool {
+    says(text, mention, &mention.surface)
+}
+
+/// Whether the range of `mention` says `name`: it is the name, or a wiki link
+/// around it, which only a concept has (031 B-5).
+fn says(text: &str, mention: &MentionProposal, name: &str) -> bool {
     text.get(mention.start..mention.end).is_some_and(|said| {
-        !mention.surface.is_empty()
-            && (said == mention.surface
+        !name.is_empty()
+            && (said == name
                 || (mention.kind == EntityKind::Concept
                     && said.starts_with("[[")
-                    && said.contains(&mention.surface)))
+                    && said.contains(name)))
     })
 }
 

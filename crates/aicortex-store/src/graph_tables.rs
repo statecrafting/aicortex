@@ -15,8 +15,11 @@
 //! them, and its row stays (017 B-11).
 
 use aicortex_types::MemoryId;
-use rahi_store::{Migration, ProcessingKey, ReceiptKey, Statement, TxnBuilder, Value, Work};
+use rahi_store::{
+    Migration, ProcessingKey, ReceiptKey, Statement, StoreHandle, TxnBuilder, Value, Work,
+};
 use rahi_types::{Error, UnixSeconds};
+use serde::Deserialize;
 
 use crate::embedding_memory::EMBEDDING_NAMESPACE;
 
@@ -318,6 +321,77 @@ pub fn stage_forget_names(txn: &mut TxnBuilder, scope_id: &str, memories: &str) 
             vec![Value::from(scope_id), Value::from(memories)],
         ));
     }
+}
+
+/// A name an entity has, and the name the entity is shown under.
+#[derive(Clone, Debug, Deserialize)]
+pub struct HeldName {
+    /// The entity.
+    pub entity_id: String,
+    /// The name it is shown under.
+    pub canonical: String,
+    /// One of its names.
+    pub alias: String,
+    /// The same name, normalized.
+    pub normalized: String,
+}
+
+const HELD_NAMES_SQL: &str = concat!(
+    "SELECT e.entity_id AS entity_id, e.canonical AS canonical, a.alias AS alias,
+        a.normalized AS normalized
+     FROM entity e JOIN entity_alias a ON a.scope_id = e.scope_id AND a.entity_id = e.entity_id
+     WHERE e.scope_id = ?1 AND e.entity_id IN (",
+    affected!(),
+    ") ORDER BY e.entity_id, a.alias"
+);
+
+/// The names [`stage_forget_names`] can reach, read before it runs, so that a
+/// memory that is read again can keep those it still states (017 D-19).
+///
+/// # Errors
+///
+/// The store's error.
+pub async fn held_names(
+    store: &StoreHandle,
+    scope_id: &str,
+    memories: &str,
+) -> Result<Vec<HeldName>, Error> {
+    let params = vec![Value::from(scope_id), Value::from(memories)];
+    store.query_consistent(HELD_NAMES_SQL, params).await
+}
+
+/// Give a name back to the entity that had it, when that is `entity` or one it
+/// has absorbed. The caller stages it for a name that a mention of `entity`
+/// states, and before it adds that name to `entity` itself.
+pub fn stage_held_name(txn: &mut TxnBuilder, scope_id: &str, held: &HeldName, entity: &str) {
+    txn.push(Statement::with_params(
+        "INSERT INTO entity_alias (scope_id, entity_id, alias, normalized)
+         SELECT ?1, entity_id, ?3, ?4 FROM entity
+         WHERE scope_id = ?1 AND entity_id = ?2 AND (entity_id = ?5 OR merged_into = ?5)
+         ON CONFLICT DO NOTHING",
+        vec![
+            Value::from(scope_id),
+            Value::from(held.entity_id.as_str()),
+            Value::from(held.alias.as_str()),
+            Value::from(held.normalized.as_str()),
+            Value::from(entity),
+        ],
+    ));
+}
+
+/// Show an entity under the name it had, if it still has that name.
+pub fn stage_held_canonical(txn: &mut TxnBuilder, scope_id: &str, held: &HeldName) {
+    txn.push(Statement::with_params(
+        "UPDATE entity SET canonical = ?3
+         WHERE scope_id = ?1 AND entity_id = ?2 AND canonical <> ?3 AND EXISTS (
+            SELECT 1 FROM entity_alias a
+            WHERE a.scope_id = ?1 AND a.entity_id = ?2 AND a.alias = ?3)",
+        vec![
+            Value::from(scope_id),
+            Value::from(held.entity_id.as_str()),
+            Value::from(held.canonical.as_str()),
+        ],
+    ));
 }
 
 /// After a sweep: mark every edge left without a source `origin_erased`, and
