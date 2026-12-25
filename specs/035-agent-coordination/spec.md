@@ -18,6 +18,8 @@ establishes:
   - "crates/aicortex-api/tests/claims.rs"
   - "crates/aicortex-store/tests/work_claims.rs"
 extends:
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -223,6 +225,13 @@ concern and would wrap the subject this product already uses.
   - The 409 for a held key is a problem document (020 B-7) with two more members,
     `holder` and `expires`. A client that no longer holds its claim gets 409
     `claim_lost`. A bound of B-8 answers 429.
+- **D-11 (2026-12-25, the owner's decision of 2026-12-25, "035 scopes: declare
+  both").** The native client `aicortex-cli` declares `coordination.read` and
+  `coordination.write`, so that an agent on a deployment can ask for them. By 021
+  D-14 every client that registers itself is granted both as well. They allow
+  listing, taking, renewing and releasing claims in the scopes of the person who
+  signed the client in, and reach no memory. `statecraft-cli` keeps
+  `memory.write` alone.
 
 ## Verification
 

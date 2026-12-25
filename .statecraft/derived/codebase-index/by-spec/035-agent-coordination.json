@@ -15,6 +15,14 @@
     ],
     "implementingPaths": [
       {
+        "path": "apps/aicortex/manifest.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/cell.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/migrate.rs",
         "source": "spec-edge"
       },
@@ -128,6 +136,32 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/manifest.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/manifest.toml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/migrate.rs"
           }
         ],
@@ -234,5 +268,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "62bf73fc47530c990f8b0bf94b556cb84cb13d6849cc6cee281de41d8bacb259"
+  "shardHash": "ee5848f905a3a2fc3aa9437160c2b5aedb89f21b464de7287882c6a7d7f5e038"
 }
