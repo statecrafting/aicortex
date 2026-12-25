@@ -34,7 +34,10 @@ use rahi_store::{Envelope, TxnBuilder};
 use rahi_types::{Revision, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{CandidateIn, CaptureOutcome, CaptureRequest, CaptureResponse, ScopeRef};
+use crate::claims;
+use crate::dto::{
+    CandidateIn, CaptureOutcome, CaptureRequest, CaptureResponse, ClaimRef, ScopeRef,
+};
 use crate::error::{ApiError, ApiResult, problem_type};
 use crate::events::{ApiEvent, EventData, scope_label};
 use crate::router::{Api, Caller};
@@ -229,7 +232,15 @@ async fn answer(api: &Api, caller: &Caller, body: &[u8]) -> ApiResult<CaptureRes
 
     let mut results = Vec::with_capacity(count);
     for (index, candidate) in request.candidates.iter().enumerate() {
-        let (outcome, refused) = capture_one(api, caller, &scope, candidate, index).await?;
+        let (outcome, refused) = capture_one(
+            api,
+            caller,
+            &scope,
+            candidate,
+            index,
+            request.claim.as_ref(),
+        )
+        .await?;
         if count == 1
             && let Some(reason) = refused
         {
@@ -328,11 +339,12 @@ async fn capture_one(
     scope: &Scope,
     candidate: &CandidateIn,
     index: usize,
+    claim: Option<&ClaimRef>,
 ) -> ApiResult<(CaptureOutcome, Option<Reason>)> {
     let parts = parts(caller, scope, candidate, now())?;
     let candidate = Candidate::new(parts, Origin::Authenticated);
     let verdict = api.gate.evaluate(&candidate);
-    let (stored, decision) = commit(api, caller, &candidate, &verdict, None).await?;
+    let (stored, decision) = commit(api, caller, &candidate, &verdict, None, claim).await?;
 
     let (label, problem) = match &verdict {
         Verdict::Admit(_) => ("admit", None),
@@ -370,19 +382,23 @@ async fn capture_one(
 /// The one transaction a verdict implies, then its Decision (013 B-9).
 ///
 /// With `corrects`, an admitted candidate is a correction that supersedes
-/// that memory in the same transaction (014 B-4).
+/// that memory in the same transaction (014 B-4). With `claim`, whatever is
+/// stored is stored only while the caller holds it (035 B-3); a refusal stores
+/// nothing, and its Decision is recorded whatever became of the claim.
 pub(crate) async fn commit(
     api: &Api,
     caller: &Caller,
     candidate: &Candidate,
     verdict: &Verdict,
     corrects: Option<MemoryId>,
+    claim: Option<&ClaimRef>,
 ) -> ApiResult<(Option<Captured>, Option<String>)> {
     let store = api.app.store();
     let mut txn = TxnBuilder::new();
     let captured = match verdict.admitted() {
         Some(admitted) => {
             let memory = admitted.memory();
+            claims::guard(&mut txn, caller, &memory.scope, claim)?;
             let work = work(&memory.scope, memory.id);
             let lifecycle = Lifecycle::new();
             Some(match corrects {
@@ -396,9 +412,11 @@ pub(crate) async fn commit(
         }
         None => None,
     };
+    // A refusal staged no guard, so its failure is never the claim's (D-9).
+    let claim = claim.filter(|_| captured.is_some());
 
     let Some(reason) = verdict.reason() else {
-        store.txn(txn.into_statements()).await?;
+        claims::commit(api, txn, caller, &candidate.parts.scope, claim).await?;
         return Ok((captured, None));
     };
 
@@ -437,7 +455,7 @@ pub(crate) async fn commit(
         &gate_decision(&entry, &id),
         candidate.parts.created,
     )?);
-    store.txn(txn.into_statements()).await?;
+    claims::commit(api, txn, caller, scope, claim).await?;
     Ok((captured, Some(id)))
 }
 

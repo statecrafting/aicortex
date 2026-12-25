@@ -24,9 +24,15 @@ fn agent(sub: &str, client: &str) -> Who {
     }
 }
 
-async fn send(cell: &Cell, method: Method, who: &Who, body: &Value) -> (StatusCode, Value) {
+async fn call(
+    cell: &Cell,
+    method: Method,
+    path: &str,
+    who: &Who,
+    body: &Value,
+) -> (StatusCode, Value) {
     let response = cell
-        .request(method, "/api/v1/claims", Some(who))
+        .request(method, path, Some(who))
         .header(header::CONTENT_TYPE, "application/json")
         .body(body.to_string())
         .send()
@@ -38,6 +44,10 @@ async fn send(cell: &Cell, method: Method, who: &Who, body: &Value) -> (StatusCo
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+async fn send(cell: &Cell, method: Method, who: &Who, body: &Value) -> (StatusCode, Value) {
+    call(cell, method, "/api/v1/claims", who, body).await
 }
 
 async fn listed(cell: &Cell, who: &Who) -> Vec<Value> {
@@ -76,6 +86,11 @@ async fn pass(cell: &Cell, seconds: i64) {
         .txn(vec![rahi_store::Statement::with_params(sql, with)])
         .await
         .unwrap();
+}
+
+async fn sql(cell: &Cell, statement: &str) {
+    let statement = rahi_store::Statement::new(statement);
+    cell.store.handle().txn(vec![statement]).await.unwrap();
 }
 
 /// FR-001, FR-006, FR-007, B-4: two agents of one person ask at once. One gets
@@ -228,5 +243,123 @@ async fn b8_what_cannot_be_claimed_is_refused_with_its_reason() {
     assert!(listed(&cell, &bob).await.is_empty());
     let (status, _) = send(&cell, Method::POST, &bob, &more).await;
     assert_eq!(status, StatusCode::CREATED);
+    cell.shutdown().await;
+}
+
+/// FR-002, FR-007, B-3, D-5: a capture, a correction and a supersession carry a
+/// claim. Once it ended or passed on, each is refused whole; without a claim
+/// nothing is checked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr002_a_write_under_a_lost_claim_changes_nothing() {
+    let cell = common::boot().await;
+    let scopes = [LIST, HOLD, "memory.read", "memory.write"];
+    let who = |client: &str| Who {
+        client: client.to_owned(),
+        ..Who::person("sub-alice", &scopes)
+    };
+    let (one, two) = (who("one"), who("two"));
+    let ask = json!({ "key": "vellichor", "seconds": 600 });
+    let (status, first) = send(&cell, Method::POST, &one, &ask).await;
+    assert_eq!(status, StatusCode::CREATED);
+    // FR-007: a refused competitor changes nothing for the holder.
+    let (status, _) = send(&cell, Method::POST, &two, &ask).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let claim = json!({ "key": "vellichor", "token": first["token"] });
+    let note = |text: &str, claim: &Value| json!({ "claim": claim, "candidates": [{ "kind": "observation", "text": text }] });
+    let capture = "/api/v1/capture";
+    let mut ids = Vec::new();
+    for text in ["the first note", "the second note"] {
+        let (status, body) = call(&cell, Method::POST, capture, &one, &note(text, &claim)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        ids.push(body["results"][0]["id"].as_str().expect("an id").to_owned());
+    }
+    let memory = format!("/api/v1/memories/{}", ids[0]);
+    let changes = |claim: &Value| {
+        [
+            (Method::POST, capture, note("a third note", claim)),
+            (
+                Method::PATCH,
+                memory.as_str(),
+                json!({ "claim": claim, "correction": { "text": "it was otherwise" } }),
+            ),
+            (
+                Method::PATCH,
+                memory.as_str(),
+                json!({ "claim": claim, "superseded_by": ids[1] }),
+            ),
+        ]
+    };
+    // Another client with the token does not hold it, and neither does the
+    // holder once the claim ended, nor once it passed on.
+    let refused = |who: Who| {
+        let cell = &cell;
+        let changes = changes(&claim);
+        async move {
+            for (method, path, body) in changes {
+                let (status, body) = call(cell, method, path, &who, &body).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{body}");
+                assert_eq!(body["code"], "claim_lost", "{body}");
+                assert!(!body.to_string().contains("vellichor"), "{body}");
+            }
+            assert_eq!(cell.rows("memory").await, 2);
+            assert_eq!(cell.rows("memory WHERE status = 'active'").await, 2);
+        }
+    };
+    refused(two.clone()).await;
+    pass(&cell, 700).await;
+    refused(one.clone()).await;
+    let (status, next) = send(&cell, Method::POST, &two, &ask).await;
+    assert_eq!(status, StatusCode::CREATED, "{next}");
+    refused(one.clone()).await;
+
+    // When the claims cannot be read to tell why, it is still a conflict.
+    let broken = "INSERT INTO work_claim (scope_id, claim_key, holder, token, expires, renewed)
+        SELECT scope_id, 'broken', '', 1, expires, renewed FROM work_claim";
+    sql(&cell, broken).await;
+    let third = note("a third note", &claim);
+    let (status, body) = call(&cell, Method::POST, capture, &one, &third).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "conflict", "{body}");
+    assert_eq!(cell.rows("memory").await, 2);
+    sql(&cell, "DELETE FROM work_claim WHERE claim_key = 'broken'").await;
+
+    // What the gate refuses is refused and recorded for its own reason (013).
+    let before = cell.records().await.len();
+    let secret = note(
+        concat!(
+            "my token is ghp_",
+            "xxxxxxxxxxxx",
+            "xxxxxxxxxxxx",
+            "xxxxxxxxxxxx"
+        ),
+        &claim,
+    );
+    let (status, body) = call(&cell, Method::POST, capture, &one, &secret).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["code"], "secret_detected");
+    let recorded = cell.records().await[before..]
+        .iter()
+        .filter_map(|record| record.decision().ok())
+        .any(|decision| decision.kind.as_str() == aicortex_gate::KIND_REFUSE);
+    assert!(recorded, "the refusal is in the chain");
+    // When the record of a refusal cannot be stored, the lost claim is not why.
+    let reject = "CREATE TRIGGER reject BEFORE INSERT ON decision_outbox
+        BEGIN SELECT RAISE(ABORT, 'rejected'); END";
+    sql(&cell, reject).await;
+    let (status, body) = call(&cell, Method::POST, capture, &one, &secret).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "conflict", "{body}");
+    sql(&cell, "DROP TRIGGER reject").await;
+
+    // The new holder writes, and so does a client that names no claim.
+    let held = json!({ "key": "vellichor", "token": next["token"] });
+    let [_, correction, _] = changes(&held);
+    let (status, body) = call(&cell, correction.0, correction.1, &two, &correction.2).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let free = common::capture_body("a note nobody claimed");
+    let (status, body) = call(&cell, Method::POST, capture, &one, &free).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cell.rows("memory").await, 4);
     cell.shutdown().await;
 }

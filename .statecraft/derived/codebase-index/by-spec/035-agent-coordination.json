@@ -27,11 +27,23 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/capture.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/claims.rs",
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/dto.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/memories.rs",
         "source": "spec-edge"
       },
       {
@@ -175,6 +187,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/capture.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/capture.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/dto.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/dto.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/lib.rs"
           }
         ],
@@ -183,6 +221,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/memories.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/memories.rs"
         }
       },
       {
@@ -268,5 +319,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ee5848f905a3a2fc3aa9437160c2b5aedb89f21b464de7287882c6a7d7f5e038"
+  "shardHash": "9c96c5cd892525986d0a7110235282cff537c05927a8617f7947d9765f8ed04f"
 }
