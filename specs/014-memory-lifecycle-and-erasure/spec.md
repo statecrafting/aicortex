@@ -36,6 +36,8 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/api.rs", nature: additive }
+  - { spec: "021-mcp-server", unit: "crates/aicortex-mcp/tests/tools.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure reaches every derivative; memory content never enters the ledger" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure destroys the B-9 digest key of every Decision about the erased memory or scope" }
@@ -750,6 +752,11 @@ which are deployment configuration.
   - 042 proposes to refuse a digest's name on import, not this one. A part holds
     text, and an import that left parts out would lose what a split memory says.
   - Erasing one part erases that part, and any part of it, only.
+- **D-29 (2026-12-25, build, tests only).** Rules that no test showed whole now
+  have one: an erasure changes no row of another scope, whatever table it is in
+  (B-7, B-9); a cycle through more than two memories is refused (FR-006); the
+  cascade flag reaches the erasure from the API and the MCP tool, and a search
+  shows the mark of B-8. No code and no requirement changes.
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not

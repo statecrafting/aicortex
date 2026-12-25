@@ -199,6 +199,40 @@ async fn concurrent_supersessions_recheck_the_cycle_inside_the_committing_transa
     node.shutdown().await;
 }
 
+/// FR-006: a cycle is refused however many memories it would run through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr006_a_longer_cycle_is_refused() {
+    let node = common::node().await;
+    let store = node.handle();
+    let scope = common::scope("alice");
+    let mut ids = Vec::new();
+    for n in 0..4 {
+        let memory = common::memory(&scope, &format!("claim {n}"), 1_700_000_000 + n);
+        capture(&node, &memory).await;
+        ids.push(memory.id);
+    }
+    let at = UnixSeconds::new(1_700_000_100);
+    let lifecycle = Lifecycle::new();
+    for pair in ids.windows(2) {
+        let mut txn = TxnBuilder::new();
+        let staged = lifecycle.supersede(&store, &mut txn, &scope, pair[0], pair[1], at);
+        staged.await.unwrap();
+        store.txn(txn.into_statements()).await.unwrap();
+    }
+    for old in 1..4 {
+        let mut txn = TxnBuilder::new();
+        let refused = lifecycle
+            .supersede(&store, &mut txn, &scope, ids[old], ids[0], at)
+            .await;
+        assert!(
+            matches!(refused, Err(rahi_types::Error::Validation(_))),
+            "{old}: {refused:?}"
+        );
+        assert!(txn.is_empty());
+    }
+    node.shutdown().await;
+}
+
 // ---------------------------------------------------------------- B-1
 
 #[test]
