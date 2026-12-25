@@ -694,6 +694,9 @@ isolation (012 B-9).
   - A threshold the worker does not read, or one out of range, is refused, so a
     misspelled name is an error and not a silent default. The ranges keep the
     atomizer's smallest part no larger than its largest.
+  - The valve's window and share and the budget's period are checked where they
+    are stored, so every caller is held to the same range, and one out of range
+    is refused as a bad request.
   - Enabling a worker does not run it: nothing schedules one yet.
 - **D-41 (2026-12-24, build, edges that nothing backs; FR-009).** The enrichment
   worker has a second pass, over edges. A source backs an edge while it is

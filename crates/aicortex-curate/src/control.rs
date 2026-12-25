@@ -227,6 +227,11 @@ pub async fn show(
 }
 
 /// `PUT /curation/workers/{worker}`: replace a worker's configuration (B-8).
+///
+/// The thresholds are checked here. The valve is checked by
+/// [`CurationRepo::configure`], which refuses a window of zero or above
+/// `MAX_WINDOW_SECS` and a share above 100 percent before it writes, so every
+/// caller is held to the same range; its refusal is a 400 here.
 pub async fn configure(
     State(api): State<Api>,
     caller: Caller,
@@ -292,6 +297,10 @@ pub async fn configure(
 }
 
 /// `PUT /curation/budget`: what the scope's workers may spend (B-10).
+///
+/// [`CurationRepo::set_budget`] refuses a period of zero or above
+/// `MAX_WINDOW_SECS` before it writes, which is a 400 here. Zero units is a
+/// budget that lets nothing run, not one without a limit.
 pub async fn set_budget(
     State(api): State<Api>,
     caller: Caller,
