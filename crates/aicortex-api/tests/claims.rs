@@ -51,7 +51,9 @@ async fn listed(cell: &Cell, who: &Who) -> Vec<Value> {
     body["claims"].as_array().expect("a list").clone()
 }
 
-/// Move every claim's times back, as if `seconds` had passed.
+/// Move every claim's times back, as if `seconds` had passed. The routes read the
+/// real clock, so the tests move the rows and never wait. A negative number moves
+/// them ahead.
 async fn pass(cell: &Cell, seconds: i64) {
     let sql = "UPDATE work_claim SET expires = expires - ?1, renewed = renewed - ?1";
     let with = vec![rahi_store::Value::Integer(seconds)];
@@ -92,10 +94,12 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
     let token = claim["token"].as_i64().expect("a token");
     let renew = |token: i64| json!({ "key": "vellichor", "token": token, "seconds": 900 });
     let release = |token: i64| json!({ "key": "vellichor", "token": token });
+    // Taken a minute ahead, so that it is too soon however slow the machine is.
+    pass(&cell, -60).await;
     let (status, body) = send(&cell, Method::PATCH, winner, &renew(token)).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body["code"], "renewed_too_soon");
-    pass(&cell, 60).await;
+    pass(&cell, 120).await;
     for (who, token) in [(loser, token), (winner, token + 1)] {
         for (method, body) in [
             (Method::PATCH, renew(token)),
@@ -117,6 +121,7 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
     pass(&cell, 60).await;
     let (status, next) = send(&cell, Method::POST, loser, &ask).await;
     assert_eq!(status, StatusCode::CREATED, "{next}");
+    // A released claim keeps its row, and the token counts up from it (D-7).
     assert_eq!(next["token"], token + 1);
     cell.shutdown().await;
 }
