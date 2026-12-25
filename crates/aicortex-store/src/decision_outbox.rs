@@ -59,11 +59,14 @@ impl DecisionOutbox {
     /// As [`Self::stage`], but the Decision is kept only where `condition`
     /// holds when the statement runs, so a statement before it that changed
     /// nothing leaves none. Its parameters count on from `?5`.
+    ///
+    /// The condition becomes part of the SQL, so it is `'static`: text of this
+    /// crate, never made from input. A value goes in `params`.
     pub(crate) fn stage_if(
         scope: &Scope,
         decision: &Decision,
         now: UnixSeconds,
-        condition: &str,
+        condition: &'static str,
         params: Vec<Value>,
     ) -> Result<Statement, Error> {
         validate_decision(decision)?;

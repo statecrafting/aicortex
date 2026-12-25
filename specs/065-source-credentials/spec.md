@@ -427,7 +427,8 @@ consume this spec and belong to the spec that builds mail import (section
     the scope, source id, credential id and both key ids. The actor is
     `aicortex-credentials`, because no person asked for it. It also stands for
     the opening that a reseal needs. A credential its owner replaced meanwhile
-    is left alone and gets none.
+    is left alone and gets none. The condition that decides this is fixed text of
+    the crate (`&'static str`), and what varies in it is a bound parameter.
   - *The count (B-8)* is `aicortex_credentials_resealed_total`. Credentials the
     previous key could not open are `aicortex_credentials_unopened`.
   - *It opens each secret.* The secret itself is sealed under the key, so a
