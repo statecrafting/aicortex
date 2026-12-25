@@ -551,6 +551,7 @@ const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM source_credentials WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM embedding_spend WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM embedding_pass_marker WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM work_claim WHERE scope_id = ?1
 ) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
@@ -1193,6 +1194,7 @@ impl Eraser {
         crate::credential_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::embedding_spend_table::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::embedding_pass_table::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::claims_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         let blank = serde_json::to_string(&blank(scope)?).map_err(json_error)?;
         for (sql, with) in [
             (BLANK_TOMBSTONES_SQL, blank),

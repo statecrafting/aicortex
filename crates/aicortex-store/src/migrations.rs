@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = crate::curation_tables::REVIEW_KINDS_VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = crate::claims_repo::VERSION;
 
 /// Durable Decision delivery, additive for binaries that never read it.
 pub const DECISION_OUTBOX_VERSION: u32 = crate::ingest_tables::INGEST_EXPIRED_VERSION + 1;
@@ -529,7 +529,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 30]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 31]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -716,5 +716,8 @@ static LIST: std::sync::LazyLock<[Migration; 30]> = std::sync::LazyLock::new(|| 
         // Not declared additive: an older binary refuses to read the new kinds
         // (spec 034 D-37).
         crate::curation_tables::review_kinds_migration(),
+        // Not declared additive: an older binary would erase a scope and leave
+        // its claims (spec 035 D-7).
+        crate::claims_repo::migration(),
     ]
 });

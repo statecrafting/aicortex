@@ -25,6 +25,10 @@
       {
         "kind": "file",
         "path": "crates/aicortex-api/tests/claims.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/work_claims.rs"
       }
     ],
     "extends": [
@@ -43,24 +47,64 @@
           "kind": "file",
           "path": "crates/aicortex-store/src/migrations.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
       }
     ],
     "extraFrontmatter": {
       "wave": 3
     },
     "id": "035-agent-coordination",
-    "implementation": "pending",
+    "implementation": "in-progress",
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "035-agent-coordination": "93b038b60773d8ae0a43038f14386a96848e51075847f2ba68efbbf5312a3dc3",
+      "035-agent-coordination": "8c37fe50bb3f1f217265507764a41ad64fbc054b52875697137fd2ca8cb69314",
       "1-purpose": "c073ccc99b205008656158838e1f2c46d785634e37db24ee3772070eaffa7d7f",
       "2-territory": "09bd51a07751f3566f7b18d35281c6dd0ec76edd2aaebab3d9b8f2d2000a9c3e",
       "3-behavior": "8472720a8c939ab3605de3c23938ebe48e0691fffd3fe5f81ea71c1ec202d591",
       "4-functional-requirements": "e0e11fbf24313243607ae5c13d4047d3c6f010edfe56d471bfd11aa8119e1f5c",
       "5-acceptance-criteria": "03c436284c955db8501d89efd51de0d22030fd80c2356bc5c1a981bf0516ec53",
       "6-out-of-scope": "847d8eb3d6dabc43709ba8c70b57d70c955e3fdd22c5882cbce1c46c5e2fee4e",
-      "7-resolved-decisions": "30375415a972157fb5c2e12679088001e5791478191be726b9a5f7f643c9e6f2",
+      "7-resolved-decisions": "0ccad5ea17d62eeacda53c084a737e1ce2cfa86fa4631685a3a5bbf5a0dada0f",
       "verification": "fc240f992108bf009199d70bc81273f7b6071fc29e978138062ee6884b2fbb53"
     },
     "sectionHeadings": [
@@ -79,6 +123,6 @@
     "summary": "When several agents work in one scope they need to know who did what and to avoid doing the same thing twice. Per-agent identity already exists, because each client is its own OAuth client; this spec adds the two things that build on it. A work claim is a renewable, application-owned hold on a named unit of work with its own fencing token, so two agents cannot both take it. A working-memory scope is a short-lived, high-churn area where agents post what they are doing, visible to their siblings and expired automatically, so coordination does not pollute durable memory.\n",
     "title": "Agent coordination: per-agent identity, work claims, and a shared working memory"
   },
-  "shardHash": "7d7f0e61e493c6bc1cd4abfdb423dd5ddb9b49344b0d17da2378523fa0bd1517",
+  "shardHash": "58ed14584a3fa33b124dd667bea0724c181d90d5518d96bcbf464ac009b8d3e0",
   "specVersion": "1.11.0"
 }

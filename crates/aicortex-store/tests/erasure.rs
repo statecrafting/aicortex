@@ -1946,6 +1946,11 @@ const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
         "'m', 1, $1",
     ),
     (
+        "work_claim",
+        "claim_key, holder, token, expires, renewed, scope_id",
+        "'vellichor marmalade', 'agent', 1, 2, 1, $1",
+    ),
+    (
         "review_item",
         "item_id, kind, subject, created, state, scope_id",
         "'i', 'contradiction', 's', 1, 'open', $1",
