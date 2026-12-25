@@ -51,6 +51,20 @@ async fn listed(cell: &Cell, who: &Who) -> Vec<Value> {
     body["claims"].as_array().expect("a list").clone()
 }
 
+/// That `claim` is `holder`'s claim of `vellichor` under `token`, and runs exactly
+/// `seconds`. Both its times come from one reading of the clock.
+fn assert_claim(claim: &Value, holder: &Who, token: i64, seconds: i64) {
+    let at = |name: &str| claim[name].as_i64().expect("a time");
+    let expected = json!({
+        "key": "vellichor",
+        "holder": holder.client,
+        "token": token,
+        "renewed": at("renewed"),
+        "expires": at("renewed") + seconds,
+    });
+    assert_eq!(*claim, expected);
+}
+
 /// Move every claim's times back, as if `seconds` had passed. The routes read the
 /// real clock, so the tests move the rows and never wait. A negative number moves
 /// them ahead.
@@ -81,7 +95,8 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
         (&two, &one, b.1, a)
     };
     assert_eq!(refusal.0, StatusCode::CONFLICT, "{refusal:?}");
-    assert_eq!(claim["holder"], winner.client.as_str());
+    let token = claim["token"].as_i64().expect("a token");
+    assert_claim(&claim, winner, token, 600);
     let refusal = refusal.1;
     assert_eq!(refusal["code"], "claim_held");
     assert_eq!(refusal["type"], "urn:aicortex:problem:claim_held");
@@ -91,7 +106,6 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
     assert_eq!(listed(&cell, loser).await, std::slice::from_ref(&claim));
 
     // Only the holder renews and releases, and only with its token.
-    let token = claim["token"].as_i64().expect("a token");
     let renew = |token: i64| json!({ "key": "vellichor", "token": token, "seconds": 900 });
     let release = |token: i64| json!({ "key": "vellichor", "token": token });
     // Taken a minute ahead, so that it is too soon however slow the machine is.
@@ -100,6 +114,7 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body["code"], "renewed_too_soon");
     pass(&cell, 120).await;
+    let before = listed(&cell, winner).await;
     for (who, token) in [(loser, token), (winner, token + 1)] {
         for (method, body) in [
             (Method::PATCH, renew(token)),
@@ -110,10 +125,13 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
             assert_eq!(body["code"], "claim_lost");
         }
     }
+    // What was refused changed nothing.
+    assert_eq!(listed(&cell, winner).await, before);
     let (status, renewed) = send(&cell, Method::PATCH, winner, &renew(token)).await;
     assert_eq!(status, StatusCode::OK, "{renewed}");
-    assert_eq!(renewed["token"], token);
-    assert!(renewed["expires"].as_u64() > claim["expires"].as_u64());
+    assert_claim(&renewed, winner, token, 900);
+    assert!(renewed["renewed"].as_i64() > before[0]["renewed"].as_i64());
+    assert_eq!(listed(&cell, loser).await, std::slice::from_ref(&renewed));
 
     let (status, _) = send(&cell, Method::DELETE, winner, &release(token)).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -122,7 +140,7 @@ async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it(
     let (status, next) = send(&cell, Method::POST, loser, &ask).await;
     assert_eq!(status, StatusCode::CREATED, "{next}");
     // A released claim keeps its row, and the token counts up from it (D-7).
-    assert_eq!(next["token"], token + 1);
+    assert_claim(&next, loser, token + 1, 600);
     cell.shutdown().await;
 }
 
@@ -167,6 +185,18 @@ async fn b8_what_cannot_be_claimed_is_refused_with_its_reason() {
     let ask = json!({ "scope": personal, "key": "k", "seconds": 60 });
     let (status, _) = send(&cell, Method::POST, &bob, &ask).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let renew = json!({ "scope": personal, "key": "k", "token": 1, "seconds": 60 });
+    let release = json!({ "scope": personal, "key": "k", "token": 1 });
+    for (method, body) in [(Method::PATCH, renew), (Method::DELETE, release)] {
+        let (status, body) = send(&cell, method, &bob, &body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+    let wrong = json!({ "key": "k", "token": "vellichor" });
+    for method in [Method::PATCH, Method::DELETE] {
+        let (status, body) = send(&cell, method, &alice, &wrong).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(!body.to_string().contains("vellichor"), "{body}");
+    }
     for bad in [
         json!({ "key": "vellichor", "seconds": "vellichor" }),
         json!({ "key": "k", "seconds": 60, "vellichor": 1 }),
