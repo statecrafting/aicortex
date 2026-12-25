@@ -789,6 +789,15 @@ isolation (012 B-9).
     not asked about again.
   - One memory can raise both questions. Changing its kind withdraws the one
     about its end, and the worker then asks that anew.
+- **D-44 (2026-12-25, build, what a person kept apart stays apart).** D-26 says
+  that a pair answered `distinct` is not asked about again. It did not say
+  whether the consolidator may still merge the two by itself, and it did, when
+  it compared them again (D-27) and D-28 held. This entry adds the rule: the
+  consolidator does not merge a pair that a person answered with `distinct`. The
+  person saw both texts whole, and equal words do not outweigh that answer.
+  - The rule is about the pair. Either of the two is still merged with a third
+    memory that says the same. When one run would merge both into one memory
+    that way, the later of the two is left as it is.
 
 ## Verification
 
