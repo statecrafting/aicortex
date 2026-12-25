@@ -196,6 +196,27 @@ async fn capture_fetch_list_update_forget_round_trip() {
         "an erased memory keeps its tombstone: {gone}"
     );
     assert_eq!(structured(&gone)["items"][0]["status"], "erased");
+
+    // The flag reaches the route, and so does its absence.
+    for cascade in [None, Some(false), Some(true)] {
+        let text = format!("the ibis files in Nivose, {cascade:?}");
+        let first = call(&cell, &alice, "capture", capture_args(&text)).await;
+        let id = structured(&first)["results"][0]["id"].clone();
+        let change = json!({ "id": id, "correction": { "text": format!("not {text}") } });
+        let corrected = call(&cell, &alice, "update", change).await;
+        let successor = structured(&corrected)["superseded_by"].clone();
+        let mut forget = json!({ "id": id });
+        if let Some(cascade) = cascade {
+            forget["cascade"] = json!(cascade);
+        }
+        let erased = call(&cell, &alice, "forget", forget).await;
+        let taken = if cascade == Some(true) {
+            json!([successor])
+        } else {
+            json!([])
+        };
+        assert_eq!(structured(&erased)["cascaded"], taken, "{cascade:?}");
+    }
     cell.shutdown().await;
 }
 

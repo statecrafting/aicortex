@@ -2309,6 +2309,35 @@ async fn columns_with(node: &common::Node, needle: &str) -> BTreeSet<String> {
     found
 }
 
+/// Every row that belongs to a scope or contains one of `needles`, whole, with
+/// the name of its table in front.
+async fn rows_of(node: &common::Node, scope_id: &ScopeId, needles: &[String]) -> BTreeSet<String> {
+    #[derive(serde::Deserialize)]
+    struct Line {
+        line: String,
+    }
+    let needles = serde_json::to_string(needles).unwrap();
+    let mut found = BTreeSet::new();
+    for (table, columns) in schema(node).await {
+        let line: Vec<String> = columns.iter().map(|c| format!("quote(\"{c}\")")).collect();
+        let mut any: Vec<String> = columns.iter().map(|c| mentions(&table, c)).collect();
+        if columns.iter().any(|column| column == "scope_id") {
+            any.push("scope_id = ?2".to_owned());
+        } else {
+            any.push("?2 = ''".to_owned());
+        }
+        let sql = format!(
+            "SELECT '{table}: ' || {} AS line FROM \"{table}\" WHERE {}",
+            line.join(" || ',' || "),
+            any.join(" OR ")
+        );
+        let params = vec![Value::from(needles.clone()), Value::from(scope_id)];
+        let rows: Vec<Line> = node.handle().query_consistent(sql, params).await.unwrap();
+        found.extend(rows.into_iter().map(|row| row.line));
+    }
+    found
+}
+
 /// Put a row of `scope` in every table that holds one, and return what a row
 /// that belongs to the scope can be recognized by.
 async fn fill_every_table(node: &common::Node, scope: &Scope) -> Vec<String> {
@@ -2410,6 +2439,48 @@ async fn fill_every_table(node: &common::Node, scope: &Scope) -> Vec<String> {
         names.push(id);
     }
     names
+}
+
+/// B-7 and B-9: an erasure is of one scope. Another scope of the same person,
+/// with a row in every table that can hold one, keeps each of them as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b9_an_erasure_changes_no_row_of_another_scope() {
+    let node = common::node().await;
+    let store = node.handle();
+    let owner = common::sub("quillfeather");
+    let kept = Scope::project(owner.clone(), ProjectKey::new("ambergris-almanac").unwrap());
+    let kept_id = ScopeId::of(&kept);
+    // The person's name is in the rows of both scopes, so it tells nothing.
+    let mut names = fill_every_table(&node, &kept).await;
+    names.retain(|name| name != owner.as_str());
+
+    let erased = Scope::personal(owner);
+    let at = UnixSeconds::new(1_700_000_000);
+    let mut ids = Vec::new();
+    for n in 0..2 {
+        let mut memory = common::memory(&erased, &format!("{CONTENT}, live"), at.get() + n);
+        if n == 1 {
+            memory.kind = MemoryKind::Task;
+        }
+        capture(&node, &memory).await;
+        seed_derivatives(&node, &erased, memory.id).await;
+        ids.push(memory.id);
+    }
+
+    let before = rows_of(&node, &kept_id, &names).await;
+    assert!(before.len() > 40, "{}", before.len());
+    let authority = authority();
+    let one = Erasure::new(&erased, ids[0], &authority, at);
+    let one = Eraser::new().erase(&store, &node.ledger, &one).await;
+    one.expect("one memory is erased");
+    assert_eq!(rows_of(&node, &kept_id, &names).await, before);
+    let all = Eraser::new()
+        .erase_scope(&store, &node.ledger, &erased, &authority, 100, at)
+        .await
+        .expect("the scope erasure runs");
+    assert_eq!(all.memories, 1);
+    assert_eq!(rows_of(&node, &kept_id, &names).await, before);
+    node.shutdown().await;
 }
 
 /// B-9 and D-24: a scope that has a row in every table that can hold one is

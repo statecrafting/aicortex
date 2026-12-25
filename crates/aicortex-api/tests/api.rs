@@ -1134,6 +1134,56 @@ async fn b9_the_truncation_hook_fires_exactly_when_the_trace_is_truncated() {
     cell.shutdown().await;
 }
 
+/// 014 B-8 and B-11: a search says of a memory that the one it came from is
+/// erased, an erasure takes the derived ones only when asked to, and its answer
+/// says what it does not reach.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_an_erasure_marks_or_takes_what_was_derived() {
+    let cell = common::boot().await;
+    let alice = Who::person("sub-alice", ALL);
+    for (flag, marked) in [("", 1), ("?cascade=false", 1), ("?cascade=true", 0)] {
+        let name = format!("heron{marked}{}", flag.len());
+        let wrong = captured(&cell, &alice, &format!("the {name} files on tuesday")).await;
+        let path = format!("/api/v1/memories/{wrong}");
+        let text = format!("the {name} files on friday");
+        let patch = json!({ "correction": { "text": text } });
+        let (status, _, text) = send(&cell, Method::PATCH, &path, &alice, Some(patch)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let derived = parse(&text)["superseded_by"].as_str().unwrap().to_owned();
+        let query = json!({ "query": name });
+        let framed = |body: &Value| -> Vec<String> {
+            let memories = body["memories"].as_array().unwrap().iter();
+            let texts = memories.map(|memory| memory.as_str().unwrap().to_owned());
+            texts.filter(|text| text.contains(&derived)).collect()
+        };
+        let (_, body, text) = search(&cell, &alice, query.clone()).await;
+        let found = framed(&body);
+        assert_eq!(found.len(), 1, "{text}");
+        assert!(!found[0].contains("origin_erased"), "{text}");
+
+        let path = format!("{path}{flag}");
+        let (status, _, text) = send(&cell, Method::DELETE, &path, &alice, None).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let answer = parse(&text);
+        assert_eq!(answer["marked"], marked, "{flag}: {text}");
+        assert_eq!(answer["caveat"], aicortex_store::Erased::caveat());
+        let taken = if marked == 0 {
+            json!([derived])
+        } else {
+            json!([])
+        };
+        assert_eq!(answer["cascaded"], taken, "{flag}");
+
+        let (_, body, text) = search(&cell, &alice, query).await;
+        let found = framed(&body);
+        assert_eq!(found.len(), marked, "{flag}: {text}");
+        for envelope in found {
+            assert!(envelope.contains("\"origin_erased\":true"), "{envelope}");
+        }
+    }
+    cell.shutdown().await;
+}
+
 /// D-24: the answer to an erasure names the older memories that the erased one
 /// had superseded, until they are erased as well.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
