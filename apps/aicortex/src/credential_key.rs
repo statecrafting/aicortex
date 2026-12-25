@@ -124,7 +124,7 @@ pub async fn verdict<E: EnvReader + Sync + ?Sized>(
     }
     let KeyState::Ready(key) = current else {
         let detail = format!(
-            "{CREDENTIAL_KEK} is not set, so source credentials can be neither stored nor used"
+            "{CREDENTIAL_KEK} is not set, so source credentials can be listed and deleted, but not stored or used"
         );
         let expected = total > 0 || matches!(previous, KeyState::Ready(_));
         return if expected || !counts.complete {
