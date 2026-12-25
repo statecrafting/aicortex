@@ -25,7 +25,7 @@ use crate::error::ApiError;
 use crate::events::Events;
 use crate::scopes::{ApiScope, scoped};
 use crate::search::Search;
-use crate::{capture, claims, clients, entities, events, memories, search};
+use crate::{agents, capture, claims, clients, entities, events, memories, search};
 
 /// Where the router is mounted (B-1, B-10).
 pub const API_PREFIX: &str = "/api/v1";
@@ -354,6 +354,22 @@ pub fn router_with(api: Api) -> Router {
                     .patch(claims::renew)
                     .delete(claims::release),
             )),
+        )
+        .route(
+            "/working",
+            scoped(ApiScope::MemoryRead, k, get(agents::list)).merge(scoped(
+                ApiScope::MemoryWrite,
+                k,
+                post(agents::post),
+            )),
+        )
+        .route(
+            "/working/{id}",
+            scoped(ApiScope::MemoryDelete, k, delete(agents::remove)),
+        )
+        .route(
+            "/agents",
+            scoped(ApiScope::CoordinationRead, k, get(agents::agents)),
         )
         .stream_route(
             "/events",

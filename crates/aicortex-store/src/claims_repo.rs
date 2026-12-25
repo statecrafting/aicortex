@@ -251,6 +251,48 @@ impl WorkClaimRepo {
         rows.into_iter().map(WorkClaim::try_from).collect()
     }
 
+    /// Who took or renewed a claim, or wrote a note that is still there, after
+    /// `since`, and when each last did (B-1). Latest first, at most
+    /// [`MAX_ACTIVE`].
+    ///
+    /// # Errors
+    ///
+    /// The store's error; [`Error::Integrity`] for a row that does not read.
+    pub async fn agents(
+        store: &StoreHandle,
+        scope: &Scope,
+        since: UnixSeconds,
+    ) -> Result<Vec<(String, UnixSeconds)>, Error> {
+        #[derive(Deserialize)]
+        struct Seen {
+            agent: String,
+            last: i64,
+        }
+        let rows: Vec<Seen> = store
+            .query_consistent(
+                "SELECT agent, MAX(at) AS last FROM (
+                     SELECT holder AS agent, renewed AS at FROM work_claim
+                     WHERE scope_id = ?1 AND renewed > ?2
+                     UNION ALL
+                     SELECT json_extract(document, '$.actor.id'), posted FROM working_memory
+                     WHERE scope_id = ?1 AND posted > ?2)
+                 GROUP BY agent ORDER BY last DESC, agent LIMIT ?3",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::Integer(seconds(since)?),
+                    Value::from(MAX_ACTIVE),
+                ],
+            )
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                let last = u64::try_from(row.last)
+                    .map_err(|_| Error::Integrity("an agent was active before 1970".to_owned()))?;
+                Ok((row.agent, UnixSeconds::new(last)))
+            })
+            .collect()
+    }
+
     /// Stage that the transaction commits only while `holder` holds the claim
     /// `key` under `token` at `now` (B-3).
     ///

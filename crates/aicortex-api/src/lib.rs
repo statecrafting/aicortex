@@ -16,6 +16,7 @@
 //! - [`memories`]: listing, detail, correction, supersession, erasure,
 //!   and counts.
 //! - [`clients`]: `GET /clients/{name}`, the filled-in snippet for a client (022).
+//! - [`agents`]: `/working` and `/agents`, the notes between agents (035).
 //! - [`claims`]: `/claims`, the work claims agents coordinate over (035).
 //! - [`events`]: `GET /events`, the chassis-declared progress stream.
 //! - [`search`] and [`entities`]: `POST /search` (018, 025) and the entity
@@ -31,6 +32,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod agents;
 pub mod capture;
 pub mod claims;
 pub mod clients;

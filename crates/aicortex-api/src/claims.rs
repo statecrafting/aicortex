@@ -18,8 +18,9 @@ use rahi_types::{Error, UnixSeconds};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::agents::{AgentsQuery, scope_of};
 use crate::capture::now;
-use crate::dto::{ClaimRef, ScopeQuery, ScopeRef};
+use crate::dto::{ClaimRef, ScopeRef};
 use crate::error::{ApiError, ApiResult, PROBLEM_JSON, Problem};
 use crate::router::{Api, Caller};
 
@@ -30,6 +31,9 @@ pub struct TakeRequest {
     /// The scope the claim is in; the caller's personal scope when absent.
     #[serde(default)]
     pub scope: Option<ScopeRef>,
+    /// The piece of work the claim is in, instead of a scope (B-5).
+    #[serde(default)]
+    pub work: Option<String>,
     /// The name of the work, which the agents agree on.
     pub key: String,
     /// How long the claim runs, in seconds.
@@ -43,6 +47,9 @@ pub struct RenewRequest {
     /// The scope the claim is in; the caller's personal scope when absent.
     #[serde(default)]
     pub scope: Option<ScopeRef>,
+    /// The piece of work the claim is in, instead of a scope (B-5).
+    #[serde(default)]
+    pub work: Option<String>,
     /// The name of the work.
     pub key: String,
     /// The claim token the claim was taken with.
@@ -58,6 +65,9 @@ pub struct ReleaseRequest {
     /// The scope the claim is in; the caller's personal scope when absent.
     #[serde(default)]
     pub scope: Option<ScopeRef>,
+    /// The piece of work the claim is in, instead of a scope (B-5).
+    #[serde(default)]
+    pub work: Option<String>,
     /// The name of the work.
     pub key: String,
     /// The claim token the claim was taken with.
@@ -133,7 +143,7 @@ fn lost() -> ApiError {
 }
 
 /// The client that asks (B-1): it, and not the person, holds the claim.
-fn holder(caller: &Caller) -> ApiResult<ActorId> {
+pub(crate) fn holder(caller: &Caller) -> ApiResult<ActorId> {
     let client = caller.client_id().ok_or_else(|| {
         ApiError::new(
             StatusCode::FORBIDDEN,
@@ -161,10 +171,6 @@ pub(crate) fn guard(
 }
 
 /// Commit `txn`. When the store refuses it, say whether the claim was why.
-///
-/// The transaction has already decided; the read after it only picks the
-/// reason, so a claim that ended between the two is still told as lost. When that
-/// read fails, the answer is the store's own refusal.
 pub(crate) async fn commit(
     api: &Api,
     txn: TxnBuilder,
@@ -172,13 +178,29 @@ pub(crate) async fn commit(
     scope: &Scope,
     claim: Option<&ClaimRef>,
 ) -> ApiResult<()> {
-    let store = api.app.store();
-    let Err(error) = store.txn(txn.into_statements()).await else {
-        return Ok(());
+    let done = api.app.store().txn(txn.into_statements()).await;
+    told(api, done.map(drop), caller, scope, claim).await
+}
+
+/// What a guarded transaction came to, with a lost claim told as such.
+///
+/// The transaction has already decided; the read here only picks the reason, so
+/// a claim that ended between the two is still told as lost. When that read
+/// fails, the answer is the store's own refusal.
+pub(crate) async fn told<T>(
+    api: &Api,
+    done: Result<T, Error>,
+    caller: &Caller,
+    scope: &Scope,
+    claim: Option<&ClaimRef>,
+) -> ApiResult<T> {
+    let error = match done {
+        Ok(value) => return Ok(value),
+        Err(error) => error,
     };
     if let (Some(claim), Error::Conflict(_)) = (claim, &error) {
         let holder = holder(caller);
-        let active = WorkClaimRepo::active(store, scope, now()).await;
+        let active = WorkClaimRepo::active(api.app.store(), scope, now()).await;
         if let (Ok(holder), Ok(active)) = (holder, active)
             && !active
                 .iter()
@@ -191,10 +213,10 @@ pub(crate) async fn commit(
 }
 
 /// The parser's own words can repeat what was sent, so they stay out.
-fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
+pub(crate) fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
     serde_json::from_slice(bytes).map_err(|error| {
         ApiError::invalid(format!(
-            "the claim request is malformed at line {}, column {}",
+            "the request is malformed at line {}, column {}",
             error.line(),
             error.column()
         ))
@@ -209,10 +231,7 @@ fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
 /// when the scope runs as many claims as it may.
 pub async fn take(State(api): State<Api>, caller: Caller, bytes: Bytes) -> ApiResult<Response> {
     let request: TakeRequest = body(&bytes)?;
-    let scope = request
-        .scope
-        .unwrap_or_else(ScopeRef::personal)
-        .resolve(caller.sub())?;
+    let scope = scope_of(caller.sub(), request.work.as_deref(), request.scope)?;
     let holder = holder(&caller)?;
     let store = api.app.store();
     match WorkClaimRepo::take(store, &scope, &request.key, &holder, request.seconds, now()).await? {
@@ -240,10 +259,7 @@ pub async fn renew(
     bytes: Bytes,
 ) -> ApiResult<Json<ClaimOut>> {
     let request: RenewRequest = body(&bytes)?;
-    let scope = request
-        .scope
-        .unwrap_or_else(ScopeRef::personal)
-        .resolve(caller.sub())?;
+    let scope = scope_of(caller.sub(), request.work.as_deref(), request.scope)?;
     let holder = holder(&caller)?;
     let held = (&holder, request.token);
     let store = api.app.store();
@@ -269,10 +285,7 @@ pub async fn release(
     bytes: Bytes,
 ) -> ApiResult<StatusCode> {
     let request: ReleaseRequest = body(&bytes)?;
-    let scope = request
-        .scope
-        .unwrap_or_else(ScopeRef::personal)
-        .resolve(caller.sub())?;
+    let scope = scope_of(caller.sub(), request.work.as_deref(), request.scope)?;
     let holder = holder(&caller)?;
     let held = (&holder, request.token);
     if WorkClaimRepo::release(api.app.store(), &scope, &request.key, held, now()).await? {
@@ -289,11 +302,12 @@ pub async fn release(
 pub async fn list(
     State(api): State<Api>,
     caller: Caller,
-    request: Result<Query<ScopeQuery>, QueryRejection>,
+    request: Result<Query<AgentsQuery>, QueryRejection>,
 ) -> ApiResult<Json<ClaimsResponse>> {
-    let Query(request) = request
-        .map_err(|_| ApiError::invalid("the query of a claim listing names a scope only"))?;
-    let scope = request.scope_ref().resolve(caller.sub())?;
+    let Query(request) = request.map_err(|_| {
+        ApiError::invalid("the query of a claim listing names a work or a scope only")
+    })?;
+    let scope = request.resolve(caller.sub())?;
     let claims = WorkClaimRepo::active(api.app.store(), &scope, now()).await?;
     Ok(Json(ClaimsResponse {
         claims: claims.into_iter().map(ClaimOut::from).collect(),
