@@ -19,6 +19,7 @@ establishes:
   - "crates/aicortex-store/tests/work_claims.rs"
 extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -199,11 +200,29 @@ concern and would wrap the subject this product already uses.
     without a row starts at the time of day in seconds. No key changes hands twice
     in one second, so a token from before is always lower, also after the scope was
     erased.
+  - That rests on the clocks of the nodes. It holds while they agree to within
+    the time a dropped or erased key stays untaken. If a node's clock is behind by
+    more, the key can start at a token it had before. The guard asks for the same
+    client and the same token, so a stale holder passes it only when its own
+    client holds the key again under exactly that token. A key that keeps its row
+    does not depend on the clock for its token.
+  - *Open item, not built:* one row per scope could keep the highest token its
+    dropped claims had, and a key without a row would start above it. That removes
+    the assumption for dropped keys. After an erasure it would stay, unless that
+    number outlived the scope.
   - The guard goes into the transaction of the write. When the claim does not hold
     it adds a row without a token, which the schema refuses, and the transaction
     with it.
   - A key is free text and may hold content. It enters no Decision, and it is
     erased with the scope.
+- **D-8 (2026-12-24, build, the claim routes).** `POST`, `PATCH`, `DELETE` and
+  `GET` all answer at `/claims`. The key travels in the body, also for `DELETE`,
+  because it is free text and a path is what proxies log. No refusal repeats it.
+  - The holder is the client id of the token that was presented, never a name in
+    the request. A request without a client takes no claim.
+  - The 409 for a held key is a problem document (020 B-7) with two more members,
+    `holder` and `expires`. A client that no longer holds its claim gets 409
+    `claim_lost`. A bound of B-8 answers 429.
 
 ## Verification
 

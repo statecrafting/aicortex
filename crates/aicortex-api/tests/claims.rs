@@ -1,0 +1,197 @@
+//! The claim routes (spec 035 B-2, B-4, B-8, B-9, FR-001, FR-006 to FR-008).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod common;
+
+use common::{Cell, Who};
+use reqwest::{Method, StatusCode, header};
+use serde_json::{Value, json};
+
+const LIST: &str = "coordination.read";
+const HOLD: &str = "coordination.write";
+
+/// An agent of `sub`: the same person through another client.
+fn agent(sub: &str, client: &str) -> Who {
+    Who {
+        client: client.to_owned(),
+        ..Who::person(sub, &[LIST, HOLD])
+    }
+}
+
+async fn send(cell: &Cell, method: Method, who: &Who, body: &Value) -> (StatusCode, Value) {
+    let response = cell
+        .request(method, "/api/v1/claims", Some(who))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .expect("answered");
+    let status = response.status();
+    let bytes = response.bytes().await.expect("a body");
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn listed(cell: &Cell, who: &Who) -> Vec<Value> {
+    let response = cell
+        .request(Method::GET, "/api/v1/claims", Some(who))
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    body["claims"].as_array().expect("a list").clone()
+}
+
+/// Move every claim's times back, as if `seconds` had passed.
+async fn pass(cell: &Cell, seconds: i64) {
+    let sql = "UPDATE work_claim SET expires = expires - ?1, renewed = renewed - ?1";
+    let with = vec![rahi_store::Value::Integer(seconds)];
+    cell.store
+        .handle()
+        .txn(vec![rahi_store::Statement::with_params(sql, with)])
+        .await
+        .unwrap();
+}
+
+/// FR-001, FR-006, FR-007, B-4: two agents of one person ask at once. One gets
+/// the claim, the other a 409 naming the holder and the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr001_one_of_two_agents_gets_the_claim_and_the_other_learns_who_has_it() {
+    let cell = common::boot().await;
+    let (one, two) = (agent("sub-alice", "one"), agent("sub-alice", "two"));
+    let ask = json!({ "key": "vellichor", "seconds": 600 });
+    let (a, b) = tokio::join!(
+        send(&cell, Method::POST, &one, &ask),
+        send(&cell, Method::POST, &two, &ask)
+    );
+    let (winner, loser, claim, refusal) = if a.0 == StatusCode::CREATED {
+        (&one, &two, a.1, b)
+    } else {
+        (&two, &one, b.1, a)
+    };
+    assert_eq!(refusal.0, StatusCode::CONFLICT, "{refusal:?}");
+    assert_eq!(claim["holder"], winner.client.as_str());
+    let refusal = refusal.1;
+    assert_eq!(refusal["code"], "claim_held");
+    assert_eq!(refusal["type"], "urn:aicortex:problem:claim_held");
+    assert_eq!(refusal["holder"], claim["holder"]);
+    assert_eq!(refusal["expires"], claim["expires"]);
+    assert!(!refusal.to_string().contains("vellichor"), "{refusal}");
+    assert_eq!(listed(&cell, loser).await, std::slice::from_ref(&claim));
+
+    // Only the holder renews and releases, and only with its token.
+    let token = claim["token"].as_i64().expect("a token");
+    let renew = |token: i64| json!({ "key": "vellichor", "token": token, "seconds": 900 });
+    let release = |token: i64| json!({ "key": "vellichor", "token": token });
+    let (status, body) = send(&cell, Method::PATCH, winner, &renew(token)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["code"], "renewed_too_soon");
+    pass(&cell, 60).await;
+    for (who, token) in [(loser, token), (winner, token + 1)] {
+        for (method, body) in [
+            (Method::PATCH, renew(token)),
+            (Method::DELETE, release(token)),
+        ] {
+            let (status, body) = send(&cell, method, who, &body).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(body["code"], "claim_lost");
+        }
+    }
+    let (status, renewed) = send(&cell, Method::PATCH, winner, &renew(token)).await;
+    assert_eq!(status, StatusCode::OK, "{renewed}");
+    assert_eq!(renewed["token"], token);
+    assert!(renewed["expires"].as_u64() > claim["expires"].as_u64());
+
+    let (status, _) = send(&cell, Method::DELETE, winner, &release(token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(listed(&cell, winner).await.is_empty());
+    pass(&cell, 60).await;
+    let (status, next) = send(&cell, Method::POST, loser, &ask).await;
+    assert_eq!(status, StatusCode::CREATED, "{next}");
+    assert_eq!(next["token"], token + 1);
+    cell.shutdown().await;
+}
+
+/// FR-008, B-9: no memory scope takes a claim or lists one, and reading claims
+/// is not taking them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr008_a_claim_needs_a_coordination_scope() {
+    let cell = common::boot().await;
+    let ask = json!({ "key": "k", "token": 1, "seconds": 60 });
+    let writer = Who::person("sub-alice", &["memory.write", "memory.read", LIST]);
+    for method in [Method::POST, Method::PATCH, Method::DELETE] {
+        let response = cell
+            .request(method.clone(), "/api/v1/claims", Some(&writer))
+            .body(ask.to_string())
+            .send()
+            .await
+            .expect("answered");
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(
+            response.headers()[header::WWW_AUTHENTICATE],
+            "Bearer error=\"insufficient_scope\", scope=\"coordination.write\""
+        );
+    }
+    let holder = Who::person("sub-alice", &["memory.read", HOLD]);
+    let response = cell
+        .request(Method::GET, "/api/v1/claims", Some(&holder))
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(cell.rows("work_claim").await, 0);
+    cell.shutdown().await;
+}
+
+/// B-2, B-8: another person's scope is a 404, a malformed request a 400 that
+/// repeats nothing, and a scope at its bound a 429.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_what_cannot_be_claimed_is_refused_with_its_reason() {
+    let cell = common::boot().await;
+    let (alice, bob) = (agent("sub-alice", "one"), agent("sub-bob", "one"));
+    let personal = json!({ "kind": "personal", "owner": "sub-alice" });
+    let ask = json!({ "scope": personal, "key": "k", "seconds": 60 });
+    let (status, _) = send(&cell, Method::POST, &bob, &ask).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    for bad in [
+        json!({ "key": "vellichor", "seconds": "vellichor" }),
+        json!({ "key": "k", "seconds": 60, "vellichor": 1 }),
+        json!({ "key": "vellichor", "seconds": 5 }),
+        json!({ "key": " vellichor", "seconds": 60 }),
+    ] {
+        let (status, body) = send(&cell, Method::POST, &alice, &bad).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert!(!body.to_string().contains("vellichor"), "{body}");
+    }
+    assert_eq!(cell.rows("work_claim").await, 0);
+
+    let (status, _) = send(&cell, Method::POST, &alice, &ask).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let fill = "INSERT INTO work_claim (scope_id, claim_key, holder, token, expires, renewed)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 99)
+        SELECT scope_id, 'filler ' || i, holder, token, expires, renewed FROM work_claim, n";
+    cell.store
+        .handle()
+        .txn(vec![rahi_store::Statement::with_params(fill, vec![])])
+        .await
+        .unwrap();
+    assert_eq!(listed(&cell, &alice).await.len(), 100);
+    let more = json!({ "key": "one more", "seconds": 60 });
+    let (status, body) = send(&cell, Method::POST, &alice, &more).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["code"], "too_many_claims");
+    // Bob's scope is another one, and shows none of it.
+    assert!(listed(&cell, &bob).await.is_empty());
+    let (status, _) = send(&cell, Method::POST, &bob, &more).await;
+    assert_eq!(status, StatusCode::CREATED);
+    cell.shutdown().await;
+}
