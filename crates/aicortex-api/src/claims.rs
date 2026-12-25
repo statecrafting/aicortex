@@ -6,19 +6,20 @@
 //! body and appears in no path, no query and no refusal.
 
 use aicortex_store::claims_repo::{Renewal, Take, WorkClaim, WorkClaimRepo};
-use aicortex_types::ActorId;
+use aicortex_types::{ActorId, Scope};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use rahi_store::TxnBuilder;
 use rahi_types::{Error, UnixSeconds};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::capture::now;
-use crate::dto::{ScopeQuery, ScopeRef};
+use crate::dto::{ClaimRef, ScopeQuery, ScopeRef};
 use crate::error::{ApiError, ApiResult, PROBLEM_JSON, Problem};
 use crate::router::{Api, Caller};
 
@@ -141,6 +142,50 @@ fn holder(caller: &Caller) -> ApiResult<ActorId> {
         )
     })?;
     ActorId::new(client).map_err(|_| ApiError::invalid("the client id cannot hold a claim"))
+}
+
+/// Stage that `txn` commits only while the caller holds `claim` (B-3). Without
+/// a claim nothing is staged: the caller decides (D-5).
+pub(crate) fn guard(
+    txn: &mut TxnBuilder,
+    caller: &Caller,
+    scope: &Scope,
+    claim: Option<&ClaimRef>,
+) -> ApiResult<()> {
+    let Some(claim) = claim else {
+        return Ok(());
+    };
+    let holder = holder(caller)?;
+    WorkClaimRepo::stage_guard(txn, scope, &claim.key, (&holder, claim.token), now())?;
+    Ok(())
+}
+
+/// Commit `txn`. When the store refuses it, say whether the claim was why.
+///
+/// The transaction has already decided; the read after it only picks the
+/// reason, so a claim that ended between the two is still told as lost.
+pub(crate) async fn commit(
+    api: &Api,
+    txn: TxnBuilder,
+    caller: &Caller,
+    scope: &Scope,
+    claim: Option<&ClaimRef>,
+) -> ApiResult<()> {
+    let store = api.app.store();
+    let Err(error) = store.txn(txn.into_statements()).await else {
+        return Ok(());
+    };
+    if let (Some(claim), Error::Conflict(_)) = (claim, &error) {
+        let holder = holder(caller)?;
+        let holds = WorkClaimRepo::active(store, scope, now())
+            .await?
+            .iter()
+            .any(|row| row.key == claim.key && row.holder == holder && row.token == claim.token);
+        if !holds {
+            return Err(lost());
+        }
+    }
+    Err(error.into())
 }
 
 /// The parser's own words can repeat what was sent, so they stay out.

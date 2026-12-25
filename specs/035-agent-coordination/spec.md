@@ -22,6 +22,9 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/capture.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/memories.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -225,6 +228,17 @@ concern and would wrap the subject this product already uses.
   - The 409 for a held key is a problem document (020 B-7) with two more members,
     `holder` and `expires`. A client that no longer holds its claim gets 409
     `claim_lost`. A bound of B-8 answers 429.
+- **D-9 (2026-12-24, build, which routes take a claim).** `POST /capture` and
+  `PATCH /memories/{id}` take an optional `claim`, its key and its token, in the
+  scope that is written to. The guard of D-7 goes into the transaction that
+  stores the row, so a claim that ended or passed on leaves the scope as it was,
+  and the answer is 409 `claim_lost`.
+  - Each candidate of a capture is a transaction of its own (020 B-4). A claim
+    lost midway refuses the rest, and what was stored before it stays.
+  - What the gate refuses is answered and recorded as without a claim. It stores
+    nothing for a claim to guard, and a lost claim must not hide a refusal from
+    the ledger.
+  - Not covered yet: erasing a memory, the MCP tools, and review and promotion.
 - **D-11 (2026-12-25, the owner's decision of 2026-12-25, "035 scopes: declare
   both").** The native client `aicortex-cli` declares `coordination.read` and
   `coordination.write`, so that an agent on a deployment can ask for them. By 021

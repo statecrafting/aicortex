@@ -24,6 +24,7 @@ use axum::http::StatusCode;
 use rahi_store::TxnBuilder;
 
 use crate::capture::{commit, now, parts};
+use crate::claims;
 use crate::dto::{
     CandidateIn, EraseQuery, EraseResponse, ListQuery, MAX_KEPT, MemoriesResponse, MemoryMeta,
     PatchRequest, PatchResponse, ScopeQuery, ScopeRef, StatsResponse,
@@ -153,6 +154,7 @@ pub async fn patch_one(
         .unwrap_or_else(ScopeRef::personal)
         .resolve(caller.sub())?;
     let old = existing(&api, &scope, memory_id(&id)?).await?.id;
+    let claim = request.claim.as_ref();
 
     let response = match (&request.correction, request.superseded_by) {
         (Some(correction), None) => {
@@ -167,7 +169,7 @@ pub async fn patch_one(
             parts.provenance.derived_from = vec![old];
             let candidate = Candidate::new(parts, Origin::Authenticated);
             let verdict = api.gate.evaluate(&candidate);
-            let (stored, _) = commit(&api, &caller, &candidate, &verdict, Some(old)).await?;
+            let (stored, _) = commit(&api, &caller, &candidate, &verdict, Some(old), claim).await?;
             match (verdict, stored) {
                 (Verdict::Refuse(reason), _) => return Err(ApiError::refused(&reason)),
                 (_, Some(captured)) => PatchResponse {
@@ -187,10 +189,11 @@ pub async fn patch_one(
         (None, Some(new)) => {
             let new = existing(&api, &scope, new).await?.id;
             let mut txn = TxnBuilder::new();
+            claims::guard(&mut txn, &caller, &scope, claim)?;
             Lifecycle::new()
                 .supersede(api.app.store(), &mut txn, &scope, old, new, now())
                 .await?;
-            api.app.store().txn(txn.into_statements()).await?;
+            claims::commit(&api, txn, &caller, &scope, claim).await?;
             PatchResponse {
                 id: old,
                 superseded_by: new,

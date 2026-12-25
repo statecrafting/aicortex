@@ -316,6 +316,17 @@ pub struct CandidateIn {
     pub captured_at: Option<u64>,
 }
 
+/// The work claim a write is made under (035 B-3, D-5). The write is refused
+/// when the caller's client no longer holds it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimRef {
+    /// The name of the work, in the scope that is written to.
+    pub key: String,
+    /// The claim token the claim was taken with.
+    pub token: i64,
+}
+
 /// `POST /capture`: one or many candidates into one scope (B-4).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -324,6 +335,9 @@ pub struct CaptureRequest {
     /// absent.
     #[serde(default)]
     pub scope: Option<ScopeRef>,
+    /// The claim every candidate is stored under; unchecked when absent.
+    #[serde(default)]
+    pub claim: Option<ClaimRef>,
     /// The candidates, at least one and at most the batch bound (B-9).
     pub candidates: Vec<CandidateIn>,
 }
@@ -366,6 +380,9 @@ pub struct PatchRequest {
     /// The scope the memory lives in; the caller's personal scope when absent.
     #[serde(default)]
     pub scope: Option<ScopeRef>,
+    /// The claim the change is made under; unchecked when absent.
+    #[serde(default)]
+    pub claim: Option<ClaimRef>,
     /// The correcting text: a new correction memory supersedes this one.
     #[serde(default)]
     pub correction: Option<CorrectionIn>,
