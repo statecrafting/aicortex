@@ -680,8 +680,8 @@ isolation (012 B-9).
   - The threshold `enrich_stated_ends` is gone: the worker asks where it is
     enabled. An enrichment run records no change, so there is none to undo. No
     schedule ever ran the worker, so no end that it set is left over.
-  - *Kinds are not built.* Nothing proposes a kind yet. The store admits the
-    item kind `wrong_kind` already, because a new kind means rebuilding
+  - *Kinds came later* (D-43). The store admitted the item kind `wrong_kind`
+    from here on, because a new kind means rebuilding
     `review_item` (D-10), and one migration is better than two.
 - **D-38 (2026-12-24, the owner's decision of 2026-12-24, "034 backlog: wait for
   me; 034 stale: observations and tasks").** Both keep what is built. A held plan
@@ -727,7 +727,11 @@ isolation (012 B-9).
     is refused and names it, and the question stays open: the person keeps the
     kind, or erases one of the two.
   - As with a date, an answer counts only for the memory as it was shown.
-  - The worker does not ask yet; that is the next change.
+  - The enrichment worker asks. Left alone are the memories D-33 leaves alone
+    because of what they are, and a correction. A memory that was answered for is
+    not asked about again.
+  - One memory can raise both questions. Changing its kind withdraws the one
+    about its end, and the worker then asks that anew.
 
 ## Verification
 
