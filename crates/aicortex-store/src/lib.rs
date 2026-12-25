@@ -79,6 +79,7 @@ pub mod audit;
 pub mod claim_admission_repo;
 pub mod claim_proposal_repo;
 pub mod claim_repo;
+pub mod claims_repo;
 pub mod counters;
 pub mod curation_runs;
 pub mod curation_tables;

@@ -6,7 +6,7 @@ kind: "feature"
 domain: "clients"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: medium
 wave: 3
 depends_on:
@@ -16,9 +16,15 @@ establishes:
   - "crates/aicortex-api/src/claims.rs"
   - "crates/aicortex-store/src/claims_repo.rs"
   - "crates/aicortex-api/tests/claims.rs"
+  - "crates/aicortex-store/tests/work_claims.rs"
 extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
 summary: >
   When several agents work in one scope they need to know who did what and
   to avoid doing the same thing twice. Per-agent identity already exists,
@@ -168,6 +174,36 @@ concern and would wrap the subject this product already uses.
   counts as agent work. Rejected: agents with their own credentials and
   owner-granted scopes, a new sharing model against 012 B-9. Routes of other
   specs keep their own actor rule.
+- **D-5 (2026-12-24, the owner's decision of 2026-12-24, "035 guard: the caller
+  decides").** B-3 speaks of "a write that a claim guards" and does not say which
+  writes those are. Any write may carry a claim token. One that does is refused
+  when the token is stale or the claim has ended; one that does not is not
+  checked. Known limit: an agent that leaves the token out is not stopped. The
+  alternatives were a claim for every write to a working scope, and a claim that
+  names what it guards.
+- **D-6 (2026-12-24, build, the dependency on 034).** This spec starts while 034
+  is `in-progress`, because the dependency is ordering-only (048 D-2). Checked
+  against both specs and the code: nothing here uses a worker, a run or a review
+  item. B-5 asks that a working scope has no curation, and a scope without a
+  configuration has none (034 B-8). What is left of 034 is the routes that
+  configure a worker and the schedule that runs them. This spec stays
+  `in-progress` until 034 is complete.
+- **D-7 (2026-12-24, build, the claim row).** `work_claim` has one row per scope
+  and key, kept after the claim ends, so that the next holder's token is known.
+  - A claim runs for 10 seconds to one hour. A scope has at most 100 at once. A
+    claim is renewed at most every 5 seconds (B-8).
+  - An agent that asks for a key it holds itself is refused like any other: two
+    processes of one client are two contenders. Renewing, releasing and guarding
+    take the token and the holder's client id, and both must be right.
+  - Of the claims that ended, a scope keeps the 1000 that ended last. A key
+    without a row starts at the time of day in seconds. No key changes hands twice
+    in one second, so a token from before is always lower, also after the scope was
+    erased.
+  - The guard goes into the transaction of the write. When the claim does not hold
+    it adds a row without a token, which the schema refuses, and the transaction
+    with it.
+  - A key is free text and may hold content. It enters no Decision, and it is
+    erased with the scope.
 
 ## Verification
 
