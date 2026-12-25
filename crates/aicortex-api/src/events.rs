@@ -59,6 +59,18 @@ pub struct EventData {
     /// The gate's reason code, for a quarantine or a refusal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason_code: Option<String>,
+    /// What a curation run did (034 B-1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts: Option<RunCounts>,
+}
+
+/// The counts of a curation run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct RunCounts {
+    /// Memories, or other items, it created.
+    pub created: u32,
+    /// Memories, or edges, it retired.
+    pub retired: u32,
 }
 
 /// The node's event bus.

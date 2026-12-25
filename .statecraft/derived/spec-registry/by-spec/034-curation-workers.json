@@ -72,6 +72,14 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-curate/tests/schedule.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/src/curation_service.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-curate/tests/enrich.rs"
       },
       {
@@ -363,6 +371,62 @@
           "kind": "file",
           "path": "apps/aicortex/src/cell.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/events.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/memories.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/capture.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/api.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_service.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/drive.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "042-portability-and-migration",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/route.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -389,14 +453,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "034-curation": "a225ddc9148d81980e70a58c17fea45c8e58bb092f674d7d97cbefd855611514",
+      "034-curation": "325677120a07a12dc51619dd4debd053296fdfadcd4bc1670e57e7b69c0c7a10",
       "1-purpose": "b584c6c62db46d8f87a794804935ff32403a35b8fb59e63049cbfa723d94c8ef",
       "2-territory": "8d0eec9e2da38227819533f23cefd57f77ff55b0546c2307914678a536e43503",
       "3-behavior": "46a17233a14abc97bd3a177e5b242a1843ec684c2f9ee372c23fe0596033703c",
       "4-functional-requirements": "b990edfb3f0d8cf22cff208960ad2cebad5bea87d7ca824e89c89bb73b18f041",
       "5-acceptance-criteria": "223c58386add764992e56d54869c1577dd4acfdb89c27977f117b81d8cf9bfb2",
       "6-out-of-scope": "36aadee74db6c4f5f3b49c5a1819347084759990321d993da7cc23dd87930060",
-      "7-resolved-decisions": "4e30e2f5a80e27171c1033dbf483ee158199b40ae4289378b50ee45107e92034",
+      "7-resolved-decisions": "a40e9129e530d111504b4cb03cfcd1fec38e9f81f7110d92c29de71a0d50f7f4",
       "verification": "6da77541072dc0ecf00e525d98602cc3f935c807e18af12689cf668a1f3c17eb"
     },
     "sectionHeadings": [
@@ -415,6 +479,6 @@
     "summary": "Without curation a memory store becomes a landfill: long notes that match nothing, near-duplicates from three sources, facts that stopped being true, and no way to see what a week contained. Five workers address that, all sharing one discipline: they run under a lease in bounded batches, every change they make is a lifecycle transition that is visible and reversible, they never delete, and anything they produce inherits the lowest trust class of its inputs. A curator can propose; only a human promotes.\n",
     "title": "Curation: atomize, enrich, consolidate, expire, digest, all bounded and reversible"
   },
-  "shardHash": "477dea9a83436675fc1b2b806c58e82d048589d2463363eb995c791b300d2775",
+  "shardHash": "4e14e4d666719edff959875575a5217994e86608269b5b2015245e1e0b8a8139",
   "specVersion": "1.11.0"
 }

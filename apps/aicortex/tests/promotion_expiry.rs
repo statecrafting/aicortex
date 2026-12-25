@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
-use aicortex::{Aicortex, promotion_expiry_service};
+use aicortex::{Aicortex, curation_service, promotion_expiry_service};
 use aicortex_curate::{MIN_REVIEW_INTERVAL_SECS, Promoter, ReviewFilter, ReviewQueue};
 use aicortex_store::{Counters, MemoryRepo, ScopeId};
 use aicortex_types::{
@@ -282,6 +282,23 @@ async fn expires_two_scopes_once_and_stops_promptly() {
         .expect("sleep is interrupted")
         .expect("worker does not panic")
         .expect("worker stops");
+    // 034 B-1: the curation schedule stops as promptly.
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let signal = move || {
+        let mut stopped = stopped.clone();
+        async move {
+            let _ = stopped.wait_for(|stop| *stop).await;
+        }
+    };
+    let events = aicortex_api::Events::new();
+    let worker = tokio::spawn(curation_service::work(store.clone(), events, signal));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    stop.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(1), worker)
+        .await
+        .expect("the schedule is interrupted")
+        .expect("it does not panic")
+        .expect("it stops");
     drop(services);
     drop(state);
     drop(ledger);

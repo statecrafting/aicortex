@@ -536,6 +536,32 @@ impl CurationRepo {
         Ok(rows.into_iter().next().map(|row| Sub::new(row.updated_by)))
     }
 
+    /// The next `limit` scopes after `after` in which a worker is enabled. Ids
+    /// only, for the schedule; the caller resolves each through the scope
+    /// repository.
+    ///
+    /// # Errors
+    ///
+    /// Store errors.
+    pub async fn enabled_scopes(
+        store: &StoreHandle,
+        after: &str,
+        limit: u32,
+    ) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct ScopeRow {
+            scope_id: String,
+        }
+        let rows: Vec<ScopeRow> = store
+            .query_consistent(
+                "SELECT DISTINCT scope_id FROM curation_worker
+                 WHERE enabled = 1 AND scope_id > ?1 ORDER BY scope_id LIMIT ?2",
+                vec![Value::from(after), Value::Integer(i64::from(limit))],
+            )
+            .await?;
+        Ok(rows.into_iter().map(|row| row.scope_id).collect())
+    }
+
     /// Set the scope's budget per period, keeping what the current period
     /// already spent (B-10).
     ///

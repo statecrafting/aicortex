@@ -92,6 +92,7 @@ fn changed(api: &Api, scope: &Scope, id: MemoryId, state: &str) {
             id: Some(id.to_string()),
             state: state.to_owned(),
             reason_code: None,
+            counts: None,
         },
     });
 }
