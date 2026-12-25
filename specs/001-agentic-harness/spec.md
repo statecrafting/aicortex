@@ -697,3 +697,10 @@ policy-isolation guard newly ignores a new workspace crate that adds no
 registry or git package. Ordinary Rust code, corpus attestation and spec DAG
 keep their acceptance. Spec 064 records the renderer, producer and reviewed
 plan identities, and the two workflow pins kept newer than the render (D-1).
+
+## Revision 49 implementation record (2026-12-25)
+
+The scoped migration of spec 073 regenerates this spec's managed authority
+files with statecraft-cli 0.3.0 in one pull request. The exact engine pin
+stays 0.32.0. Ordinary Rust code, corpus attestation and spec DAG keep their
+acceptance. Spec 073 records the renderer and reviewed plan identities.

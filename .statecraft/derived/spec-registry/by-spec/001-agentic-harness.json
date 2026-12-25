@@ -140,7 +140,7 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "001-agentic-engineering-harness": "43498a4468ffa2632757fa8f2c614beaff148ec50aac24babbee356f0af5814e",
+      "001-agentic-engineering-harness": "06cecc58a292b0b5ee4e302aaa268f82f7009d24bcdaaac38055e5c83dd77291",
       "1-purpose": "e8e79fa321ec9a5ff407990e586c2b60720314bd570c6e0461a1d327b25979e9",
       "2-territory": "5c9eee77cc5bdf8cf4cdff7e64e510aca134a5a3274b05196ab264940de1c226",
       "3-behavior": "9d59c72507df510835d1fe8e4791e99d456323af273816b66e0215a697bac832",
@@ -155,7 +155,8 @@
       "revision-21-implementation-record-2026-10-30": "f4dc09524029e372ac1d100961895c785d662965fda2be61cab6ac705d23e077",
       "revision-22-implementation-record-2026-10-30": "3594645da25b3840bf435488509fd21a7a10f0b1d611faa531d55d80d22ab021",
       "revision-28-implementation-record-2026-11-08": "a40193982f498907d9e89dc56417477074ef2673decafa2e9351b7f57bc16bf0",
-      "revision-29-implementation-record-2026-11-26": "005670233db3712e73ec3b25c4cba59760e2643b9297f505404bfb4d3e5063a5",
+      "revision-29-implementation-record-2026-11-26": "75dd557523f09f24a24be65c4b13776c05bee7c6d9566d9403f414b3c0b3ab2a",
+      "revision-49-implementation-record-2026-12-25": "202127c9f281854ddb2423c934cfc827b0c241d398d599732f34ef6542afb281",
       "verification": "a4cc373d91ba6d971ac7ad04ed912c6dad51341da8817eeec4fa1af774bcdb37"
     },
     "sectionHeadings": [
@@ -175,13 +176,14 @@
       "Revision 22 implementation record (2026-10-30)",
       "Derived directory move record (2026-10-31)",
       "Revision 28 implementation record (2026-11-08)",
-      "Revision 29 implementation record (2026-11-26)"
+      "Revision 29 implementation record (2026-11-26)",
+      "Revision 49 implementation record (2026-12-25)"
     ],
     "specPath": "specs/001-agentic-harness/spec.md",
     "status": "approved",
     "summary": "The machinery that turns the corpus into work: AGENTS.md as the cross-agent session protocol and backlog discipline, CLAUDE.md as the Claude Code overlay, six behavioral rules of which three are path-scoped, four subagents, ten skills, settings hooks that report and refuse, one Makefile that is the single definition of the gate and splits its reading half from its writing half, and a CI workflow that runs the same targets. This spec is complete on arrival: the harness exists before the first line of product code.\n",
     "title": "Agentic engineering harness: session protocol, skills, agents, hooks, and the gate"
   },
-  "shardHash": "cfde70967359a2c66fdf312aad3c44ee5f613b9425102d1fa3b6d0710573a7f0",
+  "shardHash": "f2701b68c996507998082ef7005d0f8eed0be7dfe9b5abb23c44df7189508859",
   "specVersion": "1.11.0"
 }
