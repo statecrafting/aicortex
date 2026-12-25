@@ -909,3 +909,91 @@ async fn b8_a_reseal_steps_over_a_tampered_row_and_a_full_batch_commits() {
     );
     fixture.shutdown().await;
 }
+
+/// B-2, B-3: how a value is sealed does not change unseen. This one was sealed
+/// outside this program, by the words of the spec: the key id is the first 8
+/// bytes of SHA-256 over the key, the data key is HKDF-SHA256 with the key id as
+/// info, and the scope, source, label and key id are bound. One written today
+/// has to open in every later version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_a_value_sealed_elsewhere_by_the_same_rules_opens() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let alice = common::scope("alice");
+    put(&store, &alice, "work", PLAINTEXT, &key(1)).await;
+    assert_eq!(key(1).id(), "72cd6e8422c407fb");
+    run(
+        &store,
+        "UPDATE source_credentials SET nonce = x'070707070707070707070707',
+         sealed = x'8a4fec0886c3fcf01b872bdd5458c557114bcbbac5735a10e02cfe257678'",
+    )
+    .await;
+    assert_eq!(
+        open(&store, &alice, "work", &key(1)).await.unwrap(),
+        Some(b"not a password".to_vec())
+    );
+    fixture.shutdown().await;
+}
+
+/// B-1, D-8: a credential that is deleted and supplied again is another one, so
+/// a ledger entry never points at it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b1_a_credential_supplied_again_after_a_deletion_has_a_new_id() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let alice = common::scope("alice");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..3 {
+        let written = put(&store, &alice, "work", PLAINTEXT, &key(1)).await;
+        assert!(!written.replaced);
+        assert_eq!(written.id.len(), 32, "16 bytes in hex");
+        assert!(seen.insert(written.id.clone()));
+        let gone = CredentialRepo::delete(&store, &alice, &written.id, &owner(&alice), NOW).await;
+        assert!(gone.unwrap());
+    }
+    fixture.shutdown().await;
+}
+
+/// B-7, B-8: a reseal writes over nothing its owner supplied meanwhile, and it
+/// does not happen when its Decision cannot be recorded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_reseal_yields_to_a_replacement_and_needs_its_decision() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let (previous, current) = (key(1), key(2));
+    for name in ["a", "b"] {
+        put(&store, &alice, name, name, &previous).await;
+    }
+    let before = stored(&store).await;
+    run(
+        &store,
+        "CREATE TRIGGER no_record BEFORE INSERT ON decision_outbox
+         BEGIN SELECT RAISE(ABORT, 'injected outbox failure'); END",
+    )
+    .await;
+    let refused = CredentialRepo::reseal(&store, &current, &previous, 10, &operator(), NOW).await;
+    refused.unwrap_err();
+    assert_eq!(stored(&store).await, before);
+    run(&store, "DROP TRIGGER no_record").await;
+
+    // Between the read and the write, b gets another value under the same key.
+    run(
+        &store,
+        "CREATE TRIGGER replaced AFTER UPDATE ON source_credentials WHEN OLD.label = 'a'
+         BEGIN UPDATE source_credentials SET nonce = x'0101' WHERE label = 'b'; END",
+    )
+    .await;
+    let report = CredentialRepo::reseal(&store, &current, &previous, 10, &operator(), NOW)
+        .await
+        .unwrap();
+    assert_eq!((report.resealed, report.tampered), (1, 0));
+    let after = stored(&store).await;
+    assert_eq!(after[0].key_id, current.id());
+    assert_eq!(after[1].key_id, previous.id());
+    assert_eq!(after[1].nonce, [1, 1], "what came meanwhile is kept");
+    let told = "SELECT COUNT(*) AS count FROM decision_outbox
+                WHERE decision LIKE '%credential_reseal%'";
+    assert_eq!(common::count(&node, told, vec![]).await, 1);
+    node.shutdown().await;
+}
