@@ -572,6 +572,53 @@ async fn d26_a_pair_shows_both_memories_and_when_they_end() {
     cell.shutdown().await;
 }
 
+/// 034 D-22, D-26: each answer about a stale memory or a pair does what its name
+/// says, and the listing's words reach the memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d26_the_answers_of_curation_do_what_they_say() {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        status: String,
+    }
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let who = alice();
+    let store = cell.store.handle();
+    let stale = "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         SELECT ?1, scope_id, 'stale_memory', id, updated + 60, 'open' FROM memory WHERE id = ?2";
+    let pair = "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         SELECT ?1, scope_id, 'near_duplicate', id || '+' || ?3, updated + 60, 'open'
+         FROM memory WHERE id = ?2";
+    // What the later memory of the case is afterwards; the first one stays.
+    for (answer, kind, after) in [
+        ("keep", stale, "active"),
+        ("expire", stale, "expired"),
+        ("distinct", pair, "active"),
+        ("merge", pair, "superseded"),
+    ] {
+        let first = capture(&cell, &who, &format!("The {answer} kite is red.")).await;
+        let later = capture(&cell, &who, &format!("The {answer} kite is a red one.")).await;
+        let mut params = vec![Value::from(answer)];
+        if kind == pair {
+            params.push(Value::from(first.as_str()));
+        }
+        params.push(Value::from(later.as_str()));
+        let ask = Statement::with_params(kind, params);
+        store.txn(vec![ask]).await.unwrap();
+        let path = format!("/api/v1/review/{answer}/resolve");
+        let body = json!({ "resolution": answer });
+        let (status, text) = send(&cell, Method::POST, &path, &who, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}: {text}");
+        assert_eq!(parse(&text)["outcome"], answer);
+        for (id, expected) in [(first, "active"), (later, after)] {
+            let sql = "SELECT status FROM memory WHERE id = ?1";
+            let rows: Result<Vec<Row>, _> =
+                store.query_consistent(sql, vec![Value::from(id)]).await;
+            assert_eq!(rows.unwrap()[0].status, expected, "{answer}");
+        }
+    }
+    cell.shutdown().await;
+}
+
 /// 034 D-37: a stated end is shown beside its memory, and the answer sets it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d37_a_stated_end_is_shown_and_set_by_the_answer() {
