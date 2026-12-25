@@ -91,6 +91,12 @@ async fn ac3_the_check_says_whether_the_key_is_set_and_what_another_key_seals() 
         none.detail.contains("credential_kek is not set"),
         "{none:?}"
     );
+    // 065 D-22: only storing one and using it need the key.
+    assert!(
+        none.detail
+            .contains("can be listed and deleted, but not stored or used"),
+        "{none:?}"
+    );
 
     let stranded = verdict(&[], &[(1, 2)]).await;
     assert_eq!(stranded.outcome, AppOutcome::Warn, "{stranded:?}");

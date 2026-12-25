@@ -161,8 +161,9 @@ consume this spec and belong to the spec that builds mail import (section
   deployment secret read through `Governed<Secrets>` under the declared name
   `credential_kek`, 32 random bytes, base64. The cell MUST NOT generate,
   persist, log, or derive it from anything in the store. When the secret is
-  absent, the cell boots, every credential route answers `503
-  credentials_unavailable`, and `preflight` reports it. A key id is the
+  absent, the cell boots, storing a credential answers `503
+  credentials_unavailable`, and `preflight` reports it. Listing and deleting
+  need no key and work (amended 2026-12-25, D-22). A key id is the
   first 8 bytes of SHA-256 over the key; opening under a different key id
   answers `credential_key_mismatch`, never garbage.
 - **B-4 (write-only surface).** The owner of a scope MAY `PUT
@@ -215,8 +216,9 @@ consume this spec and belong to the spec that builds mail import (section
   trait-bound assertion).
 - **FR-005.** `erase_scope` over a scope with credentials leaves none, and
   the erasure is one transaction with the rest of 014 B-9's work.
-- **FR-006.** With `credential_kek` absent, the credential routes answer
-  `503 credentials_unavailable` and the rest of the cell serves.
+- **FR-006.** With `credential_kek` absent, a `PUT` answers
+  `503 credentials_unavailable`; the listing, the deletion and the rest of the
+  cell serve (amended 2026-12-25, D-22).
 - **FR-007.** A delegated agent token is refused on all credential routes,
   and another subject's scope answers as 020's scope check answers.
 - **FR-008.** Rotation with `credential_kek_previous` reseals every row and a
@@ -422,7 +424,7 @@ consume this spec and belong to the spec that builds mail import (section
     only an absent key.
   - *The owner's decision of 2026-12-24:* with a value that is not a key the
     cell boots, preflight fails, and credential operations refuse. It is the
-    same for both secrets.
+    same for both secrets. Since D-22 listing and deleting are not among them.
 - **D-18 (2026-12-24, build, the reseal at boot).** The managed service
   `credential-reseal` runs B-8's pass once at boot, when the deployment set both
   keys, and retries a pass that failed after a minute. With either key absent or
@@ -468,12 +470,18 @@ consume this spec and belong to the spec that builds mail import (section
   - *A `PUT` answers* the credential id and whether it replaced an earlier
     secret, with 201 or 200. A source that no adapter is registered for is a 404.
     A refused body is never quoted.
-  - *Without a key every route answers 503:* `credentials_unavailable` when none
+  - *Without a key a `PUT` answers 503 (D-22):* `credentials_unavailable` when none
     is set, and `credential_key_malformed` when the value is not a key, so the
     two are never confused (D-17). The key is read through the kernel for each
     request and not kept.
   - *What is left of D-12:* opening for a run records no Decision yet. It comes
     with the first adapter that opens one.
+- **D-22 (2026-12-25, amendment, the owner's decision of 2026-12-25, "065 list
+  and delete: without the key").** Only storing a credential needs the key. A
+  `GET` and a `DELETE` work while the key is absent or is not a key, because
+  neither seals nor opens anything. They do not read it. A deletion records its
+  Decision as before (D-19), and who may use the routes is unchanged (B-4,
+  FR-007). This amends B-3, FR-006 and D-17.
 
 ## Verification
 

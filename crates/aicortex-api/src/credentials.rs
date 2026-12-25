@@ -80,39 +80,24 @@ pub type KeyReader = Arc<
 #[must_use]
 pub fn routes(key: KeyReader, sources: BTreeSet<String>) -> Vec<ApiRoute> {
     let sources = Arc::new(sources);
-    let on_list = {
-        let key = Arc::clone(&key);
-        move |State(api): State<Api>, caller: Caller, Path(id): Path<String>| {
-            let key = Arc::clone(&key);
-            async move { list(&api, &caller, &id, &key).await }
-        }
-    };
-    let on_put = {
-        let key = Arc::clone(&key);
-        move |State(api): State<Api>,
-              caller: Caller,
-              Path((id, source)): Path<(String, String)>,
-              body: Bytes| {
-            let (key, sources) = (Arc::clone(&key), Arc::clone(&sources));
-            async move {
-                let (scope, key) = admit(&api, &caller, &id, &key).await?;
-                if !sources.contains(&source) {
-                    return Err(ApiError::not_found());
-                }
-                store(&api, &caller, &scope, &source, &body, &key).await
+    let on_put = move |State(api): State<Api>,
+                       caller: Caller,
+                       Path((id, source)): Path<(String, String)>,
+                       body: Bytes| {
+        let (key, sources) = (Arc::clone(&key), Arc::clone(&sources));
+        async move {
+            let scope = admit(&caller, &id)?;
+            let key = key(api.app.clone()).await?;
+            if !sources.contains(&source) {
+                return Err(ApiError::not_found());
             }
+            store(&api, &caller, &scope, &source, &body, &key).await
         }
-    };
-    let on_delete = move |State(api): State<Api>,
-                          caller: Caller,
-                          Path((id, credential)): Path<(String, String)>| {
-        let key = Arc::clone(&key);
-        async move { remove(&api, &caller, &id, &credential, &key).await }
     };
     vec![
-        ApiRoute::new(PATH, ApiScope::MemoryWrite, get(on_list)),
+        ApiRoute::new(PATH, ApiScope::MemoryWrite, get(list)),
         ApiRoute::new(ONE_PATH, ApiScope::MemoryWrite, put(on_put)),
-        ApiRoute::new(ONE_PATH, ApiScope::MemoryWrite, delete(on_delete)),
+        ApiRoute::new(ONE_PATH, ApiScope::MemoryWrite, delete(remove)),
     ]
 }
 
@@ -160,14 +145,9 @@ struct Listing {
     credentials: Vec<Listed>,
 }
 
-/// What every credential route asks first: a person, their own scope, and a
-/// key (B-3, B-4, FR-006, FR-007).
-async fn admit(
-    api: &Api,
-    caller: &Caller,
-    id: &str,
-    key: &KeyReader,
-) -> ApiResult<(Scope, SealingKey)> {
+/// What every credential route asks first: a person, and their own scope (B-4,
+/// FR-007). Only a `PUT` then needs the key (D-22).
+fn admit(caller: &Caller, id: &str) -> ApiResult<Scope> {
     if caller.is_service() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -176,13 +156,15 @@ async fn admit(
              reaches them",
         ));
     }
-    let scope = ScopeRef::in_path(id, caller.sub())?;
-    let key = key(api.app.clone()).await?;
-    Ok((scope, key))
+    ScopeRef::in_path(id, caller.sub())
 }
 
-async fn list(api: &Api, caller: &Caller, id: &str, key: &KeyReader) -> ApiResult<Json<Listing>> {
-    let (scope, _) = admit(api, caller, id, key).await?;
+async fn list(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Listing>> {
+    let scope = admit(&caller, &id)?;
     let held = CredentialRepo::list(api.app.store(), &scope).await?;
     Ok(Json(Listing {
         credentials: held.into_iter().map(Listed::from).collect(),
@@ -230,14 +212,12 @@ async fn store(
 }
 
 async fn remove(
-    api: &Api,
-    caller: &Caller,
-    id: &str,
-    credential: &str,
-    key: &KeyReader,
+    State(api): State<Api>,
+    caller: Caller,
+    Path((id, credential)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    let (scope, _) = admit(api, caller, id, key).await?;
-    if CredentialRepo::delete(api.app.store(), &scope, credential, caller.sub(), now()).await? {
+    let scope = admit(&caller, &id)?;
+    if CredentialRepo::delete(api.app.store(), &scope, &credential, caller.sub(), now()).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found())
