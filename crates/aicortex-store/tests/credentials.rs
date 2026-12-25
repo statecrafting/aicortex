@@ -12,12 +12,13 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use aicortex_store::credential_repo::{MAX_LABEL_BYTES, MAX_RESEAL_BATCH, MAX_SECRET_BYTES};
 use aicortex_store::{
-    Authority, CredentialError, CredentialLabel, CredentialRepo, Eraser, Lifecycle, ScopeId,
-    SealingKey, SourceSecret,
+    Authority, CredentialError, CredentialLabel, CredentialRepo, Eraser, Lifecycle, OpenerGrant,
+    RunOpener, ScopeId, ScopeRepo, SealingKey, SourceSecret,
 };
 use aicortex_types::{Scope, SourceSystem};
 use base64::Engine as _;
@@ -65,9 +66,65 @@ async fn open(
     name: &str,
     key: &SealingKey,
 ) -> Result<Option<Vec<u8>>, CredentialError> {
-    CredentialRepo::open(store, scope, &mail(), &label(name), key)
+    open_from(store, scope, &mail(), name, key)
         .await
         .map(|found| found.map(|secret| secret.expose().to_vec()))
+}
+
+/// The one grant of this process, which these tests share.
+fn grant() -> &'static OpenerGrant {
+    static GRANT: OnceLock<OpenerGrant> = OnceLock::new();
+    GRANT.get_or_init(|| OpenerGrant::take().unwrap())
+}
+
+#[test]
+fn b5_the_grant_is_given_out_once() {
+    let _held = grant();
+    assert!(OpenerGrant::take().is_none());
+}
+
+/// A run that `by` started and that is still going on.
+async fn begin(store: &StoreHandle, scope: &Scope, source: &SourceSystem, by: &str) -> String {
+    let run_id = uuid::Uuid::now_v7().to_string();
+    let mut txn = TxnBuilder::new();
+    ScopeRepo::ensure(&mut txn, scope, NOW);
+    txn.push(Statement::with_params(
+        "INSERT INTO ingest_run
+             (run_id, scope_id, source_id, started_by, state, item_budget, rate_per_second,
+              started, touched)
+         VALUES (?1, ?2, ?3, ?4, 'running', 1, 1, 1, 1)",
+        vec![
+            Value::from(run_id.as_str()),
+            Value::from(&ScopeId::of(scope)),
+            Value::from(source.as_str()),
+            Value::from(by),
+        ],
+    ));
+    store.txn(txn.into_statements()).await.unwrap();
+    run_id
+}
+
+async fn end_runs(store: &StoreHandle) {
+    run(
+        store,
+        "UPDATE ingest_run SET state = 'completed', finished = 2 WHERE state = 'running'",
+    )
+    .await;
+}
+
+/// Open a credential in a run of its own, as the runner would.
+async fn open_from(
+    store: &StoreHandle,
+    scope: &Scope,
+    source: &SourceSystem,
+    name: &str,
+    key: &SealingKey,
+) -> Result<Option<SourceSecret>, CredentialError> {
+    let run_id = begin(store, scope, source, scope.owner.as_str()).await;
+    let opener = RunOpener::for_run(grant(), store, &run_id).await?;
+    let opened = CredentialRepo::open(store, &opener, &label(name), key).await;
+    end_runs(store).await;
+    opened
 }
 
 async fn run(store: &StoreHandle, sql: &str) {
@@ -159,7 +216,7 @@ async fn fr002_a_round_trip_opens_and_a_moved_or_altered_value_does_not() {
     .await;
     let chat = SourceSystem::new("chat").unwrap();
     assert_eq!(
-        CredentialRepo::open(&store, &alice, &chat, &label("work"), &current)
+        open_from(&store, &alice, &chat, "work", &current)
             .await
             .unwrap_err(),
         CredentialError::Tampered
@@ -397,6 +454,87 @@ async fn erase(node: &common::Node, scope: &Scope) -> Result<(), rahi_types::Err
         )
         .await
         .map(|_| ())
+}
+
+/// B-5: the right to open comes from a run that is going on and that the
+/// scope's owner started. It reaches that run's source only and ends with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_a_secret_opens_only_for_a_run_its_owner_started() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let (alice, key) = (common::scope("alice"), key(1));
+    put(&store, &alice, "work", PLAINTEXT, &key).await;
+
+    let refused = RunOpener::for_run(grant(), &store, "no such run")
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), "credential_no_run");
+    let by_bob = begin(&store, &alice, &mail(), "bob").await;
+    let refused = RunOpener::for_run(grant(), &store, &by_bob)
+        .await
+        .unwrap_err();
+    assert_eq!(refused, CredentialError::NoRun);
+    end_runs(&store).await;
+
+    let run_id = begin(&store, &alice, &mail(), alice.owner.as_str()).await;
+    let opener = RunOpener::for_run(grant(), &store, &run_id).await.unwrap();
+    let opened = CredentialRepo::open(&store, &opener, &label("work"), &key).await;
+    assert_eq!(opened.unwrap().unwrap().expose(), PLAINTEXT.as_bytes());
+
+    let chat = SourceSystem::new("chat").unwrap();
+    let other = begin(&store, &alice, &chat, alice.owner.as_str()).await;
+    let other = RunOpener::for_run(grant(), &store, &other).await.unwrap();
+    let elsewhere = CredentialRepo::open(&store, &other, &label("work"), &key).await;
+    assert!(elsewhere.unwrap().is_none(), "another source's run");
+
+    end_runs(&store).await;
+    let late = CredentialRepo::open(&store, &opener, &label("work"), &key).await;
+    assert_eq!(late.unwrap_err(), CredentialError::NoRun);
+    fixture.shutdown().await;
+}
+
+/// B-5, a second guard behind the types: no crate but the runner's asks for
+/// an opener or reads a secret, and only the cell's composition takes the grant.
+#[test]
+fn b5_only_ingest_opens_a_secret() {
+    fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut read = 0;
+    for folder in ["crates", "apps"] {
+        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+            let member = entry.unwrap().path();
+            if member.ends_with("aicortex-ingest") || !member.join("src").is_dir() {
+                continue;
+            }
+            let mut found = Vec::new();
+            sources(&member.join("src"), &mut found);
+            for path in found {
+                read += 1;
+                let text = std::fs::read_to_string(&path).unwrap();
+                let mut code = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"));
+                assert!(
+                    !code.any(|line| line.contains("RunOpener::for_run")
+                        || line.contains(".run_opener(")
+                        || (line.contains("OpenerGrant::take") && !path.ends_with("cell.rs"))
+                        || line.contains(".expose()")),
+                    "{} opens a source secret",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(read > 50, "the scan read {read} files");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

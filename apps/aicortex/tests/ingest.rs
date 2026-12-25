@@ -236,3 +236,12 @@ fn configured_registry_contains_the_three_import_sources() {
     names.sort();
     assert_eq!(names, ["chat-export", "note-vault", "read-later"]);
 }
+
+/// 065 D-16: the cell takes the grant once and uses it for every composition of
+/// the process, so nothing can take it afterwards.
+#[test]
+fn d16_065_the_cell_claims_the_grant_and_reuses_it() {
+    aicortex::claim_grants().unwrap();
+    aicortex::claim_grants().unwrap();
+    assert!(aicortex_store::OpenerGrant::take().is_none());
+}
