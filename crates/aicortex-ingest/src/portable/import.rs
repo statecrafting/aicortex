@@ -1086,12 +1086,14 @@ mod tests {
         let repo = ImportRepo::new(&scope, &"a".repeat(64));
         let mut item = TxnBuilder::new();
         let claimed = "x".repeat(MAX_CLAIM_BYTES);
+        let import = ActorId::new(format!("import-{}", "a".repeat(64))).unwrap();
+        let actor = serde_json::to_string(&Actor::import(import)).unwrap();
         repo.stage_first_capture(
             &mut item,
             &ClaimedCapture {
                 local: MemoryId::now_v7(),
                 system: SOURCE_SYSTEM,
-                actor: "",
+                actor: &actor,
                 original: &id,
                 times: (at, at),
                 claimed: &claimed,
