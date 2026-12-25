@@ -691,7 +691,7 @@ impl ReviewQueue {
                 "memory {memory} is already instruction grade"
             )));
         }
-        crate::promotion::promotable(&found)?;
+        crate::promotion::refuse_unpromotable(store, &found).await?;
         let scope_id = ScopeId::of(scope);
         let statement = open_statement(
             &scope_id,

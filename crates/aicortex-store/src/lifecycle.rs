@@ -44,7 +44,9 @@
 //! that makes people turn decay off.
 
 use aicortex_gate::Admitted;
-use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, Provenance, Scope, Status};
+use aicortex_types::{
+    Actor, AicortexTime, Memory, MemoryId, MemoryKind, Provenance, Scope, Status,
+};
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::Error;
 use serde::Deserialize;
@@ -135,11 +137,12 @@ const CORRECTS_SQL: &str =
 /// it cannot be.
 const SOURCE_SQL: &str = "INSERT INTO memory_source (
         memory_id, ordinal, scope_id, source_system, source_external_id,
-        source_locator, captured_at, ingested_at, extractor_name, extractor_version
+        source_locator, captured_at, ingested_at, extractor_name, extractor_version,
+        actor
     ) VALUES (
         ?1,
         (SELECT COALESCE(MAX(ordinal), -1) + 1 FROM memory_source WHERE memory_id = ?1),
-        ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+        ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
     )";
 
 const SUPERSEDE_SQL: &str = "UPDATE memory
@@ -310,7 +313,13 @@ impl Lifecycle {
                 Value::from(expected),
             ],
         ));
-        stage_source(txn, &scope_id, existing_id, &memory.provenance)?;
+        stage_source(
+            txn,
+            &scope_id,
+            existing_id,
+            &memory.actor,
+            &memory.provenance,
+        )?;
         if let Some(old) = corrects {
             txn.push(Statement::with_params(
                 CORRECTS_SQL,
@@ -335,6 +344,32 @@ impl Lifecycle {
         // be the non-atomic second half constitution XI exists to prevent.
         Outbox::stage(txn, work);
         Ok(Captured::Merged(existing_id))
+    }
+
+    /// Whether a person made one of the captures of a memory (B-4, D-32).
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn captured_by_person(
+        &self,
+        store: &StoreHandle,
+        scope: &Scope,
+        memory: MemoryId,
+    ) -> Result<bool, Error> {
+        #[derive(Deserialize)]
+        struct Found {}
+        let rows: Vec<Found> = store
+            .query_consistent(
+                "SELECT ordinal FROM memory_source WHERE scope_id = ?1 AND memory_id = ?2
+                    AND json_extract(actor, '$.kind') = 'human' LIMIT 1",
+                vec![
+                    Value::from(&ScopeId::of(scope)),
+                    Value::from(memory.to_string()),
+                ],
+            )
+            .await?;
+        Ok(!rows.is_empty())
     }
 
     /// Stage the supersession of `old` by `new` (B-3).
@@ -835,12 +870,20 @@ fn merge_into(existing: &mut Memory, repeat: &Memory) {
 ///
 /// [`MemoryRepo::insert`] stages the original capture's row and a merge the
 /// row of each later one, so no write path stores a capture without its row.
+/// The row names who made the capture: a merge leaves the memory's own actor as
+/// it was, so a later one is recorded only here (D-32).
 pub(crate) fn stage_source(
     txn: &mut TxnBuilder,
     scope: &ScopeId,
     memory: MemoryId,
+    actor: &Actor,
     provenance: &Provenance,
 ) -> Result<(), Error> {
+    let actor = serde_json::to_string(actor).map_err(|error| {
+        Error::Validation(format!(
+            "the actor of memory {memory} does not serialize: {error}"
+        ))
+    })?;
     let (extractor_name, extractor_version) =
         provenance
             .extractor
@@ -863,6 +906,7 @@ pub(crate) fn stage_source(
             Value::Integer(seconds_to_sql(provenance.ingested_at)),
             Value::from(extractor_name),
             Value::from(extractor_version),
+            Value::from(actor),
         ],
     ));
     Ok(())

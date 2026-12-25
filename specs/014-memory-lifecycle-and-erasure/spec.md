@@ -39,6 +39,13 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/api.rs", nature: additive }
   - { spec: "021-mcp-server", unit: "crates/aicortex-mcp/tests/tools.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/mod.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/export.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/format.md", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-store/src/import_tables.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure reaches every derivative; memory content never enters the ledger" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure destroys the B-9 digest key of every Decision about the erased memory or scope" }
@@ -785,6 +792,24 @@ which are deployment configuration.
   - Such a correction that was promoted before this rule keeps its grade until
     its review date, as every promotion does. It then lapses, and no request to
     renew it is opened (the same decision).
+- **D-32 (2026-12-25, the owner's decision of 2026-12-25, "014 actor: record
+  both").** A repeated capture merges (B-2) and the memory keeps the actor who
+  made it first. So when a person repeats an agent's correction in the same
+  words, B-4's "carries the actor who made it" was true of the agent only. Both
+  are now recorded. The rest is this build's choice:
+  - Each row of the source log names the actor of its capture, for every kind of
+    memory, in a new nullable column. The migration is additive (046 B-2). A row
+    without it, from before or from an older binary, says that the actor is not
+    known, and none is filled in. An erasure removes it with the row (B-7).
+  - The memory's own actor does not change. But a correction that a person also
+    made, in the same words, counts as that person's: it can be promoted, and a
+    request to renew it is opened when it lapses. This ends D-31's limit for such
+    a correction (the owner's decision of 2026-12-25, "lets go with your
+    recommendations"). What an archive claims of a person does not count, and a
+    row without an actor does not either.
+  - An archive carries the actor of each later capture as the optional field
+    `actor` of its provenance record (042). An import records itself as the
+    actor of what it stores and keeps the archive's as a claim, as 042 B-8 asks.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

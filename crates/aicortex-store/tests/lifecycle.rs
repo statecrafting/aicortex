@@ -24,7 +24,8 @@ use aicortex_store::{
     ScopeId, StatusFilter, fingerprint, lifecycle_lease_key,
 };
 use aicortex_types::{
-    AicortexTime, MediaDigest, MediaRef, MemoryBody, MemoryId, MemoryKind, Status,
+    Actor, ActorId, AgentOrigin, AicortexTime, MediaDigest, MediaRef, MemoryBody, MemoryId,
+    MemoryKind, Status,
 };
 use rahi_store::{LEASE_TTL_SECONDS, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
@@ -652,6 +653,71 @@ async fn b4_a_correction_names_what_it_corrects_supersedes_it_and_carries_its_ac
     node.shutdown().await;
 }
 
+/// D-32: a person who repeats an agent's correction merges into it, and the
+/// source log says who made each of the two.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_every_capture_of_a_correction_names_who_made_it() {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        actor: Option<String>,
+    }
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let wrong = common::memory(&alice, "the release shipped on tuesday", 1_700_000_000);
+    capture(&node, &wrong).await;
+    let agent = Actor::agent(
+        ActorId::new("assistant").unwrap(),
+        AgentOrigin {
+            client: Some("editor".to_owned()),
+            model: Some("small".to_owned()),
+        },
+    );
+    let person = Actor::human(ActorId::new("dana").unwrap());
+    let mut ids = Vec::new();
+    let lifecycle = Lifecycle::new();
+    for (actor, at) in [(&agent, 1_700_000_500), (&person, 1_700_000_600)] {
+        let mut correction = common::derived_memory(
+            &alice,
+            "the release shipped on wednesday",
+            at,
+            MemoryKind::Correction,
+            vec![wrong.id],
+        );
+        correction.actor = actor.clone();
+        let (admitted, work) = (common::admit(&correction), common::work(&correction));
+        let mut txn = TxnBuilder::new();
+        let captured = lifecycle
+            .correct(&node.handle(), &mut txn, &admitted, wrong.id, &work)
+            .await
+            .unwrap();
+        node.handle().txn(txn.into_statements()).await.unwrap();
+        ids.push(captured);
+        let by_person = lifecycle
+            .captured_by_person(&node.handle(), &alice, captured.id())
+            .await;
+        assert_eq!(by_person.unwrap(), actor.is_human());
+    }
+    let id = ids[0].id();
+    assert_eq!(ids, [Captured::Inserted(id), Captured::Merged(id)]);
+
+    let rows: Vec<Row> = node
+        .handle()
+        .query_consistent(
+            "SELECT actor FROM memory_source WHERE memory_id = $1 ORDER BY ordinal",
+            vec![Value::from(id.to_string())],
+        )
+        .await
+        .unwrap();
+    let made: Vec<Actor> = rows
+        .iter()
+        .map(|row| serde_json::from_str(row.actor.as_deref().unwrap()).unwrap())
+        .collect();
+    assert_eq!(made, [agent.clone(), person]);
+    let stored = MemoryRepo::new().get(&node.handle(), &alice, id).await;
+    assert_eq!(stored.unwrap().unwrap().actor, agent, "the first one's");
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b4_a_correction_that_does_not_correct_is_refused() {
     let node = common::node().await;
@@ -1174,12 +1240,24 @@ async fn migration_seven_preserves_v6_rows_and_backfills_them_after_reopen() {
         )
         .unwrap();
     // A v6 store has no embedding registry, so the row is written as a v6
-    // binary wrote it: without the spec 015 staging guard.
-    let statements = txn
+    // binary wrote it: without the spec 015 staging guard, and without the
+    // actor on its source row (D-32).
+    let mut statements: Vec<_> = txn
         .into_statements()
         .into_iter()
         .filter(|statement| !statement.sql.contains("embedding_model"))
         .collect();
+    let mut sources = statements
+        .iter_mut()
+        .filter(|statement| statement.sql.contains("INSERT INTO memory_source"));
+    let source = sources.next().unwrap();
+    assert!(sources.next().is_none());
+    source.sql = source
+        .sql
+        .replace(",\n        actor", "")
+        .replace(", ?10", "");
+    assert!(!source.sql.contains(" actor"));
+    source.params.pop();
     fixture.handle().txn(statements).await.unwrap();
     let report = fixture
         .handle()
@@ -1220,6 +1298,11 @@ async fn migration_seven_preserves_v6_rows_and_backfills_them_after_reopen() {
     }
     .reopen()
     .await;
+    // A capture from before the column says that its actor is not known.
+    let unknown = "SELECT COUNT(*) AS count FROM memory_source
+        WHERE memory_id = $1 AND actor IS NULL";
+    let id = vec![Value::from(memory.id.to_string())];
+    assert_eq!(common::count(&node, unknown, id).await, 1);
     assert_eq!(
         MemoryRepo::new()
             .get(&node.handle(), &scope, memory.id)

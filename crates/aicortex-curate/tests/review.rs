@@ -1299,8 +1299,9 @@ async fn admit_and_promotion_commit_during_ledger_outage_and_deliver_after_heali
     node.shutdown().await;
 }
 
-/// 014 B-4: a correction no person made can neither be promoted nor be asked
-/// about. A person's can, and so can an agent's other memories.
+/// 014 B-4, D-32: a correction no person made can neither be promoted nor be
+/// asked about. A person's can, also when a person only made it again, and so can
+/// an agent's other memories.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b4_only_a_persons_correction_can_be_promoted() {
     let node = node().await;
@@ -1362,6 +1363,41 @@ async fn b4_only_a_persons_correction_can_be_promoted() {
         );
         let trust = read(&node, &scope, memory).await.trust;
         assert_eq!(trust, TrustClass::Assertion, "{name}");
+
+        // Captures by nobody known and by an import change nothing; one by a
+        // person makes it theirs.
+        let captured = |ordinal: i64, by: Option<&str>| {
+            Statement::with_params(
+                "INSERT INTO memory_source (memory_id, ordinal, scope_id, source_system,
+                    captured_at, ingested_at, actor) VALUES (?1, ?2, ?3, 'test', 1, 1, ?4)",
+                vec![
+                    memory.to_string().into(),
+                    ordinal.into(),
+                    aicortex_store::ScopeId::of(&scope).as_str().into(),
+                    by.map(|kind| format!(r#"{{"kind":"{kind}","id":"dana"}}"#))
+                        .into(),
+                ],
+            )
+        };
+        let others = vec![captured(0, None), captured(1, Some("import"))];
+        node.handle().txn(others).await.unwrap();
+        let refused = promoter.promote(grant, &scope, memory, &alice, None, at(4_001));
+        assert!(refused.await.is_err(), "{name}");
+        let person = vec![captured(2, Some("human"))];
+        node.handle().txn(person).await.unwrap();
+        let asked = queue.request_promotion(&handle, &scope, memory, &asks, at(4_002));
+        asked.await.unwrap();
+        let done = promoter.promote(grant, &scope, memory, &alice, Some(3_600), at(4_003));
+        done.await.unwrap();
+        promoted += 1;
+        // Only what the lapse opens is counted.
+        let clear = || Statement::new("DELETE FROM review_item WHERE state = 'open'");
+        node.handle().txn(vec![clear()]).await.unwrap();
+        let lapsed = promoter.expire_due(&scope, at(9_000)).await.unwrap();
+        assert_eq!(lapsed.len(), 1, "{name}");
+        let open = queue.open_count(&handle, &scope, None).await.unwrap();
+        assert_eq!(open, 1, "{name}: a renewal is asked for");
+        node.handle().txn(vec![clear()]).await.unwrap();
     }
     assert_eq!(node.decisions("memory.promote").await, promoted);
     node.shutdown().await;

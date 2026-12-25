@@ -156,7 +156,7 @@ records! {
     Origin {
         source: SourceRecord, captured_at: u64, ingested_at: u64, extractor?: ExtractorRecord,
         derived_from?: Vec<String>, spans?: Vec<Json>, conversation?: ConversationRecord,
-        admission?: OverrideRecord, claimed?: Json,
+        admission?: OverrideRecord, claimed?: Json, actor?: ActorRecord,
     }
     /// A source.
     SourceRecord { system: String, external_id?: String, locator?: String, }

@@ -254,6 +254,8 @@ pub struct ClaimedCapture<'a> {
     pub local: MemoryId,
     /// The source system the import stores under.
     pub system: &'a str,
+    /// Who made this capture: the import, as JSON (014 D-32).
+    pub actor: &'a str,
     /// The original id of the memory.
     pub original: &'a str,
     /// When it was said, and when it was stored, held to the present.
@@ -757,9 +759,9 @@ impl ImportRepo {
         txn.push(Statement::with_params(
             format!(
                 "INSERT INTO memory_source (scope_id, memory_id, ordinal, source_system,
-                    source_external_id, source_locator, captured_at, ingested_at, claimed)
+                    source_external_id, source_locator, captured_at, ingested_at, claimed, actor)
                  SELECT ?1, ?2, (SELECT COALESCE(MAX(ordinal), -1) + 1 FROM memory_source
-                        WHERE scope_id = ?1 AND memory_id = ?2), ?3, ?4, ?5, ?6, ?7, ?8
+                        WHERE scope_id = ?1 AND memory_id = ?2), ?3, ?4, ?5, ?6, ?7, ?8, ?9
                  WHERE {LIVE}"
             ),
             vec![
@@ -771,6 +773,7 @@ impl ImportRepo {
                 Value::Integer(seconds_to_sql(capture.times.0)),
                 Value::Integer(seconds_to_sql(capture.times.1)),
                 Value::from(capture.claimed),
+                Value::from(capture.actor),
             ],
         ));
     }

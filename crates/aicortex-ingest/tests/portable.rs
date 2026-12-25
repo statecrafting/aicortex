@@ -334,6 +334,7 @@ async fn fr002_a_reader_using_only_documented_fields_parses_the_archive() {
         at(20),
         at(21),
     );
+    again.actor = Actor::human(ActorId::new("dana").unwrap());
     assert_eq!(capture(&node, again).await, dana);
     let mut summary = parts(&alice, "Dana has one employer.");
     summary.provenance = summary.provenance.derived(
@@ -370,6 +371,9 @@ async fn fr002_a_reader_using_only_documented_fields_parses_the_archive() {
     assert_eq!(captures[1]["source"]["system"], "chat");
     assert_eq!(captures[1]["source"]["external_id"], "m-7");
     assert_eq!(captures[1]["captured_at"], T0 + 20);
+    // The memory names who said it first, and the capture who said it again.
+    assert!(captures[0].get("actor").is_none());
+    assert_eq!(captures[1]["actor"], json!({"kind": "human", "id": "dana"}));
     let derived = archive.find("provenance", "memory_id", &summary.to_string());
     assert_eq!(derived["derived_from"][0], dana.to_string());
     assert_eq!(derived["extractor"]["name"], "summarizer");
@@ -691,7 +695,10 @@ async fn a_history_longer_than_the_source_returns_is_marked() {
     let events = archive.records("lifecycle");
     assert_eq!(events.len(), 501, "500 of the long one's, and one");
     // The captures themselves are all here: only the timeline is capped.
-    assert_eq!(archive.records("provenance").len(), 602);
+    // These name no actor, as a capture from before the column does not.
+    let captures = archive.records("provenance");
+    assert_eq!(captures.len(), 602);
+    assert!(captures.iter().all(|record| record.get("actor").is_none()));
     node.shutdown().await;
 }
 

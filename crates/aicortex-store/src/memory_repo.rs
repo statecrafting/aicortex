@@ -371,7 +371,7 @@ impl MemoryRepo {
                 ));
             }
         }
-        stage_source(txn, &scope_id, memory.id, provenance)?;
+        stage_source(txn, &scope_id, memory.id, &memory.actor, provenance)?;
         Counters::increment(txn, &scope_id, memory.kind, &memory.status);
         embedding.stage(txn, scope_id.as_str(), memory.id, memory.updated)?;
         Outbox::stage(txn, work);
