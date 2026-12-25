@@ -1,0 +1,60 @@
+{
+  "record": {
+    "amends": [
+      "001-agentic-harness"
+    ],
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-25",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "001-agentic-harness",
+      "064-statecraft-profile-29"
+    ],
+    "domain": "governance",
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "073-statecraft-profile-49",
+    "implementation": "complete",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-migration-contract",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Profile revision 49 replaces revision 29 while the exact spec-spine pin stays =0.32.0, the ordinary Rust code gate, corpus attestation and spec DAG remain required, and the derived directory stays at .statecraft/derived/."
+      }
+    ],
+    "risk": "low",
+    "sectionDigests": {
+      "073-statecraft-profile-revision-49": "aa17f2fdd89d25b1319f630c06a4ca687752ae2084943f1c0b0d1014b6c4168f",
+      "1-purpose": "5e631afc209bfd4b46367d33299250bf27db061d7c622e47a299e7eddfb8e6e8",
+      "2-territory": "2986c93428301a867e05c2b48f64b9685ca291775a81faf98260f9b3c1d177e3",
+      "3-migration-contract": "d5375fe1342917c2c56c354f4d48cf02027ae7e8adcded04eddbbb0669e7c7e7",
+      "4-acceptance-criteria": "6729759280c1125c4ec1f5b2f1202fafb3896149bd50beb630bd3bc1ece98f1c",
+      "5-out-of-scope": "0a1bffef71acec07b6acabe2881ffc919be42d86e865bd86d8321f6327155f42",
+      "6-implementation-record": "dc54ace7c282cc77a9c5798c220577169b6e0af5d0a9a2503e67f3a569b7573b",
+      "7-approval-basis": "55056c7dbe839f351eb39383ea8621a42aedd622b6b0dafe8a3264f83152fb40",
+      "verification": "cfbd0d45daa1436dc8f314a03e514cf92279e563d14587347cc2a1482cba7fe1"
+    },
+    "sectionHeadings": [
+      "073: Statecraft profile revision 49",
+      "1. Purpose",
+      "2. Territory",
+      "3. Migration contract",
+      "4. Acceptance criteria",
+      "5. Out of scope",
+      "6. Implementation record",
+      "7. Approval basis",
+      "Verification"
+    ],
+    "specPath": "specs/073-statecraft-profile-49/spec.md",
+    "status": "approved",
+    "summary": "Authorizes the migration from Statecraft github-actions-rust revision 29 to revision 49 in one pull request. The judging jobs take their tools from the base commit or a verified release, and the owner's reserved acts carry their signature. The exact engine pin does not move. Both rendered workflows are again exactly the profile's render.\n",
+    "title": "Adopt Statecraft profile revision 49 with spec-spine staying at 0.32.0"
+  },
+  "shardHash": "20dafb5208458670c9899f1b679a992494e56e0d2970776ccba4b7166888f77a",
+  "specVersion": "1.11.0"
+}
