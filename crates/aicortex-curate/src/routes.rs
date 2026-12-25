@@ -27,7 +27,7 @@ use aicortex_api::events::{ApiEvent, EventData, scope_label};
 use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
 use aicortex_recall::{EnvelopeInput, FramedMemories, frame_memories};
 use aicortex_store::MemoryRepo;
-use aicortex_types::{Memory, MemoryId, PromotionGrant, Status, TrustClass};
+use aicortex_types::{Memory, MemoryId, MemoryKind, PromotionGrant, Status, TrustClass};
 use axum::Extension;
 use axum::Json;
 use axum::body::Bytes;
@@ -39,6 +39,7 @@ use rahi_types::UnixSeconds;
 use serde::{Deserialize, Serialize};
 
 use crate::enrich::stated_end;
+use crate::kinds::named_kind;
 use crate::{
     ContradictionPair, DEFAULT_PAGE_ROWS, MAX_PAGE_ROWS, Promoter, Resolution, ReviewFilter,
     ReviewItem, ReviewKind, ReviewQueue, Reviewer,
@@ -254,6 +255,10 @@ pub struct ReviewItemView {
     /// states: the end that `set_end` sets.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stated_end: Option<u64>,
+    /// For a wrong kind, the kind the memory's text names: the one that
+    /// `set_kind` sets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named_kind: Option<&'static str>,
     /// The two edges, for a contradiction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contradiction: Option<ContradictionView>,
@@ -350,15 +355,15 @@ impl ResolveBody {
         ];
         let takes: &[&str] = match resolution.as_str() {
             "admit" | "reject" | "decline" | "acknowledge" | "keep" | "expire" | "merge"
-            | "distinct" | "set_end" | "no_end" => &[],
+            | "distinct" | "set_end" | "no_end" | "set_kind" | "keep_kind" => &[],
             "keep_edge" => &["edge", "reason"],
             "disjoint" => &["boundary", "reason"],
             "approve" => &["review_interval_secs"],
             other => {
                 return Err(ApiError::invalid(format!(
                     "resolution must be one of admit, reject, keep_edge, disjoint, approve, \
-                     decline, acknowledge, keep, expire, merge, distinct, set_end, no_end; \
-                     got {other:?}"
+                     decline, acknowledge, keep, expire, merge, distinct, set_end, no_end, \
+                     set_kind, keep_kind; got {other:?}"
                 )));
             }
         };
@@ -386,6 +391,8 @@ impl ResolveBody {
             "distinct" => Resolution::Distinct,
             "set_end" => Resolution::SetEnd,
             "no_end" => Resolution::NoEnd,
+            "set_kind" => Resolution::SetKind,
+            "keep_kind" => Resolution::KeepKind,
             "keep_edge" => Resolution::KeepEdge {
                 survivor: need("edge", edge)?,
                 reason: need("reason", reason)?,
@@ -473,7 +480,7 @@ async fn present(
         };
         let mut ids = Vec::new();
         let mut trust: Option<TrustClass> = None;
-        let mut stated = None;
+        let (mut stated, mut named) = (None, None);
         for id in evidence.into_iter().take(EVIDENCE_PER_ITEM) {
             let Some(memory) = showable(api, scope, id).await? else {
                 continue;
@@ -481,6 +488,9 @@ async fn present(
             ids.push(id);
             if item.kind == ReviewKind::StatedEnd {
                 stated = stated_end(&memory.body.text).map(UnixSeconds::get);
+            }
+            if item.kind == ReviewKind::WrongKind {
+                named = named_kind(&memory.body.text).map(MemoryKind::label);
             }
             trust = Some(match trust {
                 Some(lowest) => lowest.min(memory.trust.clone()),
@@ -509,6 +519,7 @@ async fn present(
             memories: ids,
             valid_until,
             stated_end: stated,
+            named_kind: named,
             contradiction,
             trust: trust.map(|class| class.label().to_owned()),
         });

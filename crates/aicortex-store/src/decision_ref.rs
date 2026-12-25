@@ -157,11 +157,14 @@ pub enum ReasonCode {
     CascadedOrigin,
     /// A person decided whether a memory ends when its text says (034 D-37).
     ReviewEnd,
+    /// A person decided whether a memory is of the kind its text names (034
+    /// D-43).
+    ReviewKind,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -190,6 +193,7 @@ impl ReasonCode {
         Self::EmbeddingSpend,
         Self::CascadedOrigin,
         Self::ReviewEnd,
+        Self::ReviewKind,
     ];
 
     /// The wire form a Decision carries.
@@ -224,6 +228,7 @@ impl ReasonCode {
             Self::EmbeddingSpend => "embedding_spend",
             Self::CascadedOrigin => "cascaded_origin",
             Self::ReviewEnd => "review_end",
+            Self::ReviewKind => "review_kind",
         }
     }
 
