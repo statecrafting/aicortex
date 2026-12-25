@@ -33,8 +33,8 @@ use aicortex_store::curation_tables::ATOMIZER;
 use aicortex_store::{
     Authority, CASCADE_TOO_LARGE, Counters, DERIVATIVES, Derivative, EmbeddingTarget, Erased,
     Eraser, Erasure, KIND_ERASE, KIND_ERASE_SCOPE, Lifecycle, MAX_ACCOUNTED_ERASURE_BATCH,
-    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ScopeId, ScopeRepo,
-    StatusFilter, erasure_lease_key, fingerprint, stage_review_sources,
+    MAX_CASCADE_MEMORIES, MAX_ERASURE_BATCH, MemoryFilter, MemoryRepo, PLANNED, ProvenanceRepo,
+    ScopeId, ScopeRepo, StatusFilter, erasure_lease_key, fingerprint, stage_review_sources,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, MemoryKind, ProjectKey, Scope, Status};
 use rahi_ledger::SignedRecord;
@@ -3215,6 +3215,63 @@ async fn b7_a_reviewers_words_go_with_a_memory_that_states_the_edge() {
             .unwrap();
         assert_eq!(items().await, [item("a", None), item("b", left)]);
         assert_eq!(count().await, rows);
+    }
+    node.shutdown().await;
+}
+
+/// B-4, B-8: one text that corrects two memories names both, so the erasure of
+/// either reaches it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_a_correction_made_twice_names_both_that_it_corrects() {
+    let node = common::node().await;
+    let now = UnixSeconds::new(1_700_100_000);
+    for (name, cascade) in [("alice", false), ("bob", true)] {
+        let scope = common::scope(name);
+        let mut wrong = Vec::new();
+        let mut made = Vec::new();
+        for text in ["shipped on tuesday", "shipped on thursday"] {
+            let old = capture(&node, &common::memory(&scope, text, 1_700_000_000)).await;
+            let correction = common::derived_memory(
+                &scope,
+                "shipped on wednesday",
+                1_700_000_100,
+                MemoryKind::Correction,
+                vec![old],
+            );
+            let (admitted, work) = (common::admit(&correction), common::work(&correction));
+            let mut txn = TxnBuilder::new();
+            let captured = Lifecycle::new()
+                .correct(&node.handle(), &mut txn, &admitted, old, &work)
+                .await
+                .unwrap();
+            node.handle().txn(txn.into_statements()).await.unwrap();
+            wrong.push(old);
+            made.push(captured.id());
+        }
+        assert_eq!(made[0], made[1], "the second is a merge");
+        let read = async || {
+            let found = MemoryRepo::new().get(&node.handle(), &scope, made[0]).await;
+            found.unwrap()
+        };
+        assert_eq!(read().await.unwrap().provenance.derived_from, wrong);
+        let parents = ProvenanceRepo::parents(&node.handle(), &scope, made[0]).await;
+        assert_eq!(parents.unwrap(), wrong);
+
+        let authority = authority();
+        let mut request = Erasure::new(&scope, wrong[1], &authority, now);
+        if cascade {
+            request = request.cascading();
+        }
+        let erased = Eraser::new()
+            .erase(&node.handle(), &node.ledger, &request)
+            .await
+            .unwrap();
+        if cascade {
+            assert_eq!(erased.cascaded, [made[0]]);
+        } else {
+            assert_eq!(erased.marked, 1);
+            assert_eq!(read().await.unwrap().status, Status::Active);
+        }
     }
     node.shutdown().await;
 }

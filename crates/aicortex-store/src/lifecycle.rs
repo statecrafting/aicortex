@@ -119,6 +119,12 @@ const MERGE_SQL: &str = "UPDATE memory
         updated = ?2
     WHERE scope_id = ?3 AND id = ?4";
 
+/// One more memory that a correction corrects, after those it names (B-4).
+const CORRECTS_SQL: &str =
+    "INSERT INTO memory_derivation (memory_id, parent_id, position, scope_id)
+    SELECT ?1, ?2, COALESCE(MAX(position), -1) + 1, ?3 FROM memory_derivation
+    WHERE scope_id = ?3 AND memory_id = ?1";
+
 /// One source of a memory, appended at the next free ordinal (B-2).
 ///
 /// The ordinal is computed by the statement rather than by the caller,
@@ -246,6 +252,19 @@ impl Lifecycle {
         admitted: &Admitted,
         work: &Envelope,
     ) -> Result<Captured, Error> {
+        self.capture_from(store, txn, admitted, None, work).await
+    }
+
+    /// As [`Self::capture`]. A merge also names `corrects` among what the
+    /// memory was derived from (B-4).
+    async fn capture_from(
+        &self,
+        store: &StoreHandle,
+        txn: &mut TxnBuilder,
+        admitted: &Admitted,
+        corrects: Option<MemoryId>,
+        work: &Envelope,
+    ) -> Result<Captured, Error> {
         let memory = admitted.memory();
         let scope_id = ScopeId::of(&memory.scope);
         let embedding = EmbeddingTarget::observe(store).await?;
@@ -276,6 +295,8 @@ impl Lifecycle {
             Error::Validation(format!("memory {existing_id} does not serialize: {error}"))
         })?;
         merge_into(&mut existing, memory);
+        let corrects = corrects.filter(|old| !existing.provenance.derived_from.contains(old));
+        existing.provenance.derived_from.extend(corrects);
         let record = serde_json::to_string(&existing).map_err(|error| {
             Error::Validation(format!("memory {existing_id} does not serialize: {error}"))
         })?;
@@ -290,6 +311,16 @@ impl Lifecycle {
             ],
         ));
         stage_source(txn, &scope_id, existing_id, &memory.provenance)?;
+        if let Some(old) = corrects {
+            txn.push(Statement::with_params(
+                CORRECTS_SQL,
+                vec![
+                    Value::from(existing_id.to_string()),
+                    Value::from(old.to_string()),
+                    Value::from(&scope_id),
+                ],
+            ));
+        }
         // The job identity is the memory and the model revision; the time is
         // only its creation stamp. A merge leaves the body as it was, so a
         // job already drained for this revision has nothing new to embed,
@@ -453,7 +484,9 @@ impl Lifecycle {
         }
         let scope = memory.scope.clone();
         let at = memory.created;
-        let captured = self.capture(store, txn, correction, work).await?;
+        let captured = self
+            .capture_from(store, txn, correction, Some(old), work)
+            .await?;
         self.supersede(store, txn, &scope, old, captured.id(), at)
             .await?;
         Ok(captured)

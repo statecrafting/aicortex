@@ -757,6 +757,11 @@ which are deployment configuration.
   (B-7, B-9); a cycle through more than two memories is refused (FR-006); the
   cascade flag reaches the erasure from the API and the MCP tool, and a search
   shows the mark of B-8. No code and no requirement changes.
+- **D-30 (2026-12-25, build, one correction of two memories).** A correction whose
+  text was captured before merges with the row that is there (B-2). That row now
+  also names the second memory it corrects in `derived_from`, as B-4 asks of
+  every correction. So the erasure of either memory marks the correction, or
+  erases it with the cascade flag (B-8).
 - **D-8 (2026-09-17, build session).** Every write in this spec takes the
   time from its caller rather than reading a clock. The crate reads no
   clock anywhere else either, and a pass whose timestamps a test could not
