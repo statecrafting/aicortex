@@ -11,6 +11,7 @@ use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 
+use crate::edges::{edge_back, edge_is_active, stage_edges_back};
 use crate::review::{load, memory_update, stage_embedding};
 
 /// The Decision kind of an undo.
@@ -38,7 +39,7 @@ pub(crate) fn undone(and: &str) -> String {
 pub struct Undone {
     /// The Decision that records it.
     pub decision: DecisionId,
-    /// How many memories came back now. One that an earlier call brought back
+    /// How many memories, or edges, came back now. One that an earlier call brought back
     /// is not counted again.
     pub restored: u32,
     /// How many memories the run had made are expired now.
@@ -119,6 +120,14 @@ pub async fn undo(
     };
     for action in actions.into_iter().rev() {
         let made = action.action == ActionKind::Create;
+        if action.subject_kind == SubjectKind::Edge && action.action == ActionKind::Supersede {
+            if edge_back(store, scope, &decision, &action.subject, now).await? {
+                done.restored = done.restored.saturating_add(1);
+            } else if !edge_is_active(store, scope, &action.subject).await? {
+                done.left.push(action.subject);
+            }
+            continue;
+        }
         let undoes = action.subject_kind == SubjectKind::Memory
             && (made
                 || matches!(action.action, ActionKind::Supersede | ActionKind::Expire)
@@ -181,6 +190,8 @@ async fn restore(
     ));
     Counters::adjust(&mut txn, &scope_id, memory.kind, &prior, -1);
     Counters::adjust(&mut txn, &scope_id, memory.kind, &memory.status, 1);
+    // It backs again what no memory backed without it (D-41).
+    stage_edges_back(&mut txn, &scope_id, &id.to_string());
     // A new model may have been adopted while it was retired.
     stage_embedding(&mut txn, &scope_id, id, &target, now)?;
     DecisionRefRepo::stage(

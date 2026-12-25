@@ -21,6 +21,8 @@ establishes:
   - "crates/aicortex-curate/src/undo.rs"
   - "crates/aicortex-curate/src/control.rs"
   - "crates/aicortex-curate/src/enrich.rs"
+  - "crates/aicortex-curate/src/edges.rs"
+  - "crates/aicortex-curate/tests/edges.rs"
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
@@ -685,6 +687,24 @@ isolation (012 B-9).
   waits for the scope's owner, however long that takes (D-17). `Observation` and
   `Task` go stale and no other kind does (D-21); the two periods stay guesses to
   be measured.
+- **D-41 (2026-12-24, build, edges that nothing backs; FR-009).** The enrichment
+  worker has a second pass, over edges. A source backs an edge while it is
+  active, or waits in quarantine. The pass retires an active edge that no source
+  backs, and its status becomes `superseded`.
+  - *With proof.* Every source is superseded, expired or erased. These edges are
+    retired within the valve (B-11, B-12).
+  - *Without proof.* A source is still there, but the latest extraction of it is
+    newer than the edge and found no entity. 017 D-16 keeps such an edge, and
+    this pass holds the plan for the scope's owner. A release retires them.
+  - The two are never in one plan. Those without proof come first, so while they
+    wait no other edge of the scope is retired (D-17). The questions about dates
+    do not wait for it: that pass retires nothing.
+  - Left alone is an edge in an open contradiction, which a person decides.
+  - Undoing the run brings its edges back. So does undoing the run that retired
+    the memory, because the same version of the extractor makes no edge twice
+    (017 D-14). An edge that came back is never retired by this worker again. One
+    whose fact another edge states by now stays retired, and an undo of this run
+    lists it under `left`.
 
 ## Verification
 

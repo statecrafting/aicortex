@@ -20,6 +20,7 @@ pub mod atomize;
 pub mod consolidate;
 pub mod control;
 pub mod digest;
+pub mod edges;
 pub mod enrich;
 pub mod expire;
 pub mod migrations;

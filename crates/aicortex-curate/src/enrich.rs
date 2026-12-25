@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::digest::is_digest;
 use crate::review::{ReviewKind, sql_seconds};
-use crate::worker::{Next, Pass, Planned, admit, end_abandoned, finish, lease_key, next_plan};
+use crate::worker::{Pass, admit, end_abandoned, finish, lease_key};
 
 /// The most memories one run reads.
 pub const ENRICH_BATCH: u32 = 100;
@@ -68,16 +68,6 @@ struct Reading {
     read: u32,
 }
 
-impl Planned for Reading {
-    fn plan(&self) -> &RunPlan {
-        &self.plan
-    }
-
-    fn is_idle(&self) -> bool {
-        self.position.is_none()
-    }
-}
-
 /// Read one bounded batch of the scope's memories at `now` and ask a person
 /// about each one whose text states its end.
 ///
@@ -101,14 +91,12 @@ pub async fn enrich(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Res
 async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Result<Pass, Error> {
     let worker = Worker::Enrich;
     end_abandoned(store, scope, worker, now).await?;
-    let next = next_plan(store, scope, worker, ENRICH_BATCH, now, |limit| {
-        read(store, scope, limit, now)
-    })
-    .await?;
-    let found = match next {
-        Next::Plan(found, _) => found,
-        Next::End(pass) => return Ok(pass),
-    };
+    // Asking retires nothing, so no plan of it is ever held, and it does not
+    // wait for one of the other pass (D-41).
+    let found = read(store, scope, ENRICH_BATCH, now).await?;
+    if found.position.is_none() {
+        return Ok(Pass::Idle);
+    }
     let run = match admit(store, scope, &found.plan, found.read, now).await? {
         Ok(run) => run,
         Err(pass) => return Ok(pass),
