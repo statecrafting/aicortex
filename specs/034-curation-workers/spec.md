@@ -702,9 +702,10 @@ isolation (012 B-9).
   - Left alone is an edge in an open contradiction, which a person decides.
   - Undoing the run brings its edges back. So does undoing the run that retired
     the memory, because the same version of the extractor makes no edge twice
-    (017 D-14). An edge that came back is never retired by this worker again. One
-    whose fact another edge states by now stays retired, and an undo of this run
-    lists it under `left`.
+    (017 D-14). What the owner released stays retired then, unless the memory
+    that came back still backs it. An edge that came back is never retired by
+    this worker again. One whose fact another edge states by now stays retired,
+    and an undo of this run lists it under `left`.
 
 ## Verification
 
