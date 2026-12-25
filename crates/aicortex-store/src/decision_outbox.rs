@@ -53,6 +53,22 @@ impl DecisionOutbox {
     /// # Errors
     /// Invalid or mismatched scope, invalid payload, or serialization failure.
     pub fn stage(scope: &Scope, decision: &Decision, now: UnixSeconds) -> Result<Statement, Error> {
+        Self::stage_if(scope, decision, now, "1", Vec::new())
+    }
+
+    /// As [`Self::stage`], but the Decision is kept only where `condition`
+    /// holds when the statement runs, so a statement before it that changed
+    /// nothing leaves none. Its parameters count on from `?5`.
+    ///
+    /// The condition becomes part of the SQL, so it is `'static`: text of this
+    /// crate, never made from input. A value goes in `params`.
+    pub(crate) fn stage_if(
+        scope: &Scope,
+        decision: &Decision,
+        now: UnixSeconds,
+        condition: &'static str,
+        params: Vec<Value>,
+    ) -> Result<Statement, Error> {
         validate_decision(decision)?;
         if decision
             .payload
@@ -67,17 +83,21 @@ impl DecisionOutbox {
         }
         let encoded = serde_json::to_string(decision)
             .map_err(|_| Error::Validation("Decision serialization failed".to_owned()))?;
+        let mut values = vec![
+            Value::from(&ScopeId::of(scope)),
+            Value::from(decision.id.as_str()),
+            Value::from(encoded),
+            Value::Integer(seconds_to_sql(now)),
+        ];
+        values.extend(params);
         Ok(Statement::with_params(
-            "INSERT INTO decision_outbox
-             (scope_id, decision_id, decision, created, next_attempt, state)
-             VALUES (?1, ?2, ?3, ?4, ?4, 'pending')
-             ON CONFLICT (scope_id, decision_id) DO NOTHING",
-            vec![
-                Value::from(&ScopeId::of(scope)),
-                Value::from(decision.id.as_str()),
-                Value::from(encoded),
-                Value::Integer(seconds_to_sql(now)),
-            ],
+            format!(
+                "INSERT INTO decision_outbox
+                 (scope_id, decision_id, decision, created, next_attempt, state)
+                 SELECT ?1, ?2, ?3, ?4, ?4, 'pending' WHERE {condition}
+                 ON CONFLICT (scope_id, decision_id) DO NOTHING"
+            ),
+            values,
         ))
     }
 

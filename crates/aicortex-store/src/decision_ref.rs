@@ -160,11 +160,13 @@ pub enum ReasonCode {
     /// A person decided whether a memory is of the kind its text names (034
     /// D-43).
     ReviewKind,
+    /// A source credential was sealed again under a new key (065 B-7, B-8).
+    CredentialReseal,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -194,6 +196,7 @@ impl ReasonCode {
         Self::CascadedOrigin,
         Self::ReviewEnd,
         Self::ReviewKind,
+        Self::CredentialReseal,
     ];
 
     /// The wire form a Decision carries.
@@ -229,6 +232,7 @@ impl ReasonCode {
             Self::CascadedOrigin => "cascaded_origin",
             Self::ReviewEnd => "review_end",
             Self::ReviewKind => "review_kind",
+            Self::CredentialReseal => "credential_reseal",
         }
     }
 
