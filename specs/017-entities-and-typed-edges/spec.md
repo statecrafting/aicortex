@@ -30,6 +30,7 @@ establishes:
   - "crates/aicortex-store/tests/graph_erasure.rs"
   - "crates/aicortex-graph/tests/resolve.rs"
   - "crates/aicortex-graph/tests/edge.rs"
+  - "crates/aicortex-graph/tests/limits.rs"
   - "crates/aicortex-graph/testdata/extraction/"
   - "apps/aicortex/src/graph_preflight.rs"
   - "apps/aicortex/src/graph_service.rs"
@@ -333,6 +334,14 @@ language over the graph, which no consumer needs.
     its subject, so an empty run has no edge either.
   - A run that finds a name and no edge is not empty. It ends the earlier
     version's edges, as B-7 says.
+- **D-17 (2026-12-25, build, tests only).** `tests/limits.rs` holds the
+  conditions that rules of this spec turn on and that no test showed from both
+  sides: the retry of B-7, the names the extractor is told (B-8), the threshold,
+  kind and model of the last step of B-2, a fact another memory still states
+  when a new version reads one of its memories (B-7), each condition of a
+  contradiction (B-10), a walk after a merge and an absorber that is not merged
+  (D-7), the bounds of a walk (B-9), one name in two scopes (B-1), and a memory
+  erased while it is being read (FR-006). No code and no requirement changes.
 
 ## Status
 
