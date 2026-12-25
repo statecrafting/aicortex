@@ -706,6 +706,9 @@ isolation (012 B-9).
     that came back still backs it. An edge that came back is never retired by
     this worker again. One whose fact another edge states by now stays retired,
     and an undo of this run lists it under `left`.
+  - The pass goes from each edge to its sources and reads a memory by its id. The
+    store, left to choose, read every active memory for each edge, and the time
+    grew with the square of the scope. A test asks for the query plan.
 
 ## Verification
 

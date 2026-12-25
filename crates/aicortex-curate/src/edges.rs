@@ -37,6 +37,9 @@ const EMPTIED: &str = "EXISTS (SELECT 1 FROM extraction x
 /// it is active, or waits in quarantine, unless the latest extraction of it is
 /// newer than the edge and found nothing: then 017 left the edge for this pass.
 ///
+/// `CROSS JOIN` keeps the store to this order, from an edge to its sources: left
+/// to choose, it reads every active memory of the scope for each edge.
+///
 /// Left alone are an edge in an open contradiction, which a person decides, and
 /// one that this worker retired before: a person brought it back.
 fn is_unbacked() -> String {
@@ -45,7 +48,7 @@ fn is_unbacked() -> String {
     AND EXISTS (SELECT 1 FROM edge_source s
         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id)
     AND NOT EXISTS (SELECT 1 FROM edge_source s
-        JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
+        CROSS JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id
           AND m.status IN ('active', 'quarantined')
           AND NOT {EMPTIED})
@@ -117,16 +120,15 @@ async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Re
     finish(store, scope, &run, CurationState::Completed, more, now).await
 }
 
-/// The plan to retire at most `limit` edges. Those without proof come first and
-/// have a plan of their own, so what has proof does not change a plan that
-/// waits. Each kind comes in the order it lost its backing.
-async fn unbacked(store: &StoreHandle, scope: &Scope, limit: u32) -> Result<RunPlan, Error> {
-    let rows: Vec<EdgeRow> = store
-        .query_consistent(
-            format!(
-                "SELECT edge.edge_id AS edge_id,
+/// The edges of scope `?1` to retire, at most `?2` of them. Public so that a
+/// test can ask the store how it reads them.
+#[doc(hidden)]
+#[must_use]
+pub fn unbacked_sql() -> String {
+    format!(
+        "SELECT edge.edge_id AS edge_id,
                     EXISTS (SELECT 1 FROM edge_source s
-                        JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
+                        CROSS JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
                         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id
                           AND m.status IN ('active', 'quarantined')) AS unproven,
                     (SELECT MAX(CASE WHEN m.status IN ('active', 'quarantined')
@@ -134,12 +136,21 @@ async fn unbacked(store: &StoreHandle, scope: &Scope, limit: u32) -> Result<RunP
                                 WHERE x.scope_id = ?1 AND x.memory_id = m.id)
                             ELSE m.updated END)
                         FROM edge_source s
-                        JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
+                        CROSS JOIN memory m ON m.scope_id = s.scope_id AND m.id = s.memory_id
                         WHERE s.scope_id = ?1 AND s.edge_id = edge.edge_id) AS since
                  FROM edge WHERE {}
                  ORDER BY unproven DESC, since, edge_id LIMIT ?2",
-                is_unbacked()
-            ),
+        is_unbacked()
+    )
+}
+
+/// The plan to retire at most `limit` edges. Those without proof come first and
+/// have a plan of their own, so what has proof does not change a plan that
+/// waits. Each kind comes in the order it lost its backing.
+async fn unbacked(store: &StoreHandle, scope: &Scope, limit: u32) -> Result<RunPlan, Error> {
+    let rows: Vec<EdgeRow> = store
+        .query_consistent(
+            unbacked_sql(),
             vec![Value::from(&ScopeId::of(scope)), Value::from(limit)],
         )
         .await?;
