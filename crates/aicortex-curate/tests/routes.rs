@@ -572,6 +572,86 @@ async fn d26_a_pair_shows_both_memories_and_when_they_end() {
     cell.shutdown().await;
 }
 
+/// 034 D-37: a stated end is shown beside its memory, and the answer sets it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d37_a_stated_end_is_shown_and_set_by_the_answer() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let who = alice();
+    let badge = capture(&cell, &who, "The badge is valid until 2096-10-02.").await;
+    let store = cell.store.handle();
+    let ask = Statement::with_params(
+        "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+         SELECT 'rvw-end', scope_id, 'stated_end', id, updated + 60, 'open'
+         FROM memory WHERE id = ?1",
+        vec![Value::from(badge.as_str())],
+    );
+    store.txn(vec![ask]).await.unwrap();
+
+    let path = "/api/v1/review?kind=stated_end";
+    let (status, text) = send(&cell, Method::GET, path, &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let item = &parse(&text)["items"][0];
+    assert_eq!(item["memories"], json!([badge]));
+    // The first second of 2096-10-03.
+    assert_eq!(item["stated_end"], json!(4_000_060_800_u64));
+
+    // One that was left without an end, and one that changed since it was asked.
+    let kept = capture(&cell, &who, "The card is valid until 2096-10-02.").await;
+    let changed = capture(&cell, &who, "The ticket is valid until 2096-10-02.").await;
+    let mut asked = Vec::new();
+    for (item, memory, after) in [("rvw-kept", &kept, 60), ("rvw-changed", &changed, 0)] {
+        asked.push(Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             SELECT ?2, scope_id, 'stated_end', id, updated + ?3, 'open'
+             FROM memory WHERE id = ?1",
+            vec![
+                Value::from(memory.as_str()),
+                Value::from(item),
+                Value::Integer(after),
+            ],
+        ));
+    }
+    store.txn(asked).await.unwrap();
+    for (item, answer, expected) in [
+        ("rvw-kept", "no_end", StatusCode::OK),
+        ("rvw-changed", "set_end", StatusCode::CONFLICT),
+        ("rvw-changed", "no_end", StatusCode::CONFLICT),
+    ] {
+        let path = format!("/api/v1/review/{item}/resolve");
+        let answer = json!({ "resolution": answer });
+        let (status, text) = send(&cell, Method::POST, &path, &who, Some(answer)).await;
+        assert_eq!(status, expected, "{item}: {text}");
+    }
+
+    let path = "/api/v1/review/rvw-end/resolve";
+    let extra = json!({ "resolution": "set_end", "boundary": 5 });
+    let (status, _) = send(&cell, Method::POST, path, &who, Some(extra)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let answer = json!({ "resolution": "set_end" });
+    let (status, text) = send(&cell, Method::POST, path, &who, Some(answer)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(parse(&text)["outcome"], "set_end");
+    #[derive(serde::Deserialize)]
+    struct Row {
+        valid_until: u64,
+    }
+    let sql = "SELECT valid_until FROM memory WHERE id = ?1";
+    let rows: Vec<Row> = store
+        .query_consistent(sql, vec![Value::from(badge.as_str())])
+        .await
+        .unwrap();
+    assert_eq!(rows[0].valid_until, 4_000_060_800);
+    #[derive(serde::Deserialize)]
+    struct Ends {
+        count: u64,
+    }
+    let sql = "SELECT COUNT(*) AS count FROM memory WHERE valid_until IS NOT NULL";
+    let ends: Vec<Ends> = store.query_consistent(sql, vec![]).await.unwrap();
+    assert_eq!(ends[0].count, 1);
+    assert_eq!(decisions(&cell, "review.end").await, 2);
+    cell.shutdown().await;
+}
+
 /// Expire two of alice's memories, or with a limit of one hold that plan, and
 /// return the run's id.
 async fn expiry_run(cell: &common::Cell, who: &Who, limit: u32) -> String {

@@ -301,6 +301,48 @@ async fn scope_erasure_clears_the_curation_rows_of_that_scope_only() {
     node.shutdown().await;
 }
 
+/// D-37: the rebuilt review table keeps every item, its indexes and its closed
+/// set, and admits the two kinds an enrichment asks with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d37_the_upgrade_keeps_review_items_and_admits_the_new_kinds() {
+    let fixture = common::open().await;
+    let store = fixture.handle();
+    let migrations = aicortex_store::migrations();
+    let cut = migrations
+        .iter()
+        .position(|migration| migration.version == aicortex_store::REVIEW_KINDS_VERSION)
+        .unwrap();
+    assert!(!migrations[cut].additive);
+    store.migrate(&migrations[..cut]).await.unwrap();
+    store
+        .txn(vec![
+            item("b-open", "held_run"),
+            item("a-open", "quarantine"),
+            Statement::new(
+                "INSERT INTO review_item VALUES ('d-done', 'scope', 'promotion_request', 'm-1', 6,
+                 'resolved', 'sub-alice', 'sub-bob', 9, 'decline', 'not yet', 'dec-1')",
+            ),
+        ])
+        .await
+        .unwrap();
+    let (before, schema) = (items(&store).await, attached(&store).await);
+    assert_eq!((before.len(), schema.len()), (3, 4));
+    let new_kinds = ["stated_end", "wrong_kind"];
+    for kind in new_kinds {
+        assert!(store.txn(vec![item("early", kind)]).await.is_err());
+    }
+
+    store.migrate(migrations).await.unwrap();
+    assert_eq!(items(&store).await, before);
+    assert_eq!(attached(&store).await, schema);
+    for kind in new_kinds {
+        store.txn(vec![item(kind, kind)]).await.unwrap();
+    }
+    assert!(store.txn(vec![item("x", "unheard_of")]).await.is_err());
+    assert!(store.txn(vec![item("y", "quarantine")]).await.is_err());
+    fixture.shutdown().await;
+}
+
 /// 014 D-26: a contradiction resolved before the upgrade lists the memories its
 /// edges name then, and nothing else lists any.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -26,6 +26,9 @@ pub const CURATION_VERSION: u32 = crate::webhook_tables::VERSION + 1;
 /// The version that adds a worker's position (034 D-25).
 pub const CURATION_POSITION_VERSION: u32 = crate::review_tables::REVIEW_SOURCE_VERSION + 1;
 
+/// The version that admits an enrichment's review items (034 D-37).
+pub const REVIEW_KINDS_VERSION: u32 = CURATION_POSITION_VERSION + 1;
+
 /// Units a scope may spend per period when it configured none (B-10, D-14).
 pub const DEFAULT_BUDGET_UNITS: u32 = 10_000;
 
@@ -197,6 +200,54 @@ pub fn curation_position_migration() -> Migration {
             id TEXT NOT NULL,
             PRIMARY KEY (scope_id, worker)
         )",
+    )
+}
+
+const REVIEW_KINDS: &str = "CREATE TABLE review_item_034 (
+    item_id TEXT PRIMARY KEY,
+    scope_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN
+        ('quarantine', 'contradiction', 'promotion_request', 'gate_override',
+         'near_duplicate', 'stale_memory', 'held_run', 'stated_end', 'wrong_kind')),
+    subject TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('open', 'resolved', 'withdrawn')),
+    requested_by TEXT,
+    resolved_by TEXT,
+    resolved_at INTEGER,
+    resolution TEXT,
+    reason TEXT,
+    decision_id TEXT,
+    CHECK ((state = 'resolved') = (resolved_by IS NOT NULL)),
+    CHECK (state <> 'resolved'
+        OR (resolved_at IS NOT NULL AND resolution IS NOT NULL AND decision_id IS NOT NULL))
+);
+INSERT INTO review_item_034
+    (rowid, item_id, scope_id, kind, subject, created, state, requested_by, resolved_by,
+     resolved_at, resolution, reason, decision_id)
+    SELECT rowid, item_id, scope_id, kind, subject, created, state, requested_by, resolved_by,
+           resolved_at, resolution, reason, decision_id FROM review_item;
+DROP TABLE review_item;
+ALTER TABLE review_item_034 RENAME TO review_item;
+CREATE UNIQUE INDEX review_item_open
+    ON review_item (scope_id, kind, subject) WHERE state = 'open';
+CREATE INDEX review_item_listing
+    ON review_item (scope_id, state, kind, created, item_id)";
+
+/// The review items an enrichment asks a person with (B-4, D-37): whether a
+/// memory ends when its text says, and whether it is of another kind. Nothing
+/// opens the second yet; it is admitted here because widening the `CHECK`
+/// rebuilds the table, as [`curation_migration`] does and under the same
+/// temporary name, so a host has no further name to avoid.
+///
+/// Not additive (spec 046 B-2): an older binary refuses to read a review item
+/// whose kind it does not know.
+#[must_use]
+pub fn review_kinds_migration() -> Migration {
+    Migration::new(
+        REVIEW_KINDS_VERSION,
+        "aicortex review items for enrichment",
+        REVIEW_KINDS,
     )
 }
 

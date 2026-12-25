@@ -38,6 +38,7 @@ use axum::routing::{get, post};
 use rahi_types::UnixSeconds;
 use serde::{Deserialize, Serialize};
 
+use crate::enrich::stated_end;
 use crate::{
     ContradictionPair, DEFAULT_PAGE_ROWS, MAX_PAGE_ROWS, Promoter, Resolution, ReviewFilter,
     ReviewItem, ReviewKind, ReviewQueue, Reviewer,
@@ -249,6 +250,10 @@ pub struct ReviewItemView {
     /// by memory id. One that names no end is left out.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub valid_until: BTreeMap<String, i64>,
+    /// For a stated end, the first second after the day the memory's text
+    /// states: the end that `set_end` sets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stated_end: Option<u64>,
     /// The two edges, for a contradiction.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contradiction: Option<ContradictionView>,
@@ -345,14 +350,15 @@ impl ResolveBody {
         ];
         let takes: &[&str] = match resolution.as_str() {
             "admit" | "reject" | "decline" | "acknowledge" | "keep" | "expire" | "merge"
-            | "distinct" => &[],
+            | "distinct" | "set_end" | "no_end" => &[],
             "keep_edge" => &["edge", "reason"],
             "disjoint" => &["boundary", "reason"],
             "approve" => &["review_interval_secs"],
             other => {
                 return Err(ApiError::invalid(format!(
                     "resolution must be one of admit, reject, keep_edge, disjoint, approve, \
-                     decline, acknowledge, keep, expire, merge, distinct; got {other:?}"
+                     decline, acknowledge, keep, expire, merge, distinct, set_end, no_end; \
+                     got {other:?}"
                 )));
             }
         };
@@ -378,6 +384,8 @@ impl ResolveBody {
             "expire" => Resolution::Expire,
             "merge" => Resolution::Merge,
             "distinct" => Resolution::Distinct,
+            "set_end" => Resolution::SetEnd,
+            "no_end" => Resolution::NoEnd,
             "keep_edge" => Resolution::KeepEdge {
                 survivor: need("edge", edge)?,
                 reason: need("reason", reason)?,
@@ -465,11 +473,15 @@ async fn present(
         };
         let mut ids = Vec::new();
         let mut trust: Option<TrustClass> = None;
+        let mut stated = None;
         for id in evidence.into_iter().take(EVIDENCE_PER_ITEM) {
             let Some(memory) = showable(api, scope, id).await? else {
                 continue;
             };
             ids.push(id);
+            if item.kind == ReviewKind::StatedEnd {
+                stated = stated_end(&memory.body.text).map(UnixSeconds::get);
+            }
             trust = Some(match trust {
                 Some(lowest) => lowest.min(memory.trust.clone()),
                 None => memory.trust.clone(),
@@ -496,6 +508,7 @@ async fn present(
             decision_id: item.decision_id,
             memories: ids,
             valid_until,
+            stated_end: stated,
             contradiction,
             trust: trust.map(|class| class.label().to_owned()),
         });
