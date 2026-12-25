@@ -277,3 +277,89 @@ async fn d37_an_answer_counts_only_for_the_memory_as_it_was_shown() {
     }
     node.shutdown().await;
 }
+
+/// Every open question of the scope, as its kind and the memory it is about.
+async fn questions(store: &StoreHandle, scope: &Scope) -> Vec<ReviewItem> {
+    let filter = ReviewFilter {
+        state: Some(ReviewState::Open),
+        ..ReviewFilter::default()
+    };
+    let page = ReviewQueue::new()
+        .list(store, scope, filter, None, None)
+        .await;
+    page.unwrap().items
+}
+
+/// B-4, D-43: a text that names another kind raises a question about the memory,
+/// and nothing about the memory changes. After a no it is not asked again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_a_named_kind_is_a_question_and_changes_nothing() {
+    let node = node().await;
+    let store = node.handle();
+    let (alice, bob) = (scope("alice"), scope("bob"));
+    let ship = "Decision: we ship on Friday.";
+    let named = note(&store, &alice, ship).await;
+    note(&store, &alice, "Observation: the door was open.").await;
+    note(&store, &alice, "We ship on Friday.").await;
+    let promoted = common::promoted("alice", "dec-1");
+    add_memory(&store, &alice, ship, Status::Active, promoted, NOW).await;
+    note(&store, &bob, ship).await;
+    // It corrects an earlier one, whatever its text opens with.
+    let correction = note(&store, &alice, "Fact: the door is red.").await;
+    let corrects = Statement::with_params(
+        "UPDATE memory SET kind = 'correction',
+             record = json_set(record, '$.kind', 'correction') WHERE id = ?1",
+        vec![Value::from(correction.to_string())],
+    );
+    store.txn(vec![corrects]).await.unwrap();
+    let before = read(&store, &alice, named).await;
+    enable(&store, &alice, Worker::Enrich).await;
+
+    ran(enrich(&store, &alice, at(NOW + 120)).await.unwrap());
+    let item = asked(&store, &alice).await.unwrap();
+    assert_eq!(
+        (item.kind, item.subject),
+        (ReviewKind::WrongKind, named.to_string())
+    );
+    assert_eq!(read(&store, &alice, named).await, before);
+    assert!(questions(&store, &bob).await.is_empty());
+
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
+    let (by, now) = (person("alice"), at(NOW + 180));
+    let done = reviewer.resolve(&alice, &item.id, &by, &Resolution::KeepKind, now);
+    assert_eq!(done.await.unwrap().resolution.as_deref(), Some("keep_kind"));
+    touch(&store, &alice, NOW + 200).await;
+    ran(enrich(&store, &alice, at(NOW + 400)).await.unwrap());
+    assert_eq!(asked(&store, &alice).await, None);
+    node.shutdown().await;
+}
+
+/// D-43: one memory can raise both questions. Changing its kind withdraws the
+/// one about its end, and the worker asks that anew.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d43_a_memory_may_raise_both_questions() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let both = note(&store, &alice, "Fact: the badge is valid until 2027-03-01.").await;
+    enable(&store, &alice, Worker::Enrich).await;
+    ran(enrich(&store, &alice, at(NOW + 120)).await.unwrap());
+    let mut open = questions(&store, &alice).await;
+    open.sort_by_key(|item| item.kind.label());
+    let kinds: Vec<_> = open.iter().map(|item| item.kind).collect();
+    assert_eq!(kinds, [ReviewKind::StatedEnd, ReviewKind::WrongKind]);
+
+    let reviewer = Reviewer::new(&store, &node.ledger, common::grant::grant());
+    let (by, now) = (person("alice"), at(NOW + 180));
+    let done = reviewer.resolve(&alice, &open[1].id, &by, &Resolution::SetKind, now);
+    done.await.unwrap();
+    assert_eq!(read(&store, &alice, both).await.kind.label(), "fact");
+    let late = reviewer.resolve(&alice, &open[0].id, &by, &Resolution::SetEnd, now);
+    assert!(matches!(late.await.unwrap_err(), Error::Conflict(_)));
+
+    ran(enrich(&store, &alice, at(NOW + 400)).await.unwrap());
+    let anew = asked(&store, &alice).await.unwrap();
+    assert_eq!(anew.kind, ReviewKind::StatedEnd);
+    assert_ne!(anew.id, open[0].id);
+    node.shutdown().await;
+}

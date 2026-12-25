@@ -1,14 +1,15 @@
-//! Enrichment (spec 034 B-4, D-37): so far, the end a memory's own text states.
+//! Enrichment (spec 034 B-4, D-37, D-43): the end a memory's own text states, and
+//! the kind it names.
 //!
 //! The worker changes no memory. It asks a person whether the memory ends on
-//! that day, and only their answer sets the end.
+//! that day, or is of that kind, and only their answer changes it.
 
 use std::collections::BTreeSet;
 
 use aicortex_store::curation_runs::{CurationRun, CurationState, RunPlan};
 use aicortex_store::curation_tables::{Position, Worker};
 use aicortex_store::{CurationRepo, ScopeId};
-use aicortex_types::{Memory, Scope, TrustClass};
+use aicortex_types::{Memory, MemoryKind, Scope, TrustClass};
 use chrono::{NaiveDate, NaiveTime};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::digest::is_digest;
+use crate::kinds::named_kind;
 use crate::review::{ReviewKind, sql_seconds};
 use crate::worker::{Pass, admit, end_abandoned, finish, lease_key};
 
@@ -39,7 +41,10 @@ const NEXT_SQL: &str = "SELECT memory.id AS id, memory.record AS record,
         MAX(memory.updated, p.ingested_at) AS at,
         (memory.status = 'active' AND memory.valid_until IS NULL AND NOT EXISTS (
             SELECT 1 FROM review_item r WHERE r.scope_id = ?1 AND r.kind = 'stated_end'
-                AND r.subject = memory.id AND r.state = 'resolved')) AS open
+                AND r.subject = memory.id AND r.state = 'resolved')) AS end_open,
+        (memory.status = 'active' AND NOT EXISTS (
+            SELECT 1 FROM review_item r WHERE r.scope_id = ?1 AND r.kind = 'wrong_kind'
+                AND r.subject = memory.id AND r.state = 'resolved')) AS kind_open
     FROM memory JOIN provenance p ON p.scope_id = memory.scope_id AND p.memory_id = memory.id
     WHERE memory.scope_id = ?1 AND memory.status <> 'erased'
       AND (MAX(memory.updated, p.ingested_at), memory.id) > (?2, ?3)
@@ -51,25 +56,27 @@ struct NextRow {
     id: String,
     record: String,
     at: i64,
-    open: i64,
+    end_open: i64,
+    kind_open: i64,
 }
 
-/// A memory whose text states its end.
-struct Stated {
+/// A question about a memory, raised by its text.
+struct Question {
+    kind: ReviewKind,
     id: String,
     record: String,
 }
 
 struct Reading {
     plan: RunPlan,
-    stated: Vec<Stated>,
+    questions: Vec<Question>,
     /// The last memory read; absent when there was none.
     position: Option<Position>,
     read: u32,
 }
 
 /// Read one bounded batch of the scope's memories at `now` and ask a person
-/// about each one whose text states its end.
+/// about each one whose text states its end or names another kind.
 ///
 /// # Errors
 ///
@@ -103,8 +110,8 @@ async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Re
     };
     let (scope_id, at) = (ScopeId::of(scope), sql_seconds(now)?);
     let mut txn = TxnBuilder::new();
-    for stated in &found.stated {
-        stage_question(&mut txn, &scope_id, &run, stated, at);
+    for question in &found.questions {
+        stage_question(&mut txn, &scope_id, &run, question, at);
     }
     if let Some(position) = &found.position {
         CurationRepo::stage_position(&mut txn, scope, &run.id, position)?;
@@ -114,7 +121,7 @@ async fn under_lease(store: &StoreHandle, scope: &Scope, now: UnixSeconds) -> Re
     finish(store, scope, &run, CurationState::Completed, more, now).await
 }
 
-/// The next memories, and those among them whose text states an end.
+/// The next memories, and the questions their texts raise.
 async fn read(
     store: &StoreHandle,
     scope: &Scope,
@@ -142,7 +149,7 @@ async fn read(
             partial: false,
             unproven_empty: false,
         },
-        stated: Vec::new(),
+        questions: Vec::new(),
         position: None,
         read: 0,
     };
@@ -152,7 +159,7 @@ async fn read(
             at: row.at,
             id: row.id.clone(),
         });
-        if row.open == 0 {
+        if row.end_open == 0 && row.kind_open == 0 {
             continue;
         }
         let memory: Memory = serde_json::from_str(&row.record)
@@ -165,13 +172,21 @@ async fn read(
         {
             continue;
         }
-        if let Some(end) = stated_end(&memory.body.text)
-            && end > now
-        {
-            found.stated.push(Stated {
-                id: row.id,
-                record: row.record,
-            });
+        let ends = stated_end(&memory.body.text).is_some_and(|end| end > now);
+        // A correction is one because of what it corrects, not of its text.
+        let named = named_kind(&memory.body.text)
+            .is_some_and(|kind| kind != memory.kind && memory.kind != MemoryKind::Correction);
+        for (kind, asks) in [
+            (ReviewKind::StatedEnd, ends && row.end_open != 0),
+            (ReviewKind::WrongKind, named && row.kind_open != 0),
+        ] {
+            if asks {
+                found.questions.push(Question {
+                    kind,
+                    id: row.id.clone(),
+                    record: row.record.clone(),
+                });
+            }
         }
     }
     Ok(found)
@@ -229,15 +244,15 @@ fn day_after(date: &str) -> Option<UnixSeconds> {
     u64::try_from(at).ok().map(UnixSeconds::new)
 }
 
-/// Stage the question whether `stated` ends on the day its text states, unless
-/// it changed, got an end or was asked about since it was read. An open question
+/// Stage `question`, unless its memory changed, got the end it asks about or was
+/// asked about since it was read. An open question
 /// from before the memory last changed can no longer be answered, so it is
 /// withdrawn first; the worker would not come back to ask in its place.
 fn stage_question(
     txn: &mut TxnBuilder,
     scope_id: &ScopeId,
     run: &CurationRun,
-    stated: &Stated,
+    question: &Question,
     now: i64,
 ) {
     txn.push(Statement::with_params(
@@ -249,8 +264,8 @@ fn stage_question(
                WHERE scope_id = ?1 AND run_id = ?5 AND state = 'running')",
         vec![
             Value::from(scope_id),
-            Value::from(ReviewKind::StatedEnd.label()),
-            Value::from(stated.id.as_str()),
+            Value::from(question.kind.label()),
+            Value::from(question.id.as_str()),
             Value::Integer(now),
             Value::from(run.id.as_str()),
         ],
@@ -259,17 +274,17 @@ fn stage_question(
         "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
          SELECT ?2, ?1, ?3, m.id, ?4, 'open' FROM memory m
          WHERE m.scope_id = ?1 AND m.id = ?5 AND m.status = 'active' AND m.record = ?6
-           AND m.valid_until IS NULL AND m.updated < ?4
+           AND (?3 <> 'stated_end' OR m.valid_until IS NULL) AND m.updated < ?4
            AND EXISTS (SELECT 1 FROM curation_run
                WHERE scope_id = ?1 AND run_id = ?7 AND state = 'running')
          ON CONFLICT DO NOTHING",
         vec![
             Value::from(scope_id),
             Value::from(format!("rvw-{}", Uuid::now_v7().simple())),
-            Value::from(ReviewKind::StatedEnd.label()),
+            Value::from(question.kind.label()),
             Value::Integer(now),
-            Value::from(stated.id.as_str()),
-            Value::from(stated.record.as_str()),
+            Value::from(question.id.as_str()),
+            Value::from(question.record.as_str()),
             Value::from(run.id.as_str()),
         ],
     ));
