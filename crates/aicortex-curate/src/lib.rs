@@ -23,6 +23,7 @@ pub mod digest;
 pub mod edges;
 pub mod enrich;
 pub mod expire;
+mod kinds;
 pub mod migrations;
 pub mod promotion;
 pub mod review;

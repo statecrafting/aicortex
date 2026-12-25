@@ -21,7 +21,7 @@ use std::str::FromStr;
 use aicortex_store::{
     Authority, Counters, DecisionOutbox, DecisionRefRepo, EMBEDDING_NAMESPACE, EmbeddingTarget,
     Eraser, Erasure, Lifecycle, MemoryRepo, ReasonCode, RefKind, ScopeId, embedding_processor,
-    stage_active_embedding, stage_review_sources, validate_decision,
+    fingerprint, stage_active_embedding, stage_review_sources, validate_decision,
 };
 use aicortex_types::{AicortexTime, Memory, MemoryId, PromotionGrant, Scope, Status, TrustClass};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Ledger, Outcome};
@@ -31,6 +31,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::enrich::stated_end;
+use crate::kinds::named_kind;
 use crate::promotion::{Promoter, PromotionAsk};
 
 /// Rows in a page when the caller names no limit.
@@ -70,6 +71,8 @@ pub enum ReviewKind {
     HeldRun,
     /// A memory whose own text states when it ends (034 B-4).
     StatedEnd,
+    /// A memory whose own text names another kind (034 B-4).
+    WrongKind,
 }
 
 impl ReviewKind {
@@ -85,11 +88,12 @@ impl ReviewKind {
             Self::StaleMemory => "stale_memory",
             Self::HeldRun => "held_run",
             Self::StatedEnd => "stated_end",
+            Self::WrongKind => "wrong_kind",
         }
     }
 
     /// Every kind, in the order the vocabulary is written.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Quarantine,
         Self::Contradiction,
         Self::PromotionRequest,
@@ -98,6 +102,7 @@ impl ReviewKind {
         Self::StaleMemory,
         Self::HeldRun,
         Self::StatedEnd,
+        Self::WrongKind,
     ];
 }
 
@@ -117,7 +122,8 @@ impl FromStr for ReviewKind {
             .ok_or_else(|| {
                 Error::Validation(format!(
                     "review kind must be one of quarantine, contradiction, promotion_request, \
-                     gate_override, near_duplicate, stale_memory, held_run, stated_end; got {text:?}"
+                     gate_override, near_duplicate, stale_memory, held_run, stated_end, \
+                     wrong_kind; got {text:?}"
                 ))
             })
     }
@@ -344,6 +350,10 @@ pub enum Resolution {
     SetEnd,
     /// Stated end: it does not; leave it, and do not ask again (034 D-37).
     NoEnd,
+    /// Wrong kind: the memory is of the kind its text names (034 D-43).
+    SetKind,
+    /// Wrong kind: it is not; leave it, and do not ask again (034 D-43).
+    KeepKind,
 }
 
 impl Resolution {
@@ -358,6 +368,7 @@ impl Resolution {
             Self::Keep | Self::Expire => ReviewKind::StaleMemory,
             Self::Merge | Self::Distinct => ReviewKind::NearDuplicate,
             Self::SetEnd | Self::NoEnd => ReviewKind::StatedEnd,
+            Self::SetKind | Self::KeepKind => ReviewKind::WrongKind,
         }
     }
 
@@ -378,6 +389,8 @@ impl Resolution {
             Self::Distinct => "distinct",
             Self::SetEnd => "set_end",
             Self::NoEnd => "no_end",
+            Self::SetKind => "set_kind",
+            Self::KeepKind => "keep_kind",
         }
     }
 
@@ -394,6 +407,7 @@ impl Resolution {
             Self::Keep | Self::Expire => ReasonCode::ReviewStale,
             Self::Merge | Self::Distinct => ReasonCode::ReviewDuplicate,
             Self::SetEnd | Self::NoEnd => ReasonCode::ReviewEnd,
+            Self::SetKind | Self::KeepKind => ReasonCode::ReviewKind,
         }
     }
 
@@ -410,7 +424,9 @@ impl Resolution {
             | Self::Merge
             | Self::Distinct
             | Self::SetEnd
-            | Self::NoEnd => None,
+            | Self::NoEnd
+            | Self::SetKind
+            | Self::KeepKind => None,
         }
     }
 }
@@ -735,7 +751,8 @@ impl ReviewQueue {
             ReviewKind::Quarantine
             | ReviewKind::PromotionRequest
             | ReviewKind::StaleMemory
-            | ReviewKind::StatedEnd => {
+            | ReviewKind::StatedEnd
+            | ReviewKind::WrongKind => {
                 let id = MemoryId::parse(&item.subject).map_err(|_| {
                     Error::Integrity(format!("review item {} names no memory", item.id))
                 })?;
@@ -960,6 +977,9 @@ impl<'a> Reviewer<'a> {
             Resolution::SetEnd | Resolution::NoEnd => {
                 self.stated(scope, &item, &closing, resolution).await?;
             }
+            Resolution::SetKind | Resolution::KeepKind => {
+                self.named(scope, &item, &closing, resolution).await?;
+            }
         }
         item_in(self.store, &scope_id, id).await?.ok_or_else(|| {
             Error::Integrity(format!("review item {id} disappeared while being resolved"))
@@ -1052,6 +1072,97 @@ impl<'a> Reviewer<'a> {
                 vec![Value::from(closing.scope_id), Value::from(id.to_string())],
             ));
             Lifecycle::set_valid_until(&mut txn, scope, id, Some(end));
+        }
+        DecisionRefRepo::stage(
+            &mut txn,
+            scope,
+            id,
+            decision.id.as_str(),
+            RefKind::Curate,
+            closing.now,
+        );
+        txn.push(closing.statement(decision.id.as_str())?);
+        self.store.txn(txn.into_statements()).await?;
+        Ok(())
+    }
+
+    /// Wrong kind, changed or kept: a person's act on the memory they were
+    /// shown, so no run and no valve (034 D-43). The kind is read from the text
+    /// again, which has not changed since they were asked.
+    async fn named(
+        &self,
+        scope: &Scope,
+        item: &ReviewItem,
+        closing: &Closing<'_>,
+        resolution: &Resolution,
+    ) -> Result<(), Error> {
+        let id = subject_memory(item)?;
+        let (mut memory, record) = self.as_asked(scope, item, id).await?;
+        let set = *resolution == Resolution::SetKind;
+        let reason = if set {
+            "a memory was given the kind its text names"
+        } else {
+            "a memory kept a kind other than its text names"
+        };
+        let mut decision = decide("review.kind", item, scope, closing.by, reason, resolution)?;
+        let mut change = TxnBuilder::new();
+        if set {
+            let prior = memory.kind;
+            memory.kind = named_kind(&memory.body.text)
+                .filter(|kind| *kind != prior)
+                .ok_or_else(|| {
+                    Error::Conflict(format!("the text of memory {id} names no other kind"))
+                })?;
+            // The kind is part of the fingerprint (014 B-1), so the store would
+            // refuse this one. Whoever is asked can keep the kind, or erase one.
+            let digest = fingerprint::of_memory(&memory);
+            let holder = MemoryRepo::new()
+                .fingerprint_holder(self.store, scope, &digest)
+                .await?;
+            if let Some(holder) = holder {
+                return Err(Error::Conflict(format!(
+                    "memory {holder} says the same and is a {} already",
+                    memory.kind.label()
+                )));
+            }
+            let mut payload = decision.payload.as_value().clone();
+            if let Some(payload) = payload.as_object_mut() {
+                payload.insert("prior_kind".to_owned(), prior.label().into());
+                payload.insert("new_kind".to_owned(), memory.kind.label().into());
+            }
+            decision = decision.with_payload(payload);
+            validate_decision(&decision)?;
+            memory.updated = closing.now;
+            change.push(memory_update(
+                closing.scope_id,
+                &memory,
+                Status::Active.label(),
+                &record,
+            )?);
+            change.push(Statement::with_params(
+                "UPDATE memory SET kind = ?3, fingerprint = ?4, fingerprint_version = 1
+                 WHERE scope_id = ?1 AND id = ?2",
+                vec![
+                    Value::from(closing.scope_id),
+                    Value::from(id.to_string()),
+                    Value::from(memory.kind.label()),
+                    Value::from(digest),
+                ],
+            ));
+            Counters::adjust(&mut change, closing.scope_id, prior, &memory.status, -1);
+            Counters::adjust(
+                &mut change,
+                closing.scope_id,
+                memory.kind,
+                &memory.status,
+                1,
+            );
+        }
+        let mut txn = TxnBuilder::new();
+        txn.push(DecisionOutbox::stage(scope, &decision, closing.now)?);
+        txn.push(as_shown(closing.scope_id, id, item.created)?);
+        for statement in change.into_statements() {
+            txn.push(statement);
         }
         DecisionRefRepo::stage(
             &mut txn,
@@ -1497,7 +1608,7 @@ fn require_active_edge(scope_id: &ScopeId, edge: &str) -> Statement {
 /// Withdraw open items whose subject no longer needs a person (D-4), one
 /// statement per kind that can lapse. Each binds the scope as `?1` and the
 /// withdrawal time as `?2`, which it records as `resolved_at`.
-const WITHDRAW_SQL: [&str; 6] = [
+const WITHDRAW_SQL: [&str; 7] = [
     "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
      WHERE scope_id = ?1 AND state = 'open' AND kind = 'quarantine'
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
@@ -1527,6 +1638,11 @@ const WITHDRAW_SQL: [&str; 6] = [
        AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
                        AND m.id = review_item.subject AND m.status = 'active'
                        AND m.valid_until IS NULL AND m.updated < review_item.created)",
+    "UPDATE review_item SET state = 'withdrawn', resolved_at = ?2
+     WHERE scope_id = ?1 AND state = 'open' AND kind = 'wrong_kind'
+       AND NOT EXISTS (SELECT 1 FROM memory m WHERE m.scope_id = ?1
+                       AND m.id = review_item.subject AND m.status = 'active'
+                       AND m.updated < review_item.created)",
 ];
 
 fn open_statement(

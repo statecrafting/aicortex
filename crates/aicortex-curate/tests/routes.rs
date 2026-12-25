@@ -652,6 +652,116 @@ async fn d37_a_stated_end_is_shown_and_set_by_the_answer() {
     cell.shutdown().await;
 }
 
+/// 034 B-4, D-43: a kind the text names is shown beside its memory, and the
+/// answer sets it: a capture of the same text as that kind is then the same
+/// memory, and the one it was is recorded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d43_a_named_kind_is_shown_and_set_by_the_answer() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let who = alice();
+    let store = cell.store.handle();
+    let send_as = async |text: &str, kind: &str| {
+        let mut body = capture_body(text);
+        body["candidates"][0]["kind"] = json!(kind);
+        let (status, text) = send(&cell, Method::POST, "/api/v1/capture", &who, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        parse(&text)["results"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let friday = "Decision: we ship on Friday.";
+    let set = send_as(friday, "observation").await;
+    let kept = send_as("Decision: we wait.", "observation").await;
+    let changed = send_as("Task: call the shop.", "observation").await;
+    let twin = send_as("Fact: the door is blue.", "observation").await;
+    let other = send_as("Fact: the door is blue.", "fact").await;
+    assert_ne!(twin, other);
+    let ask = [("rvw-set", &set, 60), ("rvw-kept", &kept, 60)];
+    let ask = ask
+        .into_iter()
+        .chain([("rvw-changed", &changed, 0), ("rvw-twin", &twin, 60)]);
+    let ask = ask.map(|(item, memory, after)| {
+        Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             SELECT ?2, scope_id, 'wrong_kind', id, updated + ?3, 'open'
+             FROM memory WHERE id = ?1",
+            vec![
+                Value::from(memory.as_str()),
+                Value::from(item),
+                Value::Integer(after),
+            ],
+        )
+    });
+    store.txn(ask.collect::<Vec<_>>()).await.unwrap();
+
+    let path = "/api/v1/review?kind=wrong_kind";
+    let (status, text) = send(&cell, Method::GET, path, &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let body = parse(&text);
+    let items = body["items"].as_array().unwrap();
+    let shown = items.iter().find(|item| item["id"] == "rvw-set").unwrap();
+    assert_eq!(shown["memories"], json!([set]));
+    assert_eq!(shown["named_kind"], "decision");
+
+    for (item, answer, expected) in [
+        ("rvw-set", "set_end", StatusCode::BAD_REQUEST),
+        ("rvw-set", "set_kind", StatusCode::OK),
+        ("rvw-kept", "keep_kind", StatusCode::OK),
+        ("rvw-changed", "set_kind", StatusCode::CONFLICT),
+        ("rvw-changed", "keep_kind", StatusCode::CONFLICT),
+        // A fact that says the same is there already.
+        ("rvw-twin", "set_kind", StatusCode::CONFLICT),
+        ("rvw-twin", "keep_kind", StatusCode::OK),
+    ] {
+        let path = format!("/api/v1/review/{item}/resolve");
+        let answer = json!({ "resolution": answer });
+        let (status, text) = send(&cell, Method::POST, &path, &who, Some(answer)).await;
+        assert_eq!(status, expected, "{item}: {text}");
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Kinds {
+        column: String,
+        record: String,
+    }
+    for (id, kind) in [
+        (&set, "decision"),
+        (&kept, "observation"),
+        (&twin, "observation"),
+    ] {
+        let sql = "SELECT kind AS column, json_extract(record, '$.kind') AS record
+                   FROM memory WHERE id = ?1";
+        let rows: Vec<Kinds> = store
+            .query_consistent(sql, vec![Value::from(id.as_str())])
+            .await
+            .unwrap();
+        assert_eq!((&*rows[0].column, &*rows[0].record), (kind, kind));
+    }
+    assert_eq!(send_as(friday, "decision").await, set);
+    #[derive(serde::Deserialize)]
+    struct Off {
+        count: i64,
+    }
+    let sql = "SELECT COUNT(*) AS count FROM scope_counter c WHERE c.count <> (
+                   SELECT COUNT(*) FROM memory m WHERE m.scope_id = c.scope_id
+                       AND m.kind = c.kind AND m.status = c.status)";
+    let off: Vec<Off> = store.query_consistent(sql, vec![]).await.unwrap();
+    assert_eq!(off[0].count, 0, "the counters agree with the rows");
+
+    assert_eq!(decisions(&cell, "review.kind").await, 3);
+    let records = cell.records().await;
+    let payloads = records.iter().map(|record| record.decision().unwrap());
+    let changed: Vec<_> = payloads
+        .map(|decision| decision.payload.as_value().clone())
+        .filter(|payload| payload.get("prior_kind").is_some())
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["prior_kind"], "observation");
+    assert_eq!(changed[0]["new_kind"], "decision");
+    cell.shutdown().await;
+}
+
 /// Expire two of alice's memories, or with a limit of one hold that plan, and
 /// return the run's id.
 async fn expiry_run(cell: &common::Cell, who: &Who, limit: u32) -> String {

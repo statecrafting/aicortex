@@ -14,6 +14,7 @@ depends_on:
 establishes:
   - "crates/aicortex-curate/src/worker.rs"
   - "crates/aicortex-curate/src/expire.rs"
+  - "crates/aicortex-curate/src/kinds.rs"
   - "crates/aicortex-curate/src/stale.rs"
   - "crates/aicortex-curate/src/split.rs"
   - "crates/aicortex-curate/src/atomize.rs"
@@ -709,6 +710,24 @@ isolation (012 B-9).
   - The pass goes from each edge to its sources and reads a memory by its id. The
     store, left to choose, read every active memory for each edge, and the time
     grew with the square of the scope. A test asks for the query plan.
+- **D-43 (2026-12-24, build, a wrong kind; the half D-37 left open).** A text that
+  opens with the name of a kind and a colon, as in "Decision: we ship on Friday.",
+  names its own kind. When the memory is of another, that is a question of kind
+  `wrong_kind` (D-37).
+  - Read are the names "observation", "fact", "preference", "decision", "task"
+    and "todo", in any case, and only at the very start. Nothing else in a text
+    is taken for a kind. "Reference", "person note" and "correction" are not
+    read: a digest is a reference, and the other two are about something that one
+    word does not name.
+  - The listing reads the kind from the text and shows it as `named_kind`. The
+    answers are `set_kind` and `keep_kind`. Either is a `review.kind` Decision, and
+    that of `set_kind` records the kind before and after (B-4).
+  - The kind is part of a memory's fingerprint (014 B-1), so `set_kind` computes
+    it anew. When the scope has a memory of that kind and text already, the answer
+    is refused and names it, and the question stays open: the person keeps the
+    kind, or erases one of the two.
+  - As with a date, an answer counts only for the memory as it was shown.
+  - The worker does not ask yet; that is the next change.
 
 ## Verification
 
