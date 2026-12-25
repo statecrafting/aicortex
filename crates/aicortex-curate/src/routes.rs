@@ -444,6 +444,7 @@ fn publish(api: &Api, scope: &aicortex_types::Scope, id: &str, state: &str) {
             id: Some(id.to_owned()),
             state: state.to_owned(),
             reason_code: None,
+            counts: None,
         },
     });
 }

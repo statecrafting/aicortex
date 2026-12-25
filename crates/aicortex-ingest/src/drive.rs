@@ -991,6 +991,7 @@ impl Drive<'_> {
                 id: Some(report.run_id.clone()),
                 state: report.state.label().to_owned(),
                 reason_code: report.failure.map(|code| code.label().to_owned()),
+                counts: None,
             },
         });
     }

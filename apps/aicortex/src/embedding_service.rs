@@ -239,6 +239,7 @@ pub fn progress_events(store: StoreHandle, events: Events) -> ProgressObserver {
                     id: Some(progress.memory_id),
                     state: progress.kind.label().to_owned(),
                     reason_code: None,
+                    counts: None,
                 },
             });
         });

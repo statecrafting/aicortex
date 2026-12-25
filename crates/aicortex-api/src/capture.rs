@@ -348,6 +348,7 @@ async fn capture_one(
             id: stored.map(|captured| captured.id().to_string()),
             state: label.to_owned(),
             reason_code: reason_code.clone(),
+            counts: None,
         },
     });
     let outcome = CaptureOutcome {

@@ -255,6 +255,7 @@ impl Progress {
                 id: Some(self.id.clone()),
                 state: state.to_owned(),
                 reason_code: None,
+                counts: None,
             },
         });
     }

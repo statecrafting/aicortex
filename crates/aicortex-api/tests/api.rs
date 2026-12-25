@@ -278,6 +278,7 @@ async fn b6_an_embedding_event_on_the_shared_bus_reaches_only_its_owner() {
             id: Some("01900000-0000-7000-8000-000000000000".to_owned()),
             state: "embedded".to_owned(),
             reason_code: None,
+            counts: None,
         },
     });
 

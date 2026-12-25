@@ -27,6 +27,8 @@ establishes:
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
+  - "crates/aicortex-curate/tests/schedule.rs"
+  - "apps/aicortex/src/curation_service.rs"
   - "crates/aicortex-curate/tests/enrich.rs"
   - "crates/aicortex-curate/tests/no_promotion.rs"
   - "crates/aicortex-curate/tests/fixtures.rs"
@@ -70,6 +72,13 @@ extends:
   - { spec: "019-untrusted-content-boundary", unit: "crates/aicortex-recall/tests/boundary.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/lifecycle.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/events.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/memories.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/capture.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/api.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_service.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/route.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/019-untrusted-content-boundary/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
@@ -542,7 +551,7 @@ isolation (012 B-9).
   - The read needs `memory.read`. The other two need `memory.admin`, which
     today gates `POST /gate/overrides` (068 B-2): each lets a person set aside
     what an automatic check or worker decided.
-  - Nothing schedules a worker yet. D-39 has the routes that configure one.
+  - D-39 has the routes that configure a worker, and D-40 the schedule.
 - **D-31 (2026-12-24, build, the digest).** One memory per scope and period, for
   B-6 and FR-005.
   - Its body is the period, four counts and at most 50 memory ids under each of
@@ -611,8 +620,7 @@ isolation (012 B-9).
   - No end is set again on a memory where a person removed one. Today that
     means the undo of the run, because no route sets or clears an end. Such an
     undo does not keep the consolidator from merging the memory.
-  - Recall does not look at an end. Only an expiry pass acts on it, and no
-    schedule runs one yet.
+  - Recall does not look at an end. Only an expiry pass acts on it.
   - A memory is read once, and again after it changed. One that an import
     brings in with older times than the last one read is passed over.
   - Two questions were left for the owner, whether a stated date ends the memory
@@ -697,7 +705,25 @@ isolation (012 B-9).
   - The valve's window and share and the budget's period are checked where they
     are stored, so every caller is held to the same range, and one out of range
     is refused as a bad request.
-  - Enabling a worker does not run it: nothing schedules one yet.
+  - Enabling a worker runs nothing at once: the schedule finds it (D-40).
+- **D-40 (2026-12-24, build, the schedule).** B-1 names no times. One service of
+  the cell, `curation-schedule`, goes round every scope that enabled a worker
+  and gives each pass one bounded turn, in this order: atomize, consolidate,
+  enrich, expire, stale, edges, digest. Stale is the expiry worker's and edges
+  the enrichment worker's.
+  - The next round starts five minutes later, a guess to be measured, or one
+    second later when a run left work that can be done now. After a round in
+    which something failed it is always five minutes. A pass that fails does not
+    keep the others from theirs.
+  - A pass that ran out of budget rests for an hour, because each attempt
+    records a run and the owner may raise the budget before the period ends.
+  - Each run is an event named `curation` with the run's id, how it ended, and
+    how many items it created and retired. A held plan is one event of state
+    `held`, not one per round; a restart tells it again.
+  - What the service remembers is in memory only. The lease of B-1 keeps two
+    nodes from working on one scope at once.
+  - Stopping the cell stops a pass where it stands. What it committed stays, and
+    the next pass does the rest (FR-006, D-16).
 - **D-41 (2026-12-24, build, edges that nothing backs; FR-009).** The enrichment
   worker has a second pass, over edges. A source backs an edge while it is
   active, or waits in quarantine. The pass retires an active edge that no source
