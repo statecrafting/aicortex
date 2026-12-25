@@ -228,14 +228,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "014-lifecycle": "c0a431c24d552aa7d761f6001ce927e935d499031b72a8e1fc61c5c7018e5518",
+      "014-lifecycle": "50808aef3aff1341ba46e6c0c5b2fba4af9401ffbda3fd7fcc761fadd7ac1c2e",
       "1-purpose": "e92fd2c2b9dff859293607f2223a4e1e0043857528660d70ebf899ad1e165873",
       "2-territory": "14fa0db0d197eaaad7477946f4313a264e2f9273631c5a4125b8d81851ea1dee",
       "3-behavior": "d6b3a94456f5f65fdf65468b5cf0e41cc828d96237bb04d24492ff72c0a1ee9a",
       "4-functional-requirements": "592e3b9f27b0475262b28fe74ddebe16058ed27824801e694949f5c501a6845b",
       "5-acceptance-criteria": "cbca38c21ddea4b218f2299146b3e3d93869a27e266d5f71bd3749bfe0a90235",
       "6-out-of-scope": "e63bcaeb07fa3bb0e09b9884e76197a589453fa61648b113130d5858c6015d3f",
-      "7-resolved-decisions": "4503f5c8131862994d93c723ec300f590f6c730f49fbd051fb26c851f478c082",
+      "7-resolved-decisions": "ee8717573a37b101d2707c0a33786c129124015a2af961786554d694099d8239",
       "verification": "f0d11b7350e1951bc6f1d8ce072c5b11ce8bd5e724c2b72143247c2568c91c79"
     },
     "sectionHeadings": [
@@ -254,6 +254,6 @@
     "summary": "A memory store that can only append becomes wrong over time and then confidently recalls the wrong thing. This spec gives a memory the rest of its life: an exact fingerprint that merges a repeated capture instead of duplicating it, supersession that keeps the old row readable but unretrievable, correction that records who said the old value was wrong, expiry for memories that were true until a date, and erasure that removes content, chunks, embeddings, and index entries in one transaction while the ledger records only that it happened.\n",
     "title": "Lifecycle: supersession, correction, expiry, deduplication, and erasure that reaches the vectors"
   },
-  "shardHash": "fcdce662e6ab433fa8ace78bfd658fa434919e2b648d952e1daa04708d9087f9",
+  "shardHash": "e4a7e2bc982099c5ffa1e1351c6fa9e53eb9ed941c43330b34c80e74c41c4c0b",
   "specVersion": "1.11.0"
 }
