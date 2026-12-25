@@ -24,6 +24,7 @@ establishes:
   - "crates/aicortex-curate/src/enrich.rs"
   - "crates/aicortex-curate/src/edges.rs"
   - "crates/aicortex-curate/tests/edges.rs"
+  - "crates/aicortex-curate/tests/cycle.rs"
   - "crates/aicortex-curate/src/digest.rs"
   - "crates/aicortex-curate/src/schedule.rs"
   - "crates/aicortex-curate/tests/curate.rs"
@@ -746,6 +747,26 @@ isolation (012 B-9).
   - The pass goes from each edge to its sources and reads a memory by its id. The
     store, left to choose, read every active memory for each edge, and the time
     grew with the square of the scope. A test asks for the query plan.
+- **D-42 (2026-12-24, build, a whole cycle; AC-2).** A cycle is over when a round
+  of the schedule (D-40) runs nothing. `tests/cycle.rs` runs one over a scope in
+  which one memory in a hundred repeats another, one states its end and one is
+  due to expire, and checks that each was dealt with and that no run was held or
+  ran out of budget.
+  - It needs about two units per memory, one to compare it and one to read it,
+    and one more for what is retired. The test's budget is 2.1 per memory.
+  - Measured once on 2026-12-24, in a release build on one Apple laptop, with
+    vectors of 256 numbers: 50000 memories took 990 rounds and 20 minutes, not
+    counting the pause between rounds. Every other test run has the same cycle
+    over 400 memories; the large one is run by hand, as the file says.
+  - The default budget of 10000 units a day spreads the first cycle over 50000
+    memories across eleven days. Later cycles look only at what is new or
+    changed. The owner can raise the budget (D-39).
+  - The test raises the valve, so these figures are of the budget alone. At the
+    default valve a worker with few live outputs of its own retires 25 in 24
+    hours (D-11). A plan beyond that is held, and the worker retires nothing more
+    in the scope until the owner releases it (D-17). So a first cycle with more
+    to retire takes as long as those answers do, unless the owner raises the
+    limits first.
 - **D-43 (2026-12-24, build, a wrong kind; the half D-37 left open).** A text that
   opens with the name of a kind and a colon, as in "Decision: we ship on Friday.",
   names its own kind. When the memory is of another, that is a question of kind
