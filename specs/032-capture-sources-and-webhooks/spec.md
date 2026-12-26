@@ -199,6 +199,13 @@ Outbound posting into chat platforms, which this product does not do.
   quarantined with the author recorded as `bot:<bot_id>`; a message that
   names neither is malformed and refused. The AC-2 run found the gap: the
   first build refused such a message instead of quarantining it.
+- **D-9 (2026-12-26, build, tests only).** Tests now hold rules that none held:
+  the replay window on both sides of the clock (B-1, D-3); another interaction or
+  command captures nothing (B-3); attempts before a workspace's first link are
+  shown to who links it (B-2, D-7); the author and the origin of a capture are in
+  its provenance (B-4, D-6); a browser binding has a budget of its own (B-7,
+  D-5); deleting a binding ends it (D-2); and a client acting for itself starts
+  none (B-2). No requirement changes.
 
 ## Status
 
