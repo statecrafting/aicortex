@@ -134,14 +134,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "021-the-mcp-server": "607418d547ec3c035c67349891bf59c4d9cc325a0bd7a981ba8ee186fc31dd47",
+      "021-the-mcp-server": "4caa3fd90a6cd204df1caff29113536bb38d05bc59c78362736624034d8ed56f",
       "1-purpose": "cc0e1557dc41e0bfd1a28a660a749ded7a413329b508e68e4ff175682b891b18",
       "2-territory": "d5842d4011564bfc565ed7e326514a51176947785a8d6b3a4b4c0587187b2ae1",
       "3-behavior": "0c6e31b648a54c3f6ac34ea36a2eb18ca926154a7ab228f8bea111aedfaf252d",
       "4-functional-requirements": "222ac1e46a566989cf880aa7f60e5f562b2dfa8e1c1a7b4e02523b97320bff6e",
       "5-acceptance-criteria": "7bf3f5fc1f23a4a8385dedc2ee15e4e8e183fb8c3b26d37a551eea358f23e831",
       "6-out-of-scope": "3c24c16f329ea129e2fc1e4736e95d252c1444af057f98d30f219f1bd3142ee0",
-      "7-resolved-decisions": "1f1bac1bc1fbde49c6ec3852604ceb26bdf1ff9ddd1803955a136bf4197df094",
+      "7-resolved-decisions": "744f941f961aca6f9192fdaebaf54750b01b9bc03b3023b8662e58507ef50b18",
       "status": "95a438e33f3a2bc6c9ca6fa7b51a40f6b53598cc0ac19dc3a6365228447834ce",
       "verification": "257672220f7d5b576f9378bd12f61ce1fd948f9cbf41a97c122cdd311c25ce34"
     },
@@ -162,6 +162,6 @@
     "summary": "One remote MCP server over streamable HTTP, stateless per request, serving every client that speaks the protocol. Seven tools, no more: capture, search, fetch, list, update, forget, and relate. Authorization is the chassis's resource server, so an unauthenticated initialize answers the challenge that lets a client discover the authorization server and register itself without the user pasting anything. Tool results carry envelopes and the framing statement, and the tool descriptions themselves never contain recalled content.\n",
     "title": "The MCP server: streamable HTTP, a small tool surface, OAuth discovery that bootstraps itself"
   },
-  "shardHash": "14aa2742fc382bcfb2b629c8704bd1974efdce8470feab7f75069ccf259f25db",
+  "shardHash": "1395888a6c12011104989d377538987179b7d4e7ec57bece4d61747d7ab1d450",
   "specVersion": "1.11.0"
 }

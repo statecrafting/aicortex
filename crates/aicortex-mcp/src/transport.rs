@@ -313,7 +313,9 @@ async fn call_tool(
             let answer =
                 tools::call(&mcp.api, &who.principal, who.bearer.as_ref(), upstream).await?;
             let (payload, is_error) = tools::interpret(answer)?;
-            Ok(render::tool_result(revision, mcp.shape, payload, is_error))
+            Ok(render::tool_result(
+                revision, mcp.shape, name, payload, is_error,
+            ))
         }
     }
 }
