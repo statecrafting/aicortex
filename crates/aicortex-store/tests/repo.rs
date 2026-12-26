@@ -895,3 +895,75 @@ async fn a_conversation_reference_round_trips_and_selects_turns_in_order() {
 
     fixture.shutdown().await;
 }
+
+/// D-6: the id is the SHA-256 of the owner, the kind and the key, separated by
+/// `0x1f`. Every stored row is found by it, so the values are written out.
+#[test]
+fn d6_a_scope_id_does_not_change() {
+    let owner = rahi_types::Sub::new("pinned");
+    let project = aicortex_types::ProjectKey::new("apollo").unwrap();
+    let shared = aicortex_types::ShareKey::new("apollo").unwrap();
+    for (scope, id) in [
+        (
+            aicortex_types::Scope::personal(owner.clone()),
+            "c1a746eb9a2037d075cf4671248fef8537fc96334db985fb14b51815071bc588",
+        ),
+        (
+            aicortex_types::Scope::project(owner.clone(), project),
+            "6a1a5ad2ea339f0ff26434df14664be62577a8f7cf3cb1d77e00277e14adbf70",
+        ),
+        (
+            aicortex_types::Scope::shared(owner, shared),
+            "be7e093fdb51a007550620561881f245d8bebf1f7adb03903d55355a6e4072e7",
+        ),
+    ] {
+        assert_eq!(ScopeId::of(&scope).as_str(), id, "{scope}");
+    }
+}
+
+/// B-7: a listing filtered by kind holds that kind alone, on every page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_a_listing_by_kind_holds_that_kind_alone() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let repo = MemoryRepo::new();
+    let scope = common::scope("kinds");
+    let mut txn = TxnBuilder::new();
+    let mut facts = Vec::new();
+    for index in 0..6_u64 {
+        let mut memory = common::memory(&scope, &format!("memory {index}"), 9_000 + index);
+        memory.kind = if index % 2 == 0 {
+            facts.push(memory.id);
+            MemoryKind::Fact
+        } else {
+            MemoryKind::Observation
+        };
+        repo.insert(
+            &mut txn,
+            &common::admit(&memory),
+            &memory.provenance,
+            &EmbeddingTarget::observe(&store).await.unwrap(),
+            &common::work(&memory),
+        )
+        .unwrap();
+    }
+    store.txn(txn.into_statements()).await.unwrap();
+    facts.reverse();
+
+    let filter = MemoryFilter::active().of_kind(MemoryKind::Fact);
+    let mut seen = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let page = repo
+            .list(&store, &key(), &scope, &filter, 2, cursor.as_deref())
+            .await
+            .unwrap();
+        seen.extend(page.memories.iter().map(|memory| memory.id));
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(seen, facts, "newest first, and no other kind");
+    fixture.shutdown().await;
+}

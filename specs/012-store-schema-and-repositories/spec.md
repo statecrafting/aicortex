@@ -270,6 +270,10 @@ edges (017), ingest state (030), review queue (023).
   deletes no row there, and it changes the counters through this crate's
   `Counters`. Every other crate writes to the memory tables through this crate.
   No code changes.
+- **D-12 (2026-12-26, build, tests only).** Tests now hold three rules: no
+  migration that shipped is edited (B-1), where the first eight were pinned
+  before; a scope's id keeps its value (D-6); and a listing filtered by kind
+  holds that kind alone (B-7). No requirement changes.
 
 ## Verification
 
