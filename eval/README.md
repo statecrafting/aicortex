@@ -57,3 +57,22 @@ Two things to know when reading it:
 - **The corpus is small.** One query is a fifth of its kind, so a kind can move by
   0.20 because of a single query. Read the values of each query, not only the
   means.
+
+## The evidence units
+
+The quality report also says what each evidence unit of spec 025 costs (040 AC-4):
+the means are in `[evidence]`, and each query has its own table. `tokens` is the
+whole payload in the units of the shipped counter, and `recall` is the share of
+the relevant memories that is in it.
+
+| Unit | Tokens per query | Results | Recall |
+|---|---|---|---|
+| `chunk` | 3122 | 20 | 0.98 |
+| `window` | 3122 | 20 | 0.98 |
+| `record` | 3122 | 20 | 0.98 |
+| `auto` | 3122 | 20 | 0.98 |
+
+**They are equal because of the corpus.** Its longest memory is 118 bytes, so every
+memory is one chunk, and none is a turn of a conversation. This table is no reason
+to keep or to change the default. That needs long memories and conversations in
+the corpus first. `memories.toml` can already name the turn a memory is.
