@@ -519,3 +519,170 @@ async fn import_expiry_migration_preserves_old_runs_with_zero_count() {
     assert_eq!(counts[0].expired, 0);
     fixture.shutdown().await;
 }
+
+/// B-1: a migration is never edited after it ships. The first eight are pinned
+/// in `host_library.rs`; these are the ones that shipped since. A new migration
+/// is added here once it has shipped.
+#[test]
+fn b1_no_shipped_migration_is_edited() {
+    let shipped: &[(u32, &str, &str, bool)] = &[
+        (
+            9,
+            "embedding models, chunks, and vectors",
+            "sha256:ec5d2d8b6efde619965ebe230024816db4fb4d8677259d5bbcb41aa2bdc7523f",
+            false,
+        ),
+        (
+            10,
+            "aicortex text index postings and token frequencies",
+            "sha256:48a7df1e87178c0cf37aa3928e5491291ffd5f8e014de9f84363a0bdb8dc5d46",
+            false,
+        ),
+        (
+            11,
+            "aicortex entities, aliases, mentions, typed edges",
+            "sha256:4e103170eb879d3df96607d26c5e3dff352d63a11f243e048b660c1723ca309a",
+            false,
+        ),
+        (
+            12,
+            "aicortex conversation reference on provenance",
+            "sha256:24d68c3808854a567771409f34073dab9ae0582036fd8ab408a231ad410bda1e",
+            true,
+        ),
+        (
+            13,
+            "aicortex persisted recall traces",
+            "sha256:1290b44966368ae12578b39fb5786f48e6af464d69ae376e5bfa92ab4c481615",
+            false,
+        ),
+        (
+            14,
+            "aicortex review queue and promotion",
+            "sha256:fefbea9e87fa42835f99b456eabb17c2e1dabc47f15443e13dde25ac62f61779",
+            true,
+        ),
+        (
+            15,
+            "aicortex decision references",
+            "sha256:317ee94b3360a68584088f71a912b63183573cbd4aeaa3a0875dba63bcbd34e1",
+            true,
+        ),
+        (
+            16,
+            "aicortex source adapters",
+            "sha256:52b7d253fb69a5c6253558165c18e64f23d3a91ecf12c9b4f4dccd2d89626507",
+            true,
+        ),
+        (
+            17,
+            "aicortex import expiry counts",
+            "sha256:8f43c7f464a01fc1e36a2410ca137d71852ac0ba4fa84d11e26c41ff3e33ba71",
+            true,
+        ),
+        (
+            18,
+            "aicortex decision outbox",
+            "sha256:574e2eb7642a4e56adf87243f5db20c004e1a03e05970edfcfb672b1b60f024a",
+            true,
+        ),
+        (
+            19,
+            "aicortex gate overrides",
+            "sha256:45d67e8c966b7e8f76d230472c586a99ce62d6ccd63a06d08896a80ac3c84b56",
+            false,
+        ),
+        (
+            20,
+            "aicortex webhook bindings",
+            "sha256:55863aa4f4b839e1e5e5904adc745f90aa35d6e667ebef5b86a94e9297513723",
+            false,
+        ),
+        (
+            21,
+            "aicortex curation runs",
+            "sha256:bb1deca8db91fa1994a3a94d56c407d7d621511193d58125ad98580d49135200",
+            false,
+        ),
+        (
+            22,
+            "aicortex source credentials",
+            "sha256:146364fd759b7f34fc0d26a87cc73ec07ff7d801029b01730fa7ac97795bf032",
+            false,
+        ),
+        (
+            23,
+            "aicortex re-embedding spend",
+            "sha256:98515ccfe146f2dc6cd3fe009c460ca86553c444eea68367a82a5a262af1ddd0",
+            false,
+        ),
+        (
+            24,
+            "aicortex archive imports",
+            "sha256:ac2d4f29a69a2f4645313316a570d95e7ba2a02fc5b194a150e0245d0857a9fe",
+            false,
+        ),
+        (
+            25,
+            "aicortex re-embedding pass markers",
+            "sha256:6adb54dc59223773748db8a78ea86eed8abf74e4110640e54e4c161456a9c229",
+            false,
+        ),
+        (
+            26,
+            "aicortex dropped mention counts",
+            "sha256:0c7ce531e226acea0aed51742c22dd7cb4ca2c89dd6e9d8525ae6bdc7f3bf7f6",
+            true,
+        ),
+        (
+            27,
+            "aicortex markers of cascading erasures",
+            "sha256:ebc0daa5adc917454a2aa6d38bfa7fbd934b971dd8c15cd3b1fdd628576697cb",
+            true,
+        ),
+        (
+            28,
+            "aicortex memories of a resolved contradiction",
+            "sha256:3021ba4359593a8b8063f87b8d2eba43eba4821c9b793ed5cea0f3b81c3fee91",
+            false,
+        ),
+        (
+            29,
+            "aicortex curation positions",
+            "sha256:09d8bdabfbd065ea216809daff62925787e039b336e00120bc80ede1148242ad",
+            false,
+        ),
+        (
+            30,
+            "aicortex review items for enrichment",
+            "sha256:bdbcd4ab65e46236b7ec5e3dba9a4e26a238844eb324b8b0d82089d93ebf660d",
+            false,
+        ),
+        (
+            31,
+            "aicortex work claims",
+            "sha256:f0fd21678fff5e41d68449dd02730f005ca028e2ec12097fa2a68f682a01d9cc",
+            false,
+        ),
+        (
+            32,
+            "aicortex actor of each capture",
+            "sha256:385f2aaacf37ccb7b24f2328874dec702c5be2b1007b7adad618d05d9698850e",
+            true,
+        ),
+        (
+            33,
+            "aicortex working notes",
+            "sha256:ae962ff239b0c2651e8db18a6d04192be9082ea652df0d73a9a4b3c3c4e4d4b0",
+            false,
+        ),
+    ];
+    let migrations = aicortex_store::migrations();
+    assert!(migrations.len() >= 8 + shipped.len(), "a migration is gone");
+    for (migration, (version, name, checksum, additive)) in migrations.iter().skip(8).zip(shipped) {
+        assert_eq!(migration.version, *version);
+        assert_eq!(migration.name, *name, "version {version}");
+        assert_eq!(migration.checksum(), *checksum, "version {version}");
+        assert_eq!(migration.additive, *additive, "version {version}");
+    }
+}
