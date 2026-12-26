@@ -63,9 +63,10 @@ every call, not a condition someone might append.
 
 The `aicortex-store` crate: the migration list, the repositories, the
 counters, and the cursor. It is the only crate that writes SQL against the
-memory tables; later specs that add tables (embeddings, entities, edges,
-ingest state) own their own migrations and repositories and declare an
-`extends` edge on `migrations.rs` to register them in order.
+memory tables, with one exception (amended 2026-12-26, D-11): `aicortex-curate`
+updates rows of `memory` that exist. Later specs that add tables (embeddings,
+entities, edges, ingest state) own their own migrations and repositories and
+declare an `extends` edge on `migrations.rs` to register them in order.
 
 ## 3. Behavior
 
@@ -261,6 +262,14 @@ edges (017), ingest state (030), review queue (023).
   the deployment. A reopen of an existing node keeps its persisted
   addresses and is not retried. No requirement or acceptance criterion
   changes; rahi takes no port 0, so the fix stays in the test helpers.
+- **D-11 (2026-12-26, amendment, the owner's decision of 2026-12-26, what
+  curation writes).** Curation and review (034, 023) change memories in the
+  transactions that settle their own tables, with statements of their own.
+  `aicortex-curate` may update a row of `memory` that exists: its status, kind,
+  trust, supersession, fingerprint, record and time of change. It inserts and
+  deletes no row there, and it changes the counters through this crate's
+  `Counters`. Every other crate writes to the memory tables through this crate.
+  No code changes.
 
 ## Verification
 
