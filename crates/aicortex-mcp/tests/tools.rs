@@ -14,7 +14,7 @@ use aicortex_mcp::tools::{self, MAX_CAPTURE_BATCH, MAX_SEARCH_K};
 use aicortex_mcp::{COMPAT_PATH, Revision};
 use aicortex_recall::FRAMING_STATEMENT;
 use aicortex_store::ScopeId;
-use aicortex_types::Scope;
+use aicortex_types::{ProjectKey, Scope};
 use rahi_store::{Statement, Value as Param};
 use rahi_types::Sub;
 use reqwest::{Method, StatusCode};
@@ -247,6 +247,70 @@ async fn every_tool_maps_to_its_scope() {
         );
     }
     assert_eq!(cell.rows("memory").await, 0);
+    cell.shutdown().await;
+}
+
+/// B-5: each tool hands its `scope` argument to its route. What was captured
+/// into a project is reached with that argument, and without it the call means
+/// the personal scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_every_tool_passes_its_scope_argument_on() {
+    let cell = support::boot().await;
+    let token = cell.token(&Who::person("sub-alice", ALL));
+    let project = json!({ "kind": "project", "project": "apollo" });
+    let within = |mut arguments: Value| {
+        arguments["scope"] = project.clone();
+        arguments
+    };
+    let captured = call(
+        &cell,
+        &token,
+        "capture",
+        within(capture_args("Dana Whitfield works on Apollo.")),
+    )
+    .await;
+    let id = structured(&captured)["results"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key = ProjectKey::new("apollo").unwrap();
+    let scope = Scope::project(Sub::new("sub-alice"), key);
+    seed_graph_in(&cell, &scope, &id, "tea").await;
+
+    let correction = json!({ "text": "Dana Whitfield works on Gemini." });
+    for (name, arguments, found) in [
+        ("search", json!({ "query": "anything" }), "/hits/0/id"),
+        ("fetch", json!({ "id": id }), "/items/0/id"),
+        ("list", json!({}), "/items/0/id"),
+        ("relate", json!({ "entity": "ent-dana" }), "/hits/0/memory"),
+        (
+            "relate",
+            json!({ "entity": "ent-dana", "view": "page" }),
+            "/header/canonical",
+        ),
+        (
+            "update",
+            json!({ "id": id, "correction": correction }),
+            "/superseded_by",
+        ),
+        ("forget", json!({ "id": id }), "/id"),
+    ] {
+        // Without the argument first, so that nothing has changed yet.
+        let message = call(&cell, &token, name, arguments.clone()).await;
+        assert!(
+            message["result"]["structuredContent"]
+                .pointer(found)
+                .is_none(),
+            "{name} left its own scope: {message}"
+        );
+        let message = call(&cell, &token, name, within(arguments)).await;
+        let value = structured(&message).pointer(found).and_then(Value::as_str);
+        match found {
+            "/superseded_by" => assert!(value.is_some_and(|next| next != id), "{message}"),
+            "/header/canonical" => assert_eq!(value, Some("Dana Whitfield"), "{message}"),
+            _ => assert_eq!(value, Some(id.as_str()), "{name}: {message}"),
+        }
+    }
     cell.shutdown().await;
 }
 
@@ -561,7 +625,11 @@ async fn b7_the_search_fetch_shape_names_what_a_search_found() {
 /// Write the graph rows extraction would write for `memory`: Dana, who works on
 /// Apollo and prefers `literal`, both stated by that memory.
 async fn seed_graph(cell: &support::Cell, owner: &str, memory: &str, literal: &str) {
-    let scope_id = ScopeId::of(&Scope::personal(Sub::new(owner)));
+    seed_graph_in(cell, &Scope::personal(Sub::new(owner)), memory, literal).await;
+}
+
+async fn seed_graph_in(cell: &support::Cell, scope: &Scope, memory: &str, literal: &str) {
+    let scope_id = ScopeId::of(scope);
     let scope = Param::from(scope_id.as_str());
     let row = |sql: &'static str, params: Vec<Param>| Statement::with_params(sql, params);
     let mut statements = vec![
