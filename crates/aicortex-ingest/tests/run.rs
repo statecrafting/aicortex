@@ -588,6 +588,17 @@ async fn a_public_source_lands_quarantined_unless_the_deployment_says_otherwise(
         5,
         "each quarantined memory's reference committed with its row"
     );
+    assert_eq!(
+        node.count(
+            "SELECT COUNT(DISTINCT m.id) AS count FROM memory m
+             JOIN decision_key k ON k.scope_id = m.scope_id AND k.memory_id = m.id
+             WHERE m.status = 'quarantined'",
+            vec![]
+        )
+        .await,
+        5,
+        "each Decision's key names the memory it covers"
+    );
 
     let open = runner(
         &[stub],
