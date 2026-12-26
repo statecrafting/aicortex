@@ -320,6 +320,9 @@ is deployment configuration invoking the same routes.
   cursor does not move (B-2, D-5). A run that began long ago but has just stored
   a page still counts as active, so a second start is refused. No requirement
   changes.
+- **D-17 (2026-12-26, build, test only).** A test now holds that the key of each
+  Decision a run writes for a memory it holds back names that memory (013 B-9).
+  No requirement changes.
 
 ## Status
 
