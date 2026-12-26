@@ -501,6 +501,23 @@ contradiction the probe finds, which is review (023) or curation (034).
     mean moves by up to 0.20 with a single query.
   - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), the evidence units
     side by side (AC-4), and the run after a curation cycle (AC-5).
+- **D-24 (2026-12-25, the evidence units side by side, AC-4; this build's
+  choices).** A run delivers each query's results once as `chunk`, `window`,
+  `record` and `auto`, with the counter and the token budget that ship and the
+  window radius a request gets when it names none. The quality report has one line
+  per unit, as means and for each query:
+  - **What a line says:** the tokens of the whole payload, the results in it, how
+    many of those the budget made smaller, how many it left out, and the share of
+    the relevant memories that is in the payload.
+  - **Reported and not judged.** The baseline does not record these figures and
+    `check` does not compare them. They are for whoever proposes another default
+    (025 B-3).
+  - **A corpus memory may name its conversation turn,** because `window`, `record`
+    and `auto` treat a turn differently (025 B-2).
+  - **On the judged corpus the four are equal.** Its longest memory is 118 bytes,
+    so each is one chunk, and none is a conversation turn. The figures therefore
+    say nothing for or against a default until the corpus has long memories and
+    conversations, with judgments the owner has reviewed (D-11).
 
 ## Verification
 

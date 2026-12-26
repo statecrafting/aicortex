@@ -17,6 +17,7 @@
 //! title = "Office"                            # optional
 //! text = "The office moved to Lisbon."
 //! supersedes = "019b0000-0000-7000-8000-000000000001" # optional
+//! conversation = { id = "standup", turn = 2 } # optional: the turn it is
 //! ```
 //!
 //! `queries.toml`, what is asked:
@@ -55,7 +56,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use aicortex_types::claim_time::CivilDate;
-use aicortex_types::{AicortexTime, MemoryId, MemoryKind};
+use aicortex_types::{AicortexTime, ConversationRef, MemoryId, MemoryKind};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use toml::value::Datetime;
@@ -188,6 +189,9 @@ pub struct CorpusMemory {
     /// The older memory it replaces, when it does.
     #[serde(default)]
     pub supersedes: Option<MemoryId>,
+    /// The conversation turn it is, when it is one (025 B-2).
+    #[serde(default)]
+    pub conversation: Option<ConversationRef>,
 }
 
 /// What somebody decided the right answer to one query is.
@@ -400,6 +404,7 @@ fn check_memories(
 ) -> BTreeMap<MemoryId, CorpusMemory> {
     let mut memories = BTreeMap::new();
     let mut bodies: BTreeMap<String, MemoryId> = BTreeMap::new();
+    let mut turns: BTreeMap<ConversationRef, MemoryId> = BTreeMap::new();
     for memory in entries {
         let id = memory.id;
         if id.as_uuid().get_version_num() != 7 {
@@ -411,6 +416,11 @@ fn check_memories(
         let body = memory.text.split_whitespace().collect::<Vec<_>>().join(" ");
         if let Some(first) = bodies.insert(body, id) {
             problems.add(MEMORIES, id, format!("has the same text as {first}"));
+        }
+        if let Some(turn) = memory.conversation.clone()
+            && let Some(first) = turns.insert(turn, id)
+        {
+            problems.add(MEMORIES, id, format!("is the same turn as {first}"));
         }
         if memories.insert(id, memory).is_some() {
             problems.add(MEMORIES, id, "the id is used twice");
