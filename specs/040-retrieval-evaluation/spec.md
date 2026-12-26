@@ -41,7 +41,10 @@ establishes:
   - "crates/aicortex-store/tests/query_capture.rs"
   - "eval/external/"
   - "eval/prereg/"
+  - "scripts/eval.sh"
+  - ".github/workflows/eval.yml"
 extends:
+  - { spec: "001-agentic-harness", unit: "Makefile", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -499,8 +502,22 @@ contradiction the probe finds, which is review (023) or curation (034).
     open finding about search and not a value to keep.
   - **The corpus is small.** One query is a fifth of its category, so a category's
     mean moves by up to 0.20 with a single query.
-  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), the evidence units
-    side by side (AC-4), and the run after a curation cycle (AC-5).
+  - **Not here yet:** the evidence units side by side (AC-4), and the run after a
+    curation cycle (AC-5). `make eval` and its run in CI (B-6, AC-2) came with
+    D-23.
+- **D-23 (2026-12-26, `make eval` and its run in CI, B-6 and AC-2).** By the
+  owner's decision of 2026-12-26, CI fetches the model from Hugging Face at the
+  pinned revision, checks both digests and caches it, and the check is advisory
+  until its figures on CI hardware are seen to match the baseline. Making it a
+  required check is then the owner's setting. The rest is this build's choice:
+  - **The model** is fetched by its own target, `make eval-model`. `make eval`
+    uses no network (B-4). A missing or altered model is a failure and never a
+    skip, and a cached one is checked like a new one.
+  - **What needs a run** is asked of the index for each changed file: any claim
+    by 015, 016, 017, 018 or 034 counts, an `extends` too. Two additions: the
+    files of this spec, because a new corpus or baseline is a change to measure,
+    and the text of these specs, because a deleted file loses its claim there.
+  - **Once a week** it runs anyway, for what no claim shows, such as a dependency.
 
 ## Verification
 

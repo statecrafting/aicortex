@@ -84,6 +84,9 @@
     ".github/workflows/corpus-attestation.yml": {
       "contentHash": "3a811f0d4a01db52f79610a327c9b165181032ee6896e6d188a27dad062b769c"
     },
+    ".github/workflows/eval.yml": {
+      "contentHash": "079d8df32e2882a629260d64831adaa78a49b20898c4efaefd186672d92ae919"
+    },
     ".github/workflows/govern.yml": {
       "contentHash": "1973123f558c8933d8aab19fc6da225f4634c76b4241dbb83f9bd568cdbc4526"
     },
@@ -133,7 +136,7 @@
       "contentHash": "2f3b5efe9ec3dbd7810c565029705b83e43555bb8a437b1cfdcfc7ce2bbf9b34"
     },
     "Makefile": {
-      "contentHash": "12d26ecd5f668a82c85d1d7fe018cf45571c05015cf17291db8e38d70eb2ab8a"
+      "contentHash": "4e9cb54c278a13e60ac2a6edeaf591798d14bf1a2e97aea4d9ecdf9b83a2be28"
     },
     "README.md": {
       "contentHash": "09da1a0acf1a1123a3a55e7bfbd11bfaff500d777a339683385b8a3a56c2f722"
@@ -163,7 +166,7 @@
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
     "eval/README.md": {
-      "contentHash": "9bce79d050998a40c1767cfd73d6657a999023b632a861e55c959f156f4971a0"
+      "contentHash": "2c0b588f35a90809004f6bd415514985e6609f758061fccc3380795647b1c463"
     },
     "eval/baselines/default.toml": {
       "contentHash": "f71bb305f34a6517b94cfd7036e1aecbb49f6878065bed2e33d6fea6cbafdebb"
@@ -182,6 +185,9 @@
     },
     "scripts/check-authored-content.sh": {
       "contentHash": "753da766cc823927fd3c8fc1b1cbc7a50ed62c8ae1fc497179f33f3e7a0cb5ff"
+    },
+    "scripts/eval.sh": {
+      "contentHash": "d1832510d1234b247ce6247ceb10c62f7d3649e4b567bec4f63fbf7dd2e6dd05"
     },
     "scripts/live-rauthy.sh": {
       "contentHash": "f1ef140130635544510a707f17a525f7bdb28fd19103b9d8c07d700cb8fb3a13"
