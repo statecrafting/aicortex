@@ -360,6 +360,25 @@ async fn a_resolution_must_answer_the_items_kind_and_an_item_resolves_once() {
     node.shutdown().await;
 }
 
+/// The payload of the one contradiction Decision the node has.
+async fn contradiction_payload(node: &common::Node) -> serde_json::Value {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        payload: String,
+    }
+    let rows: Vec<Row> = node
+        .handle()
+        .query_consistent(
+            "SELECT json_extract(decision, '$.payload') AS payload FROM decision_outbox
+             WHERE json_extract(decision, '$.kind') = 'review.contradiction'",
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    serde_json::from_str(&rows[0].payload).unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
     let node = node().await;
@@ -439,6 +458,11 @@ async fn fr005_keeping_one_edge_leaves_exactly_one_active_edge() {
     let listed = "SELECT COUNT(*) AS count FROM review_source WHERE scope_id = ?1
         AND memory_id IN (SELECT memory_id FROM edge_source WHERE edge_id = 'edg-b')";
     assert_eq!(count(&node.handle(), &scope, listed).await, 1, "014 D-26");
+    // D-15: the Decision names the edge that was kept.
+    let payload = contradiction_payload(&node).await;
+    assert_eq!(payload["resolution"], "keep_edge");
+    assert_eq!(payload["kept_edge"], "edg-b");
+    assert_eq!(payload.get("boundary"), None);
     // D-13: the Decision carries the reason code and not the text.
     for (sql, expected) in [
         (
@@ -645,6 +669,11 @@ async fn fr005_two_disjoint_periods_leave_two_active_edges_that_do_not_overlap()
     );
     assert_eq!(first.valid_until, Some(300));
     assert_eq!(second.valid_from, 300);
+    // D-15: the Decision says where the two periods meet.
+    let payload = contradiction_payload(&node).await;
+    assert_eq!(payload["resolution"], "disjoint");
+    assert_eq!(payload["boundary"], 300);
+    assert_eq!(payload.get("kept_edge"), None);
     node.shutdown().await;
 }
 

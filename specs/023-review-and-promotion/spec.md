@@ -84,8 +84,10 @@ to the API router.
   through 014 B-7. Both write a Decision.
 - **B-4 (contradiction resolution).** The resolver picks the surviving
   edge, supersedes the other, or marks both as historically valid with
-  disjoint validity ranges. A Decision records the choice and the reason
-  code, and the item keeps the reason text (amended 2026-12-23, D-13).
+  disjoint validity ranges. A Decision records the choice, which is the id of
+  the edge that was kept or the time the two periods meet, and the reason
+  code, and the item keeps the reason text (amended 2026-12-23, D-13, and
+  2026-12-26, D-15).
 - **B-5 (promotion).** `POST /promote/{id}` requires the `memory.promote`
   scope and an interactive principal (`rahi://025` B-4 refuses a
   client-credentials token). It appends a rahi Decision, receives the
@@ -191,8 +193,9 @@ concern; the routes and the queue count are the surface for now.
   to a lost race). Kinds: `memory.promote`, `memory.demote`,
   `memory.promotion_lapsed`, `review.admit`, `review.contradiction`,
   `review.decline`, `review.acknowledge`; a rejection is 014's own
-  `memory.erase`. Payloads name ids, the resolution label, and the reason
-  code (amended 2026-12-23, D-13), and never content. A lapse has no
+  `memory.erase`. Payloads name ids, the resolution label, the reason code
+  (amended 2026-12-23, D-13), and the time two disjoint periods meet (amended
+  2026-12-26, D-15), and never content. A lapse has no
   person acting, and every Decision names an actor, so the lapse names the
   subject whose promotion it ends. The Decision references beyond these (024)
   are not built here.
@@ -281,6 +284,12 @@ concern; the routes and the queue count are the surface for now.
   demoting each need `memory.promote`, whatever else a person's token holds
   (B-5, B-6, D-6), and that an item that shows two memories is labelled with
   the lower of their trust classes (D-7). No requirement changes.
+- **D-15 (2026-12-26, amendment, the owner's decision of 2026-12-26, what the
+  Decision about a contradiction says).** It carries what was chosen:
+  `kept_edge`, the id of the edge that stays active, for `keep_edge`, and
+  `boundary`, in Unix seconds, for `disjoint`. Both are an id or a time and
+  never content. This holds for resolutions from this change on, and a Decision
+  that was appended before stays as it is. This amends B-4 and D-5.
 
 ## Status
 

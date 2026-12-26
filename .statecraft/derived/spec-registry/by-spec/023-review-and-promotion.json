@@ -194,14 +194,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "023-review-and-promotion": "8222a7398c3276feb0f325f881cfa118ad45cf84ad29fe11538ee0d83b8b46bb",
+      "023-review-and-promotion": "0cb0b114445710560e81a7bdb9568ada4f1d0bcb256c5ac1f6c2a638acb92582",
       "1-purpose": "1807f7f18c84dcf1997bfe196f63fa932616cad046bc004c1597eec9e4275c50",
       "2-territory": "fd26d40c077dc7cb155585ca0cf9bf8c1ecd9d1b7f994e3fcada78ef92188d1b",
-      "3-behavior": "527f263ec74f8d0f4ecb81109dcbeb48a09574e15f1a0cb411c69ded0cbb5b49",
+      "3-behavior": "00a8b50cd606a859374d879c5eabc8b35dae04c8fa656de271a7ceebe7dcac73",
       "4-functional-requirements": "4a654176440730d68f2774b47ce71631d2a9a86b17733609622ab01e9e341ac6",
       "5-acceptance-criteria": "0d77eb9f00306ecf15ed9c3426c5c76079f5f665cd2d459d8f5ef3354e0e70b8",
       "6-out-of-scope": "2c9f74c5843dd747fb2f74dbd1d962aa8d1ed68e90325c1f971e561a97e01f39",
-      "7-resolved-decisions": "a7921e767cd57bac262a7b7f8ede3834b518ddb400882d32c3c4bf6bd5971e0c",
+      "7-resolved-decisions": "417eceb0d5d9a349c09a9a118112c8c0149fc30a89d7771982d2aa61b08016b6",
       "status": "690d64441de358e301cafa28bccf14c4c96db3945f292c0ce9b3f8439f70d6e4",
       "verification": "b5c8a4f6b025f6e0216fcac6fc5d1ccd89d680b062b05188aab49248df118256"
     },
@@ -222,6 +222,6 @@
     "summary": "Three situations need a person: content whose origin could not be established and was quarantined, two edges that contradict each other, and a memory that someone wants a client to act on. This spec is the one queue where all three wait, the decisions that empty it, and the ledger records those decisions produce. Promotion is the important one: it is the only path to instruction grade, it requires the promote scope and an interactive principal, and it writes a rahi Decision whose id becomes part of the memory's trust.\n",
     "title": "Review: the queue where quarantine, contradiction, and promotion wait for a human"
   },
-  "shardHash": "ceaa7f0db6684b61c0081ac1968214b9e99b8f0da8de27c0cd7211f202d30cca",
+  "shardHash": "d0b0a190ddfaef6e043f56b47f3b94f9634b32bef5a38a12be4a92c4d2209842",
   "specVersion": "1.11.0"
 }

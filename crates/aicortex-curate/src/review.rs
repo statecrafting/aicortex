@@ -2023,6 +2023,9 @@ fn order_by_start(
 
 /// Build and validate the Decision for a resolution (B-3, B-4).
 ///
+/// For a contradiction it says what was chosen: the edge that was kept, or the
+/// second the two periods meet (D-15).
+///
 /// The id is derived from the item. A failed act rolls back its Decision,
 /// and the item guard refuses a second resolution after commit.
 pub(crate) fn decide(
@@ -2034,6 +2037,25 @@ pub(crate) fn decide(
     resolution: &Resolution,
 ) -> Result<Decision, Error> {
     let id = format!("{kind}-{}", item.id);
+    let mut payload = serde_json::json!({
+        "scope": scope.to_string(),
+        "item": item.id,
+        "review_kind": item.kind.label(),
+        "subject": item.subject,
+        "resolution": resolution.label(),
+        "reason_code": resolution.reason_code().label(),
+    });
+    if let Some(payload) = payload.as_object_mut() {
+        match resolution {
+            Resolution::KeepEdge { survivor, .. } => {
+                payload.insert("kept_edge".to_owned(), survivor.as_str().into());
+            }
+            Resolution::Disjoint { boundary, .. } => {
+                payload.insert("boundary".to_owned(), boundary.get().into());
+            }
+            _ => {}
+        }
+    }
     let decision = Decision::new(
         DecisionId::new(id.clone()),
         DecisionKind::new(kind),
@@ -2041,14 +2063,7 @@ pub(crate) fn decide(
         Outcome::Allow,
         summary,
     )
-    .with_payload(serde_json::json!({
-        "scope": scope.to_string(),
-        "item": item.id,
-        "review_kind": item.kind.label(),
-        "subject": item.subject,
-        "resolution": resolution.label(),
-        "reason_code": resolution.reason_code().label(),
-    }));
+    .with_payload(payload);
     validate_decision(&decision)?;
     Ok(decision)
 }
