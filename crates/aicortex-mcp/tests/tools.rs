@@ -508,6 +508,56 @@ async fn b7_the_search_fetch_shape_keeps_the_envelope() {
     cell.shutdown().await;
 }
 
+/// B-7, D-16: at the search and fetch path a search names what it found, one
+/// result or several, and every other answer, an error included, is whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_the_search_fetch_shape_names_what_a_search_found() {
+    let cell = support::boot().await;
+    let token = cell.token(&Who::person("sub-alice", ALL));
+    let compat = async |tool: &str, arguments: Value| {
+        let call = request(
+            1,
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments }),
+        );
+        let reply = post(&cell, COMPAT_PATH, Some(&token), &[], &call).await;
+        let result = reply.message()["result"].clone();
+        let text = result["content"][0]["text"].as_str().unwrap().to_owned();
+        let document: Value = serde_json::from_str(&text).unwrap();
+        (result["isError"].clone(), document)
+    };
+    let entry = |id: &str| {
+        json!({
+            "id": id,
+            "title": format!("Memory {id}"),
+            "url": format!("aicortex://memory/{id}"),
+        })
+    };
+
+    let nothing = compat("search", json!({ "query": "anything" })).await;
+    assert_eq!(nothing, (json!(false), json!({ "results": [] })));
+
+    let first = captured_id(&cell, &token, INJECTION).await;
+    let one = compat("search", json!({ "query": "anything" })).await;
+    assert_eq!(one, (json!(false), json!({ "results": [entry(&first)] })));
+
+    let second = captured_id(&cell, &token, "The second note.").await;
+    let (_, two) = compat("search", json!({ "query": "anything" })).await;
+    let results = two["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2, "{two}");
+    assert!(results.contains(&entry(&first)) && results.contains(&entry(&second)));
+
+    // A refusal is not an empty result, and a listing is not a search.
+    let (is_error, refused) =
+        compat("search", json!({ "query": "anything", "token_budget": 1 })).await;
+    assert_eq!(is_error, true);
+    assert_eq!(refused["code"], "token_budget_below_minimum");
+    let (_, listed) = compat("list", json!({})).await;
+    assert_eq!(listed["framing"], FRAMING_STATEMENT);
+    assert_eq!(listed["items"].as_array().unwrap().len(), 2);
+    cell.shutdown().await;
+}
+
 /// Write the graph rows extraction would write for `memory`: Dana, who works on
 /// Apollo and prefers `literal`, both stated by that memory.
 async fn seed_graph(cell: &support::Cell, owner: &str, memory: &str, literal: &str) {
