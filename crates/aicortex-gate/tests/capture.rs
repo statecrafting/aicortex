@@ -22,8 +22,8 @@
 mod common;
 
 use aicortex_gate::{
-    Candidate, DigestRef, Gate, KIND_OVERRIDE, KIND_QUARANTINE, KIND_REFUSE, LedgerEntry, Override,
-    Reason, Verdict, ledger_entry,
+    Candidate, DigestRef, Gate, GateError, KIND_OVERRIDE, KIND_QUARANTINE, KIND_REFUSE,
+    LedgerEntry, Override, Reason, Verdict, ledger_entry,
 };
 use aicortex_store::{
     DIGEST_ALGORITHM, DecisionKey, DecisionKeyId, DecisionKeyRepo, EmbeddingTarget, MemoryRepo,
@@ -626,6 +626,88 @@ async fn b9_an_admission_is_not_ledgered_and_leaves_no_key() {
     );
 
     node.shutdown().await;
+}
+
+/// 013 B-5, 068 D-9: an override lifts the one check it names. A candidate
+/// that another check does not pass stays refused, whichever two they are.
+#[test]
+fn an_override_lifts_only_the_check_it_names() {
+    const CODES: [&str; 6] = [
+        "empty_after_normalization",
+        "too_large",
+        "unsupported_media",
+        "policy_denied",
+        "secret_detected",
+        "origin_unestablished",
+    ];
+    let source = fixture("secret-github-token");
+    let failing = |checks: &[&str]| {
+        let mut gate = aicortex_gate::RuleSet::standard();
+        let mut candidate = source.candidate();
+        let refused = std::mem::take(&mut candidate.parts.body.text);
+        "note".clone_into(&mut candidate.parts.body.text);
+        candidate.origin = aicortex_gate::Origin::Authenticated;
+        let mut title = String::new();
+        for check in checks {
+            match *check {
+                "empty_after_normalization" => candidate.parts.body.text.clear(),
+                "too_large" => title.push_str(&"a ".repeat(40_000)),
+                "unsupported_media" => {
+                    let digest = MediaDigest::parse(format!("sha256:{}", "a".repeat(64))).unwrap();
+                    let media = MediaRef::new(digest, "chemical/x-pdb").unwrap();
+                    candidate.parts.body.media.push(media);
+                }
+                "policy_denied" => {
+                    gate = gate.denying(candidate.parts.provenance.source.system.clone());
+                }
+                "secret_detected" => title.push_str(&refused),
+                _ => candidate.origin = aicortex_gate::Origin::Unestablished,
+            }
+        }
+        candidate.parts.body.title = (!title.is_empty()).then_some(title);
+        (Gate::new(gate), candidate)
+    };
+    let overridden = |(gate, candidate): &(Gate, Candidate), code: &str| {
+        let decision = DecisionRef::new("dec-lifted").unwrap();
+        let by = common::sub("operator");
+        let over = Override::new(candidate.parts.id, code, "looked at it", by, decision).unwrap();
+        gate.evaluate_overridden(candidate, &over)
+    };
+    for (index, first) in CODES.iter().enumerate() {
+        let alone = failing(&[first]);
+        let reason = alone.0.evaluate(&alone.1);
+        assert_eq!(reason.reason().map(|reason| reason.code()), Some(*first));
+        let verdict = overridden(&alone, first).unwrap();
+        assert!(matches!(verdict, Verdict::Admit(_)), "{first}");
+
+        for second in CODES.iter().skip(index + 1) {
+            let both = failing(&[first, second]);
+            assert_eq!(
+                overridden(&both, first),
+                Err(GateError::OverrideDoesNotApply {
+                    named: (*first).to_owned(),
+                    actual: Some((*second).to_owned()),
+                }),
+                "{first} hid {second}"
+            );
+            // Naming the later one leaves the earlier one standing.
+            assert_eq!(
+                overridden(&both, second),
+                Err(GateError::OverrideDoesNotApply {
+                    named: (*second).to_owned(),
+                    actual: Some((*first).to_owned()),
+                }),
+                "{second} hid {first}"
+            );
+        }
+
+        // Nor does it admit what another check would hold back.
+        if *first != "origin_unestablished" {
+            let mut held = failing(&[first]);
+            held.1.origin = aicortex_gate::Origin::Asserted;
+            assert!(overridden(&held, first).is_err(), "{first}");
+        }
+    }
 }
 
 /// 068 D-8: the digest material names one whole body. A changed title or media

@@ -110,7 +110,7 @@ ingest state) own their own migrations and repositories and declare an
   so a cursor cannot be replayed against a different filter or scope.
   Offset paging does not exist.
 - **B-8 (body size).** A body larger than the configured ceiling (default
-  64 KiB of text) is rejected by the gate (013) before reaching here;
+  64 KiB of text and title together, amended 2026-12-26, 068 D-9) is rejected by the gate (013) before reaching here;
   the repository asserts the ceiling again and returns
   `Error::Validation`, because a second check at the storage boundary costs
   nothing and catches a future caller that bypassed the gate.
