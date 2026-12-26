@@ -535,6 +535,12 @@ contradiction the probe finds, which is review (023) or curation (034).
     so each is one chunk, and none is a conversation turn. The figures therefore
     say nothing for or against a default until the corpus has long memories and
     conversations, with judgments the owner has reviewed (D-11).
+- **D-25 (2026-12-26, build, two dependencies for AC-5).** AC-5 measures recall
+  over a curation cycle, so `aicortex-eval` depends on `aicortex-curate`, whose
+  workers it runs, and on `aicortex-api`, for the event stream their schedule
+  reports on. Both are crates of this workspace, and no registry package is
+  added. Neither depends on `aicortex-eval`, and no crate does, so nothing that
+  ships gains a dependency. The measurement follows in its own change.
 
 ## Verification
 
