@@ -810,6 +810,12 @@ which are deployment configuration.
   - An archive carries the actor of each later capture as the optional field
     `actor` of its provenance record (042). An import records itself as the
     actor of what it stores and keeps the archive's as a claim, as 042 B-8 asks.
+- **D-33 (2026-12-25, build, tests only).** Three rules that no test showed now
+  have one. Of two changes that both read a memory as current, only the first to
+  commit supersedes it (B-3). A re-digest batch is refused when one of its rows
+  changed after it was read, and leaves a row that was erased meanwhile (012 D-4).
+  The Decision of an erasure names the scope (B-7). No code and no requirement
+  changes.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored
