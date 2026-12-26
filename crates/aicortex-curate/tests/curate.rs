@@ -22,7 +22,8 @@ use aicortex_curate::{
     Resolution, ReviewFilter, ReviewItem, ReviewKind, ReviewQueue, ReviewState, Reviewer,
 };
 use aicortex_store::curation_runs::{
-    ActionKind, Admission, CurationRun, CurationState, RunAction, RunPlan, SubjectKind,
+    ActionKind, Admission, CurationRun, CurationState, MAX_ACTION_ROWS, RunAction, RunPlan,
+    SubjectKind,
 };
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::{Authority, CurationRepo, Eraser, Erasure, Lifecycle, MemoryRepo, ScopeId};
@@ -1064,6 +1065,50 @@ async fn b7_fr004_an_undo_restores_what_a_run_retired() {
     store.txn(txn.into_statements()).await.unwrap();
     let run = ran(expire(&store, &alice, at(NOW + 30)).await.unwrap());
     assert_eq!(run.retired, 1);
+    node.shutdown().await;
+}
+
+/// B-7, FR-004: an undo reads all that a run recorded, also what does not fit
+/// one page of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_an_undo_reaches_past_the_first_page() {
+    let node = node().await;
+    let store = node.handle();
+    let alice = scope("alice");
+    let at = UnixSeconds::new;
+    let ids = due(&store, &alice, 2, NOW - 1).await;
+    enable(&store, &alice, Worker::Expire).await;
+    let run = ran(expire(&store, &alice, at(NOW)).await.unwrap());
+    // As many more as a page holds, each of a memory that is gone.
+    let more = "INSERT INTO curation_action
+            (run_id, scope_id, worker, action, subject_kind, subject, prior_status,
+             new_status, retires, at)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+        SELECT run_id, scope_id, worker, action, subject_kind, 'gone ' || i, prior_status,
+               new_status, retires, at
+        FROM n, (SELECT * FROM curation_action WHERE run_id = ?1 LIMIT 1)";
+    let page = Value::from(MAX_ACTION_ROWS);
+    let more = Statement::with_params(more, vec![Value::from(run.id.as_str()), page]);
+    // The run's last own change then comes after them.
+    let last = "UPDATE curation_action SET seq = (SELECT MAX(seq) + 1 FROM curation_action)
+        WHERE run_id = ?1 AND subject = ?2";
+    let last = Statement::with_params(
+        last,
+        vec![
+            Value::from(run.id.as_str()),
+            Value::from(ids[1].to_string()),
+        ],
+    );
+    store.txn(vec![more, last]).await.unwrap();
+
+    let done = undo(&store, &alice, &run.id, &person("alice"), at(NOW + 5))
+        .await
+        .unwrap();
+    assert_eq!(done.restored, 2);
+    assert_eq!(done.left.len(), usize::try_from(MAX_ACTION_ROWS).unwrap());
+    for id in ids {
+        assert_eq!(read(&store, &alice, id).await.status, Status::Active);
+    }
     node.shutdown().await;
 }
 
