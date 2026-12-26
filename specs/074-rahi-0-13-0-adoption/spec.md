@@ -159,8 +159,13 @@ operator verbs and of `RAHI_TRUSTED_PROXY_HOPS` in the deployment guide
   - *An earlier run failed one test* on an overloaded machine: 016's scan of
     20,000 chunks ran out of its 2 second budget. The two versions then ran that
     test in turn, ten times each, under that load: 0.12.0 failed four times and
-    0.13.0 six. So the load fails it with either version. Ten runs are too few to
-    rule out a small difference in speed.
+    0.13.0 six. So the load fails it with either version.
+  - *Is 0.13.0 slower?* Ten runs could not say, so the scan was timed without a
+    budget: twenty rounds, each with 20 scans on each version, in alternating
+    order on the same loaded machine. The median scan took 1.34 s on 0.12.0 and
+    1.39 s on 0.13.0, and the fastest 0.74 s and 0.69 s. The median ratio of the
+    rounds, new to old, is 1.04 (95% bootstrap interval 0.93 to 1.11). That shows
+    no slowdown, and one of more than about a tenth is unlikely.
 
 ## 8. Open questions
 

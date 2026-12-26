@@ -78,14 +78,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "074-rahi-0-13-0-adoption": "96c90e5418ef32b09601c1a20e69517cc699b5ccb3960c220c9aebd89cf04770",
+      "074-rahi-0-13-0-adoption": "7ca095970823bf37421f0cb4954af5b39c57549161cd38dcea6f39a9cb2dd416",
       "1-purpose": "d0ab9e3c9a549fc38ba9ce07a09da4eea4284fbb1a7caca71a68993cd87965fc",
       "2-territory": "f88ac53c2a3f2cdc37ba3278884ad99995c1eb926fe99c1dd6d04332c79701b0",
       "3-behavior": "3b9a5fc0e03eb618fe741b6cd1156234e5968f0a890fec49891c930d5e34f284",
       "4-functional-requirements": "170b88b710c48c7983ba7aeeea905ed4f909482b6b59cef333b6cbf95452c32f",
       "5-acceptance-criteria": "44bda81bf5feebfdd34744b5f0196d034bc27e0644b2777d5f590f65113e80ac",
       "6-out-of-scope": "5d08c84b2976c195d8daba221a0445067d8bd501d26b825cd3e3aa54d2e3d7b9",
-      "7-resolved-decisions": "a6e3c789f4da6c1d0ca04a0a72ba0588609df01e6769565e824f96d89fcc741c",
+      "7-resolved-decisions": "cd64b59f5c240f6f72b0e758d50dbeba2d7742d8e0ba15c2e14383e68241aede",
       "8-open-questions": "c3f34acb80a323e1f968cce0b03ae15e6930ed680f67f7d74d71b44fb96e70db",
       "verification": "034cd2b3aa737da797333819cd57b0d62f4c7b53846fcd70a5606bad641fd675"
     },
@@ -106,6 +106,6 @@
     "summary": "The nine rahi crates are pinned at `=0.12.0` (spec 071). rahi 0.13.0 adds three operator verbs for Rauthy's IP blocks and users, bounds the size of one transaction, stores cache values under a reserved key prefix, sends Rauthy one observed client address, and disables Rauthy's profile pictures by default. This spec moves all nine pins in one change, keeps the manifest at schema 1.0.0, and re-runs the supply-chain revisit spec 010 requires at a chassis bump. A trial of the bump needed no code change.\n",
     "title": "Move every chassis pin to rahi 0.13.0 together"
   },
-  "shardHash": "5815cdca191de31b21fdaba9a7fa20f14a233cd418b544e01605f5f5263e22e7",
+  "shardHash": "65a32b59fdb0dcfbdeaf28eb0166de630a61831b7b0ecd255f73ca08500f6a05",
   "specVersion": "1.11.0"
 }
