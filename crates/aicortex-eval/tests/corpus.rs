@@ -3,9 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use aicortex_eval::{Category, Corpus, CorpusError, JudgeKind, Origin};
+use aicortex_eval::{Baseline, Category, Corpus, CorpusError, JudgeKind, Origin};
 
 const MEMORIES: &str = r#"
 format = 1
@@ -306,4 +307,23 @@ fn a_corpus_loads_from_its_directory() {
         matches!(&error, CorpusError::Read { path, .. } if path.ends_with("queries.toml")),
         "{error:?}"
     );
+}
+
+/// B-1, B-5, B-8, D-22: the committed corpus covers every kind of query, the
+/// owner reviewed each judgment, and the baseline is about these queries.
+#[test]
+fn the_committed_corpus_can_carry_its_baseline() {
+    let eval = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../eval");
+    let corpus = Corpus::load(&eval.join("golden/team")).unwrap();
+    assert_eq!(corpus.uncovered(), []);
+    assert_eq!(corpus.unreviewed(), Vec::<&str>::new());
+
+    let text = std::fs::read_to_string(eval.join("baselines/default.toml")).unwrap();
+    let baseline = Baseline::parse(&text).unwrap();
+    assert_eq!(
+        (baseline.corpus.as_str(), baseline.profile.as_str()),
+        ("team", "default")
+    );
+    let measured: BTreeSet<_> = baseline.queries.keys().collect();
+    assert_eq!(measured, corpus.queries().keys().collect());
 }

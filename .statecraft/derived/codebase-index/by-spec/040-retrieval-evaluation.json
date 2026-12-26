@@ -4,21 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'eval/README.md' does not exist",
-        "path": "eval/README.md"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'eval/golden/' does not exist",
-        "path": "eval/golden/"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'eval/baselines/' does not exist",
-        "path": "eval/baselines/"
-      },
-      {
-        "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/external.rs' does not exist",
         "path": "crates/aicortex-eval/src/external.rs"
       },
@@ -149,6 +134,18 @@
       },
       {
         "path": "crates/aicortex-store/src/migrations.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "eval/README.md",
+        "source": "spec-edge"
+      },
+      {
+        "path": "eval/baselines/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "eval/golden/",
         "source": "spec-edge"
       }
     ],
@@ -365,7 +362,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "eval/README.md"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -374,7 +375,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "eval/baselines/"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -392,7 +397,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "eval/golden/"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -531,5 +540,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "f379b5c2bc1ce199c60e6b2eb8eabb1772627a414171bd0e17ed31a6083af3ac"
+  "shardHash": "1bbc5580780e8ba8dd1ec725d2990d860f0f742ad8a9d61f966ba08c5cd9ed26"
 }
