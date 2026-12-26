@@ -27,6 +27,7 @@ establishes:
   - "apps/aicortex/src/search_surface.rs"
   - "crates/aicortex-recall/src/filter.rs"
   - "crates/aicortex-recall/tests/fusion.rs"
+  - "crates/aicortex-recall/tests/channels.rs"
   - "crates/aicortex-recall/tests/trace.rs"
   - "crates/aicortex-recall/testdata/queries/"
 extends:
@@ -333,6 +334,13 @@ expansion, likewise.
   so it could never be met here and held this spec, and 025 and 040 behind
   it, short of `complete`. B-10 is unchanged: the defaults of D-7 stay
   provisional until 040 reports a baseline. The spec stays `approved`: a draft spec freezes every file it establishes or extends for all other pull requests (the gate's ratification check). The owner ratifies this amendment by approving the review exception on its pull request and merging it.
+
+- **D-12 (2026-12-25, build, what truncated means).** B-9 says that a channel
+  over the budget contributes what it has, marked truncated. A channel is
+  marked when it left something out. One that finished its whole read after the
+  budget ran out left nothing out and is not marked: recency is one bounded
+  read, so it never is. `tests/channels.rs` holds this, and behaviours of B-1,
+  B-2, B-10 and B-11 that no test held. No behaviour changes.
 
 ## Status
 
