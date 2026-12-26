@@ -33,6 +33,8 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-store/src/decision_key.rs", nature: additive }
+  - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/src/lib.rs", nature: additive }
+  - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/tests/capture.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/lib.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/routes.rs", nature: additive }
   - { spec: "023-review-and-promotion", unit: "crates/aicortex-curate/src/review.rs", nature: additive }
@@ -227,6 +229,17 @@ that opens a `GateOverride` item. Tests are
   `decision_key`). The new table is schema version 19, not additive:
   an older binary could not erase it. Curate gains `aicortex-gate` to
   build the `Override`, and `aicortex-mcp` as a dev-dependency for FR-008.
+- **D-8 (2026-12-25, build, what the digest covers).** An override is bound
+  to the whole refused submission, its title and media included; a refusal
+  captured with a title is captured again before it can be overridden. The
+  gate's digest material therefore holds the normalized text, the normalized
+  title and every media reference, each behind its length. A submission of
+  text alone keeps the material it had, so its refusals need nothing. The two
+  forms differ from their first byte: the longer one opens with U+001F before
+  the scope, the other with the scope's owner, so a text that begins with
+  U+001F, which normalization keeps, cannot make one read as the other. The
+  route takes no media (020 `CandidateIn`), so a refusal of a submission with
+  media is captured again without it, or is not overridden through this route.
 
 ## Status
 

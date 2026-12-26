@@ -60,7 +60,7 @@ pub use pointer::{
 pub use preflight::{GraphPreflight, ScopeGraph, read_deployment, read_scope};
 pub use resolve::{
     ContextVector, MERGE_RETENTION_SECONDS, MentionRef, Resolution, SIMILARITY_THRESHOLD, Via,
-    merge, resolve, unmerge,
+    merge, resolve, stage_merge, unmerge,
 };
 pub use vocabulary::{EdgeStatus, EntityKind, Predicate, Slot};
 pub use walk::{

@@ -99,17 +99,23 @@ pub const META_TRACE: &str = "aicortex/trace";
 
 /// A tool result (B-6).
 ///
-/// `payload` is the API's framed response. The text block always carries it,
-/// because every revision has text content and some clients read nothing
-/// else; structured content carries the same value from the revision that
+/// `payload` is the API's framed response to `tool`. The text block always
+/// carries it, because every revision has text content and some clients read
+/// nothing else; structured content carries the same value from the revision that
 /// has it. A `trace` member is moved into metadata so the structured content
 /// is the envelopes and the framing statement and nothing else.
 #[must_use]
-pub fn tool_result(revision: Revision, shape: Shape, mut payload: Value, is_error: bool) -> Value {
+pub fn tool_result(
+    revision: Revision,
+    shape: Shape,
+    tool: &str,
+    mut payload: Value,
+    is_error: bool,
+) -> Value {
     let trace = payload
         .as_object_mut()
         .and_then(|object| object.remove("trace"));
-    let text = shape.text(&payload);
+    let text = shape.text(tool, &payload, is_error);
     let mut object = Map::new();
     object.insert(
         "content".to_owned(),
@@ -133,11 +139,23 @@ mod tests {
     #[test]
     fn a_trace_moves_to_metadata_and_structured_content_follows_the_revision() {
         let payload = json!({ "framing": "f", "memories": [], "trace": { "query": "q" } });
-        let new = tool_result(Revision::V20250618, Shape::Standard, payload.clone(), false);
+        let new = tool_result(
+            Revision::V20250618,
+            Shape::Standard,
+            "search",
+            payload.clone(),
+            false,
+        );
         assert_eq!(new["_meta"][META_TRACE]["query"], "q");
         assert!(new["structuredContent"].get("trace").is_none());
         assert_eq!(new["isError"], false);
-        let old = tool_result(Revision::V20250326, Shape::Standard, payload, false);
+        let old = tool_result(
+            Revision::V20250326,
+            Shape::Standard,
+            "search",
+            payload,
+            false,
+        );
         assert!(old.get("structuredContent").is_none());
         assert!(
             old["content"][0]["text"]

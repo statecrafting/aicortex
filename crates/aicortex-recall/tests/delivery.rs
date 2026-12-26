@@ -325,6 +325,47 @@ async fn fr008_record_and_window_deliver_only_active_turns_in_scope() {
     node.shutdown().await;
 }
 
+/// 014 B-8, 019 B-1: what is delivered says of a memory that the one it came
+/// from is erased, of the result itself and of a turn beside it, and of no other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_a_delivered_memory_says_that_its_origin_is_erased() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (alice, scope_id) = scope("alice");
+    let (bob, _) = scope("bob");
+    conversation(&store, &alice, &bob).await;
+    let result = search(&node, &alice, "answer lives", 1).await;
+    assert_eq!(n_of(result.memories[0].memory_id), 104);
+    let units = [
+        (request("record", None, None), vec![1, 2, 4, 5, 7, 8]),
+        (request("window", Some(1), None), vec![4, 5]),
+        (request("chunk", None, None), vec![4]),
+    ];
+    for marked in [104, 105] {
+        let mark = Statement::with_params(
+            "UPDATE memory SET origin_erased = (id = ?2) WHERE scope_id = ?1",
+            vec![
+                Value::from(scope_id.as_str()),
+                Value::from(memory_id(marked).to_string()),
+            ],
+        );
+        store.txn(vec![mark]).await.unwrap();
+        for (request, turns) in &units {
+            let delivered = deliver(&node, &alice, &result, request).await;
+            let said: Vec<_> = records(&delivered)
+                .iter()
+                .map(|record| {
+                    let turn = record["conversation"]["turn"].as_u64().unwrap();
+                    (turn, record.get("origin_erased") == Some(&true.into()))
+                })
+                .collect();
+            let turns = turns.iter().map(|turn| (*turn, 100 + turn == marked));
+            assert_eq!(said, turns.collect::<Vec<_>>(), "{request:?}");
+        }
+    }
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr009_a_turn_in_an_earlier_unit_is_covered_and_overlaps_are_shared() {
     let node = common::migrated().await;

@@ -303,6 +303,13 @@ thesis.
   registration is refused without the instance's registration token (rahi
   060). Which setting each deployment runs is decided in spec 043, not here,
   and this entry changes no default. With that settled the spec is complete.
+- **D-16 (2026-12-25, build, a defect in the search and fetch shape of D-9).**
+  D-9 left its `search` result to be confirmed once search was served, and it was
+  not. The shape read `items`, which a search answer does not have, so at
+  `/mcp/compat/search-fetch` every search came back as an empty list, and so did
+  a refusal. The shape now goes by the tool: a search lists the ids of `hits`,
+  best first, and a fetch is as before. Any other tool's answer, and every
+  refusal, is the whole payload. The standard path never had this defect.
 
 ## Status
 

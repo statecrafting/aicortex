@@ -73,6 +73,14 @@
     ],
     "implementingPaths": [
       {
+        "path": ".github/workflows/eval.yml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "Makefile",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/search.rs",
         "source": "spec-edge"
       },
@@ -147,9 +155,26 @@
       {
         "path": "eval/golden/",
         "source": "spec-edge"
+      },
+      {
+        "path": "scripts/eval.sh",
+        "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": ".github/workflows/eval.yml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": ".github/workflows/eval.yml"
+        }
+      },
       {
         "locations": [
           {
@@ -421,6 +446,32 @@
       {
         "locations": [
           {
+            "file": "scripts/eval.sh"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "scripts/eval.sh"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "Makefile"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "Makefile"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/search.rs"
           }
         ],
@@ -540,5 +591,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "60abf024fef37d9dc1535c0fcf08a2bfb3d717b2366da1df5f565b465217b6bd"
+  "shardHash": "c4572aa0477988298cf22b95ce6024fc3c7d3d82c48f3a994ee028390d6b0273"
 }

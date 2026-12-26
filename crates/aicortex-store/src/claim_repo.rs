@@ -72,9 +72,9 @@ pub struct ClaimAppend<'a> {
     pub source_time: Option<TimePoint>,
     /// Source revision.
     pub source_seq: Option<SourceSeq>,
-    /// Predicate's registered valid-time mode.
+    /// Predicate's registered valid-time mode; any other is refused.
     pub valid_time_mode: ValidTimeMode,
-    /// Predicate's registered supersession rule.
+    /// Predicate's registered supersession rule; any other is refused.
     pub supersession: SupersessionRule,
     /// Hostile-content classification retained for egress.
     pub hostile_content: bool,
@@ -284,8 +284,9 @@ impl ClaimRepo {
     ///
     /// # Errors
     ///
-    /// Empty batch, invalid valid time, cross-slot supersession, or
-    /// serialization failure.
+    /// Empty batch, a valid-time mode or supersession rule other than the
+    /// predicate's registered one, invalid valid time, cross-slot
+    /// supersession, or serialization failure.
     pub fn stage_append(
         txn: &mut TxnBuilder,
         existing: &ClaimHistory,
@@ -302,6 +303,16 @@ impl ClaimRepo {
         let admitted: Vec<AdmittedClaim> = batch.iter().map(|item| item.admitted.clone()).collect();
         for item in batch {
             let claim = item.admitted.claim();
+            // The registry declares both (052 B-2, B-5). A caller that names
+            // another is refused, not corrected (D-24).
+            if item.valid_time_mode != item.admitted.valid_time()
+                || item.supersession != item.admitted.supersession()
+            {
+                return Err(Error::Validation(format!(
+                    "claim {} names a valid-time mode or supersession rule its predicate does not declare",
+                    claim.id
+                )));
+            }
             let probe = ClaimRecord {
                 claim: claim.clone(),
                 valid: item.valid.clone(),

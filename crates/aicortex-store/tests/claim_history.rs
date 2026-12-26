@@ -209,6 +209,76 @@ async fn append_stages_history_admission_counter_and_outbox_atomically() {
     fixture.shutdown().await;
 }
 
+/// B-2, B-5, D-24: the registry declares how a predicate's claims are timed and
+/// superseded, so an append that names another mode or rule is refused.
+#[test]
+fn an_append_names_the_predicates_registered_mode_and_rule() {
+    let proposal = proposal(9, "PNR-NINE", None);
+    let admitted = admit(&proposal, None);
+    assert_eq!(admitted.valid_time(), ValidTimeMode::Timeless);
+    assert_eq!(admitted.supersession(), SupersessionRule::ExplicitOnly);
+    let noon = ZonedTime::minute(
+        CivilDate::ymd(2026, 10, 3).unwrap(),
+        12,
+        0,
+        Zone::offset(0).unwrap(),
+    )
+    .unwrap();
+    let append = |valid, valid_time_mode, supersession| {
+        let mut txn = TxnBuilder::new();
+        let result = ClaimRepo::stage_append(
+            &mut txn,
+            &ClaimHistory::new(),
+            &[ClaimAppend {
+                admitted: &admitted,
+                valid,
+                source_time: Some(TimePoint::exact(TimeValue::DateTime(noon.clone()))),
+                source_seq: None,
+                valid_time_mode,
+                supersession,
+                hostile_content: false,
+            }],
+            &Sub::new("writer"),
+            at(3),
+            &work(&proposal.claim),
+        );
+        (result, txn.into_statements().len())
+    };
+    let (registered, staged) = append(
+        ValidTime::Timeless,
+        ValidTimeMode::Timeless,
+        SupersessionRule::ExplicitOnly,
+    );
+    registered.unwrap();
+    assert!(staged > 0);
+    // Each of these is consistent in itself: only the registry says no.
+    for (valid, mode, rule) in [
+        (
+            ValidTime::FromSourceTime,
+            ValidTimeMode::FromSourceTime,
+            SupersessionRule::ExplicitOnly,
+        ),
+        (
+            ValidTime::Timeless,
+            ValidTimeMode::Timeless,
+            SupersessionRule::BySourceOrder,
+        ),
+        (
+            ValidTime::Timeless,
+            ValidTimeMode::Timeless,
+            SupersessionRule::Accumulate,
+        ),
+    ] {
+        let (refused, staged) = append(valid, mode, rule);
+        let error = refused.unwrap_err().to_string();
+        assert!(
+            error.contains("does not declare"),
+            "{mode:?} {rule:?}: {error}"
+        );
+        assert_eq!(staged, 0, "{mode:?} {rule:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failed_caller_transaction_rolls_every_staged_record_back() {
     let fixture = common::Fixture::migrated().await;
