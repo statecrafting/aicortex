@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use aicortex_store::{
     Captured, EmbeddingTarget, Lifecycle, MemoryRepo, host_schema_preflight, migration_set,
-    reserved_schema_names,
+    migrations, reserved_schema_names,
 };
 use aicortex_types::Memory;
 use rahi_store::{Migration, MigrationSet, Statement, StoreHandle, TxnBuilder, Value};
@@ -145,6 +145,35 @@ async fn the_preflight_refuses_every_name_the_host_already_uses() {
     assert!(!refusal.message().contains("host_note"), "{refusal:?}");
     assert_eq!(objects(&store).await, before, "the preflight only reads");
     fixture.shutdown().await;
+}
+
+/// D-12: a migration of the host is not one of ours because it shares a
+/// version with one, or a name. Both must be the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_migration_is_ours_only_by_version_and_name() {
+    let ours = &migrations()[1];
+    assert!(ours.sql.contains("EXISTS memory ("), "{}", ours.name);
+    let table = "CREATE TABLE memory (x TEXT PRIMARY KEY)";
+    let note = "CREATE TABLE host_note (id TEXT)";
+    for host in [
+        [
+            Migration::new(1, "host start", note),
+            Migration::new(ours.version, "host vocabulary", table),
+        ],
+        [
+            Migration::new(1, ours.name.clone(), table),
+            Migration::new(2, "host start", note),
+        ],
+    ] {
+        let fixture = common::open().await;
+        let store = fixture.handle();
+        store.migrate(&host).await.expect("the host's own schema");
+        let refusal = host_schema_preflight(&store)
+            .await
+            .expect_err("the table is the host's");
+        assert!(refusal.message().contains("table memory."), "{refusal:?}");
+        fixture.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

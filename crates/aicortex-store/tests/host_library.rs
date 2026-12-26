@@ -15,7 +15,7 @@ use aicortex_store::{
 };
 use aicortex_types::PredicateSet;
 use rahi_store::TxnBuilder;
-use rahi_types::{Sub, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 
 const REGISTRIES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -184,4 +184,12 @@ fn fr004_authority_validation_is_typed_pure_and_idempotent() {
         PredicateRegistryRepo::validate_registration(&snapshot, &changed, &changed_config),
         Err(PredicateRegistrationRefusal::ConflictingVersion { .. })
     ));
+}
+
+/// B-5: a configuration that permits no document is refused when it is built.
+#[test]
+fn b5_an_operator_configuration_grants_at_least_one_document() {
+    let refusal = OperatorPredicateConfig::new(Sub::new("sub-operator"), Vec::new())
+        .expect_err("nothing is granted");
+    assert!(matches!(refusal, Error::Validation(_)), "{refusal:?}");
 }
