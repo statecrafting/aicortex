@@ -41,11 +41,9 @@ const ROUND_SECS: u64 = 120;
 /// error and not a result.
 const MAX_ROUNDS: u64 = 500;
 
-/// More runs than one round makes.
-const RUN_ROWS: u32 = 50;
-
-/// More memories than one replaces.
-const REPLACED_ROWS: u32 = 1000;
+/// No limit on what is read back: a list cut short would hide a run that did not
+/// complete, or a memory that was replaced.
+const EVERY_ROW: u32 = u32::MAX;
 
 /// Recall at each of [`DEPTHS`].
 pub type RecallAt = [f64; 3];
@@ -220,7 +218,7 @@ async fn curate<P: EmbeddingProvider>(
         if round.failed > 0 {
             return Err(Error::Integrity("a curation pass failed".to_owned()));
         }
-        for run in CurationRepo::latest_runs(store, scope, RUN_ROWS).await? {
+        for run in CurationRepo::latest_runs(store, scope, EVERY_ROW).await? {
             if !seen.insert(run.id.clone()) {
                 continue;
             }
@@ -301,7 +299,7 @@ async fn stands_for(
     let mut stands = BTreeSet::from([id]);
     let mut open = vec![id];
     while let Some(id) = open.pop() {
-        let mut older = repo.replaced_by(store, scope, &[id], REPLACED_ROWS).await?;
+        let mut older = repo.replaced_by(store, scope, &[id], EVERY_ROW).await?;
         if let Some(memory) = repo.get(store, scope, id).await? {
             for source in memory.provenance.derived_from {
                 let source = repo.get(store, scope, source).await?;
