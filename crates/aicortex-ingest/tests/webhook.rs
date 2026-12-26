@@ -659,13 +659,20 @@ async fn d2_deleting_a_binding_ends_it() {
     let (binding, key) = test.key().await;
     let (kept, kept_key) = test.key().await;
     let path = format!("/api/v1/webhooks/bindings/{binding}");
+    // Someone else is answered as for a binding that does not exist, so the
+    // answer does not say that this one does.
     let bob = common::Who::person("bob", &["memory.read", "memory.write"]);
-    let _ = test
-        .cell
-        .request(Method::DELETE, &path, Some(&bob))
-        .send()
-        .await
-        .unwrap();
+    for path in [path.as_str(), "/api/v1/webhooks/bindings/unknown"] {
+        let answer = test
+            .cell
+            .request(Method::DELETE, path, Some(&bob))
+            .send()
+            .await
+            .unwrap();
+        let (status, ack) = response(answer).await;
+        assert_eq!(status, StatusCode::OK, "{ack}");
+        assert_eq!(ack, json!({"id": null, "state": "unbound"}), "{path}");
+    }
     assert_eq!(test.cell.rows("webhook_binding").await, 2);
 
     let (status, ack) = test.api(Method::DELETE, &path, Value::Null).await;
