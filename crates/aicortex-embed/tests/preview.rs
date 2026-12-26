@@ -878,7 +878,7 @@ async fn fr007_a_report_above_the_ceiling_is_settled_and_pauses_the_pass() {
     fixture.shutdown().await;
 }
 
-/// D-10, D-19: a report too large to be an amount cannot be settled, so the
+/// B-5, D-10, D-19: a report too large to be an amount cannot be settled, so the
 /// ceiling stands and the memory is embedded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b5_a_report_that_is_no_amount_leaves_the_debit_at_its_ceiling() {
