@@ -47,7 +47,7 @@ obligations:
   - { id: "I-3", kind: invariant, text: "Winner selection never orders by transaction time, recorded_at or claim id, so delivery order cannot change the full-knowledge view.", anchor: "3-3-projection" }
   - { id: "I-4", kind: invariant, text: "Supersession never crosses a (scope, subject, predicate, slot).", anchor: "3-2-append-only-history" }
   - { id: "I-5", kind: invariant, text: "Transaction time is assigned by the store, strictly increasing per scope, and never edited.", anchor: "3-1-three-times" }
-  - { id: "R-1", kind: requirement, text: "Two tied candidates with different values are reported as Conflicted and never silently resolved.", anchor: "3-3-projection" }
+  - { id: "R-1", kind: requirement, text: "Two tied candidates with different values are reported as Conflicted and never silently resolved, unless their predicate accumulates values.", anchor: "3-3-projection" }
   - { id: "R-2", kind: requirement, text: "Erasure reaches claim values, spans, subject keys and slot keys, and leaves a tombstone that relations resolve to.", anchor: "3-4-erasure-and-the-store" }
 summary: >
   A claim has three times: when it holds in the world (valid time, with
@@ -125,14 +125,18 @@ additive extension of 014's erasure so erasure reaches claims.
   by erasure (B-10). There is no `status` column on a claim that a later
   event rewrites. Whether a claim is current is always computed (B-7).
 - **B-5 (supersession is scoped).** Supersession relates claims in one
-  slot: the same scope, subject, predicate, and slot key (050 B-4). An
+  slot: the same scope, subject, predicate, and slot key (050 B-4). The
+  version a claim's predicate was written under is not part of the slot
+  (amended 2026-12-26, D-25). An
   explicit `Supersedes` relation across slots is refused at append. Within
   a slot, the predicate's registered rule (050 B-8) is one of:
   `BySourceOrder` (a claim with a later `(source_seq, source_time)`
   supersedes an earlier one in the overlap of their valid times; two source
   times whose ranges overlap are not ordered, amended 2026-12-23, D-22),
   `ExplicitOnly` (only a `Supersedes` relation supersedes), or `Accumulate`
-  (values coexist; cardinality `many` without replacement). A supersession
+  (values coexist; cardinality `many` without replacement: neither authority,
+  the user-and-supplier rule, nor source order removes a value or makes a
+  conflict, amended 2026-12-26, D-25). A supersession
   affects the superseded claim over the overlap only: a change effective
   from Wednesday leaves Monday's value current for Monday.
 - **B-6 (retraction and correction).** A retraction is an appended
@@ -170,7 +174,10 @@ additive extension of 014's erasure so erasure reaches claims.
   itself superseded is not shown (D-17). If the two sides then agree, they
   are one value with corroborating claims. If they still differ, the slot
   is `Conflicted` with both, so a traveler's correction and a carrier's value
-  are shown side by side rather than one hiding the other (051 D-7).
+  are shown side by side rather than one hiding the other (051 D-7). For a
+  predicate that accumulates, only the explicit relations apply: every other
+  candidate stands, the state is `Value`, its candidates may hold different
+  values, and no `Contradicts` is proposed (amended 2026-12-26, D-25).
 - **B-9 (comparison under precision and uncertainty).** A bound at day
   precision covers its whole civil day in its zone; a bound with
   uncertainty covers its window; a `Floating` time widens by the policy's
@@ -437,6 +444,22 @@ to a different log; the two are recorded as overlapping and not merged.
   `stage_append` refuses the batch when the caller names another. It refuses
   rather than corrects, so a caller that read an old or different registry
   learns of it. No requirement changes.
+- **D-25 (2026-12-26, amendment, the owner's decisions of 2026-12-26, values
+  that accumulate and the predicate version).** Two choices of the owner amend
+  B-5 and B-8. Values of a predicate that accumulates coexist: authority and the
+  conflict rules do not apply to them, and a slot may hold several. A slot
+  ignores the version its claims' predicate was written under. This build's own
+  choices, where the owner's words are silent:
+  - *A correction and a retraction still work.* An explicit `Supersedes`
+    relation or a retraction removes an accumulated value, because each names
+    the one claim it is about. The relation still needs sufficient authority.
+  - *Which rule applies* when the versions of a predicate declare different
+    ones: the rule of the newest version among the slot's claims within the
+    knowledge bound. It depends on no arrival order.
+  - *A read by predicate* returns the claims of all its versions, since a slot
+    read in part would project wrongly.
+  - The policy version becomes `4`. A view names a slot's predicate by
+    namespace and name.
 
 ## 8. Open questions
 

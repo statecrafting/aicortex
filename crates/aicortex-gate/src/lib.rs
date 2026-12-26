@@ -308,29 +308,49 @@ impl Gate {
     ///
     /// The override applies to exactly this candidate and exactly the refusal
     /// it names: the gate re-evaluates, and an override whose code does not
-    /// match what the gate answered is an error rather than an admission. The
-    /// memory is admitted with [`TrustClass::Assertion`], whatever the
-    /// candidate claimed, and carries the override in its provenance.
+    /// match what the gate answered is an error rather than an admission. It
+    /// lifts that one check: every other check of the walk still runs, and the
+    /// candidate must pass them all (068 D-9). The memory is admitted with
+    /// [`TrustClass::Assertion`], whatever the candidate claimed, and carries
+    /// the override in its provenance.
     ///
     /// # Errors
     ///
     /// [`GateError::OverrideDoesNotApply`] when this override names another
-    /// candidate, or when this candidate is not refused for the code the
-    /// override names.
+    /// candidate, when this candidate is not refused for the code the override
+    /// names, or when another check does not pass it, whose code `actual` then
+    /// gives.
     pub fn evaluate_overridden(
         &self,
         candidate: &Candidate,
         over: &Override,
     ) -> Result<Verdict, GateError> {
         let verdict = self.evaluate(candidate);
-        let actual = verdict.reason().map(|reason| reason.code().to_owned());
-        let refused = matches!(verdict, Verdict::Refuse(_));
-        let same_candidate = over.memory() == candidate.parts.id;
-        if !same_candidate || !refused || actual.as_deref() != Some(over.reason_code()) {
-            return Err(GateError::OverrideDoesNotApply {
-                named: over.reason_code().to_owned(),
-                actual,
-            });
+        let does_not_apply = |reason: Option<&Reason>| GateError::OverrideDoesNotApply {
+            named: over.reason_code().to_owned(),
+            actual: reason.map(|reason| reason.code().to_owned()),
+        };
+        let subject = self.capture(candidate);
+        let named = |step: &CaptureStep| matches!((step.judge)(&subject), Judged::Fault(reason) if reason.code() == over.reason_code());
+        let (Verdict::Refuse(reason), Some(refusing)) =
+            (&verdict, CAPTURE_WALK.iter().position(named))
+        else {
+            return Err(does_not_apply(verdict.reason()));
+        };
+        if over.memory() != candidate.parts.id {
+            return Err(does_not_apply(Some(reason)));
+        }
+        // An override that names a later refusal needs no check of its own: the
+        // earlier one is not lifted, so the walk below stops at it.
+        let mut steps = CAPTURE_WALK;
+        if let Some(step) = steps.get_mut(refusing) {
+            step.judge = lifted;
+        }
+        match self.walk_capture(candidate, &steps) {
+            Walked::Pass => {}
+            Walked::Hold(reason) | Walked::Fault(reason) => {
+                return Err(does_not_apply(Some(&reason)));
+            }
         }
         let mut memory = self.normalized(candidate);
         memory.trust = TrustClass::Assertion;
@@ -388,17 +408,21 @@ impl Gate {
     /// Walk `steps` over `candidate`, requiring every id of
     /// [`CAPTURE_STEPS`] (spec 057 B-3).
     fn walk_capture(&self, candidate: &Candidate, steps: &[CaptureStep]) -> Walked<Reason> {
-        let subject = Capture {
-            body: normalize::body(&candidate.parts.body),
-            source: candidate.parts.provenance.source.system.clone(),
-            origin: candidate.origin,
-            rules: self.rules.clone(),
-        };
-        walk::walk(subject, steps, &CAPTURE_STEPS, |code| {
+        walk::walk(self.capture(candidate), steps, &CAPTURE_STEPS, |code| {
             Reason::PolicyDenied {
                 policy: code.to_owned(),
             }
         })
+    }
+
+    /// What the capture walk judges of `candidate`.
+    fn capture(&self, candidate: &Candidate) -> Capture {
+        Capture {
+            body: normalize::body(&candidate.parts.body),
+            source: candidate.parts.provenance.source.system.clone(),
+            origin: candidate.origin,
+            rules: self.rules.clone(),
+        }
     }
 
     /// The candidate as the record of 011, with its body normalized.
@@ -479,6 +503,11 @@ const CAPTURE_WALK: [CaptureStep; 6] = [
         judge: origin,
     },
 ];
+
+/// The judgement of the one check an override lifts (068 D-9).
+const fn lifted(_: &Capture) -> Judged<Reason> {
+    Judged::Pass
+}
 
 /// Empty after normalization (B-6).
 fn empty(capture: &Capture) -> Judged<Reason> {

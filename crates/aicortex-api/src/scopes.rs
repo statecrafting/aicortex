@@ -1,12 +1,12 @@
-//! The seven OAuth scopes of this surface (B-3, FR-008, D-1, D-2).
+//! The eight OAuth scopes of this surface (B-3, FR-008, D-1, D-2, D-25).
 //!
 //! A scope names what a client was authorised to do on a person's behalf.
 //! The chassis's [`RequireScope`] does the refusing, into the decision chain,
 //! with the `insufficient_scope` challenge of RFC 6750; this module only says
 //! which scope each route asks for. Matching is the chassis's exact string
-//! match, so no `memory.*` scope satisfies a `coordination.*` requirement and
-//! no `coordination.*` scope satisfies a `memory.*` one: there is no prefix or
-//! hierarchy rule here to get wrong.
+//! match, so a scope of one family (`memory.*`, `coordination.*`,
+//! `credential.*`) never satisfies a requirement of another: there is no prefix
+//! or hierarchy rule here to get wrong.
 
 use std::collections::BTreeSet;
 
@@ -32,11 +32,13 @@ pub enum ApiScope {
     CoordinationRead,
     /// Coordination submissions, transitions, and work claims (035, 045).
     CoordinationWrite,
+    /// Store, list, and delete source credentials (065 B-4).
+    CredentialManage,
 }
 
 impl ApiScope {
     /// Every scope, in the order B-3 lists them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::MemoryRead,
         Self::MemoryWrite,
         Self::MemoryDelete,
@@ -44,6 +46,7 @@ impl ApiScope {
         Self::MemoryPromote,
         Self::CoordinationRead,
         Self::CoordinationWrite,
+        Self::CredentialManage,
     ];
 
     /// The scope string a token's `scope` claim carries.
@@ -57,13 +60,14 @@ impl ApiScope {
             Self::MemoryPromote => "memory.promote",
             Self::CoordinationRead => "coordination.read",
             Self::CoordinationWrite => "coordination.write",
+            Self::CredentialManage => "credential.manage",
         }
     }
 
     /// Whether a token granted `granted` reaches a route requiring `self`.
     ///
     /// The same exact membership test the chassis's gate applies, stated here
-    /// so the table test of FR-008 can hold the two families apart.
+    /// so the table test of FR-008 can hold the families apart.
     #[must_use]
     pub fn satisfied_by(self, granted: &BTreeSet<String>) -> bool {
         granted.contains(self.as_str())

@@ -1,0 +1,111 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-26",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "071-rahi-0-12-0-adoption"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "074-rahi-0-13-0-adoption",
+    "implementation": "pending",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "All rahi crates in the resolved tree resolve to one exact version, 0.13.0, the version the workspace pins, and action-gate-core resolves once, at the version the workspace pins."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every chassis-only waiver in deny.toml is re-checked against the 0.13.0 tree: removed when it no longer matches, and kept with its reason updated to name 0.13.0 when it still does."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "The manifest's schema_version stays one the pinned chassis reads: the same major as rahi_types::MANIFEST_SCHEMA_VERSION and no newer (070 B-4)."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/071-rahi-0-12-0-adoption/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/020-http-api-and-scopes/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "074-rahi-0-13-0-adoption": "7b055c042438ba402f43b8b5aa5c5476367016c32918bafc7b37ca9b43934133",
+      "1-purpose": "d0ab9e3c9a549fc38ba9ce07a09da4eea4284fbb1a7caca71a68993cd87965fc",
+      "2-territory": "f88ac53c2a3f2cdc37ba3278884ad99995c1eb926fe99c1dd6d04332c79701b0",
+      "3-behavior": "3b9a5fc0e03eb618fe741b6cd1156234e5968f0a890fec49891c930d5e34f284",
+      "4-functional-requirements": "170b88b710c48c7983ba7aeeea905ed4f909482b6b59cef333b6cbf95452c32f",
+      "5-acceptance-criteria": "44bda81bf5feebfdd34744b5f0196d034bc27e0644b2777d5f590f65113e80ac",
+      "6-out-of-scope": "5d08c84b2976c195d8daba221a0445067d8bd501d26b825cd3e3aa54d2e3d7b9",
+      "7-resolved-decisions": "41276bfe8b7f65d16b65429eba75126e38674ce187a5036f06291ef36bc502b5",
+      "8-open-questions": "c3f34acb80a323e1f968cce0b03ae15e6930ed680f67f7d74d71b44fb96e70db",
+      "verification": "034cd2b3aa737da797333819cd57b0d62f4c7b53846fcd70a5606bad641fd675"
+    },
+    "sectionHeadings": [
+      "074: rahi 0.13.0 adoption",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/074-rahi-0-13-0-adoption/spec.md",
+    "status": "approved",
+    "summary": "The nine rahi crates are pinned at `=0.12.0` (spec 071). rahi 0.13.0 adds three operator verbs for Rauthy's IP blocks and users, bounds the size of one transaction, stores cache values under a reserved key prefix, sends Rauthy one observed client address, and disables Rauthy's profile pictures by default. This spec moves all nine pins in one change, keeps the manifest at schema 1.0.0, and re-runs the supply-chain revisit spec 010 requires at a chassis bump. A trial of the bump needed no code change.\n",
+    "title": "Move every chassis pin to rahi 0.13.0 together"
+  },
+  "shardHash": "20ed3b3e8cd9b58d02145c9178f60ca0852f9463825c23100391f4e900c5bea4",
+  "specVersion": "1.11.0"
+}

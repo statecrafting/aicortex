@@ -97,6 +97,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-recall/tests/channels.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-recall/tests/common/mod.rs",
         "source": "spec-edge"
       },
@@ -284,6 +288,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-recall/testdata/queries/"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-recall/tests/channels.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/channels.rs"
         }
       },
       {
@@ -564,5 +581,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "46b7beb2578c87f913d80d7689b83ef3ee153f8e2821a2d98513b2ac065fd58f"
+  "shardHash": "735861886737407738fc400b3766c6af76f39eff61077ffa2a754c1bb6ce48e3"
 }
