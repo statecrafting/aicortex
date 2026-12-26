@@ -725,3 +725,10 @@ the pin. Every shard is regenerated with 0.33.0, and `check` and `lint` pass
 with no corpus edit. A branch cut before this entry regenerates its shards when
 it next merges main. The comment beside `auto_waive_dependency_only` in
 `spec-spine.toml` records the one rule that 0.33.0 widens.
+
+## Revision 51 implementation record (2026-12-26)
+
+The scoped migration of spec 075 regenerates this spec's managed authority
+files with statecraft-cli 0.4.0, over the 0.33.0 pin that landed first.
+Ordinary Rust code, corpus attestation and spec DAG keep their acceptance.
+Spec 075 records the renderer and reviewed plan identities.
