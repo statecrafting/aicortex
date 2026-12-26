@@ -39,7 +39,7 @@ use aicortex_claims::{ClaimError, RegistrySnapshot};
 use aicortex_types::{
     AuthorityLevel, Claim, ClaimId, ClaimProposal, ClaimRelation, DecisionRef, Evidence,
     EvidenceKind, MemoryId, Namespace, PredicateName, ProposalId, RelationKind, RelationTarget,
-    Scope, Score, SeedRef, Sourcing,
+    Scope, Score, SeedRef, Sourcing, SupersessionRule, ValidTimeMode,
 };
 use rahi_types::Sub;
 use serde::{Deserialize, Serialize};
@@ -449,6 +449,8 @@ pub struct AdmittedClaim {
     relations: Vec<ClaimRelation>,
     corrects: Vec<ClaimId>,
     conflicts: Vec<ClaimId>,
+    valid_time: ValidTimeMode,
+    supersession: SupersessionRule,
 }
 
 impl AdmittedClaim {
@@ -511,6 +513,19 @@ impl AdmittedClaim {
     #[must_use]
     pub fn conflicts(&self) -> &[ClaimId] {
         &self.conflicts
+    }
+
+    /// The valid-time mode the registry declares for its predicate (052 B-2).
+    #[must_use]
+    pub const fn valid_time(&self) -> ValidTimeMode {
+        self.valid_time
+    }
+
+    /// The supersession rule the registry declares for its predicate (052
+    /// B-5).
+    #[must_use]
+    pub const fn supersession(&self) -> SupersessionRule {
+        self.supersession
     }
 
     /// Whether this is an admitted user correction (B-8).
@@ -979,6 +994,9 @@ fn admitted(subject: &Proposal) -> Judgement {
         Err(reason) => return Judgement::Refuse(reason),
     };
     let proposal = &subject.proposal;
+    let Some(predicate) = subject.registry.predicate(&proposal.claim.predicate) else {
+        return Judgement::Refuse(ClaimReason::UnregisteredPredicate);
+    };
     let corrects = if grounds.correcting {
         proposal.corrected().collect()
     } else {
@@ -995,6 +1013,8 @@ fn admitted(subject: &Proposal) -> Judgement {
         relations: related.relations,
         corrects,
         conflicts: related.conflicts,
+        valid_time: predicate.valid_time(),
+        supersession: predicate.supersession(),
     }))
 }
 

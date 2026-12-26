@@ -27,6 +27,7 @@ extends:
   - { spec: "050-typed-claims-and-predicate-registry", unit: "crates/aicortex-claims/src/lib.rs", nature: additive }
   - { spec: "050-typed-claims-and-predicate-registry", unit: "crates/aicortex-claims/Cargo.toml", nature: additive }
   - { spec: "050-typed-claims-and-predicate-registry", unit: "crates/aicortex-types/src/claim_time.rs", nature: additive }
+  - { spec: "051-claim-admission-and-authority", unit: "crates/aicortex-gate/src/claim_gate.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -429,6 +430,13 @@ to a different log; the two are recorded as overlapping and not merged.
   side, so it takes no part in reducing one, and it is not shown: 051 B-5 has
   any statement by the scope's owner outrank a seed. Without this a seed could
   hide a supplier's claim of lower authority, and then be hidden itself.
+- **D-24 (2026-12-25, build, defect).** B-2 and B-5 say that the predicate's
+  registry entry declares the valid-time mode and the supersession rule. An
+  append took both from its caller and compared them with nothing. The gate now
+  puts the registered mode and rule on the claim it admits (051), and
+  `stage_append` refuses the batch when the caller names another. It refuses
+  rather than corrects, so a caller that read an old or different registry
+  learns of it. No requirement changes.
 
 ## 8. Open questions
 

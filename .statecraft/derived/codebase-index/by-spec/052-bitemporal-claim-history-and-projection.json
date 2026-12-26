@@ -46,6 +46,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-gate/src/claim_gate.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/claim_repo.rs",
         "source": "spec-edge"
       },
@@ -255,6 +259,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-gate/src/claim_gate.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/src/claim_gate.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/erasure.rs"
           }
         ],
@@ -400,5 +417,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ad3c24944fd03185748ea5279a7d4c132311072a7f7a0d58db1907521eafbc0e"
+  "shardHash": "d746b3221719bb201170ff74d0236b609aa833d282be499b9f536ba97bb9b38a"
 }
