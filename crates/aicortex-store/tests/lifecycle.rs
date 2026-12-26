@@ -28,7 +28,7 @@ use aicortex_types::{
     MemoryKind, Status,
 };
 use rahi_store::{LEASE_TTL_SECONDS, TxnBuilder, Value};
-use rahi_types::UnixSeconds;
+use rahi_types::{Error, UnixSeconds};
 
 /// Run one capture through the merge-aware path and commit it.
 async fn capture(node: &common::Node, memory: &aicortex_types::Memory) -> Captured {
@@ -197,6 +197,44 @@ async fn concurrent_supersessions_recheck_the_cycle_inside_the_committing_transa
         Counters::stats(&node.handle(), &scope).await.unwrap().total,
         2
     );
+    node.shutdown().await;
+}
+
+/// B-3: two changes that both read a memory as current cannot both supersede
+/// it. The first to commit names its successor, and the other is refused whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_only_one_of_two_concurrent_supersessions_of_a_memory_commits() {
+    let node = common::node().await;
+    let scope = common::scope("alice");
+    let [old, winner, loser] =
+        ["old", "winner", "loser"].map(|text| common::memory(&scope, text, 1_700_000_000));
+    for memory in [&old, &winner, &loser] {
+        capture(&node, memory).await;
+    }
+    let lifecycle = Lifecycle::new();
+    let mut staged = Vec::new();
+    for (new, at) in [(winner.id, 1_700_000_100), (loser.id, 1_700_000_200)] {
+        let mut txn = TxnBuilder::new();
+        let at = UnixSeconds::new(at);
+        lifecycle
+            .supersede(&node.handle(), &mut txn, &scope, old.id, new, at)
+            .await
+            .unwrap();
+        staged.push(txn.into_statements());
+    }
+    let second = staged.pop().unwrap();
+    node.handle().txn(staged.pop().unwrap()).await.unwrap();
+    let refused = node.handle().txn(second).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+
+    let stored = MemoryRepo::new().get(&node.handle(), &scope, old.id).await;
+    let stored = stored.unwrap().unwrap();
+    assert_eq!(stored.status, Status::Superseded(winner.id));
+    assert_eq!(stored.updated, UnixSeconds::new(1_700_000_100));
+    let stats = Counters::stats(&node.handle(), &scope).await.unwrap();
+    let count = |status: StatusFilter| stats.by_status.get(status.label()).copied();
+    assert_eq!(count(StatusFilter::Active), Some(2));
+    assert_eq!(count(StatusFilter::Superseded), Some(1));
     node.shutdown().await;
 }
 
@@ -1093,6 +1131,65 @@ async fn d4_the_backfill_redigests_a_column_written_under_the_old_function() {
 }
 
 /// The cursor signing key a listing needs (012 B-7, D-5).
+/// 012 D-4: a digest is stored only for the record it was taken from. When a row
+/// of the batch changes after the read, the whole batch is refused; when a row is
+/// erased after the read, it is left alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d4_the_backfill_leaves_a_row_that_changed_after_it_was_read() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    let first = common::memory(&alice, "the first note", 1_700_000_000);
+    let second = common::memory(&alice, "the second note", 1_700_000_100);
+    capture(&node, &first).await;
+    capture(&node, &second).await;
+    let run = |sql: String| {
+        let handle = node.handle();
+        async move {
+            let statement = rahi_store::Statement::new(sql);
+            handle.txn(vec![statement]).await.unwrap();
+        }
+    };
+    run("UPDATE memory SET fingerprint = 'stale-' || id".to_owned()).await;
+    let current = "SELECT COUNT(*) AS count FROM memory
+        WHERE id = $1 AND fingerprint = $2 AND fingerprint_version = 1";
+    let digested = |memory: &aicortex_types::Memory| {
+        vec![
+            Value::from(memory.id.to_string()),
+            Value::from(fingerprint::of_memory(memory)),
+        ]
+    };
+    // The batch writes the first row and then the second; this stands for a
+    // change to the second between the read and the write.
+    let meanwhile = |change: &str| {
+        format!(
+            "CREATE TRIGGER meanwhile AFTER UPDATE OF fingerprint ON memory
+             WHEN OLD.id = '{}' BEGIN UPDATE memory SET {change} WHERE id = '{}'; END",
+            first.id, second.id
+        )
+    };
+
+    run(meanwhile(
+        "record = json_set(record, '$.body.text', 'another note')",
+    ))
+    .await;
+    let refused = Lifecycle::new().redigest(&node.handle(), &alice, 10).await;
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
+    for memory in [&first, &second] {
+        assert_eq!(common::count(&node, current, digested(memory)).await, 0);
+    }
+
+    run("DROP TRIGGER meanwhile".to_owned()).await;
+    run(meanwhile("status = 'erased'")).await;
+    let changed = Lifecycle::new().redigest(&node.handle(), &alice, 10).await;
+    assert_eq!(changed.unwrap(), 1);
+    assert_eq!(common::count(&node, current, digested(&first)).await, 1);
+    let left = "SELECT COUNT(*) AS count FROM memory
+        WHERE id = $1 AND fingerprint = 'stale-' || id AND fingerprint_version = 0";
+    let id = vec![Value::from(second.id.to_string())];
+    assert_eq!(common::count(&node, left, id).await, 1);
+    node.shutdown().await;
+}
+
 fn common_key() -> aicortex_store::CursorKey {
     aicortex_store::CursorKey::new([3u8; aicortex_store::CursorKey::BYTES])
 }

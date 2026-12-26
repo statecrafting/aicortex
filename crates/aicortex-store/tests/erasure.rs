@@ -764,6 +764,7 @@ async fn fr004_the_decision_carries_neither_the_body_nor_its_hash_preimage() {
     // What it does carry is what B-7 names: the scope, the id, the authority
     // and a count of removed derivatives.
     assert!(json.contains(memory.id.to_string().as_str()));
+    assert!(json.contains(&format!(r#""scope":"{alice}""#)), "{json}");
     assert!(json.contains(common::sub("alice").as_str()));
     assert!(json.contains("derivatives_removed"));
     assert!(json.contains("subject_request"));
