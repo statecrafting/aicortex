@@ -1,0 +1,93 @@
+# The retrieval evaluation (spec 040 B-6): the judged corpus against the
+# committed baseline, when a change touches a file the evaluation answers for.
+#
+# Advisory: no branch protection requires it, until its figures on this
+# hardware are seen to match the baseline (040 D-23). It never passes for want
+# of a model: a missing or altered one is a failure.
+
+name: eval
+
+on:
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  eval:
+    name: retrieval evaluation (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install spec-spine
+        run: |
+          set -euo pipefail
+          sh scripts/statecraft/install-spec-spine.sh
+          echo "$PWD/.bin" >> "$GITHUB_PATH"
+      # A scheduled or manual run always measures.
+      - name: Ask the index whether this change needs a run
+        id: change
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [ "$EVENT" = pull_request ]; then
+            needed=$(scripts/eval.sh needed "$BASE_SHA" HEAD)
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "Evaluation needed: $needed" >> "$GITHUB_STEP_SUMMARY"
+      # rustup installs the toolchain pinned in rust-toolchain.toml.
+      - if: steps.change.outputs.needed == 'true'
+        run: rustup show
+      - if: steps.change.outputs.needed == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # A pull request's cache is readable by no other pull request.
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # The script holds the pins, so its digest is the key. What comes back is
+      # checked against them like a fresh download.
+      - name: Restore the model
+        id: model
+        if: steps.change.outputs.needed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/aicortex/models
+          key: eval-model-${{ hashFiles('scripts/eval.sh') }}
+      - name: Fetch what is missing and check the digests
+        if: steps.change.outputs.needed == 'true'
+        run: make eval-model
+      - name: Save the model
+        if: steps.change.outputs.needed == 'true' && steps.model.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/aicortex/models
+          key: eval-model-${{ hashFiles('scripts/eval.sh') }}
+      - name: Compare with the baseline
+        if: steps.change.outputs.needed == 'true'
+        run: make eval
+      - name: Show the reports
+        if: always() && steps.change.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          for report in quality latency; do
+            file=target/eval/default/$report.toml
+            [ -f "$file" ] || continue
+            {
+              echo "### $report"
+              echo '~~~toml'
+              cat "$file"
+              echo '~~~'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          done
