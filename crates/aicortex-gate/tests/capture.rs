@@ -653,6 +653,9 @@ fn the_digest_material_covers_the_whole_body() {
         material(note().with_title("a".to_owned())),
         material(note().with_title("b".to_owned())),
         material(MemoryBody::text("not".to_owned()).with_title("ea".to_owned())),
+        // The separator may stand in a part: only the lengths tell these two apart.
+        material(MemoryBody::text("a\u{1f}b".to_owned()).with_title("c".to_owned())),
+        material(MemoryBody::text("a".to_owned()).with_title("b\u{1f}c".to_owned())),
         material(note().with_media(media("a", "image/png", None))),
         material(note().with_media(media("b", "image/png", None))),
         material(note().with_media(media("a", "image/gif", None))),
