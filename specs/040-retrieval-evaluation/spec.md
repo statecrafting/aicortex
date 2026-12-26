@@ -499,8 +499,8 @@ contradiction the probe finds, which is review (023) or curation (034).
     open finding about search and not a value to keep.
   - **The corpus is small.** One query is a fifth of its category, so a category's
     mean moves by up to 0.20 with a single query.
-  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), the evidence units
-    side by side (AC-4), and the run after a curation cycle (AC-5).
+  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), and the run after a
+    curation cycle (AC-5). The evidence units side by side (AC-4) came with D-24.
 - **D-24 (2026-12-25, the evidence units side by side, AC-4; this build's
   choices).** A run delivers each query's results once as `chunk`, `window`,
   `record` and `auto`, with the counter and the token budget that ship and the
