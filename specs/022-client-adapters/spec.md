@@ -15,12 +15,15 @@ establishes:
   - "clients/README.md"
   - "clients/matrix.toml"
   - "clients/capture-core.mjs"
+  - "clients/sign-in.mjs"
+  - "clients/tokens.mjs"
   - "clients/claude-code/"
   - "clients/codex/"
   - "clients/cursor/"
   - "clients/antigravity/"
   - "crates/aicortex-api/src/clients.rs"
   - "crates/aicortex-api/tests/clients.rs"
+  - "crates/aicortex-api/tests/hook_sign_in.rs"
 extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
@@ -307,6 +310,20 @@ server.
   shows it. So is what an early use costs: rahi 038 D-13 records that Rauthy
   0.36.2 ended every session of the person, and 0.38.4 ends that device's
   tokens only.
+- **D-13 (2026-12-26, build).** `clients/sign-in.mjs` signs a hook in and out,
+  and `clients/tokens.mjs` keeps and renews its tokens, for FR-008 to FR-011.
+  Our own choices: a renewal starts 60 seconds before the access token expires,
+  and not before the refresh token's own `nbf` and five seconds more. That wait
+  is counted from when the tokens arrived, so a wrong clock on the person's
+  machine does not make it early. A lock file next to the token file lets one
+  process renew. A bare token in the file or in `AICORTEX_ACCESS_TOKEN` is sent
+  as before and not renewed (D-3), and its file names no origin, so B-11 does not
+  bind it. Signing out ends the refresh token at the identity provider and the
+  access token at the instance; when the provider does not answer, the file is
+  kept, so the person can try again. No request follows a redirect. Codex's
+  `notify` line named the hook under `~`, which Codex, running it without a
+  shell, would not expand; the line now finds the home directory. AC-2 stays
+  open until two clients are run against a real instance.
 
 ## Status
 
@@ -332,4 +349,5 @@ server.
 
 ```verify:cli
 cargo test -p aicortex-api --locked --test clients
+cargo test -p aicortex-api --locked --test hook_sign_in
 ```

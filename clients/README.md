@@ -13,6 +13,8 @@ core.
 - `capture-core.mjs`: what every hook shares: the structural filter, the
   durable labels, the request, and the promise that a failure never reaches
   the client.
+- `sign-in.mjs` and `tokens.mjs`: a hook's sign-in and sign-out, and how its
+  tokens are kept and renewed. Claude Code and Codex have one.
 
 Connecting is one URL and a browser sign-in. Automatic capture sends durable
 items only (preferences, corrections, decisions, commitments, facts you ask

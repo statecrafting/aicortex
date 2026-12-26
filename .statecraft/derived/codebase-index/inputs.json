@@ -142,13 +142,19 @@
       "contentHash": "c61aafb79f315a637b6a92f7f9787100724a9dab30dc54a3e21b6c9f2b9a2801"
     },
     "clients/README.md": {
-      "contentHash": "8172a49e55e0af205d1a0eb5589fbd59cf7ae9dd58e8c8756c505b51b70d6091"
+      "contentHash": "a437ae1bde7a612f0373f45dc99035da3967d3c2a2c5641512aac2cd4ed9e310"
     },
     "clients/capture-core.mjs": {
-      "contentHash": "0c7a6753f0908cb88a533f489202e62344933c2923277fce2a00004e6c6cb9c7"
+      "contentHash": "b9a2ed2d62f8279d3f6922c75e91c45a9b040a06579ff4bfaea9f39e3d16407d"
     },
     "clients/matrix.toml": {
       "contentHash": "74e54fa99e5684bc8e7dcb924161f214ee18cee30cc008d527355b40b993a54e"
+    },
+    "clients/sign-in.mjs": {
+      "contentHash": "4c63f7026f904d9f9679f890133974d402b9633fe8f115df485dc5e4b4b6ccbe"
+    },
+    "clients/tokens.mjs": {
+      "contentHash": "607e229bcdaec3b2b59eb96c53f23c42b029af2120eeb401419147b10291bb0e"
     },
     "crates/aicortex-ingest/src/portable/format.md": {
       "contentHash": "0868424c3b4e82d45c5ccdcd744bc280328b695b8223ee6b97adf946abe4a3fd"

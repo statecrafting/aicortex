@@ -46,12 +46,26 @@ the hook entry below. Connecting the server does not depend on either.
 ## Credentials for the hook
 
 The hook is a separate process from the client, so it cannot borrow the
-client's session. It reads a bearer token for this client from
-`AICORTEX_ACCESS_TOKEN` or from `~/.aicortex/claude-code.token` (override with
-`AICORTEX_TOKEN_FILE`) and sends nothing when there is none. The token
-should carry `memory.read` and `memory.write` only; `memory.promote` is never
-requested (B-6). How a person obtains that token without pasting a key is not
-yet specified (see spec 022 D-3).
+client's session. Sign it in once:
+
+    node ~/.aicortex/clients/sign-in.mjs claude-code <your URL>
+
+The command shows an address and a code. Approve the code in the browser. No key
+is pasted and no token is printed. The tokens are kept in
+`~/.aicortex/claude-code.token`, readable by you alone, and sent only to that URL. They
+carry `memory.read` and `memory.write`; `memory.promote` is never requested
+(B-6). The hook renews them itself. After 24 hours without use, sign in again;
+`~/.aicortex/hook.log` says when that is needed.
+
+To sign out this hook and no other:
+
+    node ~/.aicortex/clients/sign-in.mjs --out claude-code
+
+You can also remove the hook's device on your account page. An access token it
+already has then stays valid until it expires, ten minutes at most by default.
+
+A token from elsewhere still works: the hook sends `AICORTEX_ACCESS_TOKEN`, or a
+bare token in that file, as it is and does not renew it.
 
 Fixtures for this client are in `fixtures/`; the test
 `cargo test -p aicortex-api --locked --test clients` drives them.
