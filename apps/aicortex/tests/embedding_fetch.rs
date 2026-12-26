@@ -611,3 +611,58 @@ async fn d32_a_failing_fetch_is_retried_and_the_worker_still_stops() {
     assert!(outcome.is_ok(), "{outcome:?}");
     cell.shutdown().await;
 }
+
+/// D-32: the pause between two failed fetches doubles. Only lower bounds are
+/// held, so a slow machine cannot fail this.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d32_the_pause_between_failed_fetches_doubles() {
+    let mirror = Mirror::start().await;
+    let cell = Booted::boot(manifest(&[HOST])).await;
+    let config = EmbeddingConfig::from_env(&absent_env(&cell.models_dir(), "/tampered.json"))
+        .expect("configuration parses");
+    let (sender, stop) = stop_signal();
+    let running = tokio::spawn(embedding_service::work(
+        config,
+        cell.handle(),
+        Some(cell.fetch(&mirror)),
+        stop,
+    ));
+    // The weights install at the first attempt, so each later one is one hit.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut at = Vec::new();
+    for hits in 2..=4 {
+        while mirror.hits() < hits {
+            assert!(Instant::now() < deadline, "attempt {hits} never came");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        at.push(Instant::now());
+    }
+    let (first, second) = (at[1] - at[0], at[2] - at[1]);
+    // One second under the pauses of 5 and 10 seconds, for when a hit is seen.
+    assert!(first >= Duration::from_secs(4), "{first:?}");
+    assert!(second >= Duration::from_secs(9), "{second:?}");
+    sender.send_replace(true);
+    running.await.expect("no panic").expect("a clean stop");
+    cell.shutdown().await;
+}
+
+/// B-5: the fetch goes to the host the kernel admitted, not to a proxy the
+/// environment names. The test above runs again in a process that names one.
+#[test]
+fn b5_a_proxy_in_the_environment_is_not_used() {
+    let nobody = format!("http://{}", free_addr());
+    let output = std::process::Command::new(std::env::current_exe().expect("this binary"))
+        .args([
+            "--exact",
+            "b5_absent_artifacts_are_fetched_once_and_verified",
+        ])
+        .env("HTTPS_PROXY", &nobody)
+        .env("https_proxy", &nobody)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .output()
+        .expect("the test runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("1 passed"), "{text}");
+}

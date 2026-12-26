@@ -343,14 +343,14 @@
     "kind": "kernel",
     "risk": "critical",
     "sectionDigests": {
-      "015-embeddings": "2a7e9fcc3d93dfa5aff89e8afb459ae854934d53d428df72693de05ba1efb379",
+      "015-embeddings": "0668cb6a3fdd3030a567c014fe3654a92fe42841f016a240968c85a7b2831a86",
       "1-purpose": "989657e0577a8e2d9da98f01af2692c9052a15b3be44b37bd4856fe66c05b645",
       "2-territory": "1f87b980d6cb3e4841b5f8402b64554de408c3bda323993bf277f75f08746b6d",
       "3-behavior": "9b57404461ff5bd17e4a232e4c9f602584716e192609955205936d131d8b698c",
       "4-functional-requirements": "462c5d408bccbdf264b987935456e77213e1cbfe9184896d15dec4c2802d8414",
       "5-acceptance-criteria": "c1dad44487d828931a2bf2fab0ade9d09db19bca2bfa9cc079e33bbc7eaa940f",
       "6-out-of-scope": "f984716657ec4f21f2549f82f68c8506bec498f2a29466a21d3fd2fc2bf59951",
-      "7-resolved-decisions": "912a9def1b629066a84466e1369fecd182c086684d6cff52f1c393a54a22750e",
+      "7-resolved-decisions": "27e53cad668649935b007c56bb0bbee53af828bf502adc6ba2624f9d285a59d4",
       "status-2026-10-10-complete": "10570909804bc57813b70ffa8261778ea853943a38c32ff25daec63cd9bc4366",
       "verification": "d13e8e154c64b8045af7ffe2202279f83a8a1826a6974cf52beaf06e10ac2c9e"
     },
@@ -371,6 +371,6 @@
     "summary": "The predecessor captured a memory in two non-atomic calls: insert the row, then update the embedding. A failure between them produced a memory that search could never reach and nothing ever retried. This spec makes the second half a durable job: capture stages outbox work in the same transaction as the row, a worker drains it idempotently with backoff and a dead letter state that preflight reports, and every stored vector names the model, dimension, and normalization it was produced under so a model change is a migration rather than a silent reinterpretation.\n",
     "title": "Embeddings: a local default, a governed provider trait, an outbox worker that cannot lose a memory"
   },
-  "shardHash": "7fb241b1e364bc489c2fa45613b7fc58f66af9775c61a985eec6a6baa8922437",
+  "shardHash": "a76f3bd0877a9cd3a785c78442b4c93d555273e3349d1103d17ab4db2d0081e3",
   "specVersion": "1.11.0"
 }
