@@ -196,8 +196,8 @@ async fn assemble(store: &impl ReadStore, scope_id: &str, row: EdgeRow) -> Resul
     })
 }
 
-/// Edges of a scope that start or end at `entity` or at an entity merged
-/// into it, strongest first, at most `limit`.
+/// Edges of a scope that start or end at `entity` or at an entity merged with
+/// it, strongest first, at most `limit`. Either id of a merge gives the same.
 ///
 /// # Errors
 ///
@@ -211,14 +211,18 @@ pub async fn edges_of(
 ) -> Result<Vec<Edge>, Error> {
     let rows: Vec<EdgeRow> = store
         .query(
-            "SELECT edge_id, subject, predicate, object_entity, object_literal, confidence,
+            "WITH root(id) AS (
+               SELECT COALESCE(merged_into, entity_id) FROM entity
+               WHERE scope_id = ?1 AND entity_id = ?2),
+             same(id) AS (
+               SELECT entity_id FROM entity, root
+               WHERE scope_id = ?1 AND (entity_id = root.id OR merged_into = root.id))
+             SELECT edge_id, subject, predicate, object_entity, object_literal, confidence,
                     extractor, extractor_version, valid_from, valid_until, status
              FROM edge
              WHERE scope_id = ?1 AND (?3 = '' OR status = ?3)
-               AND (subject IN (SELECT entity_id FROM entity WHERE scope_id = ?1
-                                 AND (entity_id = ?2 OR merged_into = ?2))
-                 OR object_entity IN (SELECT entity_id FROM entity WHERE scope_id = ?1
-                                 AND (entity_id = ?2 OR merged_into = ?2)))
+               AND (subject IN (SELECT id FROM same)
+                 OR object_entity IN (SELECT id FROM same))
              ORDER BY confidence DESC, edge_id LIMIT ?4",
             vec![
                 Value::from(scope_id),
@@ -332,6 +336,31 @@ fn seconds(at: UnixSeconds) -> i64 {
     i64::try_from(at.get()).unwrap_or(i64::MAX)
 }
 
+/// Records the edges a new edge contradicts (B-10). A merged entity counts as
+/// the one that absorbed it, on both ends of an edge (D-7, D-20).
+const CONTRADICTION_SQL: &str = "INSERT INTO contradiction
+       (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+     SELECT 'ctd-' || MIN(n.edge_id, o.edge_id) || '-' || MAX(n.edge_id, o.edge_id),
+            n.scope_id, MIN(n.edge_id, o.edge_id), MAX(n.edge_id, o.edge_id),
+            n.subject, n.predicate, ?3
+     FROM edge n
+     LEFT JOIN entity s ON s.scope_id = n.scope_id AND s.entity_id = n.subject
+     LEFT JOIN entity t ON t.scope_id = n.scope_id AND t.entity_id = n.object_entity
+     JOIN edge o
+       ON o.scope_id = n.scope_id AND o.predicate = n.predicate
+      AND o.edge_id <> n.edge_id AND o.status = 'active'
+      AND o.subject IN (SELECT COALESCE(s.merged_into, n.subject) UNION ALL
+            SELECT m.entity_id FROM entity m WHERE m.scope_id = n.scope_id
+              AND m.merged_into = COALESCE(s.merged_into, n.subject))
+     LEFT JOIN entity u ON u.scope_id = o.scope_id AND u.entity_id = o.object_entity
+     WHERE n.scope_id = ?1 AND n.edge_id = ?2 AND n.status = 'active'
+       AND (COALESCE(u.merged_into, o.object_entity, '')
+              <> COALESCE(t.merged_into, n.object_entity, '')
+         OR COALESCE(o.object_literal, '') <> COALESCE(n.object_literal, ''))
+       AND COALESCE(o.valid_until, 9223372036854775807) > n.valid_from
+       AND COALESCE(n.valid_until, 9223372036854775807) > o.valid_from
+     ON CONFLICT DO NOTHING";
+
 /// The statements that make a memory's edges those of `run.version` (B-7).
 ///
 /// Edges the memory supported at an older version are superseded, or lose
@@ -413,20 +442,7 @@ pub async fn plan_edges(
         statements.push(Statement::with_params(INSERT_EDGE_SQL, params));
         statements.push(Statement::with_params(SOURCE_SQL, fact.to_vec()));
         statements.push(Statement::with_params(
-            "INSERT INTO contradiction
-               (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
-             SELECT 'ctd-' || MIN(n.edge_id, o.edge_id) || '-' || MAX(n.edge_id, o.edge_id),
-                    n.scope_id, MIN(n.edge_id, o.edge_id), MAX(n.edge_id, o.edge_id),
-                    n.subject, n.predicate, ?3
-             FROM edge n JOIN edge o
-               ON o.scope_id = n.scope_id AND o.subject = n.subject
-              AND o.predicate = n.predicate AND o.edge_id <> n.edge_id AND o.status = 'active'
-             WHERE n.scope_id = ?1 AND n.edge_id = ?2 AND n.status = 'active'
-               AND (COALESCE(o.object_entity, '') <> COALESCE(n.object_entity, '')
-                 OR COALESCE(o.object_literal, '') <> COALESCE(n.object_literal, ''))
-               AND COALESCE(o.valid_until, 9223372036854775807) > n.valid_from
-               AND COALESCE(n.valid_until, 9223372036854775807) > o.valid_from
-             ON CONFLICT DO NOTHING",
+            CONTRADICTION_SQL,
             vec![
                 Value::from(run.scope_id),
                 Value::from(id.as_str()),

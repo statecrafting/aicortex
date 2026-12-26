@@ -7,7 +7,9 @@ use aicortex_ingest::portable::import::Note;
 use aicortex_graph::{Extraction, KnownEntity};
 
 use super::importing::{NOW, noted, notes, read_from, record, said, take, uuid, with};
-use super::importing_graph::{build, entities, entity, entity_id, mention, rows, staff, whole};
+use super::importing_graph::{
+    build, entities, entity, entity_id, mention, merged, rows, staff, whole,
+};
 use super::*;
 
 const CONTRADICTIONS: &str = "SELECT status AS row FROM contradiction WHERE scope_id = ?1";
@@ -358,6 +360,74 @@ async fn a_contradiction_that_was_decided_there_is_open_here() {
     let report = take(&node, &bob, &bytes).await;
     assert_eq!(rows(&node, &bob, CONTRADICTIONS).await, ["open"]);
     assert_eq!(notes(&report), [("decision", 1, 1), ("unresolved", 2, 2)]);
+    node.shutdown().await;
+}
+
+/// 017 B-10 and D-20: an import makes its merges before its edges, so a fact
+/// of the absorbed entity is held against those of the one it went into, and
+/// two facts whose ends are one entity here do not disagree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn facts_of_merged_entities_disagree_when_they_differ_and_only_then() {
+    let node = node().await;
+    let into = |id: &str, name: &str, kind: &str, survivor: &str| {
+        let merge = json!({"merged_into": survivor, "merged_at": T0});
+        with(entity(id, kind, &[name]), merge)
+    };
+    let texts = ["Ann works at Acme.", "Anna works at Initech."];
+    // Whether both employers are one here, which edge comes last, and whether
+    // the archive says itself that they disagree.
+    let cases = [
+        (false, ["a", "b"], false, 1),
+        (false, ["b", "a"], false, 1),
+        (false, ["a", "b"], true, 1),
+        (true, ["a", "b"], false, 0),
+        (true, ["b", "a"], false, 0),
+        (true, ["a", "b"], true, 0),
+    ];
+    for (n, (one, order, said_there, expected)) in cases.into_iter().enumerate() {
+        let bob = scope(&format!("bob-{n}"));
+        let mut merges = vec![merged("m1", "ann", "anna")];
+        let mut initech = entity("ini", "organization", &["Initech"]);
+        if one {
+            merges.push(merged("m2", "acme", "ini"));
+            initech = into("ini", "Initech", "organization", "acme");
+        }
+        let edges_there = order.map(|id| match id {
+            "a" => edge("a", "ann", to("acme"), &[1]),
+            _ => edge("b", "anna", to("ini"), &[2]),
+        });
+        let pair = json!({"schema_version": 1, "id": "x", "edge_a": "a", "edge_b": "b",
+            "subject": "ann", "predicate": "works_at", "detected": T0, "status": "open"});
+        let people = [
+            entity("ann", "person", &["Ann"]),
+            into("anna", "Anna", "person", "ann"),
+            entity("acme", "organization", &["Acme"]),
+            initech,
+        ];
+        let found = vec![
+            mention(1, texts[0], "ann", "Ann"),
+            mention(1, texts[0], "acme", "Acme"),
+            mention(2, texts[1], "anna", "Anna"),
+            mention(2, texts[1], "ini", "Initech"),
+        ];
+        let mut graph = vec![
+            ("entities", people.to_vec()),
+            ("mentions", found),
+            ("entity_merges", merges),
+            ("edges", edges_there.to_vec()),
+        ];
+        if said_there {
+            graph.push(("contradictions", vec![pair]));
+        }
+        let bytes = build(&[record(1, texts[0]), record(2, texts[1])], &graph);
+        let report = take(&node, &bob, &bytes).await;
+        assert_eq!(edges(&node, &bob).await.len(), 2, "case {n}");
+        let open = rows(&node, &bob, CONTRADICTIONS).await;
+        assert_eq!(open.len(), expected, "case {n}");
+        // What the archive says and this instance does not see is reported.
+        let expected = if one && said_there { 1 } else { 0 };
+        assert_eq!(notes(&report).len(), expected, "case {n}");
+    }
     node.shutdown().await;
 }
 

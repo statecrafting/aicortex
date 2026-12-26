@@ -16,7 +16,7 @@ use aicortex_graph::{
     EdgeRun, EdgeStatus, EntityId, EntityKind, EntityRef, Extraction, ExtractionConfig,
     ExtractionWorker, Extractor, KnownEntity, MentionRef, PatternExtractor, PlannedEdge, Predicate,
     Resolution, Via, WalkOptions, contradictions, edges_of, merge, neighbors, plan_edges,
-    read_scope, resolve,
+    read_scope, resolve, unmerge,
 };
 use aicortex_types::MemoryId;
 use common::Versioned;
@@ -284,6 +284,124 @@ async fn b10_a_contradiction_needs_every_one_of_its_conditions() {
     node.shutdown().await;
 }
 
+/// B-10, D-20: a merged entity is the one that absorbed it, so two facts about
+/// the two contradict each other, and one fact told of both does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b10_a_contradiction_follows_a_merge_on_both_ends() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let works = Predicate::WorksOn;
+    // Dana works on Apollo and Lee on Hermes; then one pair is merged, and a
+    // third memory adds a fact.
+    let cases = [
+        (
+            "another object",
+            "Dana Whitfield",
+            "Lee Park",
+            "Dana Whitfield",
+            "Zephyr",
+            2,
+        ),
+        (
+            "the absorbed one's fact",
+            "Dana Whitfield",
+            "Lee Park",
+            "Dana Whitfield",
+            "Hermes",
+            1,
+        ),
+        (
+            "told of the absorbed id",
+            "Dana Whitfield",
+            "Lee Park",
+            "Lee Park",
+            "Zephyr",
+            2,
+        ),
+        (
+            "the absorbed object",
+            "Hermes",
+            "Apollo",
+            "Lee Park",
+            "Apollo",
+            0,
+        ),
+        (
+            "the same object",
+            "Hermes",
+            "Apollo",
+            "Dana Whitfield",
+            "Hermes",
+            0,
+        ),
+        ("no merge", "", "", "Dana Whitfield", "Hermes", 1),
+    ];
+    for (name, survivor, absorbed, subject, object, expected) in cases {
+        let (scope, scope_id) = common::scope(name);
+        for text in [
+            "Dana Whitfield works on Apollo.",
+            "Lee Park works on Hermes.",
+            "Kim Stone works on Zephyr.",
+        ] {
+            let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+            common::extract(&store, &scope_id, memory).await;
+        }
+        // Read before the merge, after which a name gives the survivor.
+        let id = async |name: &str| common::entity_named(&store, &scope_id, name).await;
+        let (subject, object) = (id(subject).await, id(object).await);
+        if !survivor.is_empty() {
+            let now = UnixSeconds::new(1_700_001_000);
+            let (survivor, absorbed) = (id(survivor).await, id(absorbed).await);
+            merge(&store, &scope_id, &survivor, &absorbed, now)
+                .await
+                .unwrap();
+        }
+        let third = common::add_memory(&store, &scope, "Three.", 1_700_000_000).await;
+        let told = (subject.as_str(), works, EntityRef::Entity(object));
+        fact(&store, &scope_id, third, told).await;
+        let found = contradictions(&store, &scope_id, 10).await.unwrap();
+        assert_eq!(found.len(), expected, "{name}");
+    }
+    node.shutdown().await;
+}
+
+/// D-20, a known limit and not a wish: a merge adds no edge, so two facts that
+/// come to disagree by it are not recorded until another fact arrives, and
+/// reversing the merge withdraws nothing. A change here is a change of D-20.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d20_a_merge_itself_records_no_contradiction_and_a_reversal_withdraws_none() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    for text in [
+        "Dana Whitfield works on Apollo.",
+        "Lee Park works on Hermes.",
+    ] {
+        let memory = common::add_memory(&store, &scope, text, 1_700_000_000).await;
+        common::extract(&store, &scope_id, memory).await;
+    }
+    let dana = common::entity_named(&store, &scope_id, "Dana Whitfield").await;
+    let lee = common::entity_named(&store, &scope_id, "Lee Park").await;
+    let open = async || contradictions(&store, &scope_id, 10).await.unwrap().len();
+    let now = UnixSeconds::new(1_700_001_000);
+    let made = merge(&store, &scope_id, &dana, &lee, now).await.unwrap();
+    assert_eq!(open().await, 0);
+
+    let third = common::add_memory(&store, &scope, "Three.", 1_700_000_000).await;
+    let told = EntityRef::Literal("Zephyr".to_owned());
+    fact(
+        &store,
+        &scope_id,
+        third,
+        (dana.as_str(), Predicate::WorksOn, told),
+    )
+    .await;
+    assert_eq!(open().await, 2);
+    unmerge(&store, &scope_id, &made, now).await.unwrap();
+    assert_eq!(open().await, 2);
+    node.shutdown().await;
+}
+
 /// D-7: a walk follows a merge from either id, the survivor has the facts of
 /// both, and an entity that absorbed another is not merged itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -322,8 +440,10 @@ async fn d7_reads_follow_a_merge_and_merges_do_not_chain() {
     for id in [&dana, &lee] {
         assert_eq!(reached(id).await, memories[..2], "{id}");
     }
-    let facts = edges_of(&store, &scope_id, &dana, Some(EdgeStatus::Active), 10).await;
-    assert_eq!(facts.unwrap().len(), 2);
+    for id in [&dana, &lee] {
+        let facts = edges_of(&store, &scope_id, id, Some(EdgeStatus::Active), 10).await;
+        assert_eq!(facts.unwrap().len(), 2, "{id}");
+    }
 
     let chained = merge(&store, &scope_id, &kim, &dana, now).await;
     assert!(matches!(chained, Err(Error::Validation(_))), "{chained:?}");
