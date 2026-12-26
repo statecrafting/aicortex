@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aicortex_embed::{
-    Billing, Embedded, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry, Vector,
-    activate_provider, default_chunker, default_worker_config,
+    Billing, Embedded, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry, ModelRevision,
+    Vector, activate_provider, default_chunker, default_worker_config,
 };
 use aicortex_gate::{Candidate, Gate, Origin};
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor, schedule};
@@ -146,15 +146,15 @@ pub async fn run<P: EmbeddingProvider>(
     })
 }
 
-struct Node {
-    store: Store,
-    dir: tempfile::TempDir,
+pub(crate) struct Node {
+    pub(crate) store: Store,
+    pub(crate) dir: tempfile::TempDir,
 }
 
 impl Node {
     /// A migrated node. The ports are picked free and may be taken before the
     /// node binds them, so that failure alone is retried.
-    async fn open() -> Result<Self, Error> {
+    pub(crate) async fn open() -> Result<Self, Error> {
         let mut attempts = 0;
         loop {
             let dir = tempfile::tempdir()
@@ -225,10 +225,10 @@ fn free_addrs() -> Result<(SocketAddr, SocketAddr), Error> {
 }
 
 /// One provider shared by the worker and by every recall.
-struct Shared<P>(Arc<P>);
+pub(crate) struct Shared<P>(Arc<P>);
 
 impl<P> Shared<P> {
-    fn new(provider: P) -> Self {
+    pub(crate) fn new(provider: P) -> Self {
         Self(Arc::new(provider))
     }
 }
@@ -274,12 +274,13 @@ struct Measured {
     channels: BTreeMap<&'static str, Latency>,
 }
 
-async fn measure<P: EmbeddingProvider>(
+/// Import `corpus`, embed it and extract its entities. Returns the scope that
+/// holds it, the active model, and what the clock reads.
+pub(crate) async fn load<P: EmbeddingProvider>(
     store: &StoreHandle,
     corpus: &Corpus,
-    profile: &Profile,
     provider: Shared<P>,
-) -> Result<Measured, Error> {
+) -> Result<(Scope, ModelRevision, UnixSeconds), Error> {
     let newest = corpus
         .memories()
         .values()
@@ -295,9 +296,18 @@ async fn measure<P: EmbeddingProvider>(
     let model = activate_provider(store, &provider, clock).await?.model;
     import(store, &scope, corpus).await?;
     let scope_id = ScopeId::of(&scope);
-    drain_embeddings(store, &scope_id, provider.clone(), clock).await?;
+    drain_embeddings(store, &scope_id, provider, clock).await?;
     extract(store, &scope_id, clock).await?;
+    Ok((scope, model, clock))
+}
 
+async fn measure<P: EmbeddingProvider>(
+    store: &StoreHandle,
+    corpus: &Corpus,
+    profile: &Profile,
+    provider: Shared<P>,
+) -> Result<Measured, Error> {
+    let (scope, model, clock) = load(store, corpus, provider.clone()).await?;
     let model_id = model.model_id.as_str().to_owned();
     let dims = model.dims;
     let recall = Recall::new(store.clone(), provider, FixedClock(clock), profile.recall);
@@ -450,7 +460,7 @@ fn parts(scope: &Scope, memory: &CorpusMemory) -> Result<MemoryParts, Error> {
 
 /// Drain until nothing is claimable. The clock does not move, so a retry
 /// would never come due: the first failure ends the run.
-async fn drain_embeddings<P: EmbeddingProvider>(
+pub(crate) async fn drain_embeddings<P: EmbeddingProvider>(
     store: &StoreHandle,
     scope: &ScopeId,
     provider: Shared<P>,
@@ -489,7 +499,11 @@ async fn drain_embeddings<P: EmbeddingProvider>(
 
 /// Run 017's pattern extractor over the scope, so the graph channel has what
 /// it would have in service.
-async fn extract(store: &StoreHandle, scope: &ScopeId, clock: UnixSeconds) -> Result<(), Error> {
+pub(crate) async fn extract(
+    store: &StoreHandle,
+    scope: &ScopeId,
+    clock: UnixSeconds,
+) -> Result<(), Error> {
     let mut cursor = None;
     loop {
         let batch = schedule(
