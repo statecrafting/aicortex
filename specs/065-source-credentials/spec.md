@@ -482,6 +482,12 @@ consume this spec and belong to the spec that builds mail import (section
   neither seals nor opens anything. They do not read it. A deletion records its
   Decision as before (D-19), and who may use the routes is unchanged (B-4,
   FR-007). This amends B-3, FR-006 and D-17.
+- **D-23 (2026-12-25, build, tests only).** Three rules that no test showed now
+  have one. A value sealed outside this program by the words of B-2 and B-3
+  opens, so the stored form cannot change unseen. A credential supplied again
+  after a deletion has a new id (B-1). A reseal keeps what its owner supplied
+  meanwhile, and changes nothing when its Decision cannot be recorded (B-7, B-8).
+  No code and no requirement changes.
 
 ## Verification
 
