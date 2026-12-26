@@ -987,6 +987,61 @@ async fn typed_claim_history_is_exported_and_crosses_no_scope() {
     node.shutdown().await;
 }
 
+/// A sink that commits a transaction once the export has begun to write.
+struct CommittingSink<'a> {
+    node: &'a Node,
+    txn: Option<TxnBuilder>,
+    bytes: Vec<u8>,
+}
+
+impl ArchiveSink for CommittingSink<'_> {
+    fn write(&mut self, bytes: Vec<u8>) -> BoxFuture<'_, Result<(), Error>> {
+        Box::pin(async move {
+            self.bytes.extend(bytes);
+            if let Some(txn) = self.txn.take() {
+                self.node.handle().txn(txn.into_statements()).await?;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_erased_during_the_export_fails_it() {
+    let node = node().await;
+    let (alice, bob) = (scope("alice"), scope("bob"));
+    capture(&node, parts(&alice, "A note.")).await;
+    let ours = claim(&node, &alice, 1, "PNR-ONE", None).await;
+    let theirs = claim(&node, &bob, 2, "PNR-BOB", None).await;
+    let options = ExportOptions {
+        part_bytes: 1,
+        ..ExportOptions::default()
+    };
+    // Bob's erasure changes nothing in Alice's scope.
+    for (of, key, gone, fails) in [
+        (&bob, "PNR-BOB", theirs, false),
+        (&alice, "PNR-ONE", ours, true),
+    ] {
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_erase(&mut txn, of, &subject(key), gone);
+        let mut sink = CommittingSink {
+            node: &node,
+            txn: Some(txn),
+            bytes: Vec::new(),
+        };
+        let outcome = export(&node.handle(), &alice, &options, at(900), &mut sink).await;
+        assert!(sink.txn.is_none(), "the erasure ran");
+        assert_eq!(holds(&sink.bytes, "manifest.json"), !fails);
+        if fails {
+            let error = outcome.unwrap_err();
+            assert!(matches!(error, Error::Conflict(_)), "{error}");
+        } else {
+            outcome.unwrap();
+        }
+    }
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_erased_claim_leaves_its_place_and_none_of_its_words() {
     let node = node().await;

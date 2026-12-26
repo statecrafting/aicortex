@@ -520,6 +520,11 @@ which would create two authorities.
   becomes a direct dependency of `aicortex-ingest`. The chassis's edge and axum
   already lock it, so nothing new is pulled in. The entry lands ahead of the
   route (spec 044 section 3.3).
+- **D-42 (2026-12-26, build, tests only).** Three rules had no test and now
+  have one: an export fails when a claim of its scope is erased while it runs,
+  and an erasure in another scope does not stop it; the route exports vectors
+  only when the request asks for them (B-3); and an export reports `running`
+  again after 16 MiB (D-38). No code changes.
 
 ## Verification
 
