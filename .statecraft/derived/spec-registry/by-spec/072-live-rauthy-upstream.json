@@ -63,14 +63,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "072-the-live-fixture-on-upstream-rauthy": "1fbbc89479ef4256c2e5d67412263b2cddbddba773626a44c11a1c0571eee363",
+      "072-the-live-fixture-on-upstream-rauthy": "219774129505da21a318bdfdde343e488ac3714999dbb6924bed03343fe4b9a0",
       "1-purpose": "d12818831068afef032cc985ee04e7a4ff2772bd6cb35222731545c01b091069",
       "2-territory": "4a17c64e68b3604662ec41cf8bad3f06318b4bb4971e3ebd63821be072537cad",
       "3-behavior": "2fb829014ec9085d71513cdf4267e7b20b8df6d19a0eb54521a5ed15a53ec10d",
       "4-functional-requirements": "01645364b57b3675efd75970a33b37331dc5e0a8503863622d7cb3d9d896ef19",
       "5-acceptance-criteria": "0bf6154be7d468c12d37ee58a27455d7f0f65b993148f552fe8a8c6e9313560e",
       "6-out-of-scope": "dbe2d245aa4bcffefc7d4de8c4a32b3aae75ed6f01caf0b6d0a7b45b46e858e8",
-      "7-resolved-decisions": "3bf5cb4dd7fcf9a528c996682544a626a9c14f415705571324279a22629775b7",
+      "7-resolved-decisions": "5cb69c2f9c7d9ff4ec11beb5f3cb043903975207dafd7daaaada028de57e711f",
       "8-open-questions": "cb618ee37ace46e4c8cc2f18f97f1302b60b28d4c17d91e301a0e7bc7a1c9233",
       "status": "96c8dcf53577fff6c9eb470005422feed938dfebbc23af487e9e8ca9e25490e9",
       "verification": "b6121d7c7d4d0d361ea78fdfcb2fe3b86f098b46945597574368cbf0160fc737"
@@ -93,6 +93,6 @@
     "summary": "`scripts/live-rauthy.sh` (020 D-14) starts the Rauthy that every live test signs in against. It still pins `rauthy-patched:0.36.2-patched.3`, a fork rahi retired in its spec 053; rahi now packages upstream Rauthy 0.38.4 (0.11.0 and the 0.12.0 candidate). 020 D-14 says the fixture's image is the one rahi ships its cell with, so the fixture has drifted from its own rule. This spec moves the pin to the image rahi's Dockerfile names, rewrites the fixture's Rauthy environment for the 0.38 configuration names, and keeps every live test the workflow runs (020 AC-2, 020 FR-009, 023 AC-2) passing against it.\n",
     "title": "Run the live identity fixture on the upstream Rauthy the chassis packages, not the retired patched fork"
   },
-  "shardHash": "c8123bd40385ecbfe5089035ecc320d9f43c35e8e77b7a593876facda3c8b035",
+  "shardHash": "a5bf7e02f5a06957ee032286f24134faaa75d4663d448d895993032fb66ba55f",
   "specVersion": "1.11.0"
 }
