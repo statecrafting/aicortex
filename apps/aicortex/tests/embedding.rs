@@ -30,8 +30,8 @@ use aicortex::embedding_preflight;
 use aicortex::embedding_service::{self, Gauges, METRICS_NAME, WORKER_NAME};
 use aicortex_embed::static_model::EMBEDDINGS_TENSOR;
 use aicortex_embed::{
-    Billing, EmbeddingConfig, EmbeddingProvider, ModelId, ModelRegistry, ModelRevision,
-    NoTransport, operator, stage_embedding,
+    Billing, EmbeddingConfig, EmbeddingPreflight, EmbeddingProvider, ModelId, ModelRegistry,
+    ModelRevision, NoTransport, operator, stage_embedding,
 };
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
@@ -638,7 +638,7 @@ async fn absent_local_artifacts_are_a_warning() {
         warned
             .report
             .iter()
-            .any(|l| l.starts_with("artifact absent:")),
+            .any(|l| l.starts_with("artifact absent:") && l.contains("`serve` fetches it")),
         "{warned:?}"
     );
     fixture.shutdown().await;
@@ -793,6 +793,35 @@ async fn b3_the_collector_publishes_the_dead_letter_count_and_stops_on_shutdown(
         .expect("the collector stops on shutdown")
         .expect("the collector does not panic");
     assert!(outcome.is_ok(), "{outcome:?}");
+    fixture.shutdown().await;
+}
+
+/// D-28: a walk that ran out of time is marked, so its figures are never read
+/// as the whole deployment's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d28_the_gauges_say_when_they_are_a_lower_bound() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    insert_scope(&store).await;
+    let gauges = Gauges::new().expect("gauges");
+    let registry = prometheus::Registry::new();
+    gauges.register(&registry).expect("registers");
+    let partial = || {
+        let families = registry.gather();
+        let family = families
+            .iter()
+            .find(|family| family.name() == embedding_service::PARTIAL)
+            .expect("the gauge is exposed");
+        family.get_metric()[0].get_gauge().get_value()
+    };
+    for (budget, expected) in [(Duration::from_secs(20), 0.0), (Duration::ZERO, 1.0)] {
+        let health = EmbeddingPreflight::read_deployment(&store, UnixSeconds::new(5), budget)
+            .await
+            .expect("a walk");
+        assert_eq!(health.complete, expected < 0.5);
+        gauges.record(&health);
+        assert!((partial() - expected).abs() < 0.1);
+    }
     fixture.shutdown().await;
 }
 
