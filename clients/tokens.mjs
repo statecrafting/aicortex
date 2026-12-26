@@ -44,6 +44,7 @@ export function tokenFile(client) {
 // The origin of a deployment's URL; `https`, or loopback (B-11).
 export function originOf(url) {
   const parsed = new URL(url);
+  // `hostname` keeps the brackets of an IPv6 address.
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
     throw new Error("the deployment's URL is not https");

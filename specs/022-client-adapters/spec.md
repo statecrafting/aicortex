@@ -320,7 +320,9 @@ server.
   as before and not renewed (D-3), and its file names no origin, so B-11 does not
   bind it. Signing out ends the refresh token at the identity provider and the
   access token at the instance; when the provider does not answer, the file is
-  kept, so the person can try again. No request follows a redirect. Codex's
+  kept, so the person can try again. No request follows a redirect. Loopback is
+  `localhost`, `127.0.0.1` or `[::1]`: Node's `URL.hostname` keeps the brackets
+  of an IPv6 address, and a test holds it. Codex's
   `notify` line named the hook under `~`, which Codex, running it without a
   shell, would not expand; the line now finds the home directory. AC-2 stays
   open until two clients are run against a real instance.

@@ -314,6 +314,31 @@ async fn b11_a_sign_in_stays_with_the_deployment_it_was_given() {
     assert!(!output.status.success() && text.contains("codex"), "{text}");
 }
 
+/// B-11: `https`, or this machine by any of its three names.
+#[tokio::test(flavor = "multi_thread")]
+async fn b11_only_https_or_loopback_is_an_origin() {
+    let home = tempfile::tempdir().unwrap();
+    for (url, accepted) in [
+        ("https://mem.example.org/mcp", true),
+        ("http://localhost:8443/", true),
+        ("http://127.0.0.1:8443/", true),
+        ("http://[::1]:8443/", true),
+        ("http://[::2]:8443/", false),
+        ("http://mem.example.org/", false),
+        ("http://localhost.example.org/", false),
+    ] {
+        let mut command = Command::new("node");
+        command
+            .args(["--input-type=module", "-e"])
+            .arg("const { originOf } = await import(process.argv[1]); originOf(process.argv[2]);")
+            .arg(format!("{CLIENTS_DIR}/tokens.mjs"))
+            .arg(url)
+            .current_dir(home.path());
+        let (output, text) = finish(command).await;
+        assert_eq!(output.status.success(), accepted, "{url}: {text}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn b10_fr009_a_hook_renews_in_the_window_and_stores_what_it_got() {
     let (url, stub) = Stub::start().await;
