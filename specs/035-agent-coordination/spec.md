@@ -286,6 +286,13 @@ concern and would wrap the subject this product already uses.
     the list by its notes alone. Agents
     that only captured memories are not in it: those routes keep their own actor
     rule (D-4).
+- **D-13 (2026-12-26, build, tests only).** Four rules that no test showed now
+  have one. No key changes hands twice in one second (D-7). A claim in a work is
+  renewed and released there, and not the one of the same name elsewhere (D-12).
+  `GET /agents` lists a client once, with the latest of its claims and notes, the
+  latest first (B-1). A request without a client takes no claim and writes no note
+  (D-8, D-12): it holds no scope either, so the gate of 020 B-3 refuses it before
+  the route does. No code and no requirement changes.
 
 ## Verification
 
