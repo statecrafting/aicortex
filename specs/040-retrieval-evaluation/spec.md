@@ -502,8 +502,9 @@ contradiction the probe finds, which is review (023) or curation (034).
     open finding about search and not a value to keep.
   - **The corpus is small.** One query is a fifth of its category, so a category's
     mean moves by up to 0.20 with a single query.
-  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2; D-23), the
-    evidence units side by side (AC-4), and the run after a curation cycle (AC-5).
+  - **Not here yet:** the evidence units side by side (AC-4), and the run after a
+    curation cycle (AC-5). `make eval` and its run in CI (B-6, AC-2) came with
+    D-23.
 - **D-23 (2026-12-26, `make eval` and its run in CI, B-6 and AC-2).** By the
   owner's decision of 2026-12-26, CI fetches the model from Hugging Face at the
   pinned revision, checks both digests and caches it, and the check is advisory
