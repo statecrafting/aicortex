@@ -98,7 +98,9 @@ only crate that defines a wire DTO.
   scope. A coordination scope is necessary, never sufficient: the owner,
   recipient, and resolver grants of the coordination scope still apply, and
   resolving a request whose acceptance names a human decision is refused to
-  a client-credentials token under the same rule as `memory.promote`.
+  a client-credentials token under the same rule as `memory.promote`. One
+  scope stands alone (amended 2026-12-26, D-25): `credential.manage` for the
+  source credentials of 065, and no scope of another family satisfies it.
 - **B-4 (routes).** `POST /capture` (one or many candidates, returns the
   verdict per candidate and the merged or created id), `POST /search`
   (a `Query`, returns envelopes plus the trace summary), `GET /memories`
@@ -146,9 +148,9 @@ only crate that defines a wire DTO.
   first response and creates no second row.
 - **FR-007.** `GET /events` delivers a keep-alive, closes on shutdown with
   the chassis's shutdown event, and carries no memory body.
-- **FR-008.** `scopes.rs` enumerates exactly the seven scopes of B-3, and a
-  table test asserts that no `memory.*` scope satisfies a `coordination.*`
-  requirement and no `coordination.*` scope satisfies a `memory.*` one.
+- **FR-008.** `scopes.rs` enumerates exactly the eight scopes of B-3, and a
+  table test asserts that no scope of one family (`memory.*`, `coordination.*`,
+  `credential.*`) satisfies a requirement of another (amended 2026-12-26, D-25).
 - **FR-009 (added 2026-10-10, 015 D-33).** With the local embedding
   provider selected and its artifacts in place, a test boots `aicortex
   serve`, captures a memory through `POST /capture`, waits for its
@@ -402,6 +404,10 @@ documents.
   - It is read after the erasure has committed. When that read fails, the
     answer is an error although the erasure stands, and repeating the request
     is safe: it returns the recorded erasure and the list.
+- **D-25 (2026-12-26, amendment, the owner's decision of 2026-12-26, a scope
+  for source credentials).** B-3 gains an eighth scope, `credential.manage`, and
+  FR-008 enumerates it. Only the three credential routes of 065 ask for it (065
+  D-25).
 
 ## Status
 
