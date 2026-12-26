@@ -454,6 +454,47 @@ async fn d7_reads_follow_a_merge_and_merges_do_not_chain() {
     node.shutdown().await;
 }
 
+/// D-7, D-21: two merges at once make no chain either. Whichever commits first,
+/// the other is refused, because each would be right only without the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_two_merges_at_once_make_no_chain() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let now = UnixSeconds::new(1_700_001_000);
+    for round in 0..10 {
+        let (scope, scope_id) = common::scope(&format!("alice-{round}"));
+        let people = ["Dana Whitfield", "Lee Park", "Kim Stone"];
+        let text = people
+            .map(|name| format!("{name} works on Apollo."))
+            .join(" ");
+        let memory = common::add_memory(&store, &scope, &text, 1_700_000_000).await;
+        common::extract(&store, &scope_id, memory).await;
+        let id = async |name: &str| common::entity_named(&store, &scope_id, name).await;
+        let (dana, lee, kim) = (
+            id("Dana Whitfield").await,
+            id("Lee Park").await,
+            id("Kim Stone").await,
+        );
+        let (into_lee, into_kim) = tokio::join!(
+            merge(&store, &scope_id, &lee, &dana, now),
+            merge(&store, &scope_id, &kim, &lee, now)
+        );
+        assert_ne!(
+            into_lee.is_ok(),
+            into_kim.is_ok(),
+            "{into_lee:?} {into_kim:?}"
+        );
+        let survivor = if into_lee.is_ok() { &lee } else { &kim };
+        let gone = if into_lee.is_ok() {
+            "Dana Whitfield"
+        } else {
+            "Lee Park"
+        };
+        assert_eq!(id(gone).await, *survivor);
+    }
+    node.shutdown().await;
+}
+
 /// B-9: a walk that asks for more than the bounds gets the bounds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b9_a_walk_is_bounded_whatever_it_asks_for() {

@@ -211,7 +211,9 @@ fn seconds(at: UnixSeconds) -> i64 {
 /// # Errors
 ///
 /// [`Error::Validation`] when an entity is missing, the two are the same, or
-/// either is already merged or has absorbed another; store errors.
+/// either is already merged, or `absorbed` has absorbed another;
+/// [`Error::Conflict`] when another merge made one of these true meanwhile;
+/// store errors.
 pub async fn merge(
     store: &StoreHandle,
     scope_id: &str,
@@ -266,10 +268,19 @@ pub async fn merge(
             vec![Value::from(scope_id), Value::from(entity.as_str())],
         )
     };
+    // Read above for the reason it gives; decided here, because another merge
+    // may have come between (D-21).
+    let no_chain = Statement::with_params(
+        "INSERT INTO entity_merge (merge_id, scope_id, survivor, absorbed, merged_at, retain_until)
+         SELECT 'guard', NULL, '', '', 0, 0 WHERE EXISTS (
+           SELECT 1 FROM entity WHERE scope_id = ?1 AND merged_into = ?2)",
+        vec![Value::from(scope_id), Value::from(absorbed.as_str())],
+    );
     store
         .txn(vec![
             guard(survivor),
             guard(absorbed),
+            no_chain,
             Statement::with_params(
                 "UPDATE entity SET merged_into = ?3, merged_at = ?4
                  WHERE scope_id = ?1 AND entity_id = ?2 AND merged_into IS NULL",

@@ -376,6 +376,11 @@ language over the graph, which no consumer needs.
     pins this. It is owed when a merge gets a route or a worker of its own; none
     makes one today but an import.
   - The warning of an open contradiction in `app.graph` now has a test.
+- **D-21 (2026-12-26, build, two merges at once).** D-7 says that an entity that
+  absorbed others cannot itself be merged, which keeps every pointer one hop
+  long. `merge` checked that before its transaction, so two merges at once could
+  both pass and make a chain. The transaction now checks it too, and the later
+  one is a conflict. An import already did (042 D-30).
 
 ## Status
 
