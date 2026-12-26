@@ -271,6 +271,12 @@ None yet. Open for the owner before approval:
   D-4), so a page can show a contradiction that has no item yet. No output of
   the page changes.
 
+- **D-11 (2026-12-26, build, tests only).** Three rules that no test held now
+  have one. Only an active memory supports a fact or is a mention (B-4, D-4). A
+  settled contradiction and a reversed merge are left out (B-3, D-5). A section
+  returns between one item and fifty (B-6, D-6). No code and no requirement
+  changes.
+
 ## Status
 
 - **2026-12-22.** `implementation: complete`. AC-1 to AC-3 pass on this

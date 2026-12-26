@@ -160,7 +160,7 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "056-entity-pages": "b41158bb799f19b893b0345b990df38b7c731aae2626475df923b6f98357e467",
+      "056-entity-pages": "a2be155dbba5311ded34fd7df34934b37249f184f454eb8e7893c04b616d242f",
       "1-purpose": "3a3865cf1de82bcd605852e78ea5f91d44a697776a9a7660f9daba1dc3e87afe",
       "2-territory": "8e5d5cf88a7b6e2949565c25f314951735000864cc4aecfb46285cb8a0df29c8",
       "3-1-a-projection-not-a-document": "67780b817b7ad0a071dc9d5a901dd7cf0a82ae9f8f5c9b2800027c8b8ee47b96",
@@ -171,7 +171,7 @@
       "4-functional-requirements": "0793d7113803b2a48af9f7bc70c16eb714785fb3a28deefa3f3c2d8ef18651ab",
       "5-acceptance-criteria": "98f95e2c04cfac2dc1342d9efb86d9768a83adb89a6eb5540e3d6a932c151511",
       "6-out-of-scope": "4a816e75414e95981ada4dbc0d6400412bd0893cb2fe297d124a09cc12d83dd0",
-      "7-resolved-decisions": "1bf2c4043489c181cfc371dfdcea2bac4e0720df518d10dacdf3bef19c205431",
+      "7-resolved-decisions": "2e0985927d96baf391e498194f807876acdc50136d2b9999552b938d24ebc69e",
       "status": "433d3577b9cb001dca7051790bf1f8b206bdd608d557395b9be7ff645d6340e9",
       "verification": "14fbdc02d8a70dc0f5a9ca759d92892251e3464645d63042d51ad76faf9a20aa"
     },
@@ -196,6 +196,6 @@
     "summary": "The predecessor's users built entity wikis by hand on top of a flat table (openbrain://valued-capabilities). Spec 017 supplies the entities, aliases, typed edges, and mentions, and a bounded neighbor walk, but no single view of what the store holds about one entity. This spec adds that view as a pure, bounded projection computed on read: header, facts grouped by predicate with their source memories, open contradictions shown side by side, and recent mentions in 019 envelopes. It generates no prose, stores no page, and so needs no erasure path of its own.\n",
     "title": "Entity pages: one cited, computed view of what the store holds about an entity, with no generated prose"
   },
-  "shardHash": "8e7b3d318d8e6575708669e6e4eecba2b6f2dc7ca9a0ec4736ac913d86ddd1fd",
+  "shardHash": "fe5c842a32d7314a09a3150b1274cedbb65d8b10f32e82ca5ec3faac74c383d2",
   "specVersion": "1.11.0"
 }
