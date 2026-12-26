@@ -61,6 +61,10 @@ pub struct Row {
     pub capture: String,
     /// The scopes capture requests; never `memory.promote` (B-6).
     pub capture_scopes: Vec<String>,
+    /// The native client its hook signs in as (B-9). A hook without one has no
+    /// sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hook_client: Option<String>,
     /// Whether the row was verified against a release (FR-002).
     pub verified: bool,
     /// The minimum version verified, when verified.
@@ -258,6 +262,7 @@ fn row(mut table: BTreeMap<String, Value>, line: usize) -> Result<Row, MatrixErr
     let capture =
         take_str(&mut table, "capture", line)?.ok_or_else(|| err(line, "`capture` is required"))?;
     let capture_scopes = take_list(&mut table, "capture_scopes", line)?;
+    let hook_client = take_str(&mut table, "hook_client", line)?;
     let verified = take_bool(&mut table, "verified", line)?;
     let min_version = take_str(&mut table, "min_version", line)?;
     let verified_on = take_str(&mut table, "verified_on", line)?;
@@ -336,6 +341,7 @@ fn row(mut table: BTreeMap<String, Value>, line: usize) -> Result<Row, MatrixErr
         compat_pair,
         capture,
         capture_scopes,
+        hook_client,
         verified,
         min_version,
         verified_on,

@@ -25,6 +25,8 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: context }
@@ -108,6 +110,28 @@ contents. No other crate contains a client name.
   (013 B-3, B-4, D-14); it does not classify the other runtime classes, so
   this rule lives here. Each client's README states the rule and the off
   switch.
+- **B-9 (a hook's sign-in; added 2026-12-26, D-12).** Each hook that can sign in
+  has a native client of its own in the manifest, `aicortex-hook-<client>`,
+  with the device-code and refresh grants and the scopes `memory.read` and
+  `memory.write` (B-5, B-6). A command asks for a device code, shows the person
+  the address and the code to approve in a browser, and stores the tokens in the
+  client's token file, which only that user can read. No key is pasted and no
+  token is printed. A second command signs one hook out and leaves the others
+  signed in. The person can do the same from another machine, in the identity
+  provider's list of their devices; an access token issued before that stays
+  valid until it expires, 600 seconds at most by default.
+- **B-10 (renewal; added 2026-12-26, D-12).** A hook renews its access token by
+  the expiry its token response stated, and never presents a refresh token
+  before that token may be used: the identity provider takes an early use for a
+  theft and ends that sign-in. One process renews at a time and the
+  others use its result. A hook that has not renewed for 24 hours after its
+  access token expired must sign in again. When a renewal is refused the hook
+  sends nothing, records that a sign-in is needed, and does not disturb its
+  client (B-4).
+- **B-11 (where the tokens go; added 2026-12-26, D-12).** A hook's tokens are
+  sent only to the origin the person signed in to, which the token file names. A
+  hook configured for another origin sends nothing. An origin is `https`, or
+  loopback.
 
 ## 4. Functional requirements
 
@@ -131,6 +155,18 @@ contents. No other crate contains a client name.
   classes only, never runtime state) and names the setting that turns
   automatic capture off, asserted by the clients test reading each README
   for both.
+- **FR-007.** The hook clients of the manifest are those the matrix names, one
+  per row that has a sign-in, each with exactly the row's capture scopes.
+- **FR-008.** Against a stub issuer, the sign-in handles an approval that is
+  pending, slowed down, denied, expired and accepted, and stores tokens only for
+  the last.
+- **FR-009.** No refresh token is presented before it may be used, and hooks
+  that run at once send one renewal.
+- **FR-010.** After a refused renewal the hook succeeds for its client, sends
+  nothing, and records that a sign-in is needed.
+- **FR-011.** The token file is readable by its user alone, no token appears in
+  the output or the log, and no token is sent to an origin other than the one
+  signed in to.
 
 ## 5. Acceptance criteria
 
@@ -254,6 +290,23 @@ server.
   `clients/sign-in.mjs` and `clients/tokens.mjs`. They handle a credential, so
   they are hashed inputs in `spec-spine.toml`, like `clients/capture-core.mjs`
   (D-9). The entries land ahead of the files (spec 044 section 3.3).
+
+- **D-12 (2026-12-26, amendment, the owner's decision of 2026-12-26).** The
+  owner decided to specify and build D-10's sign-in: one native client per hook
+  with `memory.read` and `memory.write` only, 24 hours signed in without use,
+  and clients for Claude Code and Codex only, because the other two hooks have
+  never been checked. B-9 to B-11 and FR-007 to FR-011 are new. This change
+  declares the two clients and adds `hook_client` to their matrix rows, which
+  FR-007 holds; the scripts and FR-008 to FR-011 follow in changes of their own.
+  Our own choices: the client ids, the matrix key, and the 24 hours written in
+  the manifest although rahi has the same default. That setting is one value for
+  the instance (rahi 038 D-11), so it holds for `aicortex-cli` and
+  `statecraft-cli` too. An existing deployment adopts the changed manifest when
+  it upgrades. That one device can be revoked alone is read from Rauthy 0.38.4
+  (`DELETE /users/{id}/devices`) and not yet observed; the live run of AC-2
+  shows it. So is what an early use costs: rahi 038 D-13 records that Rauthy
+  0.36.2 ended every session of the person, and 0.38.4 ends that device's
+  tokens only.
 
 ## Status
 

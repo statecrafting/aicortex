@@ -71,6 +71,22 @@
           "kind": "file",
           "path": "spec-spine.toml"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/manifest.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -97,14 +113,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "022-client-adapters": "af8c1b4ccea03efed6146e2fa853186e32f70c99a0b3be59eea976bb73885264",
+      "022-client-adapters": "b24107b2c0adb788d95d71de46330355c8d1dd666235b2bc0859e53b41ed6e5a",
       "1-purpose": "03696686a843665f3bdd97c36255676f45f7dbbf26fba1b2d6efce9eae50ece7",
       "2-territory": "41b5088baeca1a4ad42c1ad9018402f8720492fbf564be98ab1c623da18fadc2",
-      "3-behavior": "1ad28a93548c7f2c3906d6320ea1d9e3c39f3d278bd4ffb3d111fe260177ee9f",
-      "4-functional-requirements": "f734d3587e4a25a2fedd15b2fd73685e941284e2763164ae5665ce118f709f11",
+      "3-behavior": "a90dea6b38a02ba6900a1d4a1449c2c75bf46488f2f2d555b1a1282d60d55bd2",
+      "4-functional-requirements": "c9c628ed10a7444079698f79a7d5118ce20fa3aa89c2aad4e597757a5d0ac9b2",
       "5-acceptance-criteria": "44491057a47245cffe05f59b4259c32845aa5ff25fe007abc3a4cb439fbd2e2e",
       "6-out-of-scope": "7cf1f75b904541bfcd1e807a51ffe72c4113af3e984d11369225f32d1a76be4a",
-      "7-resolved-decisions": "bdb5619eecab32e4bf004dc5fa19c56ba875e70aea5e8f7b4ba9d5dc4477d1e6",
+      "7-resolved-decisions": "3999d3ef14d52ad2c74d805c5e85c8553b4d9f292d81e0d463d4759758a39dee",
       "status": "ebdccd796fa59300d349e807f31d01583dade67b3f465b5772dcb57dc5bacf64",
       "verification": "0a29d40d64c2142b535a92d3cfdd53d69ef52a01c1603d5c6e70ae447cbdc0cf"
     },
@@ -125,6 +141,6 @@
     "summary": "Connecting is one URL, and everything a client needs beyond that is generated rather than written by hand. This spec owns the capability matrix: which clients support remote MCP, which support OAuth against it, and what each offers for automatic capture, which is the only place they genuinely differ. It ships per-client configuration snippets and the hook or notification payloads that turn a session into captured memories, and a route that serves the correct snippet for a client so setup is a copy rather than a document to follow.\n",
     "title": "Client adapters: one capability matrix, four install paths, zero client code in the core"
   },
-  "shardHash": "640a351e2dd9e8145933d7f7960aa5d70487aa2a5287d781f25be76688e4f16e",
+  "shardHash": "965cb481a533e20e15ba32f89557a72b27b42c74cacefc682975fc48739f7253",
   "specVersion": "1.11.0"
 }

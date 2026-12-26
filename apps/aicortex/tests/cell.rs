@@ -410,6 +410,43 @@ fn fr003_070_a_schema_is_readable_within_its_major_and_no_newer() -> Outcome {
     Ok(())
 }
 
+/// Spec 022 FR-007: each hook that can sign in has a client of its own, the
+/// manifest declares no other hook client, and each holds what capture asks
+/// for. A native client stays signed in for a day without renewing (B-10).
+#[test]
+fn fr007_022_each_hook_that_signs_in_has_its_own_client() -> Outcome {
+    use rahi_kernel::NativeFlow;
+
+    let manifest = Manifest::parse(Aicortex::manifest()).map_err(|err| err.to_string())?;
+    let matrix = aicortex_api::clients::Matrix::shipped();
+    let mut expected: Vec<(String, Vec<String>)> = Vec::new();
+    for name in matrix.names() {
+        let row = matrix.get(name).ok_or("a named row")?;
+        if let Some(id) = &row.hook_client {
+            assert_eq!(*id, format!("aicortex-hook-{name}"));
+            expected.push((id.clone(), row.capture_scopes.clone()));
+        }
+    }
+    let mut declared: Vec<(String, Vec<String>)> = Vec::new();
+    for client in &manifest.auth.native_clients {
+        if client.id.starts_with("aicortex-hook-") {
+            assert_eq!(
+                client.flows,
+                [NativeFlow::DeviceCode, NativeFlow::RefreshToken]
+            );
+            declared.push((
+                client.id.clone(),
+                client.scopes.iter().map(ToString::to_string).collect(),
+            ));
+        }
+    }
+    declared.sort();
+    assert_eq!(declared, expected);
+    assert_eq!(declared.len(), 2, "Claude Code and Codex, and no other");
+    assert_eq!(manifest.auth.native_refresh_lifetime_secs, Some(86_400));
+    Ok(())
+}
+
 #[test]
 fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome {
     let manifest = Manifest::parse(Aicortex::manifest()).map_err(|err| err.to_string())?;
@@ -456,8 +493,13 @@ fn b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled() -> Outcome
                 ]
             ),
             ("statecraft-cli", vec!["memory.write"]),
+            (
+                "aicortex-hook-claude-code",
+                vec!["memory.read", "memory.write"]
+            ),
+            ("aicortex-hook-codex", vec!["memory.read", "memory.write"]),
         ],
-        "021 D-14, 033 D-6, 035 D-11: each native client holds its own scopes and no more"
+        "021 D-14, 033 D-6, 035 D-11, 022 B-9: each native client holds its own scopes and no more"
     );
     assert!(manifest.resources.tables.is_empty());
     assert!(manifest.resources.kv.is_empty());

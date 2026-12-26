@@ -59,6 +59,9 @@ otel = false
 
 [auth]
 operator_role = "aicortex_operator"
+# How long a native client stays signed in without renewing (spec 022 B-10, the
+# owner's decision of 2026-12-26). One value for every native client here.
+native_refresh_lifetime_secs = 86400
 
 # Spec 021 D-14, the owner's ruling on rahi 052 D-7. A client that registers
 # itself (rahi 052 B-4) is granted `openid` plus the union of the scopes the
@@ -90,6 +93,20 @@ scopes = [
 id = "statecraft-cli"
 flows = ["device_code", "refresh_token"]
 scopes = ["memory.write"]
+
+# Spec 022 B-9. One client per capture hook, so a person can sign one hook out
+# and leave the others signed in. A hook captures and reads; it can neither
+# delete nor promote. The union above already holds both scopes, so a
+# self-registered client gains nothing.
+[[auth.native_clients]]
+id = "aicortex-hook-claude-code"
+flows = ["device_code", "refresh_token"]
+scopes = ["memory.read", "memory.write"]
+
+[[auth.native_clients]]
+id = "aicortex-hook-codex"
+flows = ["device_code", "refresh_token"]
+scopes = ["memory.read", "memory.write"]
 
 [contract]
 version = "0.1.0"
