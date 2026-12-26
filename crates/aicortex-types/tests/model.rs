@@ -794,3 +794,17 @@ fn tree(cargo: &str, args: &[&str]) -> Result<String, String> {
     }
     String::from_utf8(output.stdout).map_err(|error| format!("cargo tree: {error}"))
 }
+
+/// B-1: a new memory's identifier is a UUIDv7, and identifiers minted at
+/// different times sort by that time.
+#[test]
+fn b1_a_minted_id_is_a_v7_that_sorts_by_its_time() {
+    let first = MemoryId::now_v7();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let second = MemoryId::now_v7();
+    for id in [first, second] {
+        assert_eq!(id.as_uuid().get_version_num(), 7, "{id:?}");
+    }
+    assert!(first < second);
+    assert!(first.to_string() < second.to_string());
+}
