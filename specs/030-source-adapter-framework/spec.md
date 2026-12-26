@@ -312,6 +312,9 @@ is deployment configuration invoking the same routes.
   merged as in 032 D-6: its title and media are left out, and there is no
   quarantine reference or Decision. The archive import (042 D-23) does the
   same through the same function. No adapter of kind `Public` ships yet.
+- **D-15 (2026-12-26, build, test only).** A changed item that the gate holds
+  back supersedes nothing: B-4's update waits for the review, and the memory
+  imported before stays active. A test now holds this. No requirement changes.
 
 ## Status
 
