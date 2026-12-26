@@ -310,6 +310,9 @@ thesis.
   a refusal. The shape now goes by the tool: a search lists the ids of `hits`,
   best first, and a fetch is as before. Any other tool's answer, and every
   refusal, is the whole payload. The standard path never had this defect.
+- **D-17 (2026-12-26, build, test only).** A test now holds that every tool
+  passes its `scope` argument on to the route it stands for (B-5). No
+  requirement changes.
 
 ## Status
 
