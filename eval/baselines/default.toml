@@ -1,6 +1,6 @@
 format = 1
-commit = "d69cdb9d7c942f10f5d1c6c3ae8376521c8d4962"
-date = "2026-12-25"
+commit = "1f91052acd47aeecfe6acfd910ddd6c64bbe66ae"
+date = "2026-12-26"
 corpus = "team"
 profile = "default"
 k = 20
@@ -178,6 +178,86 @@ no_answer = 0.0
 truncated = 0.0
 
 [queries.none-5]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-1]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-10]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-2]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-3]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-4]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-5]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-6]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-7]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-8]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-far-9]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-1]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-10]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-2]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-3]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-4]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-5]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-6]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-7]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-8]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-near-9]
 no_answer = 0.0
 truncated = 0.0
 
