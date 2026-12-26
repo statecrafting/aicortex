@@ -453,6 +453,10 @@ import, which is spec 067 (D-12).
   identifier stays `tree`, so no derived id of B-9 changes. Fixture
   `testdata/exports/tree-parents.json`, pinned by
   `d15_a_parent_only_tree_keeps_the_branch_to_its_current_node`.
+- **D-16 (2026-12-26, build, defect).** B-9 counts every message with no text. A
+  conversation in which no message has text was left out of the run report. Its
+  messages are now counted as unmapped, like the others. Nothing of it is
+  stored, as before. No requirement changes.
 
 ## Status
 

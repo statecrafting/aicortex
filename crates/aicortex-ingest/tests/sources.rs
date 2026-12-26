@@ -145,6 +145,42 @@ async fn fr006_a_conversation_is_one_memory_per_stored_message_with_gaps_kept() 
     rig.node.shutdown().await;
 }
 
+/// B-9: a message with no text is counted also when no message of its
+/// conversation has any, and whether or not the conversation has an id.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b9_a_conversation_without_text_is_counted_and_not_stored() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    // An empty text, a null and none at all read the same: no text.
+    let silent = json!({ "sender": "human", "text": "" });
+    let nulled = json!({ "sender": "human", "text": null });
+    let bare = json!({ "sender": "human" });
+    let export = json!({ "conversations": [
+        { "uuid": "silent-1", "messages": [silent, nulled, bare] },
+        { "messages": [silent] },
+        { "messages": [nulled] },
+        { "messages": [bare] },
+        { "uuid": "spoken", "messages": [
+            { "id": "s1", "sender": "human", "text": "Alice owns the billing project." }
+        ] },
+    ] });
+    let bytes = serde_json::to_vec(&export).unwrap();
+    let upload = rig.staging.put(&alice, &bytes).expect("it stages");
+    let report = rig.run(&alice, &upload, false).await;
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(
+        report.counts,
+        RunCounts {
+            seen: 7,
+            admitted: 1,
+            unmapped: 6,
+            ..RunCounts::default()
+        }
+    );
+    assert_eq!(rig.node.memory_rows(&alice).await, 1);
+    rig.node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b2_a_claude_export_reads_chat_messages_and_text_blocks() {
     let rig = rig().await;
