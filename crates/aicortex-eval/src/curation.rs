@@ -108,7 +108,8 @@ impl Cycle {
                 .collect();
             let _ = writeln!(out, "{name} = {{ {} }}", cells.join(", "));
         };
-        // Both names are lowercase letters, digits and hyphens.
+        // Nothing here needs quoting: the command line refuses a name, and the
+        // corpus a query id, that is not lowercase letters, digits and hyphens.
         let mut out = format!(
             "format = {FORMAT}\ncorpus = \"{corpus}\"\nprofile = \"{profile}\"\npassed = {}\n",
             self.passed()
