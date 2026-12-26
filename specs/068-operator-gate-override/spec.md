@@ -252,6 +252,11 @@ that opens a `GateOverride` item. Tests are
   and 012 B-8. An override that names a later refusal while an earlier one
   stands is refused by the same walk, so the gate no longer compares the two
   codes first; a test holds every such pair.
+- **D-10 (2026-12-26, build, tests only).** Tests now hold two rules that none
+  held: an override that would only merge into a memory the scope already holds
+  is refused and changes nothing in it (B-5), and what a caller sends as a
+  refusal's id is recorded only when it is one (B-6, B-9). No requirement
+  changes.
 
 ## Status
 

@@ -545,3 +545,55 @@ async fn d4_another_scopes_refusal_is_refused_as_not_found() {
     assert!(decisions(&cell, "gate.override").await.is_empty());
     cell.shutdown().await;
 }
+
+/// 068 B-5: an override admits a new memory. One that would only merge into a
+/// memory the scope already holds is refused, and changes nothing in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_an_override_that_would_merge_is_refused() {
+    let cell = boot().await;
+    let first = refusal(&cell).await;
+    let (status, admitted) = submit(&cell, request(&first)).await;
+    assert_eq!(status, StatusCode::OK, "{admitted}");
+    let before = memory(&cell, &admitted).await;
+    let second = refusal(&cell).await;
+    assert_ne!(first, second);
+    let (status, body) = submit(&cell, request(&second)).await;
+    assert_refused(status, &body);
+    assert_eq!(memory(&cell, &admitted).await, before);
+    assert_eq!(cell.rows("memory").await, 1);
+    assert_eq!(cell.rows("review_item").await, 1);
+    assert_eq!(decisions(&cell, "gate.override").await.len(), 1);
+    assert_eq!(decisions(&cell, "gate.override_refused").await.len(), 1);
+    cell.shutdown().await;
+}
+
+/// 068 B-6, B-9: what a caller sends as a refusal's id reaches the chain only
+/// when it is one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b9_only_a_refusal_id_is_recorded_as_one() {
+    let cell = boot().await;
+    let unknown = "memory.gate.refuse-018f0000-0000-7000-8000-00000000abcd";
+    let ids = [
+        unknown.to_owned(),
+        "zyzzyva words of the caller".to_owned(),
+        "memory.gate.refuse-zyzzyva".to_owned(),
+        unknown.replace("abcd", "ABCD"),
+        unknown.replace("gate.refuse", "gate.quarantine"),
+    ];
+    for id in &ids {
+        let (status, body) = submit(&cell, request(id)).await;
+        assert_refused(status, &body);
+    }
+    let records = decisions(&cell, "gate.override_refused").await;
+    let recorded: Vec<Json> = records
+        .iter()
+        .map(|record| record.payload.as_value()["refusal_decision"].clone())
+        .collect();
+    assert_eq!(recorded.len(), ids.len());
+    assert_eq!(recorded.iter().filter(|id| **id == unknown).count(), 1);
+    assert_eq!(recorded.iter().filter(|id| id.is_null()).count(), 4);
+    for record in &records {
+        assert!(!serde_json::to_string(record).unwrap().contains("zyzzyva"));
+    }
+    cell.shutdown().await;
+}
