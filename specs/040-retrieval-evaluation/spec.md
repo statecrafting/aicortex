@@ -27,6 +27,8 @@ establishes:
   - "crates/aicortex-eval/tests/metrics.rs"
   - "crates/aicortex-eval/tests/corpus.rs"
   - "crates/aicortex-eval/tests/runner.rs"
+  - "crates/aicortex-eval/src/curation.rs"
+  - "crates/aicortex-eval/tests/curation.rs"
   - "eval/README.md"
   - "eval/golden/"
   - "eval/baselines/"
@@ -502,9 +504,9 @@ contradiction the probe finds, which is review (023) or curation (034).
     open finding about search and not a value to keep.
   - **The corpus is small.** One query is a fifth of its category, so a category's
     mean moves by up to 0.20 with a single query.
-  - **Not here yet:** the run after a curation cycle (AC-5). `make eval` and its
-    run in CI (B-6, AC-2) came with D-23, and the evidence units side by side
-    (AC-4) with D-24.
+  - **Added later:** `make eval` and its run in CI (B-6, AC-2) with D-23, the
+    evidence units side by side (AC-4) with D-24, and the run after a curation
+    cycle (AC-5) with D-25.
 - **D-23 (2026-12-26, `make eval` and its run in CI, B-6 and AC-2).** By the
   owner's decision of 2026-12-26, CI fetches the model from Hugging Face at the
   pinned revision, checks both digests and caches it, and the check is advisory
@@ -535,6 +537,26 @@ contradiction the probe finds, which is review (023) or curation (034).
     so each is one chunk, and none is a conversation turn. The figures therefore
     say nothing for or against a default until the corpus has long memories and
     conversations, with judgments the owner has reviewed (D-11).
+- **D-25 (2026-12-26, recall over a curation cycle, AC-5; this build's choices,
+  measured on 2026-12-25).**
+  `aicortex-eval cycle` imports the corpus, recalls every query, runs 034's
+  schedule with every worker on and the settings that ship until no pass has
+  anything left to do, and recalls every query again. It exits 1 when the mean
+  recall at 5, 10 or 20 is lower than before.
+  - **A replaced memory is found through what replaced it.** The cycle may merge a
+    judged memory into another or split it, and then its id cannot be returned. A
+    returned memory counts for each memory merged into it and for the one it is a
+    part of. Any part counts for the whole memory, also one without the answer, so
+    the figure after a split is an upper bound.
+  - **One clock for both sides,** later than the whole cycle, so that the cycle is
+    the only difference between them.
+  - **A pass that failed, was held or ran out of budget is an error,** because it
+    is no full cycle.
+  - **On the judged corpus recall does not change:** 0.86, 0.92 and 0.98 on both
+    sides. The cycle retired nothing there, because the corpus has no two memories
+    that say the same and none long enough to split. AC-5 therefore holds on it
+    and is not put to a test by it; the fixture in `tests/curation.rs` has both.
+  - It is not part of `check` or of the baseline.
 
 ## Verification
 
