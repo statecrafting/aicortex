@@ -35,6 +35,14 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-gate/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-gate/tests/capture.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/decision_key.rs",
         "source": "spec-edge"
       },
@@ -167,6 +175,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-gate/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-gate/tests/capture.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/tests/capture.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/decision_key.rs"
           }
         ],
@@ -260,5 +294,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "115ef9b6c70d6ecebfbe86f1d0cec9ea93943033924ba2152c203037c725eed5"
+  "shardHash": "429edcfbb29f4f700cd5b855455092f7073e9af858005593b0cbe19f3e6fe566"
 }

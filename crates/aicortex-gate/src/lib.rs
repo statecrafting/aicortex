@@ -346,9 +346,9 @@ impl Gate {
     ///
     /// The caller mints the key and computes the digest, because minting a
     /// key needs randomness and this crate has none. What the gate owns is
-    /// *which bytes*: the normalized text, under the scope, so that the same
-    /// body in two scopes does not produce the same material and a digest
-    /// cannot be carried between them.
+    /// *which bytes*: the whole normalized body, its text, title and media,
+    /// under the scope and the kind, so that a digest names one submission and
+    /// cannot be carried to another or to another scope (068 D-8).
     ///
     /// The return value is the candidate's own content. It has exactly one
     /// legitimate destination, which is the keyed digest; it must not be
@@ -357,11 +357,29 @@ impl Gate {
     pub fn digest_material(&self, candidate: &Candidate) -> Vec<u8> {
         let body = normalize::body(&candidate.parts.body);
         let mut material = Vec::with_capacity(body.text.len() + 64);
+        // A body of text alone keeps the form it always had, so a refusal of
+        // one recorded earlier still matches. The other form opens with the
+        // separator, which no scope does, and gives every part its length.
+        let whole = body.title.is_some() || !body.media.is_empty();
+        if whole {
+            material.push(0x1f);
+        }
         material.extend_from_slice(candidate.parts.scope.to_string().as_bytes());
         material.push(0x1f);
         material.extend_from_slice(candidate.parts.kind.label().as_bytes());
         material.push(0x1f);
-        material.extend_from_slice(body.text.as_bytes());
+        if !whole {
+            material.extend_from_slice(body.text.as_bytes());
+            return material;
+        }
+        push_part(&mut material, body.text.as_bytes());
+        push_part(&mut material, body.title.unwrap_or_default().as_bytes());
+        for media in &body.media {
+            push_part(&mut material, media.digest.as_str().as_bytes());
+            push_part(&mut material, media.media_type.as_bytes());
+            let bytes = media.bytes.map(|bytes| bytes.to_string());
+            push_part(&mut material, bytes.unwrap_or_default().as_bytes());
+        }
         material
     }
 
@@ -400,6 +418,14 @@ impl Gate {
         memory.status = Status::Quarantined;
         Admitted::new(memory)
     }
+}
+
+/// Append one part of the digest material behind its length, so that no two
+/// lists of parts give the same bytes.
+fn push_part(material: &mut Vec<u8>, part: &[u8]) {
+    material.extend_from_slice(part.len().to_string().as_bytes());
+    material.push(0x1f);
+    material.extend_from_slice(part);
 }
 
 /// The check ids of [`Gate::evaluate`]'s walk, in registration order (spec
