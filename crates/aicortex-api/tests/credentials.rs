@@ -11,6 +11,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
+use aicortex_api::ApiScope;
 use aicortex_api::credentials::{KeyError, KeyReader, routes};
 use aicortex_store::{
     CredentialAccount, CredentialLabel, CredentialRepo, SealingKey, SourceSecret,
@@ -40,7 +41,7 @@ fn ready() -> Result<SealingKey, KeyError> {
 }
 
 fn alice() -> Who {
-    Who::person("alice", &["memory.write"])
+    Who::person("alice", &["credential.manage"])
 }
 
 fn body(secret: &str) -> Value {
@@ -110,7 +111,7 @@ async fn b4_a_person_stores_lists_and_deletes_and_never_reads_a_secret() {
     let id = first["credential_id"].as_str().unwrap();
     let one = format!("{MINE}/{id}");
     // Not another person's to see or to delete.
-    let bob = Who::person("bob", &["memory.write"]);
+    let bob = Who::person("bob", &["credential.manage"]);
     let (status, listing) = send(&cell, &seen, (Method::GET, MINE, None), &bob).await;
     assert_eq!((status, listing), (200, json!({ "credentials": [] })));
     for (who, expected) in [(&bob, 404), (&alice, 204), (&alice, 404)] {
@@ -233,21 +234,27 @@ fn all() -> [(Method, &'static str, Option<String>); 3] {
     ]
 }
 
-/// FR-007: a client acting as itself, a token without the write scope, and
-/// another person's scope are refused on every route.
+/// FR-007, D-25: a client acting as itself, a token without
+/// `credential.manage`, whatever else it holds, and another person's scope are
+/// refused on every route.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr007_only_the_owner_in_person_reaches_a_credential() {
     let cell = cell(ready).await;
     let seen = Mutex::default();
-    let agent = Who::service("agent", &["memory.write"]);
-    let reader = Who::person("alice", &["memory.read"]);
+    let agent = Who::service("agent", &["credential.manage"]);
+    let others: Vec<&'static str> = ApiScope::ALL
+        .iter()
+        .map(|scope| scope.as_str())
+        .filter(|scope| *scope != "credential.manage")
+        .collect();
+    let without = Who::person("alice", &others);
     for request in all() {
         let (status, problem) = send(&cell, &seen, request.clone(), &agent).await;
         assert_eq!(
             (status, &problem["code"]),
             (403, &json!("interactive_principal_required"))
         );
-        let (status, _) = send(&cell, &seen, request, &reader).await;
+        let (status, _) = send(&cell, &seen, request, &without).await;
         assert_eq!(status, 403);
     }
     let elsewhere = "/api/v1/scopes/personal:bob/credentials";
@@ -320,7 +327,8 @@ async fn fr006_without_a_key_only_storing_is_refused() {
 
         let memory = Some(common::capture_body("the cell still serves").to_string());
         let capture = (Method::POST, "/api/v1/capture", memory);
-        let (status, _) = send(&cell, &seen, capture, &alice).await;
+        let writer = Who::person("alice", &["memory.write"]);
+        let (status, _) = send(&cell, &seen, capture, &writer).await;
         assert!((200..300).contains(&status), "{status}");
         cell.shutdown().await;
     }

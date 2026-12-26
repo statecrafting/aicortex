@@ -76,7 +76,8 @@ pub type KeyReader = Arc<
 >;
 
 /// The routes, for the app to hand to `Api::with_routes`. `sources` are the
-/// registered adapters, the only ones a credential can be for (B-1).
+/// registered adapters, the only ones a credential can be for (B-1). Each asks
+/// for the scope `credential.manage` (B-4, D-25).
 #[must_use]
 pub fn routes(key: KeyReader, sources: BTreeSet<String>) -> Vec<ApiRoute> {
     let sources = Arc::new(sources);
@@ -95,9 +96,9 @@ pub fn routes(key: KeyReader, sources: BTreeSet<String>) -> Vec<ApiRoute> {
         }
     };
     vec![
-        ApiRoute::new(PATH, ApiScope::MemoryWrite, get(list)),
-        ApiRoute::new(ONE_PATH, ApiScope::MemoryWrite, put(on_put)),
-        ApiRoute::new(ONE_PATH, ApiScope::MemoryWrite, delete(remove)),
+        ApiRoute::new(PATH, ApiScope::CredentialManage, get(list)),
+        ApiRoute::new(ONE_PATH, ApiScope::CredentialManage, put(on_put)),
+        ApiRoute::new(ONE_PATH, ApiScope::CredentialManage, delete(remove)),
     ]
 }
 
