@@ -166,7 +166,8 @@ async fn measure<P: EmbeddingProvider>(
     provider: Shared<P>,
 ) -> Result<Cycle, Error> {
     let (scope, _, clock) = runner::load(store, corpus, provider.clone()).await?;
-    let end = clock.get().saturating_add(ROUND_SECS * MAX_ROUNDS);
+    // One step after the last round there can be.
+    let end = clock.get().saturating_add(ROUND_SECS * (MAX_ROUNDS + 1));
     let recall = Recall::new(
         store.clone(),
         provider.clone(),
@@ -212,7 +213,7 @@ async fn curate<P: EmbeddingProvider>(
     let mut schedule = Scheduler::new(Events::new());
     let mut work: BTreeMap<&'static str, Work> = BTreeMap::new();
     let mut seen = BTreeSet::new();
-    for n in 1..MAX_ROUNDS {
+    for n in 1..=MAX_ROUNDS {
         let now = UnixSeconds::new(clock.get().saturating_add(n * ROUND_SECS));
         let round = schedule.round(store, || now).await?;
         if round.failed > 0 {
