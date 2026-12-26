@@ -135,6 +135,29 @@ async fn fr001_one_agent_holds_a_key_and_its_token_changes_only_with_the_holder(
     node.shutdown().await;
 }
 
+/// D-7: no key changes hands twice in one second. Who asks for one that was
+/// taken and given back in this second is told to ask again, and gets it in the
+/// next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_a_key_changes_hands_once_in_a_second() {
+    let node = common::node().await;
+    let store = node.handle();
+    let alice = common::scope("alice");
+    let first = taken(take(&store, &alice, "one", NOW).await);
+    let held = (&first.holder, first.token);
+    let released = Claims::release(&store, &alice, KEY, held, at(NOW)).await;
+    assert!(released.unwrap());
+    for who in ["one", "two"] {
+        let again = Claims::take(&store, &alice, KEY, &agent(who), 60, at(NOW)).await;
+        assert!(matches!(again, Err(Error::Conflict(_))), "{who}: {again:?}");
+    }
+    let running = Claims::active(&store, &alice, at(NOW)).await.unwrap();
+    assert_eq!(running, []);
+    let next = taken(take(&store, &alice, "two", NOW + 1).await);
+    assert_eq!(next.token, first.token + 1);
+    node.shutdown().await;
+}
+
 /// FR-002, B-3: a write under a claim that ended, or passed on, changes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr002_a_write_under_a_claim_that_is_gone_is_refused_whole() {

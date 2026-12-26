@@ -213,14 +213,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "035-agent-coordination": "94a287995308ec561f78ff7e6ea8347876654462b7f9f4819706aede2d564f43",
+      "035-agent-coordination": "c468db606bd16aad34e2a4c810c5df96b19a6dd78cdcc6f9c675c21a54e4e29e",
       "1-purpose": "c073ccc99b205008656158838e1f2c46d785634e37db24ee3772070eaffa7d7f",
       "2-territory": "09bd51a07751f3566f7b18d35281c6dd0ec76edd2aaebab3d9b8f2d2000a9c3e",
       "3-behavior": "8472720a8c939ab3605de3c23938ebe48e0691fffd3fe5f81ea71c1ec202d591",
       "4-functional-requirements": "e0e11fbf24313243607ae5c13d4047d3c6f010edfe56d471bfd11aa8119e1f5c",
       "5-acceptance-criteria": "03c436284c955db8501d89efd51de0d22030fd80c2356bc5c1a981bf0516ec53",
       "6-out-of-scope": "847d8eb3d6dabc43709ba8c70b57d70c955e3fdd22c5882cbce1c46c5e2fee4e",
-      "7-resolved-decisions": "2aaf5c86b3a2991fb178b8a817fa95296cb218d99dc9e3d71c331a14d79e3266",
+      "7-resolved-decisions": "e885792d3cba120c3e3c49e08ecbc98e6121ab82dc5edba09d113c44db7f397b",
       "verification": "fc240f992108bf009199d70bc81273f7b6071fc29e978138062ee6884b2fbb53"
     },
     "sectionHeadings": [
@@ -239,6 +239,6 @@
     "summary": "When several agents work in one scope they need to know who did what and to avoid doing the same thing twice. Per-agent identity already exists, because each client is its own OAuth client; this spec adds the two things that build on it. A work claim is a renewable, application-owned hold on a named unit of work with its own fencing token, so two agents cannot both take it. A working-memory scope is a short-lived, high-churn area where agents post what they are doing, visible to their siblings and expired automatically, so coordination does not pollute durable memory.\n",
     "title": "Agent coordination: per-agent identity, work claims, and a shared working memory"
   },
-  "shardHash": "740bbf922e0eeb25412d00f7306acacdd730369ea26eebfe101eb8f4fc686c18",
+  "shardHash": "b975b2e6950c5280e4ddf46f7ef09d2b09b93501ba7589b8524b30fc7be69c49",
   "specVersion": "1.11.0"
 }
