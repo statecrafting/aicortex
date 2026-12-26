@@ -151,10 +151,15 @@ async fn fr006_a_conversation_is_one_memory_per_stored_message_with_gaps_kept() 
 async fn b9_a_conversation_without_text_is_counted_and_not_stored() {
     let rig = rig().await;
     let alice = scope("alice");
+    // An empty text, a null and none at all read the same: no text.
     let silent = json!({ "sender": "human", "text": "" });
+    let nulled = json!({ "sender": "human", "text": null });
+    let bare = json!({ "sender": "human" });
     let export = json!({ "conversations": [
-        { "uuid": "silent-1", "messages": [silent, silent] },
+        { "uuid": "silent-1", "messages": [silent, nulled, bare] },
         { "messages": [silent] },
+        { "messages": [nulled] },
+        { "messages": [bare] },
         { "uuid": "spoken", "messages": [
             { "id": "s1", "sender": "human", "text": "Alice owns the billing project." }
         ] },
@@ -166,9 +171,9 @@ async fn b9_a_conversation_without_text_is_counted_and_not_stored() {
     assert_eq!(
         report.counts,
         RunCounts {
-            seen: 4,
+            seen: 7,
             admitted: 1,
-            unmapped: 3,
+            unmapped: 6,
             ..RunCounts::default()
         }
     );
