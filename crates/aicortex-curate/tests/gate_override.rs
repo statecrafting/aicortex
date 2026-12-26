@@ -169,6 +169,49 @@ async fn fr002_one_byte_mismatch_and_normalized_resubmission() {
     cell.shutdown().await;
 }
 
+/// 068 B-3, D-8: the override is bound to the whole refused submission, so a
+/// title that was added, changed or left out is a mismatch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_the_title_is_part_of_what_was_refused() {
+    let cell = boot().await;
+    let refused_with = async |title: Option<&str>| {
+        let mut candidate = json!({"kind":"observation", "text":CONTENT});
+        if let Some(title) = title {
+            candidate["title"] = json!(title);
+        }
+        let filler = json!({"kind":"observation", "text":CONTENT});
+        let body = json!({"candidates":[candidate, filler]});
+        let (status, response) = send(&cell, Method::POST, "/api/v1/capture", &alice(), body).await;
+        assert_eq!(status, StatusCode::OK, "{response}");
+        assert_eq!(response["results"][0]["reason_code"], "secret_detected");
+        response["results"][0]["decision"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    for (captured, sent) in [
+        (None, Some("Added")),
+        (Some("First"), Some("Second")),
+        (Some("First"), None),
+    ] {
+        let mut wrong = request(&refused_with(captured).await);
+        if let Some(sent) = sent {
+            wrong["candidate"]["title"] = json!(sent);
+        }
+        assert_refused_tuple(submit(&cell, wrong).await);
+    }
+    assert_eq!(cell.rows("memory").await, 0);
+
+    let mut same = request(&refused_with(Some("First")).await);
+    same["candidate"]["title"] = json!("First  ");
+    let (status, body) = submit(&cell, same).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let stored = memory(&cell, &body).await.body;
+    assert_eq!(stored.title.as_deref(), Some("First"));
+    assert_eq!(stored.text, CONTENT);
+    cell.shutdown().await;
+}
+
 /// 068 B-4: the unique refusal is consumed once, including concurrent requests.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_concurrent_and_sequential_duplicates() {

@@ -28,7 +28,7 @@ use aicortex_gate::{
 use aicortex_store::{
     DIGEST_ALGORITHM, DecisionKey, DecisionKeyId, DecisionKeyRepo, EmbeddingTarget, MemoryRepo,
 };
-use aicortex_types::{DecisionRef, MemoryId, Status};
+use aicortex_types::{DecisionRef, MediaDigest, MediaRef, MemoryBody, MemoryId, Status};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome, SignedRecord};
 use rahi_store::{Envelope, TxnBuilder};
 use rahi_types::{Error, Revision, Sub};
@@ -626,4 +626,69 @@ async fn b9_an_admission_is_not_ledgered_and_leaves_no_key() {
     );
 
     node.shutdown().await;
+}
+
+/// 068 D-8: the digest material names one whole body. A changed title or media
+/// reference changes it, moving a byte between two parts changes it, and a
+/// body of text alone keeps its earlier form.
+#[test]
+fn the_digest_material_covers_the_whole_body() {
+    let fixture = fixture("secret-github-token");
+    let gate = fixture.gate();
+    let material = |body: MemoryBody| {
+        let mut candidate = fixture.candidate();
+        candidate.parts.scope = common::scope("alice");
+        candidate.parts.body = body;
+        gate.digest_material(&candidate)
+    };
+    let media = |fill: &str, kind: &str, bytes: Option<u64>| {
+        let digest = MediaDigest::parse(format!("sha256:{}", fill.repeat(64))).unwrap();
+        let mut media = MediaRef::new(digest, kind).unwrap();
+        media.bytes = bytes;
+        media
+    };
+    let note = || MemoryBody::text("note".to_owned());
+    let mut forms = vec![
+        material(note()),
+        material(note().with_title("a".to_owned())),
+        material(note().with_title("b".to_owned())),
+        material(MemoryBody::text("not".to_owned()).with_title("ea".to_owned())),
+        // Normalization keeps the separator. A text that begins with it and
+        // spells out the parts of "t" titled "T" is still not that body.
+        material(MemoryBody::text("t".to_owned()).with_title("T".to_owned())),
+        material(MemoryBody::text("1\u{1f}t1\u{1f}T".to_owned())),
+        material(MemoryBody::text("\u{1f}1\u{1f}t1\u{1f}T".to_owned())),
+        // The separator may stand in a part: only the lengths tell these two apart.
+        material(MemoryBody::text("a\u{1f}b".to_owned()).with_title("c".to_owned())),
+        material(MemoryBody::text("a".to_owned()).with_title("b\u{1f}c".to_owned())),
+        material(note().with_media(media("a", "image/png", None))),
+        material(note().with_media(media("b", "image/png", None))),
+        material(note().with_media(media("a", "image/gif", None))),
+        material(note().with_media(media("a", "image/png", Some(1)))),
+        material(
+            note()
+                .with_media(media("a", "image/png", None))
+                .with_media(media("a", "image/png", None)),
+        ),
+        material(
+            note()
+                .with_title("a".to_owned())
+                .with_media(media("a", "image/png", None)),
+        ),
+    ];
+    let count = forms.len();
+    forms.sort();
+    forms.dedup();
+    assert_eq!(forms.len(), count, "two bodies gave the same material");
+
+    let kind = fixture.candidate().parts.kind;
+    assert_eq!(
+        material(note()),
+        format!("{}\u{1f}{}\u{1f}note", common::scope("alice"), kind.label()).into_bytes(),
+    );
+    assert_eq!(
+        material(note().with_title("  ".to_owned())),
+        material(note()),
+        "a title that normalizes to nothing is no title"
+    );
 }
