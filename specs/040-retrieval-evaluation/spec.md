@@ -518,8 +518,8 @@ contradiction the probe finds, which is review (023) or curation (034).
     files of this spec, because a new corpus or baseline is a change to measure,
     and the text of these specs, because a deleted file loses its claim there.
   - **Once a week** it runs anyway, for what no claim shows, such as a dependency.
-- **D-24 (2026-12-25, the evidence units side by side, AC-4; this build's
-  choices).** A run delivers each query's results once as `chunk`, `window`,
+- **D-24 (2026-12-25, landed after D-23; the evidence units side by side, AC-4;
+  this build's choices).** A run delivers each query's results once as `chunk`, `window`,
   `record` and `auto`, with the counter and the token budget that ship and the
   window radius a request gets when it names none. The quality report has one line
   per unit, as means and for each query:
