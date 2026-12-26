@@ -104,7 +104,7 @@ pub async fn verdict<E: EnvReader + Sync>(
     let absent = absent_artifacts(&config);
     for path in &absent {
         report.push(format!(
-            "artifact absent: {path} (supply it; this build links no fetch transport)"
+            "artifact absent: {path} (supply it; `serve` fetches it only when the ceiling grants its host)"
         ));
     }
     let health = match EmbeddingPreflight::read_deployment(store, now, budget).await {
