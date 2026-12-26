@@ -506,7 +506,7 @@ contradiction the probe finds, which is review (023) or curation (034).
     mean moves by up to 0.20 with a single query.
   - **Added later:** `make eval` and its run in CI (B-6, AC-2) with D-23, the
     evidence units side by side (AC-4) with D-24, and the run after a curation
-    cycle (AC-5) with D-25.
+    cycle (AC-5) with D-26.
 - **D-23 (2026-12-26, `make eval` and its run in CI, B-6 and AC-2).** By the
   owner's decision of 2026-12-26, CI fetches the model from Hugging Face at the
   pinned revision, checks both digests and caches it, and the check is advisory
@@ -537,7 +537,13 @@ contradiction the probe finds, which is review (023) or curation (034).
     so each is one chunk, and none is a conversation turn. The figures therefore
     say nothing for or against a default until the corpus has long memories and
     conversations, with judgments the owner has reviewed (D-11).
-- **D-25 (2026-12-26, recall over a curation cycle, AC-5; this build's choices,
+- **D-25 (2026-12-26, build, two dependencies for AC-5).** AC-5 measures recall
+  over a curation cycle, so `aicortex-eval` depends on `aicortex-curate`, whose
+  workers it runs, and on `aicortex-api`, for the event stream their schedule
+  reports on. Both are crates of this workspace, and no registry package is
+  added. Neither depends on `aicortex-eval`, and no crate does, so nothing that
+  ships gains a dependency. The measurement follows in its own change.
+- **D-26 (2026-12-26, recall over a curation cycle, AC-5; this build's choices,
   measured on 2026-12-25).**
   `aicortex-eval cycle` imports the corpus, recalls every query, runs 034's
   schedule with every worker on and the settings that ship until no pass has

@@ -1,4 +1,4 @@
-//! Recall before and after a curation cycle (spec 040 AC-5, D-25).
+//! Recall before and after a curation cycle (spec 040 AC-5, D-26).
 //!
 //! The corpus is imported as [`crate::runner`] does. Every curation worker of
 //! 034 is enabled with the settings that ship, and the schedule runs until no

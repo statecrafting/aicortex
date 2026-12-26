@@ -283,6 +283,12 @@ the need.
   removed. The rewrite passes clippy under 1.96.0 as well, so it lands
   before the pin moves (spec 010). No requirement changes.
 
+- **D-15 (2026-12-26, build, tests only).** Three rules that no test held now
+  have one. A text score is relative to the caller's scope alone (B-5). The text
+  channel stops at the budget and says so (B-8). The vectors of a model that does
+  not normalize are compared by direction, and a zero vector is similar to
+  nothing (B-3, D-5). No code and no requirement changes.
+
 ## Verification
 
 ```verify:cli

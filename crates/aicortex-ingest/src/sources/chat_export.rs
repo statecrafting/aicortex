@@ -194,7 +194,15 @@ fn items_of(bytes: &[u8], extract: bool) -> AdapterResult<Vec<RawItem>> {
             .iter()
             .find_map(|m| m.text.as_deref().map(|text| (text, m.at)))
         else {
-            // No message has text: nothing is stored and no id is needed.
+            // No message has text: each is delivered to be counted (B-9). None
+            // is stored, so none needs the conversation's id.
+            items.extend((1..=conversation.messages.len()).map(|turn| {
+                RawItem::new(
+                    format!("no-text:{index}:{turn}"),
+                    UnixSeconds::new(0),
+                    json!({ "text": null }),
+                )
+            }));
             continue;
         };
         let id = match &conversation.id {

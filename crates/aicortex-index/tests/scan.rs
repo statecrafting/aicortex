@@ -300,6 +300,45 @@ async fn fr006_an_exhausted_budget_returns_the_best_so_far_marked_truncated() {
     node.shutdown().await;
 }
 
+/// B-3, D-5: the vectors of a model that does not normalize are compared by
+/// direction, so a long one gains nothing, and one without a direction is
+/// similar to nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_model_that_does_not_normalize_is_compared_by_direction() {
+    let node = Node::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("lengths");
+    let mut model = common::revision(1, 2);
+    model.normalized = false;
+    common::register_scope(&store, &scope).await;
+    common::register_model(&store, &model).await;
+    let mut chunks = common::chunks(&scope_id, &model, 1, 3, 1, 1);
+    for (chunk, vector) in chunks
+        .iter_mut()
+        .zip([[0.5, 0.0], [30.0, 40.0], [0.0, 0.0]])
+    {
+        chunk.vector = vector.to_vec();
+    }
+    common::seed(&store, &scope_id, &model, &chunks, Status::Active).await;
+
+    let filter = Filter::retrievable();
+    let found = scan(
+        &store,
+        &wide(&scope_id, &model, &[2.0, 0.0], &filter),
+        ScanConfig::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.scanned, 3);
+    let scores = ids(&found.candidates);
+    assert_eq!(scores.len(), 2);
+    for ((id, score), (chunk, expected)) in scores.iter().zip([(0, 1.0), (1, 0.6)]) {
+        assert_eq!(*id, chunks[chunk].chunk_id);
+        assert!((score - expected).abs() < 1e-6, "{score} vs {expected}");
+    }
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ties_break_by_chunk_id_and_a_wrong_width_query_is_refused() {
     let node = Node::migrated().await;
