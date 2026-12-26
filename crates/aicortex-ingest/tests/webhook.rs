@@ -721,3 +721,61 @@ async fn b2_a_client_acting_for_itself_starts_no_binding() {
     }
     test.close().await;
 }
+
+/// 013 B-9, D-6: what the gate refuses or holds back leaves one Decision under the
+/// person the binding names. It says why, and holds none of the content.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d6_a_refused_and_a_held_capture_leave_a_decision_each() {
+    let test = Test::boot().await;
+    test.link().await;
+    let own = test.slack(&form("My own note"), NOW, SECRET).await;
+    assert_eq!(state(own), "admitted");
+    // Put together here, so that no file holds a whole token.
+    let token = format!("{}_{}{}", "ghp", "9wQk2LmXr4Tb8Zc1Nd", "6Vf3Hs5Jg7Pa0Ye2Uu");
+    let refused = test
+        .slack(&form(&format!("zyzzyva+{token}")), NOW, SECRET)
+        .await;
+    assert_eq!(state(refused), "refused");
+    let forwarded = shortcut(
+        &json!({"type":"message_action","team":{"id":"T"},"user":{"id":"U"},
+        "channel":{"id":"C"},
+        "message":{"text":"A zyzzyva by someone else","user":"OTHER","ts":"123.45"}}),
+    );
+    let held = test.slack(&forwarded, NOW, SECRET).await;
+    assert_eq!(state(held), "quarantined");
+    assert_eq!(
+        test.memories().await.len(),
+        2,
+        "the refused one is not stored"
+    );
+
+    let records = test.cell.records().await;
+    let gate: Vec<_> = records
+        .iter()
+        .map(|record| record.decision().unwrap())
+        .filter(|decision| decision.kind.as_str().starts_with("memory.gate."))
+        .collect();
+    let mut kinds: Vec<_> = gate
+        .iter()
+        .map(|decision| {
+            let reason = decision.payload.as_value()["reason_code"].clone();
+            (decision.kind.as_str(), reason)
+        })
+        .collect();
+    kinds.sort_by_key(|(kind, _)| *kind);
+    assert_eq!(
+        kinds,
+        [
+            ("memory.gate.quarantine", json!("origin_unestablished")),
+            ("memory.gate.refuse", json!("secret_detected")),
+        ]
+    );
+    for decision in gate {
+        assert_eq!(decision.actor.as_str(), "alice");
+        let written = serde_json::to_string(&decision).unwrap();
+        for content in ["zyzzyva", token.as_str(), &token[4..]] {
+            assert!(!written.contains(content), "content in a Decision");
+        }
+    }
+    test.close().await;
+}
