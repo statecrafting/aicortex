@@ -340,6 +340,14 @@ async fn b6_a_replayed_refusal_records_nothing_more() {
     assert_eq!(cell.rows("memory").await, 0);
     assert_eq!(cell.rows("decision_outbox").await, 1);
     assert_eq!(cell.rows("decision_key").await, 1);
+    // 013 B-9: nothing was stored, so the Decision's key names no memory.
+    let key = cell
+        .store
+        .handle()
+        .query_consistent::<Key>("SELECT memory_id FROM decision_key", Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(key[0].memory_id, None);
 
     // What is kept is a digest and a reason code, and the id in the Decision's.
     let kept = mappings(&cell).await;
@@ -382,6 +390,11 @@ async fn b6_a_replayed_refusal_records_nothing_more() {
     assert_eq!(ack[0]["state"], "admitted", "{ack}");
     assert_eq!(cell.rows("memory").await, 1);
     cell.shutdown().await;
+}
+
+#[derive(serde::Deserialize)]
+struct Key {
+    memory_id: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
