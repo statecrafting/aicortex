@@ -11,7 +11,7 @@
 
 use aicortex_index::{decode, dot};
 use aicortex_store::ReadStore;
-use rahi_store::{Blob, Statement, StoreHandle, Value};
+use rahi_store::{Blob, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
@@ -249,6 +249,24 @@ pub async fn merge(
             )));
         }
     }
+    let mut txn = TxnBuilder::new();
+    let merge_id = stage_merge(&mut txn, scope_id, survivor, absorbed, now);
+    store.txn(txn.into_statements()).await?;
+    Ok(merge_id)
+}
+
+/// Stage the merge of `absorbed` into `survivor`, and return its id.
+///
+/// [`merge`] reads first, to say what is wrong. What decides is here: the
+/// transaction conflicts unless both entities are in the scope and unmerged and
+/// `absorbed` has absorbed no other, whatever was read before (D-21).
+pub fn stage_merge(
+    txn: &mut TxnBuilder,
+    scope_id: &str,
+    survivor: &EntityId,
+    absorbed: &EntityId,
+    now: UnixSeconds,
+) -> String {
     let merge_id = derived_id(
         "mrg",
         &[
@@ -268,47 +286,45 @@ pub async fn merge(
             vec![Value::from(scope_id), Value::from(entity.as_str())],
         )
     };
-    // Read above for the reason it gives; decided here, because another merge
-    // may have come between (D-21).
     let no_chain = Statement::with_params(
         "INSERT INTO entity_merge (merge_id, scope_id, survivor, absorbed, merged_at, retain_until)
          SELECT 'guard', NULL, '', '', 0, 0 WHERE EXISTS (
            SELECT 1 FROM entity WHERE scope_id = ?1 AND merged_into = ?2)",
         vec![Value::from(scope_id), Value::from(absorbed.as_str())],
     );
-    store
-        .txn(vec![
-            guard(survivor),
-            guard(absorbed),
-            no_chain,
-            Statement::with_params(
-                "UPDATE entity SET merged_into = ?3, merged_at = ?4
+    for statement in [
+        guard(survivor),
+        guard(absorbed),
+        no_chain,
+        Statement::with_params(
+            "UPDATE entity SET merged_into = ?3, merged_at = ?4
                  WHERE scope_id = ?1 AND entity_id = ?2 AND merged_into IS NULL",
-                vec![
-                    Value::from(scope_id),
-                    Value::from(absorbed.as_str()),
-                    Value::from(survivor.as_str()),
-                    Value::Integer(seconds(now)),
-                ],
-            ),
-            Statement::with_params(
-                "INSERT INTO entity_merge
+            vec![
+                Value::from(scope_id),
+                Value::from(absorbed.as_str()),
+                Value::from(survivor.as_str()),
+                Value::Integer(seconds(now)),
+            ],
+        ),
+        Statement::with_params(
+            "INSERT INTO entity_merge
                  (merge_id, scope_id, survivor, absorbed, merged_at, retain_until)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                vec![
-                    Value::from(merge_id.as_str()),
-                    Value::from(scope_id),
-                    Value::from(survivor.as_str()),
-                    Value::from(absorbed.as_str()),
-                    Value::Integer(seconds(now)),
-                    Value::Integer(seconds(UnixSeconds::new(
-                        now.get().saturating_add(MERGE_RETENTION_SECONDS),
-                    ))),
-                ],
-            ),
-        ])
-        .await?;
-    Ok(merge_id)
+            vec![
+                Value::from(merge_id.as_str()),
+                Value::from(scope_id),
+                Value::from(survivor.as_str()),
+                Value::from(absorbed.as_str()),
+                Value::Integer(seconds(now)),
+                Value::Integer(seconds(UnixSeconds::new(
+                    now.get().saturating_add(MERGE_RETENTION_SECONDS),
+                ))),
+            ],
+        ),
+    ] {
+        txn.push(statement);
+    }
+    merge_id
 }
 
 /// Reverse a merge inside its retention window (B-2).
