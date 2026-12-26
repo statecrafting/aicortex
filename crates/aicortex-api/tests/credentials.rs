@@ -142,6 +142,45 @@ async fn b4_a_person_stores_lists_and_deletes_and_never_reads_a_secret() {
     cell.shutdown().await;
 }
 
+/// B-1, B-4, D-21: a path names each of a person's scopes, and a credential is
+/// reached only in the one it was stored for. A `PUT` answers two fields.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_a_path_names_the_scope_a_credential_is_in() {
+    let cell = cell(ready).await;
+    let (seen, alice) = (Mutex::default(), alice());
+    let paths = ["personal", "project:apollo", "shared:apollo"]
+        .map(|scope| format!("/api/v1/scopes/{scope}/credentials"));
+    let mut ids = Vec::new();
+    for path in &paths {
+        let put = (Method::PUT, format!("{path}/mail"), body(PLAINTEXT));
+        let put = (put.0, put.1.as_str(), Some(put.2.to_string()));
+        let (status, answer) = send(&cell, &seen, put, &alice).await;
+        let id = answer["credential_id"].as_str().unwrap().to_owned();
+        let whole = json!({ "credential_id": id, "replaced": false });
+        assert_eq!((status, answer), (201, whole), "{path}");
+        ids.push(id);
+    }
+    for (path, id) in paths.iter().zip(&ids) {
+        let (_, listing) = send(&cell, &seen, (Method::GET, path, None), &alice).await;
+        let held = listing["credentials"].as_array().unwrap();
+        assert_eq!(held.len(), 1, "{path}: {listing}");
+        assert_eq!(held[0]["credential_id"], id.as_str(), "{path}");
+    }
+    for (path, other) in paths.iter().zip(ids.iter().cycle().skip(1)) {
+        let one = format!("{path}/{other}");
+        let (status, _) = send(&cell, &seen, (Method::DELETE, &one, None), &alice).await;
+        assert_eq!(status, 404, "{one} is in another scope");
+    }
+    for (left, (path, id)) in paths.iter().zip(&ids).enumerate() {
+        let one = format!("{path}/{id}");
+        let (status, _) = send(&cell, &seen, (Method::DELETE, &one, None), &alice).await;
+        assert_eq!(status, 204, "{one}");
+        let rows = cell.rows("source_credentials").await;
+        assert_eq!(usize::try_from(rows).unwrap(), 2 - left);
+    }
+    cell.shutdown().await;
+}
+
 /// FR-003: a body that is refused is not quoted, whatever is wrong with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_a_refused_body_is_not_quoted() {

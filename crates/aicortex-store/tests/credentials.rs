@@ -632,6 +632,8 @@ async fn b5_a_secret_opens_only_for_a_run_its_owner_started() {
 
 /// B-5, a second guard behind the types: no crate but the runner's asks for
 /// an opener or reads a secret, and only the cell's composition takes the grant.
+/// In the runner's crate only the runner asks for one, so no adapter opens a
+/// secret past it (D-16).
 #[test]
 fn b5_only_ingest_opens_a_secret() {
     fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -649,9 +651,10 @@ fn b5_only_ingest_opens_a_secret() {
     for folder in ["crates", "apps"] {
         for entry in std::fs::read_dir(root.join(folder)).unwrap() {
             let member = entry.unwrap().path();
-            if member.ends_with("aicortex-ingest") || !member.join("src").is_dir() {
+            if !member.join("src").is_dir() {
                 continue;
             }
+            let ingest = member.ends_with("aicortex-ingest");
             let mut found = Vec::new();
             sources(&member.join("src"), &mut found);
             for path in found {
@@ -660,11 +663,12 @@ fn b5_only_ingest_opens_a_secret() {
                 let mut code = text
                     .lines()
                     .filter(|line| !line.trim_start().starts_with("//"));
+                let runner = ingest && path.ends_with("src/run.rs");
                 assert!(
-                    !code.any(|line| line.contains("RunOpener::for_run")
-                        || line.contains(".run_opener(")
+                    !code.any(|line| (line.contains("RunOpener::for_run") && !runner)
+                        || (line.contains(".run_opener(") && !ingest)
                         || (line.contains("OpenerGrant::take") && !path.ends_with("cell.rs"))
-                        || line.contains(".expose()")),
+                        || (line.contains(".expose()") && !ingest)),
                     "{} opens a source secret",
                     path.display()
                 );
