@@ -280,6 +280,8 @@ dependencies = [
 name = "aicortex-eval"
 version = "0.1.0"
 dependencies = [
+ "aicortex-api",
+ "aicortex-curate",
  "aicortex-embed",
  "aicortex-gate",
  "aicortex-graph",

@@ -409,6 +409,12 @@ documents.
   FR-008 enumerates it. Only the three credential routes of 065 ask for it (065
   D-25).
 
+- **D-26 (2026-12-26, build, tests only).** Four rules that no test held now have
+  one. An idempotency key belongs to its caller (B-8, D-7). The counts and the
+  event stream need `memory.read` (B-3). A subscriber that missed events is told
+  so without a count (B-6, D-8). Each field of a search's filter reaches the
+  search (B-9, 018 B-1). No code and no requirement changes.
+
 ## Status
 
 - **2026-11-24.** `implementation: complete`. B-1 to B-10 and FR-001 to FR-009
