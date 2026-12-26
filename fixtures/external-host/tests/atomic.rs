@@ -13,8 +13,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use aicortex_claims::{
-    AdmissionRef, AsOf, ClaimHistory, ClaimRecord, ProjectionPolicy, RegistrySnapshot, TxBound,
-    TxStamp, ValidBound, ValidTime, project,
+    AdmissionRef, AsOf, ClaimHistory, ClaimRecord, HistoryRelation, ProjectionPolicy,
+    RegistrySnapshot, TxBound, TxStamp, ValidBound, ValidTime, project,
 };
 use aicortex_embed::{
     Billing, ChunkConfig, Chunker, EmbeddingProvider, EmbeddingWorker, ModelId, ModelRegistry,
@@ -22,7 +22,8 @@ use aicortex_embed::{
 };
 use aicortex_external_host_fixture::ExternalHost;
 use aicortex_gate::{
-    AdmissionPolicy, Candidate, ClaimContext, ClaimVerdict, Gate, Origin, SourceState, Verdict,
+    AdmissionPolicy, Candidate, ClaimContext, ClaimVerdict, Gate, Origin, SourceState, TargetFacts,
+    Verdict,
 };
 use aicortex_store::{
     ClaimAppend, ClaimProposalRepo, ClaimRepo, EmbeddingTarget, MemoryRepo,
@@ -32,9 +33,9 @@ use aicortex_store::{
 use aicortex_types::{
     Actor, ActorId, AuthorityLevel, CivilDate, Claim, ClaimId, ClaimParts, ClaimProposal,
     ClaimValue, EpistemicStatus, Evidence, Importance, Memory, MemoryBody, MemoryId, MemoryKind,
-    MemoryParts, Namespace, PredicateRef, PredicateSet, ProposalId, Provenance, Scope, SourceRef,
-    SourceSystem, Stance, SubjectKey, SubjectKind, SubjectRef, SupersessionRule, TimePoint,
-    TimeValue, TrustClass, ValidTimeMode, Zone, ZonedTime,
+    MemoryParts, Namespace, PredicateRef, PredicateSet, ProposalId, ProposedRelation, Provenance,
+    RelationKind, Scope, SourceRef, SourceSystem, Stance, SubjectKey, SubjectKind, SubjectRef,
+    SupersessionRule, TimePoint, TimeValue, TrustClass, ValidTimeMode, Zone, ZonedTime,
 };
 use rahi_cli::Cell;
 use rahi_store::{
@@ -95,7 +96,8 @@ fn admitted_observation(memory: &Memory) -> aicortex_gate::Admitted {
     }
 }
 
-fn proposal(source: MemoryId) -> ClaimProposal {
+/// One locator claim drawn from `source`, replacing `replaces` when there is one.
+fn proposal(source: MemoryId, locator: &str, replaces: Option<ClaimId>) -> ClaimProposal {
     let claim = Claim::new(ClaimParts {
         id: ClaimId::now_v7(),
         scope: scope(),
@@ -105,7 +107,7 @@ fn proposal(source: MemoryId) -> ClaimProposal {
             key: SubjectKey::new("host-booking-1").expect("a subject key"),
         },
         predicate: PredicateRef::parse("travel:booking.locator@1").expect("a predicate"),
-        value: ClaimValue::Text("HOST1".to_owned()),
+        value: ClaimValue::Text(locator.to_owned()),
         slot: None,
         epistemic: EpistemicStatus::plain(Stance::Asserted).expect("an epistemic status"),
         provenance: Provenance::captured(
@@ -129,16 +131,38 @@ fn proposal(source: MemoryId) -> ClaimProposal {
             by: Sub::new("host-traveler"),
             authority: AuthorityLevel::UserAsserted,
         }],
-        relations: Vec::new(),
+        relations: replaces
+            .map(|to| ProposedRelation {
+                kind: RelationKind::Supersedes,
+                to,
+            })
+            .into_iter()
+            .collect(),
         proposed_at: at(3),
     }
 }
 
-fn admitted_claim(proposal: &ClaimProposal, source: MemoryId) -> aicortex_gate::AdmittedClaim {
+fn admitted_claim(
+    proposal: &ClaimProposal,
+    source: MemoryId,
+    earlier: Option<&aicortex_gate::AdmittedClaim>,
+) -> aicortex_gate::AdmittedClaim {
     let registry = RegistrySnapshot::from_sets([registry_set()]).expect("a legal registry");
     let context = ClaimContext {
         sources: BTreeMap::from([(source, SourceState::Available)]),
-        targets: BTreeMap::new(),
+        targets: earlier
+            .map(|earlier| {
+                (
+                    earlier.claim().id,
+                    TargetFacts {
+                        scope: scope(),
+                        authority: earlier.authority(),
+                        sourcing: earlier.sourcing(),
+                    },
+                )
+            })
+            .into_iter()
+            .collect(),
     };
     match Gate::standard().evaluate_claim(
         proposal,
@@ -151,30 +175,42 @@ fn admitted_claim(proposal: &ClaimProposal, source: MemoryId) -> aicortex_gate::
     }
 }
 
-fn projection_document(admitted: &aicortex_gate::AdmittedClaim) -> serde_json::Value {
+fn projection_document(batch: &[aicortex_gate::AdmittedClaim]) -> serde_json::Value {
     let mut history = ClaimHistory::new();
-    history
-        .append_claim(ClaimRecord {
-            claim: admitted.claim().clone(),
-            valid: ValidTime::Timeless,
-            source_time: None,
-            source_seq: None,
-            tx: TxStamp {
-                seq: 1,
-                recorded_at: at(4),
-            },
-            authority: admitted.authority(),
-            admission: AdmissionRef {
-                proposal: admitted.proposal(),
-                policy_id: admitted.policy().id.clone(),
-                policy_version: admitted.policy().version,
-                sourcing: admitted.sourcing(),
-            },
-            supersession: SupersessionRule::ExplicitOnly,
-            hostile_content: false,
-            origin_erased: false,
-        })
-        .expect("the admitted claim appends to history");
+    for (seq, admitted) in (1..).zip(batch) {
+        let tx = TxStamp {
+            seq,
+            recorded_at: at(4),
+        };
+        history
+            .append_claim(ClaimRecord {
+                claim: admitted.claim().clone(),
+                valid: ValidTime::Timeless,
+                source_time: None,
+                source_seq: None,
+                tx,
+                authority: admitted.authority(),
+                admission: AdmissionRef {
+                    proposal: admitted.proposal(),
+                    policy_id: admitted.policy().id.clone(),
+                    policy_version: admitted.policy().version,
+                    sourcing: admitted.sourcing(),
+                },
+                supersession: SupersessionRule::ExplicitOnly,
+                hostile_content: false,
+                origin_erased: false,
+            })
+            .expect("the admitted claim appends to history");
+        for relation in admitted.relations() {
+            history
+                .append_relation(HistoryRelation {
+                    relation: relation.clone(),
+                    authority: admitted.authority(),
+                    tx,
+                })
+                .expect("the admitted relation appends to history");
+        }
+    }
     let point = TimePoint::exact(TimeValue::DateTime(
         ZonedTime::minute(
             CivilDate::ymd(2026, 10, 3).expect("a date"),
@@ -187,7 +223,7 @@ fn projection_document(admitted: &aicortex_gate::AdmittedClaim) -> serde_json::V
     let view = project(
         &history,
         AsOf {
-            knowledge: TxBound::Sequence(1),
+            knowledge: TxBound::Sequence(2),
             valid: ValidBound::Instant(point),
         },
         &ProjectionPolicy::v1(),
@@ -225,42 +261,52 @@ fn stage_atomic(txn: &mut TxnBuilder, embedding: &EmbeddingTarget, fail_last: bo
         )
         .expect("the source observation stages");
 
-    let proposal = proposal(memory.id);
-    ClaimProposalRepo::stage_append(txn, &proposal).expect("the proposal stages");
-    let admitted = admitted_claim(&proposal, memory.id);
-    let append = ClaimAppend {
-        admitted: &admitted,
-        valid: ValidTime::Timeless,
-        source_time: None,
-        source_seq: None,
-        valid_time_mode: ValidTimeMode::Timeless,
-        supersession: SupersessionRule::ExplicitOnly,
-        hostile_content: false,
-    };
+    // The supplier corrected the locator, so the second claim supersedes the first.
+    let first = proposal(memory.id, "HOST0", None);
+    let second = proposal(memory.id, "HOST1", Some(first.claim.id));
+    let mut admitted = vec![admitted_claim(&first, memory.id, None)];
+    admitted.push(admitted_claim(&second, memory.id, admitted.first()));
+    for proposal in [&first, &second] {
+        ClaimProposalRepo::stage_append(txn, proposal).expect("the proposal stages");
+    }
+    let batch: Vec<ClaimAppend<'_>> = admitted
+        .iter()
+        .map(|admitted| ClaimAppend {
+            admitted,
+            valid: ValidTime::Timeless,
+            source_time: None,
+            source_seq: None,
+            valid_time_mode: ValidTimeMode::Timeless,
+            supersession: SupersessionRule::ExplicitOnly,
+            hostile_content: false,
+        })
+        .collect();
     let claim_work = Envelope::new(
         "claim",
         Some(scope().owner.as_str().to_owned()),
-        proposal.claim.id.to_string(),
+        second.claim.id.to_string(),
         Revision::new(1),
     );
     ClaimRepo::stage_append(
         txn,
         &ClaimHistory::new(),
-        &[append],
+        &batch,
         &Sub::new("host-writer"),
         at(4),
         &claim_work,
     )
-    .expect("the admitted claim stages");
+    .expect("the admitted claims stage");
 
     let projection = projection_document(&admitted);
+    let shown = projection.to_string();
+    assert!(shown.contains("HOST1"), "{shown}");
     txn.push(Statement::with_params(
         "INSERT INTO host_projection_revision
             (revision_id, subject_key, projection_digest, document)
          VALUES (?1, ?2, ?3, ?4)",
         vec![
             Value::from("host-projection-1"),
-            Value::from(proposal.claim.subject.key.as_str()),
+            Value::from(second.claim.subject.key.as_str()),
             Value::from(
                 projection["digest"]
                     .as_str()
@@ -417,28 +463,50 @@ async fn count(store: &StoreHandle, sql: &str) -> i64 {
     rows[0].count
 }
 
+/// The rows after `expected` commits of [`stage_atomic`], which stages two
+/// claims and the relation between them.
 async fn assert_atomic_counts(store: &StoreHandle, expected: i64) {
-    for (label, sql) in [
-        ("receipt", "SELECT count(*) AS count FROM rahi_receipt"),
-        ("memory", "SELECT count(*) AS count FROM memory"),
-        ("source log", "SELECT count(*) AS count FROM memory_source"),
+    for (label, sql, each) in [
+        ("receipt", "SELECT count(*) AS count FROM rahi_receipt", 1),
+        ("memory", "SELECT count(*) AS count FROM memory", 1),
+        (
+            "source log",
+            "SELECT count(*) AS count FROM memory_source",
+            1,
+        ),
         (
             "embedding work",
             "SELECT count(*) AS count FROM rahi_processing WHERE namespace = 'aicortex.memory'",
+            1,
         ),
-        ("proposal", "SELECT count(*) AS count FROM claim_proposal"),
-        ("claim", "SELECT count(*) AS count FROM claim_history"),
-        ("admission", "SELECT count(*) AS count FROM claim_admission"),
+        (
+            "proposal",
+            "SELECT count(*) AS count FROM claim_proposal",
+            2,
+        ),
+        ("claim", "SELECT count(*) AS count FROM claim_history", 2),
+        (
+            "admission",
+            "SELECT count(*) AS count FROM claim_admission",
+            2,
+        ),
         (
             "projection",
             "SELECT count(*) AS count FROM host_projection_revision",
+            1,
         ),
         (
             "host outbox",
             "SELECT count(*) AS count FROM outbox WHERE kind = 'host-projection'",
+            1,
+        ),
+        (
+            "relation",
+            "SELECT count(*) AS count FROM claim_relation",
+            1,
         ),
     ] {
-        assert_eq!(count(store, sql).await, expected, "{label} count");
+        assert_eq!(count(store, sql).await, each * expected, "{label} count");
     }
     // Spec 015 B-1: the host's memory insert staged its embedding job for the
     // active revision in the same transaction, or nothing at all.
