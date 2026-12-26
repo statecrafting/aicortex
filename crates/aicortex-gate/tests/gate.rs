@@ -22,7 +22,8 @@ use std::collections::BTreeSet;
 use action_gate_core::secrets::{
     CREDENTIAL_ASSIGNMENT, HIGH_ENTROPY, JWT, PEM_RULES, PREFIX_RULES, URL_CREDENTIAL,
 };
-use aicortex_gate::{Gate, MediaFault, Reason, Verdict};
+use aicortex_gate::{Gate, MediaFault, Reason, Verdict, normalize};
+use aicortex_types::MemoryBody;
 
 #[test]
 fn fr001_every_fixture_yields_its_recorded_verdict_and_reason_code() {
@@ -359,4 +360,58 @@ fn b6_the_title_counts_toward_the_text_ceiling() {
         (bytes, ceiling),
         (DEFAULT_MAX_BODY_BYTES + 1, DEFAULT_MAX_BODY_BYTES)
     );
+}
+
+/// B-8, D-3: exactly the characters the decision lists are deleted, from the
+/// text and from the title.
+#[test]
+fn b8_every_listed_invisible_character_is_deleted_and_no_other() {
+    let listed: Vec<char> = [
+        '\u{ad}'..='\u{ad}',
+        '\u{180e}'..='\u{180e}',
+        '\u{200b}'..='\u{200f}',
+        '\u{202a}'..='\u{202e}',
+        '\u{2060}'..='\u{2060}',
+        '\u{2066}'..='\u{2069}',
+        '\u{feff}'..='\u{feff}',
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let deleted: Vec<char> = ('\0'..=char::MAX)
+        .filter(|character| normalize::is_removed(*character))
+        .collect();
+    assert_eq!(deleted, listed);
+    for character in listed {
+        let hidden = format!("bui{character}ld");
+        let body = MemoryBody::text(hidden.clone()).with_title(hidden);
+        let body = normalize::body(&body);
+        assert_eq!(body.text, "build", "{character:?}");
+        assert_eq!(body.title.as_deref(), Some("build"), "{character:?}");
+    }
+    // A variation selector carries meaning, so it stays (D-3).
+    let heart = "\u{2764}\u{fe0f}";
+    assert_eq!(normalize::text(heart), heart);
+}
+
+/// B-8: the result is NFC, also where a deleted character stood between a
+/// letter and its accent, and no line ends in whitespace.
+#[test]
+fn b8_the_text_is_composed_and_no_line_ends_in_whitespace() {
+    for (raw, normalized) in [
+        ("cafe\u{301}", "caf\u{e9}"),
+        ("cafe\u{200d}\u{301}", "caf\u{e9}"),
+        // Compatibility forms are another character, and stay.
+        ("\u{fb01}ne", "\u{fb01}ne"),
+        (
+            "one \t\r\n  two\u{a0}\n\n three \n\n",
+            "one\n  two\n\n three",
+        ),
+        // Whitespace that a deleted character ended is trailing, too.
+        ("one \u{200b}\ntwo", "one\ntwo"),
+    ] {
+        let once = normalize::text(raw);
+        assert_eq!(once, normalized, "{raw:?}");
+        assert_eq!(normalize::text(&once), once, "{raw:?}");
+    }
 }
