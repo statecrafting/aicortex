@@ -315,6 +315,11 @@ is deployment configuration invoking the same routes.
 - **D-15 (2026-12-26, build, test only).** A changed item that the gate holds
   back supersedes nothing: B-4's update waits for the review, and the memory
   imported before stays active. A test now holds this. No requirement changes.
+- **D-16 (2026-12-26, build, tests only).** Tests now hold two more rules of a
+  run. A page whose lease another holder has taken since is not stored, and the
+  cursor does not move (B-2, D-5). A run that began long ago but has just stored
+  a page still counts as active, so a second start is refused. No requirement
+  changes.
 
 ## Status
 
