@@ -6,14 +6,17 @@
 
 [meta]
 # The exact binary this repository is governed by, checked by the CLI itself
-# before any verb runs (spec-spine spec 062). 0.32.0 is the exact pin this corpus
+# before any verb runs (spec-spine spec 062). 0.33.0 is the exact pin this corpus
 # is written for: below it the read documents carry a different shape and the
 # committed shards do not match what an older binary compiles, so `check`
 # calls a correct tree stale (spec 001 D-10, D-11, D-12, D-18, D-19). Statecraft
-# profile revision 22 links spec-spine-core 0.32.0 and refuses any other pin;
-# the pin moves first and the profile follows (spec 061). Bump this together with
-# AGENTS.md, README.md and govern.yml.
-required_version = "=0.32.0"
+# profile revision 51 links spec-spine-core 0.33.0 and refuses any other pin;
+# the pin moves first, with spec 001 and the regenerated records, because the
+# policy-isolation guard refuses this file beside any other path. AGENTS.md,
+# README.md and the architect agent name the version and move with the profile
+# in the pull request that follows. govern.yml names no version: it runs
+# scripts/statecraft/install-spec-spine.sh, which reads the line below.
+required_version = "=0.33.0"
 
 [manifest]
 # Cargo `[package.metadata.spec-spine].spec` names each crate's founding spec.
@@ -154,6 +157,9 @@ bypass_prefixes = ["**/README.md", "**/CHANGELOG.md"]
 # The ownership ratchet is on from day one: greenfield, so every source file
 # a session adds must be claimed by the spec it implements (C-002).
 require_ownership = true
+# Since 0.33.0 (spec-spine spec 214) this also covers a diff made only of version
+# moves in rust-toolchain.toml, this file's own pin or existing cargo-vet
+# exemptions: `couple` then exits 0 and reports the violation as auto-waived.
 auto_waive_dependency_only = true
 
 [provenance.uri_schemes]
