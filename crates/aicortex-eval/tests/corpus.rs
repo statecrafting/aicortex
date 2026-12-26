@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use aicortex_eval::{Baseline, Category, Corpus, CorpusError, JudgeKind, Origin};
@@ -323,5 +324,6 @@ fn the_committed_corpus_can_carry_its_baseline() {
         (baseline.corpus.as_str(), baseline.profile.as_str()),
         ("team", "default")
     );
-    assert!(baseline.queries.keys().eq(corpus.queries().keys()));
+    let measured: BTreeSet<_> = baseline.queries.keys().collect();
+    assert_eq!(measured, corpus.queries().keys().collect());
 }
