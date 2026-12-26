@@ -52,6 +52,7 @@ extends:
   - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/sources/vault.rs", nature: additive }
   - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/tests/sources.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import_edges.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import_graph.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/entities.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
@@ -361,6 +362,20 @@ language over the graph, which no consumer needs.
   stays shown under the same name while it has it. The entity's row and id stay.
   - As in an erasure, the vector of an entity that the memory mentioned goes, and
     the next mention that has an embedding gives it a new one.
+- **D-20 (2026-12-26, build, a contradiction follows a merge).** D-7 says that
+  every read follows a merge, but the check of B-10 compared the ids an edge
+  holds. After a merge, a new fact about the survivor was not held against the
+  facts of the entity it absorbed, and one fact told of both ids was recorded as
+  a contradiction. The check now takes a merged entity as the one that absorbed
+  it, on both ends of an edge. `edges_of` gives the same for either id.
+  - **An import** (042 D-35) checks its edges as B-10 does, in its own statement,
+    and makes its merges first. It had the same defect and has the same change.
+  - **Limit.** The check runs when an edge is added. A merge adds none: it does not
+    search the two entities' existing facts, so two that come to disagree by it are
+    recorded when another fact arrives, and a reversal withdraws nothing. A test
+    pins this. It is owed when a merge gets a route or a worker of its own; none
+    makes one today but an import.
+  - The warning of an open contradiction in `app.graph` now has a test.
 
 ## Status
 

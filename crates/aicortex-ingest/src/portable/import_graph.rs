@@ -196,11 +196,19 @@ const DISAGREE_SQL: &str = "INSERT INTO contradiction
     SELECT 'ctd-' || MIN(n.edge_id, o.edge_id) || '-' || MAX(n.edge_id, o.edge_id),
         n.scope_id, MIN(n.edge_id, o.edge_id), MAX(n.edge_id, o.edge_id), n.subject,
         n.predicate, ?3
-    FROM edge n JOIN edge o ON o.scope_id = n.scope_id AND o.subject = n.subject
-        AND o.predicate = n.predicate AND o.edge_id <> n.edge_id AND o.status = 'active'
+    FROM edge n
+    LEFT JOIN entity s ON s.scope_id = n.scope_id AND s.entity_id = n.subject
+    LEFT JOIN entity t ON t.scope_id = n.scope_id AND t.entity_id = n.object_entity
+    JOIN edge o ON o.scope_id = n.scope_id AND o.predicate = n.predicate
+        AND o.edge_id <> n.edge_id AND o.status = 'active'
+        AND o.subject IN (SELECT COALESCE(s.merged_into, n.subject) UNION ALL
+            SELECT m.entity_id FROM entity m WHERE m.scope_id = n.scope_id
+                AND m.merged_into = COALESCE(s.merged_into, n.subject))
+    LEFT JOIN entity u ON u.scope_id = o.scope_id AND u.entity_id = o.object_entity
     WHERE n.scope_id = ?1 AND n.edge_id = ?2 AND n.status = 'active'
         AND (?4 = '' OR o.edge_id = ?4)
-        AND (COALESCE(o.object_entity, '') <> COALESCE(n.object_entity, '')
+        AND (COALESCE(u.merged_into, o.object_entity, '')
+                <> COALESCE(t.merged_into, n.object_entity, '')
             OR COALESCE(o.object_literal, '') <> COALESCE(n.object_literal, ''))
         AND COALESCE(o.valid_until, 9223372036854775807) > n.valid_from
         AND COALESCE(n.valid_until, 9223372036854775807) > o.valid_from

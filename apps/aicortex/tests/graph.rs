@@ -228,6 +228,23 @@ async fn ac2_counts_per_scope_and_a_dead_letter_warns() {
         "{report:?}"
     );
 
+    // An open contradiction is a warning (B-10), and an answered one is not.
+    let set = async |sql: &str| store.execute(sql.to_owned(), vec![]).await.map(|_| ());
+    set("INSERT INTO contradiction
+           (contradiction_id, scope_id, edge_a, edge_b, subject, predicate, detected)
+         VALUES ('ctd-1', 'scope-a', 'edg-1', 'edg-2', 'ent-1', 'works_on', 9)")
+    .await
+    .expect("a contradiction");
+    let warned = verdict(&store).await;
+    assert_eq!(warned.outcome, AppOutcome::Warn, "{warned:?}");
+    let said = "1 open contradiction(s) await review";
+    assert!(warned.detail.contains(said), "{warned:?}");
+    set("UPDATE contradiction SET status = 'closed'")
+        .await
+        .expect("answered");
+    let report = verdict(&store).await;
+    assert_eq!(report.outcome, AppOutcome::Pass, "{report:?}");
+
     // A job that exhausts its attempts is a dead letter, and a warning.
     let second = memory("Erin Park works on Hermes.");
     insert_memory(&store, &second).await;
