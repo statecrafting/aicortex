@@ -65,7 +65,8 @@ operator_role = "aicortex_operator"
 # native clients below declare, so this declaration is what lets an MCP
 # client that bootstraps itself (021 B-4) reach the seven tools. The tools'
 # scopes (021 B-5): not `memory.promote`, which stays a human act, and not
-# `memory.admin`. Each scope is one a bearer route requires (038 B-2).
+# `memory.admin` or `credential.manage`, which an operator grants to a client in
+# rauthy (065 D-25). Each scope is one a bearer route requires (038 B-2).
 #
 # The two coordination scopes are the owner's decision (035 D-11). They let an
 # agent list, take, renew and release work claims in the scopes of the person

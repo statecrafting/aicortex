@@ -704,3 +704,31 @@ The scoped migration of spec 073 regenerates this spec's managed authority
 files with statecraft-cli 0.3.0 in one pull request. The exact engine pin
 stays 0.32.0. Ordinary Rust code, corpus attestation and spec DAG keep their
 acceptance. Spec 073 records the renderer and reviewed plan identities.
+
+## spec-spine 0.33.0 ahead of profile revision 51 (2026-12-26)
+
+The exact engine pin moves from 0.32.0 to 0.33.0, as D-19 moved it for revision
+22. Run here before this change, `env upgrade` of the released statecraft-cli
+0.4.0 withheld every file of profile revision 51 and answered:
+
+```text
+unmet prerequisite(s): an exact spec-spine pin: required_version = "=0.32.0",
+which does not admit the linked producer 0.33.0
+```
+
+The policy-isolation guard refuses `spec-spine.toml` beside any path other than
+its owning spec and the generated records, so the pin lands first and the
+profile follows in its own pull request with its own spec. `AGENTS.md`,
+`README.md` and the architect agent, which name the version, move with the
+profile. `govern.yml` names none: it runs `install-spec-spine.sh`, which reads
+the pin. Every shard is regenerated with 0.33.0, and `check` and `lint` pass
+with no corpus edit. A branch cut before this entry regenerates its shards when
+it next merges main. The comment beside `auto_waive_dependency_only` in
+`spec-spine.toml` records the one rule that 0.33.0 widens.
+
+## Revision 51 implementation record (2026-12-26)
+
+The scoped migration of spec 075 regenerates this spec's managed authority
+files with statecraft-cli 0.4.0, over the 0.33.0 pin that landed first.
+Ordinary Rust code, corpus attestation and spec DAG keep their acceptance.
+Spec 075 records the renderer and reviewed plan identities.

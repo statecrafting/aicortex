@@ -796,6 +796,87 @@ fn a_seed_hides_neither_side_of_a_conflict() {
     }
 }
 
+/// B-5, B-8, D-25: values that accumulate coexist. Neither authority, source
+/// order nor who stated them removes one or makes a conflict, and only an
+/// explicit correction or a retraction takes one away.
+#[test]
+fn values_that_accumulate_coexist() {
+    use AuthorityLevel::{Inferred, UserCorrected, Verified};
+    use aicortex_types::Sourcing::{Supplier, User};
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    let said = |id, value: &str, sourcing, seq, authority| {
+        record(
+            claim(id, "travel:trip.note@1", "t1", Some("notes"), value),
+            u64::try_from(id).unwrap(),
+            Some(seq),
+            authority,
+            sourcing,
+            SupersessionRule::Accumulate,
+        )
+    };
+    for [a, b, c] in PERMUTATIONS {
+        let mut history = history_of([
+            said(a, "aisle", Supplier, 1, Inferred),
+            said(b, "vegetarian", Supplier, 2, Verified),
+            said(c, "early boarding", User, 3, UserCorrected),
+        ]);
+        let state = state_at(&history, now());
+        assert!(matches!(state, SlotState::Value(_)), "{state:?}");
+        assert_eq!(
+            sorted_winners(&state),
+            ["aisle", "early boarding", "vegetarian"]
+        );
+        let view = projected(&history);
+        assert!(view.conflict_proposals.is_empty());
+
+        supersedes(&mut history, b, a, 10);
+        let state = state_at(&history, now());
+        assert!(matches!(state, SlotState::Value(_)), "{state:?}");
+        assert_eq!(sorted_winners(&state), ["early boarding", "vegetarian"]);
+    }
+}
+
+/// B-5, D-25: a slot is the same whatever predicate version a claim was
+/// written under, and the newest version's rule decides in it.
+#[test]
+fn a_slot_ignores_the_predicate_version() {
+    use SupersessionRule::{BySourceOrder, ExplicitOnly};
+    let now = || minute(10, 3, 12, 0, Zone::offset(0).unwrap());
+    let said = |id, version, value: &str, seq, rule| {
+        let predicate = format!("travel:segment.departure@{version}");
+        record(
+            claim(id, &predicate, "s1", None, value),
+            u64::try_from(id).unwrap(),
+            Some(seq),
+            AuthorityLevel::Verified,
+            aicortex_types::Sourcing::Supplier,
+            rule,
+        )
+    };
+    for (first, second) in [(1, 2), (2, 1)] {
+        let of = |older, newer| {
+            let history = history_of([
+                said(first, 1, "10:00", 1, older),
+                said(second, 2, "11:00", 2, newer),
+            ]);
+            assert_eq!(projected(&history).slots.len(), 1);
+            state_at(&history, now())
+        };
+        assert_eq!(winners(&of(BySourceOrder, BySourceOrder)), ["11:00"]);
+        assert_eq!(winners(&of(ExplicitOnly, BySourceOrder)), ["11:00"]);
+        let state = of(BySourceOrder, ExplicitOnly);
+        assert!(matches!(state, SlotState::Conflicted(_)), "{state:?}");
+
+        // A correction written under the newer version reaches the older claim.
+        let mut history = history_of([
+            said(first, 1, "10:00", 1, ExplicitOnly),
+            said(second, 2, "11:00", 1, ExplicitOnly),
+        ]);
+        supersedes(&mut history, second, first, 10);
+        assert_eq!(winners(&state_at(&history, now())), ["11:00"]);
+    }
+}
+
 #[test]
 fn a_claim_above_a_source_order_cycle_still_wins_it() {
     let history = history_of([

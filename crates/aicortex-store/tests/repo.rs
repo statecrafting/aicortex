@@ -660,6 +660,23 @@ async fn b8_a_body_over_the_ceiling_is_refused_at_the_storage_boundary() {
         txn.len()
     );
 
+    // The title counts, as it does in the gate (013 D-15).
+    let strict = MemoryRepo::new().with_max_body_bytes(8);
+    for (title, refused) in [("four", false), ("fives", true)] {
+        let mut titled = common::memory(&scope, "text", 8_003);
+        titled.body.title = Some(title.to_owned());
+        let mut txn = TxnBuilder::new();
+        let outcome = strict.insert(
+            &mut txn,
+            &common::admit(&titled),
+            &titled.provenance,
+            &EmbeddingTarget::observe(&store).await.unwrap(),
+            &common::work(&titled),
+        );
+        assert_eq!(outcome.is_err(), refused, "{title}");
+        assert_eq!(txn.is_empty(), refused, "{title}");
+    }
+
     // And the provenance offered must be the record's own (D-2).
     let other = common::memory(&scope, "another memory", 8_002);
     let mut txn = TxnBuilder::new();

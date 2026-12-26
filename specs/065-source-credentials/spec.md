@@ -49,6 +49,8 @@ extends:
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/scopes.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/authz.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/dto.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/route.rs", nature: additive }
@@ -174,7 +176,8 @@ consume this spec and belong to the spec that builds mail import (section
   request path (amended 2026-12-24, D-20). No route, response,
   error body, or event ever contains the secret or any derivative of it. The
   routes are person-only (a delegated agent token is refused, as 023's
-  person-only routes are) and require the scope's write scope.
+  person-only routes are) and require the scope `credential.manage` (020 B-3;
+  amended 2026-12-26, D-25).
 - **B-5 (opened only for a run).** The secret is opened only by the ingest
   runner, for a run the scope's owner started, against the adapter the
   credential names, and is handed to that adapter as a `SourceSecret` whose
@@ -219,8 +222,10 @@ consume this spec and belong to the spec that builds mail import (section
 - **FR-006.** With `credential_kek` absent, a `PUT` answers
   `503 credentials_unavailable`; the listing, the deletion and the rest of the
   cell serve (amended 2026-12-25, D-22).
-- **FR-007.** A delegated agent token is refused on all credential routes,
-  and another subject's scope answers as 020's scope check answers.
+- **FR-007.** A delegated agent token, and a person's token without
+  `credential.manage`, are refused on all credential routes, and another
+  subject's scope answers as 020's scope check answers (amended 2026-12-26,
+  D-25).
 - **FR-008.** Rotation with `credential_kek_previous` reseals every row and a
   second boot without the previous key opens them all.
 
@@ -466,7 +471,8 @@ consume this spec and belong to the spec that builds mail import (section
 - **D-21 (2026-12-24, build, the routes).** `crates/aicortex-api/src/credentials.rs`
   answers B-4 for the caller's own scope. The scope in the path is written as
   an export writes it: `personal`, `project:<key>` or `shared:<key>`.
-  - *All three need `memory.write`,* the listing included, and a person's token.
+  - *All three need one scope,* the listing included, and a person's token. The
+    scope is `credential.manage` (D-25).
   - *A `PUT` answers* the credential id and whether it replaced an earlier
     secret, with 201 or 200. A source that no adapter is registered for is a 404.
     A refused body is never quoted.
@@ -494,6 +500,13 @@ consume this spec and belong to the spec that builds mail import (section
   does not grant is refused and not taken for absent (B-3, D-17). The scan of
   D-16 now reads `aicortex-ingest` too: there only the runner asks for an opener,
   and nothing takes the grant. No code and no requirement changes.
+- **D-25 (2026-12-26, amendment, the owner's decision of 2026-12-26, a scope of
+  its own).** The three routes of B-4 require `credential.manage`, and no other
+  scope satisfies it (020 B-3). The owner of a deployment creates the scope in
+  rauthy and grants it to the client that people use to manage their
+  credentials. The manifest declares it for no native client, so a client that
+  registers itself is not granted it, and until the owner grants it no token
+  reaches the routes. This amends B-4 and FR-007, and with them D-21.
 
 ## Verification
 
