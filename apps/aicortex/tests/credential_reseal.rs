@@ -164,6 +164,37 @@ struct Queued {
     decision: String,
 }
 
+/// B-3: the routes read the key through the kernel. When the manifest does not
+/// grant it, a key that is set is refused, and it is not taken for absent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_key_that_is_not_granted_is_refused() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let granted = "capabilities = [\"credential-kek\", \"credential-kek-previous\"]";
+    let less = "capabilities = [\"credential-kek-previous\"]";
+    assert!(Aicortex::MANIFEST.contains(granted));
+    let manifest = Manifest::parse(&Aicortex::MANIFEST.replace(granted, less)).unwrap();
+    let hash = manifest.hash().expect("manifest hashes");
+    let ledger = Ledger::open(store.clone(), LedgerSigner::from_seed([9; 32]), hash)
+        .await
+        .expect("ledger opens");
+    let kernel = Kernel::boot(manifest, store.clone(), ledger.clone())
+        .await
+        .expect("kernel boots");
+    let origin = BTreeMap::from([("RAHI_PUBLIC_URL", "http://localhost:8080")]);
+    let config = Config::from_env(&origin).expect("config parses");
+    let state = AppState::new(kernel, store.clone(), ledger.clone(), config);
+
+    let set = deployment(Some(&kek(2)), None);
+    let refused = credential_key::reader(set)(state.clone()).await;
+    let refused = refused.unwrap_err();
+    assert!(matches!(refused, KeyError::Failed(_)), "{refused:?}");
+    assert!(!format!("{refused:?}").contains(&kek(2)));
+    drop(state);
+    drop(ledger);
+    fixture.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b8_a_boot_with_both_keys_reseals_and_any_other_boot_changes_nothing() {
     let fixture = Fixture::migrated().await;
