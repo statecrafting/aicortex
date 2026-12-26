@@ -1164,6 +1164,36 @@ async fn a_changed_item_supersedes_what_it_replaces_and_an_unchanged_one_is_upda
     node.shutdown().await;
 }
 
+/// B-4, B-7: a changed item that the gate holds back replaces nothing until it
+/// is reviewed, so what was imported before stays in recall.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_item_that_is_held_back_leaves_the_earlier_memory_active() {
+    let node = node().await;
+    let alice = scope("alice");
+    let runtime = node.runtime();
+    let admit = IngestPolicy {
+        public: PublicPolicy::Admit,
+    };
+    let v1 = Stub::new("pages", SourceKind::Public, fixture(2));
+    let first = runner(&[v1], admit);
+    let report = first.run(&runtime, request(&alice, "pages")).await.unwrap();
+    assert_eq!(report.counts.admitted, 2, "{report:?}");
+
+    let mut edited = fixture(2);
+    edited[0].payload = serde_json::json!({ "text": "an edited page" });
+    let v2 = Stub::new("pages", SourceKind::Public, edited);
+    let second = runner(&[v2], IngestPolicy::default());
+    let report = second
+        .run(&runtime, request(&alice, "pages"))
+        .await
+        .unwrap();
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(node.bodies(&alice, "active").await, texts(0..2));
+    assert_eq!(node.bodies(&alice, "quarantined").await, ["an edited page"]);
+    assert!(node.bodies(&alice, "superseded").await.is_empty());
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn erasing_a_memory_takes_its_mapping_and_a_reimport_does_not_revive_it() {
     // Forgetting is real: the mapping and its digest are derivatives.
