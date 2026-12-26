@@ -94,6 +94,7 @@ pub mod candidate;
 pub mod claim_gate;
 pub mod limits;
 pub mod normalize;
+pub mod retraction;
 pub mod rules;
 pub mod secrets;
 pub mod verdict;
@@ -116,6 +117,10 @@ pub use claim_gate::{
 };
 pub use limits::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_MEDIA_REFS, DEFAULT_MEDIA_TOP_LEVELS, Limits,
+};
+pub use retraction::{
+    AdmittedRetraction, KIND_RETRACTION_ADMIT, KIND_RETRACTION_REFUSE, RETRACTION_STEPS,
+    RetractionRequest, RetractionVerdict, retraction_entry,
 };
 pub use rules::{DetectorId, EntropyRule, RuleSet, SecretRules};
 pub use secrets::Finding;
