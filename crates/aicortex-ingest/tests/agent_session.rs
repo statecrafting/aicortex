@@ -110,8 +110,16 @@ fn b4_the_model_the_task_and_the_links_reach_the_memory() {
     );
     let context: Value =
         serde_json::from_str(parts.provenance.source.locator.as_ref().unwrap()).unwrap();
-    assert_eq!(context["task"], "task-1");
-    assert_eq!(context["links"], value["links"]);
+    let mut expected = json!({
+        "producer": {"id": "claude-observatory", "version": "1.0"},
+        "session_id": "session-033",
+        "project": "project-a",
+        "spec": "033-observatory-and-agent-ingestion",
+        "task": "task-1",
+        "links": ["https://example.org/specs/033"],
+        "corrects": null
+    });
+    assert_eq!(context, expected);
 
     // A person has no model, and an event without a task names none.
     let parts = parse(&event())[0]
@@ -123,7 +131,8 @@ fn b4_the_model_the_task_and_the_links_reach_the_memory() {
     );
     let context: Value =
         serde_json::from_str(parts.provenance.source.locator.as_ref().unwrap()).unwrap();
-    assert_eq!(context["task"], Value::Null);
+    expected["task"] = Value::Null;
+    assert_eq!(context, expected);
 }
 
 #[test]
