@@ -431,6 +431,49 @@ async fn facts_of_merged_entities_disagree_when_they_differ_and_only_then() {
     node.shutdown().await;
 }
 
+/// 017 D-7, 042 D-30: an archive that chains three entities gets the merge that
+/// comes first. The other is reported, and those two stay apart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chain_of_merges_is_not_made() {
+    let node = node().await;
+    let text = "Ann, Bob and Cay met.";
+    let person = |name: &str| entity(name, "person", &[name]);
+    let into = |name: &str, survivor: &str| {
+        let merge = json!({"merged_into": survivor, "merged_at": T0});
+        with(person(name), merge)
+    };
+    let first = || merged("m1", "Bob", "Ann");
+    let second = || merged("m2", "Cay", "Bob");
+    let cases = [
+        (
+            [first(), second()],
+            ["Ann (person) > Bob Ann", "Bob (person) Bob"],
+        ),
+        (
+            [second(), first()],
+            ["Ann (person) Ann", "Bob (person) > Cay Bob"],
+        ),
+    ];
+    for (n, (merges, left)) in cases.into_iter().enumerate() {
+        let bob = scope(&format!("bob-{n}"));
+        let found = ["Ann", "Bob", "Cay"].map(|name| mention(1, text, name, name));
+        let graph = [
+            (
+                "entities",
+                vec![into("Ann", "Bob"), into("Bob", "Cay"), person("Cay")],
+            ),
+            ("mentions", found.to_vec()),
+            ("entity_merges", merges.to_vec()),
+        ];
+        let report = take(&node, &bob, &build(&[record(1, text)], &graph)).await;
+        let [one, two] = left;
+        assert_eq!(entities(&node, &bob).await, [one, two, "Cay (person) Cay"]);
+        // The merge, and the entity that says it was merged.
+        assert_eq!(notes(&report), [("unresolved", 2, 2)]);
+    }
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_edge_with_more_sources_than_are_kept_fits_a_transaction() {
     let node = node().await;
