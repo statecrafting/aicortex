@@ -75,6 +75,8 @@ pub enum ClaimField {
     Slot,
     /// The subject's key.
     Subject,
+    /// A retraction's reason (B-15).
+    Reason,
 }
 
 /// Why a proposal was refused or held (B-9). Closed, and its own list, so
