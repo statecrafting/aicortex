@@ -2,7 +2,7 @@
 
 use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
 use aicortex_gate::{
-    Candidate, DigestRef, KIND_QUARANTINE, KIND_REFUSE, Origin, Verdict, ledger_entry,
+    Candidate, DigestRef, KIND_QUARANTINE, KIND_REFUSE, Origin, Reason, Verdict, ledger_entry,
 };
 use aicortex_store::{
     Captured, DIGEST_ALGORITHM, DecisionKey, DecisionKeyRepo, DecisionOutbox, DecisionRefRepo,
@@ -23,6 +23,10 @@ use serde::Serialize;
 
 use super::agent_session::{self, MAX_REQUEST_BYTES, SessionEvent};
 use crate::{ItemRepo, SourceId};
+
+/// The mapping source of refused events. It is apart from the admitted ones, so
+/// a refusal never answers for an event as a stored memory does (033 B-6).
+const REFUSED_SOURCE: &str = "session-refusals";
 
 /// Content-free per-event receipt (033 B-2, B-7).
 #[derive(Debug, Serialize)]
@@ -119,6 +123,26 @@ async fn capture(api: &Api, event: &SessionEvent, scope: &Scope) -> ApiResult<Ac
         // producer's actor claim. All mapped trust remains Assertion (033 B-3).
         let candidate = Candidate::new(parts, Origin::Authenticated);
         let verdict = api.gate.evaluate(&candidate);
+        // Judged each time, so an event that passes now is admitted; a refusal
+        // already on record for this reason stages nothing more (033 B-6).
+        let refusal = match &verdict {
+            Verdict::Refuse(reason) => Some((
+                SourceId::new(REFUSED_SOURCE).map_err(internal)?,
+                refusal_key(&key, reason),
+            )),
+            Verdict::Admit(_) | Verdict::Quarantine(..) => None,
+        };
+        if let Some((refused, refused_key)) = &refusal
+            && ItemRepo::lookup(api.app.store(), scope, refused, refused_key)
+                .await
+                .map_err(internal)?
+                .is_some()
+        {
+            return Ok(Ack {
+                id: None,
+                state: "refused",
+            });
+        }
         let mut txn = TxnBuilder::new();
         let captured = if let Some(admitted) = verdict.admitted() {
             let work = Envelope::new(
@@ -150,11 +174,17 @@ async fn capture(api: &Api, event: &SessionEvent, scope: &Scope) -> ApiResult<Ac
         let merged = captured.is_some_and(Captured::is_merge);
         stage_decision(api, &mut txn, &candidate, &verdict, id, merged, at).map_err(internal)?;
         if let Some(id) = id {
-            // Unlike ItemRepo's upsert, this plain insert cannot repoint a key:
-            // only one concurrent request can commit its memory and outbox work.
-            txn.push(Statement::with_params(
-                "INSERT INTO ingest_item (scope_id, source_id, external_id, memory_id, digest, touched) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                vec![Value::from(&ScopeId::of(scope)), Value::from(source.as_str()), Value::from(key.as_str()), Value::from(id.to_string()), Value::from("session-event-v1"), Value::Integer(crate::cursor::seconds(at))],
+            txn.push(claim_key(scope, &source, &key, id, "session-event-v1", at));
+        } else if let Some((refused, refused_key)) = &refusal {
+            // No memory has this id: it is the one the Decision's id carries.
+            let id = candidate.parts.id;
+            txn.push(claim_key(
+                scope,
+                refused,
+                refused_key,
+                id,
+                "session-refusal-v1",
+                at,
             ));
         }
         if api.app.store().txn(txn.into_statements()).await.is_ok() {
@@ -180,6 +210,36 @@ async fn capture(api: &Api, event: &SessionEvent, scope: &Scope) -> ApiResult<Ac
         });
     }
     Err(internal("transaction did not commit"))
+}
+
+/// Unlike `ItemRepo`'s upsert, this plain insert cannot repoint a key: only one
+/// concurrent request can commit its memory, its Decision and its outbox work.
+fn claim_key(
+    scope: &Scope,
+    source: &SourceId,
+    key: &str,
+    id: MemoryId,
+    digest: &'static str,
+    at: UnixSeconds,
+) -> Statement {
+    Statement::with_params(
+        "INSERT INTO ingest_item (scope_id, source_id, external_id, memory_id, digest, touched) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        vec![
+            Value::from(&ScopeId::of(scope)),
+            Value::from(source.as_str()),
+            Value::from(key),
+            Value::from(id.to_string()),
+            Value::from(digest),
+            Value::Integer(crate::cursor::seconds(at)),
+        ],
+    )
+}
+
+/// The event's identity as a digest, with the reason it was refused for. An
+/// event id is the producer's own text, so a refused one is not kept.
+fn refusal_key(event: &str, reason: &Reason) -> String {
+    let event = blake3::hash(event.as_bytes()).to_hex();
+    format!("{event}:{}", reason.code())
 }
 
 fn stage_decision(
