@@ -483,3 +483,229 @@ async fn fr003_browser_duplicate_merges_without_changing_active_body() {
     unchanged_merge(&test, &before, &oauth).await;
     test.close().await;
 }
+
+/// A signed Slack request carrying `payload`.
+fn shortcut(payload: &Value) -> String {
+    format!("payload={}", encode(&payload.to_string()))
+}
+
+/// B-1, D-3: the replay window is 300 seconds on both sides of the clock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b1_a_timestamp_ahead_of_the_clock_is_refused_like_a_stale_one() {
+    let test = Test::boot().await;
+    test.link().await;
+    for at in [NOW - 301, NOW + 301] {
+        let (status, _) = test
+            .slack(&form("a note out of the window"), at, SECRET)
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{at}");
+    }
+    assert_eq!(test.cell.rows("memory").await, 0);
+    for (at, text) in [
+        (NOW - 300, "The oldest note that counts"),
+        (NOW + 300, "The newest note that counts"),
+    ] {
+        let (status, ack) = test.slack(&form(text), at, SECRET).await;
+        assert_eq!(status, StatusCode::OK, "{at}: {ack}");
+        assert_eq!(ack["state"], "admitted");
+    }
+    test.close().await;
+}
+
+/// B-3: only a message shortcut and this app's command capture anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_another_interaction_or_command_captures_nothing() {
+    let test = Test::boot().await;
+    test.link().await;
+    let payload = |kind: &str| {
+        shortcut(
+            &json!({"type":kind,"team":{"id":"T"},"user":{"id":"U"},"channel":{"id":"C"},
+            "message":{"text":"The release is on Monday","user":"U","ts":"123.45"}}),
+        )
+    };
+    let command = form("The release is on Monday").replace("%2Faicortex", "%2Fother");
+    for body in [
+        payload("block_actions"),
+        payload("shortcut"),
+        payload("event_callback"),
+        command,
+    ] {
+        let (status, _) = test.slack(&body, NOW, SECRET).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(test.cell.rows("memory").await, 0);
+    let (_, ack) = test.slack(&payload("message_action"), NOW, SECRET).await;
+    assert_eq!(ack["state"], "admitted", "the owner's own message");
+    test.close().await;
+}
+
+/// B-2, D-7: attempts made before anyone linked the workspace become visible to
+/// the first scope that does, and no other workspace's do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_attempts_before_the_first_link_are_shown_to_who_links() {
+    let test = Test::boot().await;
+    let early = form("an early note").replace("user_id=U", "user_id=EARLY");
+    for _ in 0..2 {
+        let (_, ack) = test.slack(&early, NOW, SECRET).await;
+        assert_eq!(ack["state"], "unbound");
+    }
+    let elsewhere = early.replace("team_id=T", "team_id=ELSEWHERE");
+    assert_eq!(
+        test.slack(&elsewhere, NOW, SECRET).await.1["state"],
+        "unbound"
+    );
+    test.link().await;
+    let (_, listing) = test
+        .api(Method::GET, "/api/v1/webhooks/bindings", Value::Null)
+        .await;
+    assert_eq!(
+        listing["attempts"],
+        json!([{"workspace":"T","external_user":"EARLY","attempts":2}])
+    );
+    assert_eq!(test.cell.rows("memory").await, 0);
+    test.close().await;
+}
+
+/// B-4, D-6: who wrote it, and where it came from, are in the provenance. The
+/// body holds the text alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_a_capture_records_its_author_and_its_origin() {
+    let test = Test::boot().await;
+    test.link().await;
+    let _ = test.slack(&form("My own note"), NOW, SECRET).await;
+    let _ = test
+        .slack(
+            &shortcut(&json!({"type":"message_action","team":{"id":"T"},"user":{"id":"U"},
+                "channel":{"id":"C"},"message":{"text":"A note by someone else","user":"OTHER","ts":"123.45"}})),
+            NOW,
+            SECRET,
+        )
+        .await;
+    let mut page = clip();
+    page["captured_at"] = json!(NOW - 60);
+    let (_, ack) = test.api(Method::POST, "/api/v1/clips", page).await;
+    assert_eq!(ack["state"], "quarantined");
+
+    let memories = test.memories().await;
+    assert_eq!(memories.len(), 3);
+    let find = |text: &str| {
+        memories
+            .iter()
+            .find(|m| m.body.text.contains(text))
+            .unwrap()
+    };
+    let external = |memory: &Memory| -> Value {
+        serde_json::from_str(memory.provenance.source.external_id.as_ref().unwrap()).unwrap()
+    };
+    let own = find("My own note");
+    assert_eq!(own.actor.id.as_str(), "alice");
+    let theirs = find("A note by someone else");
+    assert_eq!(theirs.actor.id.as_str(), "slack:T:OTHER");
+    assert_eq!(theirs.provenance.source.system.as_str(), "slack");
+    let source = external(theirs);
+    assert_eq!(source["author"], "OTHER");
+    assert_eq!(source["user"], "U");
+    assert_eq!(source["channel"], "C");
+    assert_eq!(source["message_ts"], "123.45");
+
+    let page = find("selected secret passage");
+    assert_eq!(page.provenance.source.system.as_str(), "browser");
+    assert_eq!(
+        page.provenance.source.locator.as_deref(),
+        Some("https://example.org/private")
+    );
+    assert_eq!(external(page)["title"], "Private page title");
+    assert_eq!(page.provenance.captured_at, UnixSeconds::new(NOW - 60));
+    assert_eq!(page.provenance.ingested_at, UnixSeconds::new(NOW));
+    for memory in &memories {
+        assert_eq!(memory.body.title, None);
+        assert!(memory.body.media.is_empty());
+    }
+    test.close().await;
+}
+
+/// B-7, D-5: a browser binding has a budget of its own for each minute, and it
+/// is spent before the signature is looked at.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_a_browser_binding_has_its_own_budget() {
+    let test = Test::boot().await;
+    let (busy, key) = test.key().await;
+    let (quiet, quiet_key) = test.key().await;
+    for _ in 0..30 {
+        let (status, _) = test.browser(&busy, &quiet_key, &clip()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(
+        test.browser(&busy, &key, &clip()).await.0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let (status, ack) = test.browser(&quiet, &quiet_key, &clip()).await;
+    assert_eq!(status, StatusCode::OK, "{ack}");
+    // The next minute has a budget again, and the signature is still in its window.
+    test.time.store(NOW + 60, Ordering::Relaxed);
+    assert_eq!(
+        test.browser(&busy, &key, &clip()).await.0,
+        StatusCode::OK,
+        "a new minute"
+    );
+    test.close().await;
+}
+
+/// D-2, 069 B-2: deleting a binding through the API ends it, and only its own
+/// subject can.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d2_deleting_a_binding_ends_it() {
+    let test = Test::boot().await;
+    let (binding, key) = test.key().await;
+    let (kept, kept_key) = test.key().await;
+    let path = format!("/api/v1/webhooks/bindings/{binding}");
+    let bob = common::Who::person("bob", &["memory.read", "memory.write"]);
+    let _ = test
+        .cell
+        .request(Method::DELETE, &path, Some(&bob))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(test.cell.rows("webhook_binding").await, 2);
+
+    let (status, ack) = test.api(Method::DELETE, &path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{ack}");
+    assert_eq!(ack, json!({"id": null, "state": "unbound"}));
+    assert_eq!(test.cell.rows("webhook_binding").await, 1);
+    assert_eq!(test.cell.rows("webhook_key").await, 1);
+    assert_eq!(
+        test.browser(&binding, &key, &clip()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(test.cell.rows("memory").await, 0);
+    assert_eq!(
+        test.browser(&kept, &kept_key, &clip()).await.0,
+        StatusCode::OK
+    );
+    test.close().await;
+}
+
+/// B-2, D-2: a person starts a link or a browser binding, a client acting for
+/// itself does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b2_a_client_acting_for_itself_starts_no_binding() {
+    let test = Test::boot().await;
+    let client = common::Who::service("a-robot", &["memory.read", "memory.write"]);
+    for (path, body) in [
+        ("/api/v1/webhooks/links", json!({"platform":"slack"})),
+        ("/api/v1/webhooks/browser/keys", json!({})),
+    ] {
+        let answer = test
+            .cell
+            .request(Method::POST, path, Some(&client))
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    for table in ["webhook_binding", "webhook_link", "webhook_key"] {
+        assert_eq!(test.cell.rows(table).await, 0, "{table}");
+    }
+    test.close().await;
+}
