@@ -777,5 +777,27 @@ async fn d6_a_refused_and_a_held_capture_leave_a_decision_each() {
             assert!(!written.contains(content), "content in a Decision");
         }
     }
+
+    // 013 B-9: the held capture's key names its memory, and the other names none.
+    #[derive(serde::Deserialize)]
+    struct Key {
+        memory_id: Option<String>,
+        status: Option<String>,
+    }
+    let keys: Vec<Key> = test
+        .cell
+        .store
+        .handle()
+        .query_consistent(
+            "SELECT k.memory_id AS memory_id, m.status AS status FROM decision_key k
+             LEFT JOIN memory m ON m.scope_id = k.scope_id AND m.id = k.memory_id
+             ORDER BY k.memory_id IS NULL",
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0].status.as_deref(), Some("quarantined"));
+    assert_eq!(keys[1].memory_id, None);
     test.close().await;
 }

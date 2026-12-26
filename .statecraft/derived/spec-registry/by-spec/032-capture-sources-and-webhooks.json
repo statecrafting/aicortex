@@ -162,14 +162,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "032-live-capture": "e9e67bfd324037d0522dbaead0ca8359807f9e9b79a746dfa438bb645a28643f",
+      "032-live-capture": "1b8ed28ebce9e5046b973cae456537b145b23fa9f2efd1e56e2d8489ff6b590d",
       "1-purpose": "f4cbf5952adf16ed60054fa6ce70a0edc1780f598cb697d47a679686a9be66b6",
       "2-territory": "ee8ef16208e4c51546c17443decc69638bf433873db7e5907b3b51748122d176",
       "3-behavior": "2091bf86c4f6265593c968102b2f9ce737076c56bc74b861696249624cb32d62",
       "4-functional-requirements": "6e2b9445c68f9db63d42e3ed1d5af0c7b9f4bb96fe8f90ada0cf6c7d1a66c60a",
       "5-acceptance-criteria": "0d7e6efecf85dab43d3d3332687b13d614715a60e28add782386acda4143aa57",
       "6-out-of-scope": "e9e4110ffff477e939fff0436c04e682fb2d862890172a0b6c43fb837688356b",
-      "7-resolved-decisions": "f7bb840f2eed142914c01e61ce00f714da79a109a11ef11a1fd2ce60b1c5cb38",
+      "7-resolved-decisions": "0a82f9ae709590713bbc120a7387ddba934cef157d8fdb2340ebe710363aadbc",
       "status": "def6cae4a3eab8cb0318e553e4abf4bbb40ec3f810ede7fb4da9b5f0b474de01",
       "verification": "4d3670df5f514fd08d50c9607f7d8b14512c2173ba50495576c6b0abd8579d31"
     },
@@ -190,6 +190,6 @@
     "summary": "Capture that happens while you work: a message forwarded from a chat system, a page clipped from the browser. Both arrive as webhooks, which means both are unauthenticated in the OAuth sense and must be treated accordingly. Signatures are verified per platform, the external identity is bound to a local subject by an explicit linking step, and content from a channel other people can write to is quarantined by default rather than trusted because it arrived over a verified transport.\n",
     "title": "Live capture: signed webhooks from chat systems and the browser, quarantined by default"
   },
-  "shardHash": "411c09d85ee243076cd712ab7ae64b3b3f60f0948e894604bc8286ff772b3a8d",
+  "shardHash": "0c407e487a7f471baddeee0e5f1c6089faed1d5fe37102503d000e4bec92a125",
   "specVersion": "1.11.0"
 }

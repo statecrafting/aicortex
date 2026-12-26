@@ -210,6 +210,9 @@ Outbound posting into chat platforms, which this product does not do.
   gate refuses, and one it holds back, each leave one Decision under the person
   the binding names, with the reason and none of the content (013 B-9, D-6). No
   requirement changes.
+- **D-11 (2026-12-26, build, test only).** The same test now holds that the key
+  of a held capture's Decision names its memory, and that the key of a refused
+  one names none (013 B-9). No requirement changes.
 
 ## Status
 
