@@ -250,6 +250,11 @@ server.
   native client per hook, then build the sign-in. Until then a hook with no
   token sends nothing, as D-3 says. The flow has not been tried here.
 
+- **D-11 (2026-12-26, build).** The sign-in of D-10 will be two scripts,
+  `clients/sign-in.mjs` and `clients/tokens.mjs`. They handle a credential, so
+  they are hashed inputs in `spec-spine.toml`, like `clients/capture-core.mjs`
+  (D-9). The entries land ahead of the files (spec 044 section 3.3).
+
 ## Status
 
 - **2026-11-26.** `implementation: in-progress`. Built and tested: B-1 to

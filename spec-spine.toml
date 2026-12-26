@@ -104,6 +104,10 @@ extra_hashed_inputs = [
   "clients/matrix.toml",
   "clients/README.md",
   "clients/capture-core.mjs",
+  # A hook's sign-in and its stored tokens (spec 022 D-11): what they do with a
+  # credential is a governance change.
+  "clients/sign-in.mjs",
+  "clients/tokens.mjs",
   # The portable archive's specification (spec 042). Third parties implement
   # it, so an edit to it is a change of contract.
   "crates/aicortex-ingest/src/portable/format.md",
