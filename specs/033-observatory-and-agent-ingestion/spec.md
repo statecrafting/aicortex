@@ -204,6 +204,9 @@ as a design position.
   each time, so one that passes later is admitted; only a second refusal of the
   same event for the same reason writes nothing. A scope erasure deletes the
   row with the scope's other `ingest_item` rows. No table or column is added.
+- **D-9 (2026-12-26, build, test only).** A test now holds what B-1 and B-4 say
+  an event leaves in its memory: the agent's model and client in the actor, and
+  the task and the links in the provenance. No requirement changes.
 
 ## Status
 

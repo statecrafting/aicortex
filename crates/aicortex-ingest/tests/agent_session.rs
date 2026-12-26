@@ -86,6 +86,55 @@ fn fr001_fixtures_validate_and_map_to_recorded_kinds_and_actors() {
     }
 }
 
+/// B-1, B-4: the memory names the agent's model, and its provenance the task
+/// and every link of the event.
+#[test]
+fn b4_the_model_the_task_and_the_links_reach_the_memory() {
+    let mut value = event();
+    value["actor"] = json!({"kind":"agent","id":"worker","model":"model-v1"});
+    value["task"] = json!("task-1");
+    let parts = parse(&value)[0]
+        .memory_parts(scope(), UnixSeconds::new(1_800_000_000))
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&parts.actor).unwrap(),
+        json!({
+            "kind": "agent",
+            "id": "worker",
+            "origin": {"client": "claude-observatory", "model": "model-v1"}
+        })
+    );
+    assert_eq!(
+        parts.provenance.source.external_id.as_deref(),
+        Some("event-0")
+    );
+    let context: Value =
+        serde_json::from_str(parts.provenance.source.locator.as_ref().unwrap()).unwrap();
+    let mut expected = json!({
+        "producer": {"id": "claude-observatory", "version": "1.0"},
+        "session_id": "session-033",
+        "project": "project-a",
+        "spec": "033-observatory-and-agent-ingestion",
+        "task": "task-1",
+        "links": ["https://example.org/specs/033"],
+        "corrects": null
+    });
+    assert_eq!(context, expected);
+
+    // A person has no model, and an event without a task names none.
+    let parts = parse(&event())[0]
+        .memory_parts(scope(), UnixSeconds::new(1_800_000_000))
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&parts.actor).unwrap(),
+        json!({"kind": "human", "id": "speaker-1"})
+    );
+    let context: Value =
+        serde_json::from_str(parts.provenance.source.locator.as_ref().unwrap()).unwrap();
+    expected["task"] = Value::Null;
+    assert_eq!(context, expected);
+}
+
 #[test]
 fn fr001_schema_and_structs_agree_on_required_fields_and_kinds() {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
