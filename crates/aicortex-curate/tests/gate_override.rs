@@ -212,6 +212,31 @@ async fn b3_the_title_is_part_of_what_was_refused() {
     cell.shutdown().await;
 }
 
+/// 068 D-9: the store counts the title toward its own ceiling, which no
+/// override lifts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_no_override_lifts_the_stores_ceiling() {
+    let cell = boot().await;
+    let long = "a ".repeat(40_000);
+    for (text, title) in [(long.as_str(), None), ("note", Some(long.as_str()))] {
+        let mut candidate = json!({"kind":"observation", "text":text});
+        if let Some(title) = title {
+            candidate["title"] = json!(title);
+        }
+        let filler = json!({"kind":"observation", "text":CONTENT});
+        let body = json!({"candidates":[candidate, filler]});
+        let (_, response) = send(&cell, Method::POST, "/api/v1/capture", &alice(), body).await;
+        assert_eq!(response["results"][0]["reason_code"], "too_large");
+        let mut again = request(response["results"][0]["decision"].as_str().unwrap());
+        again["reason_code"] = json!("too_large");
+        again["candidate"] = candidate;
+        let (status, body) = submit(&cell, again).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert_eq!(cell.rows("memory").await, 0);
+    cell.shutdown().await;
+}
+
 /// 068 B-4: the unique refusal is consumed once, including concurrent requests.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr003_concurrent_and_sequential_duplicates() {

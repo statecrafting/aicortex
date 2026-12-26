@@ -296,7 +296,7 @@ async fn fr004_an_unreachable_scope_is_a_404_that_says_nothing() {
 }
 
 #[test]
-fn fr008_seven_scopes_and_neither_family_satisfies_the_other() {
+fn fr008_eight_scopes_and_no_family_satisfies_another() {
     let names: Vec<&str> = ApiScope::ALL.iter().map(|scope| scope.as_str()).collect();
     assert_eq!(
         names,
@@ -308,13 +308,14 @@ fn fr008_seven_scopes_and_neither_family_satisfies_the_other() {
             "memory.promote",
             "coordination.read",
             "coordination.write",
+            "credential.manage",
         ]
     );
+    let family = |scope: ApiScope| scope.as_str().split_once('.').unwrap().0;
     for required in ApiScope::ALL {
         for held in ApiScope::ALL {
             let granted = BTreeSet::from([held.as_str().to_owned()]);
-            let memory = |scope: ApiScope| scope.as_str().starts_with("memory.");
-            if memory(required) != memory(held) {
+            if family(required) != family(held) {
                 assert!(
                     !required.satisfied_by(&granted),
                     "{} satisfied {}",
@@ -324,15 +325,12 @@ fn fr008_seven_scopes_and_neither_family_satisfies_the_other() {
             }
             assert_eq!(required.satisfied_by(&granted), required == held);
         }
-        // Every memory scope at once still satisfies no coordination scope,
-        // and the reverse.
-        let family: BTreeSet<String> = ApiScope::ALL
+        // Every scope of the other families at once still does not satisfy it.
+        let others: BTreeSet<String> = ApiScope::ALL
             .iter()
-            .filter(|scope| {
-                scope.as_str().starts_with("memory.") != required.as_str().starts_with("memory.")
-            })
+            .filter(|scope| family(**scope) != family(required))
             .map(|scope| scope.as_str().to_owned())
             .collect();
-        assert!(!required.satisfied_by(&family));
+        assert!(!required.satisfied_by(&others));
     }
 }

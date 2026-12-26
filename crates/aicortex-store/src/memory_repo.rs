@@ -336,9 +336,13 @@ impl MemoryRepo {
             ));
         }
         let body_bytes = memory.body.len();
-        if body_bytes > self.max_body_bytes {
+        // The title counts toward the ceiling, as it does in the gate (013
+        // D-15).
+        let title = memory.body.title.as_deref().map_or(0, str::len);
+        let whole = body_bytes.saturating_add(title);
+        if whole > self.max_body_bytes {
             return Err(Error::Validation(format!(
-                "memory {} has a {body_bytes} byte body, over the {} byte ceiling",
+                "memory {} has a {whole} byte body and title, over the {} byte ceiling",
                 memory.id, self.max_body_bytes
             )));
         }

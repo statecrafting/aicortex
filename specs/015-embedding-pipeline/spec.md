@@ -458,7 +458,7 @@ configuration with a pinned digest rather than a spec-level commitment.
   Rahi's `preflight` never mutates (`rahi://030` B-3) and its application
   checks receive no kernel (`rahi://049`), so a fetch there could be neither
   written nor adjudicated. `serve` has both. When a local artifact is absent
-  or fails its pin, `Cell::services` builds the `embedding` service's
+  (corrected 2026-12-26, D-40), `Cell::services` builds the `embedding` service's
   `Governed<Egress>` facade and the worker, before it binds, admits each
   artifact's host through the kernel and downloads it with the HTTPS client
   of `apps/aicortex/src/embedding_fetch.rs`, the cell's one governed egress
@@ -542,6 +542,12 @@ configuration with a pinned digest rather than a spec-level commitment.
   active revision counts as before. This narrows D-18's "across every model
   revision" for dead rows only; unfinished work of every revision is still
   counted (D-10).
+- **D-40 (2026-12-26, amendment, the owner's decision of 2026-12-26, a file that
+  fails its pin).** D-30 has `serve` refuse to start on a local artifact that
+  fails its pin, and D-32 had it download the file. D-30 holds, and so does the
+  code: a file that is present and has another digest was changed or pinned
+  wrongly, and a person has to look at it. D-32 now covers an absent file only.
+  Whoever wants a new download removes the file. No code changes.
 - **D-41 (2026-12-26, build, defects in two reports).** D-28 rules out a
   silently partial total, and the metrics gave one: a refresh that ran out of
   time set the gauges to what it had read. The gauge
