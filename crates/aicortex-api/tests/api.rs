@@ -1301,7 +1301,7 @@ async fn b3_stats_and_events_need_the_read_scope() {
 
 /// B-6, D-8: a subscriber that missed events is told so and no more: how many
 /// there were would describe other people's traffic.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn d8_a_lagged_event_carries_no_count() {
     let cell = common::boot().await;
     let stream = cell
@@ -1314,19 +1314,26 @@ async fn d8_a_lagged_event_carries_no_count() {
         .await
         .unwrap();
     assert_eq!(stream.status(), StatusCode::OK);
-    for _ in 0..aicortex_api::events::BUS_CAPACITY * 40 {
-        cell.events.publish(aicortex_api::ApiEvent {
-            owner: Sub::new("sub-bob"),
-            name: aicortex_api::events::EVENT_EMBEDDING,
-            data: aicortex_api::events::EventData {
-                scope: "personal".to_owned(),
-                id: None,
-                state: "embedded".to_owned(),
-                reason_code: None,
-                counts: None,
-            },
-        });
-    }
+    // The runtime's one worker runs the publishing task without a pause, so the
+    // stream's task cannot keep up, whatever the machine.
+    let bus = cell.events.clone();
+    tokio::spawn(async move {
+        for _ in 0..=aicortex_api::events::BUS_CAPACITY {
+            bus.publish(aicortex_api::ApiEvent {
+                owner: Sub::new("sub-bob"),
+                name: aicortex_api::events::EVENT_EMBEDDING,
+                data: aicortex_api::events::EventData {
+                    scope: "personal".to_owned(),
+                    id: None,
+                    state: "embedded".to_owned(),
+                    reason_code: None,
+                    counts: None,
+                },
+            });
+        }
+    })
+    .await
+    .unwrap();
     let whole = |text: &str| {
         text.split("event: lagged")
             .nth(1)
