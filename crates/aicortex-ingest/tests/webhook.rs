@@ -489,6 +489,12 @@ fn shortcut(payload: &Value) -> String {
     format!("payload={}", encode(&payload.to_string()))
 }
 
+/// The state of an acknowledged request: the status is checked, too.
+fn state((status, ack): (StatusCode, Value)) -> String {
+    assert_eq!(status, StatusCode::OK, "{ack}");
+    ack["state"].as_str().unwrap().to_owned()
+}
+
 /// B-1, D-3: the replay window is 300 seconds on both sides of the clock.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b1_a_timestamp_ahead_of_the_clock_is_refused_like_a_stale_one() {
@@ -534,8 +540,8 @@ async fn b3_another_interaction_or_command_captures_nothing() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
     assert_eq!(test.cell.rows("memory").await, 0);
-    let (_, ack) = test.slack(&payload("message_action"), NOW, SECRET).await;
-    assert_eq!(ack["state"], "admitted", "the owner's own message");
+    let own = test.slack(&payload("message_action"), NOW, SECRET).await;
+    assert_eq!(state(own), "admitted", "the owner's own message");
     test.close().await;
 }
 
@@ -546,18 +552,15 @@ async fn b2_attempts_before_the_first_link_are_shown_to_who_links() {
     let test = Test::boot().await;
     let early = form("an early note").replace("user_id=U", "user_id=EARLY");
     for _ in 0..2 {
-        let (_, ack) = test.slack(&early, NOW, SECRET).await;
-        assert_eq!(ack["state"], "unbound");
+        assert_eq!(state(test.slack(&early, NOW, SECRET).await), "unbound");
     }
     let elsewhere = early.replace("team_id=T", "team_id=ELSEWHERE");
-    assert_eq!(
-        test.slack(&elsewhere, NOW, SECRET).await.1["state"],
-        "unbound"
-    );
+    assert_eq!(state(test.slack(&elsewhere, NOW, SECRET).await), "unbound");
     test.link().await;
-    let (_, listing) = test
+    let (status, listing) = test
         .api(Method::GET, "/api/v1/webhooks/bindings", Value::Null)
         .await;
+    assert_eq!(status, StatusCode::OK, "{listing}");
     assert_eq!(
         listing["attempts"],
         json!([{"workspace":"T","external_user":"EARLY","attempts":2}])
@@ -572,8 +575,9 @@ async fn b2_attempts_before_the_first_link_are_shown_to_who_links() {
 async fn b4_a_capture_records_its_author_and_its_origin() {
     let test = Test::boot().await;
     test.link().await;
-    let _ = test.slack(&form("My own note"), NOW, SECRET).await;
-    let _ = test
+    let own = test.slack(&form("My own note"), NOW, SECRET).await;
+    assert_eq!(state(own), "admitted");
+    let theirs = test
         .slack(
             &shortcut(&json!({"type":"message_action","team":{"id":"T"},"user":{"id":"U"},
                 "channel":{"id":"C"},"message":{"text":"A note by someone else","user":"OTHER","ts":"123.45"}})),
@@ -581,10 +585,11 @@ async fn b4_a_capture_records_its_author_and_its_origin() {
             SECRET,
         )
         .await;
+    assert_eq!(state(theirs), "quarantined");
     let mut page = clip();
     page["captured_at"] = json!(NOW - 60);
-    let (_, ack) = test.api(Method::POST, "/api/v1/clips", page).await;
-    assert_eq!(ack["state"], "quarantined");
+    let clipped = test.api(Method::POST, "/api/v1/clips", page).await;
+    assert_eq!(state(clipped), "quarantined");
 
     let memories = test.memories().await;
     assert_eq!(memories.len(), 3);
