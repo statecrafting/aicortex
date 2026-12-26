@@ -488,6 +488,19 @@ contradiction the probe finds, which is review (023) or curation (034).
   with an uncovered category or an unreviewed judgment (D-14). The model is
   the local provider the `AICORTEX_EMBED_*` variables configure. Exit codes: 0
   pass, 1 a regression or an overrun time budget, 3 nothing was measured.
+- **D-22 (2026-12-25, the judged corpus and the first baseline).** The corpus of
+  B-1 is `eval/golden/team/`: 84 memories and 35 queries, five of each category.
+  An agent drafted it. The owner reviewed the judgments (D-11): "040 judgments:
+  reviewed, accept all 35 as drafted." The baseline of B-5 is measured on it with
+  the `default` profile and `potion-base-8M`, which `eval/README.md` says how to
+  repeat. The owner accepts its figures by merging the change that adds them.
+  - **The no-answer rate is 0.** Every query without an answer still returned
+    memories (D-7). The baseline records it, so that a check can compare; it is an
+    open finding about search and not a value to keep.
+  - **The corpus is small.** One query is a fifth of its category, so a category's
+    mean moves by up to 0.20 with a single query.
+  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), the evidence units
+    side by side (AC-4), and the run after a curation cycle (AC-5).
 
 ## Verification
 

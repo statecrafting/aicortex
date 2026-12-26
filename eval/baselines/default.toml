@@ -1,0 +1,317 @@
+format = 1
+commit = "e861a3ed6ffcd189e51d1ebeab61f047a48cd7f7"
+date = "2026-12-25"
+corpus = "team"
+profile = "default"
+k = 20
+model = "potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23"
+
+[tolerance]
+mrr = 0.01
+ndcg_at_10 = 0.01
+no_answer_rate = 0.0
+precision_at_5 = 0.01
+recall_at_10 = 0.01
+recall_at_20 = 0.01
+recall_at_5 = 0.01
+truncation_rate = 0.0
+
+[metrics]
+mrr = 0.8288888888888889
+ndcg_at_10 = 0.7845734952989306
+no_answer_rate = 0.0
+precision_at_5 = 0.2200000000000001
+recall_at_10 = 0.9166666666666666
+recall_at_20 = 0.9833333333333333
+recall_at_5 = 0.861111111111111
+truncation_rate = 0.0
+
+[queries.exact-1]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.exact-2]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.exact-3]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.exact-4]
+ndcg_at_10 = 0.5
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 0.3333333333333333
+truncated = 0.0
+
+[queries.exact-5]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.hop-1]
+ndcg_at_10 = 0.4406497985518208
+precision_at_5 = 0.4
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 0.6666666666666666
+reciprocal_rank = 0.3333333333333333
+truncated = 0.0
+
+[queries.hop-2]
+ndcg_at_10 = 0.4258585090471857
+precision_at_5 = 0.2
+recall_at_10 = 0.6666666666666666
+recall_at_20 = 1.0
+recall_at_5 = 0.3333333333333333
+reciprocal_rank = 0.5
+truncated = 0.0
+
+[queries.hop-3]
+ndcg_at_10 = 0.641864940605065
+precision_at_5 = 0.4
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.hop-4]
+ndcg_at_10 = 0.15969697161989949
+precision_at_5 = 0.2
+recall_at_10 = 0.3333333333333333
+recall_at_20 = 1.0
+recall_at_5 = 0.3333333333333333
+reciprocal_rank = 0.3333333333333333
+truncated = 0.0
+
+[queries.hop-5]
+ndcg_at_10 = 0.3373519727104165
+precision_at_5 = 0.2
+recall_at_10 = 0.5
+recall_at_20 = 0.5
+recall_at_5 = 0.5
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.neg-1]
+ndcg_at_10 = 0.5897053367440438
+precision_at_5 = 0.4
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.neg-2]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.neg-3]
+ndcg_at_10 = 0.38685280723454163
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 0.2
+truncated = 0.0
+
+[queries.neg-4]
+ndcg_at_10 = 0.9610012895088121
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 0.5
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.neg-5]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.none-1]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-2]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-3]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-4]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.none-5]
+no_answer = 0.0
+truncated = 0.0
+
+[queries.para-1]
+ndcg_at_10 = 0.6294594810005499
+precision_at_5 = 0.4
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 0.5
+truncated = 0.0
+
+[queries.para-2]
+ndcg_at_10 = 0.6309297535714575
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 0.5
+truncated = 0.0
+
+[queries.para-3]
+ndcg_at_10 = 0.04667939538315219
+precision_at_5 = 0.0
+recall_at_10 = 0.5
+recall_at_20 = 1.0
+recall_at_5 = 0.0
+reciprocal_rank = 0.16666666666666666
+truncated = 0.0
+
+[queries.para-4]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.para-5]
+ndcg_at_10 = 0.7871546029909718
+precision_at_5 = 0.2
+recall_at_10 = 0.5
+recall_at_20 = 1.0
+recall_at_5 = 0.5
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.super-1]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.super-2]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.super-3]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.super-4]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.super-5]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.time-1]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.time-2]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.time-3]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.time-4]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0
+
+[queries.time-5]
+ndcg_at_10 = 1.0
+precision_at_5 = 0.2
+recall_at_10 = 1.0
+recall_at_20 = 1.0
+recall_at_5 = 1.0
+reciprocal_rank = 1.0
+truncated = 0.0

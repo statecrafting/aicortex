@@ -1,0 +1,373 @@
+format = 1
+
+[[judgment]]
+query = "exact-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Only one memory explains this code; the other code differs by two digits."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000030", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000031", grade = 0 },
+]
+
+[[judgment]]
+query = "exact-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The memory names the server."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000026", grade = 3 },
+]
+
+[[judgment]]
+query = "exact-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The memory names the folder."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000073", grade = 3 },
+]
+
+[[judgment]]
+query = "exact-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The other memory is about the heating of the same room."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000033", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000080", grade = 0 },
+]
+
+[[judgment]]
+query = "exact-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Only one memory says where the contract is."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000074", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000014", grade = 0 },
+  { memory = "019b9000-0000-7000-8000-000000000012", grade = 0 },
+]
+
+[[judgment]]
+query = "para-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "\"Undo a release\" answers; putting one live is the neighbouring step."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000076", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000075", grade = 1 },
+]
+
+[[judgment]]
+query = "para-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The allergy is in the same memory as the tea."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000024", grade = 3 },
+]
+
+[[judgment]]
+query = "para-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Names go after 30 days; backups that hold them are kept 90 days."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000019", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000028", grade = 1 },
+]
+
+[[judgment]]
+query = "para-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "\"Cats need a carrier\" answers."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000067", grade = 3 },
+]
+
+[[judgment]]
+query = "para-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The first memory reports it, the second says what helped."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000037", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000038", grade = 2 },
+]
+
+[[judgment]]
+query = "hop-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Mira works at Copperline, and Copperline is in Trondheim. The move names a building and no city."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000011", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000010", grade = 2 },
+  { memory = "019b9000-0000-7000-8000-000000000058", grade = 1 },
+]
+
+[[judgment]]
+query = "hop-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Harbor depends on Tidewater, and Priya works on Tidewater."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000006", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000004", grade = 2 },
+  { memory = "019b9000-0000-7000-8000-000000000005", grade = 1 },
+]
+
+[[judgment]]
+query = "hop-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Elena works at Brightwater Ferries, which is in Bergen."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000013", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000012", grade = 2 },
+]
+
+[[judgment]]
+query = "hop-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Lantern depends on Harbor, and Oskar works on Lantern."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000008", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000009", grade = 2 },
+  { memory = "019b9000-0000-7000-8000-000000000007", grade = 1 },
+]
+
+[[judgment]]
+query = "hop-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Tidewater failed, and Priya works on it."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000006", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000034", grade = 2 },
+  { memory = "019b9000-0000-7000-8000-000000000035", grade = 0 },
+]
+
+[[judgment]]
+query = "time-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The newest of three equal statements holds."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000045", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000044", grade = 0 },
+  { memory = "019b9000-0000-7000-8000-000000000043", grade = 0 },
+]
+
+[[judgment]]
+query = "time-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The newest statement is about this week."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000051", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000050", grade = 0 },
+  { memory = "019b9000-0000-7000-8000-000000000049", grade = 0 },
+]
+
+[[judgment]]
+query = "time-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The newest measurement is the current one."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000054", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000053", grade = 0 },
+  { memory = "019b9000-0000-7000-8000-000000000052", grade = 0 },
+]
+
+[[judgment]]
+query = "time-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The newer memory says \"now\"."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000056", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000055", grade = 0 },
+]
+
+[[judgment]]
+query = "time-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "March is the last month reported."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000048", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000047", grade = 0 },
+  { memory = "019b9000-0000-7000-8000-000000000046", grade = 0 },
+]
+
+[[judgment]]
+query = "neg-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The memory names the Skarv as the one without cars; the other is about its missing lift."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000071", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000070", grade = 1 },
+]
+
+[[judgment]]
+query = "neg-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The cafe on the Gannet; the invoice decision is about another way to pay."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000072", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000018", grade = 0 },
+]
+
+[[judgment]]
+query = "neg-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Fridays. Being on call is another matter."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000022", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000049", grade = 0 },
+]
+
+[[judgment]]
+query = "neg-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Invoices are refused in the first year; the cafe refuses cash."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000018", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000072", grade = 1 },
+]
+
+[[judgment]]
+query = "neg-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The database."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000076", grade = 3 },
+]
+
+[[judgment]]
+query = "super-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The correction replaced 14 days."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000060", grade = 3 },
+]
+
+[[judgment]]
+query = "super-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Solveig Moen replaced Henrik Dahl; the task only mentions the authority."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000062", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000040", grade = 0 },
+]
+
+[[judgment]]
+query = "super-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The correction says 16; the bicycle memory only mentions the ticket."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000064", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000068", grade = 0 },
+]
+
+[[judgment]]
+query = "super-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The correction names the third floor."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000058", grade = 3 },
+  { memory = "019b9000-0000-7000-8000-000000000011", grade = 0 },
+]
+
+[[judgment]]
+query = "super-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The correction says 120 days."
+grades = [
+  { memory = "019b9000-0000-7000-8000-000000000066", grade = 3 },
+]
+
+[[judgment]]
+query = "none-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "A memory about dogs exists and names none; nothing says Oskar has one."
+grades = []
+
+[[judgment]]
+query = "none-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Laptops are mentioned without a price."
+grades = []
+
+[[judgment]]
+query = "none-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "Only the ferry route is mentioned."
+grades = []
+
+[[judgment]]
+query = "none-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "No memory is about audits or taxes."
+grades = []
+
+[[judgment]]
+query = "none-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-25
+owner_reviewed_on = 2026-12-25
+note = "The company is mentioned and its age is not."
+grades = []

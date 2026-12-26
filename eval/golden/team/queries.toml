@@ -1,0 +1,211 @@
+format = 1
+
+[[query]]
+id = "exact-1"
+category = "exact_lookup"
+origin = "authored"
+text = "HRB-2041"
+
+[[query]]
+id = "exact-2"
+category = "exact_lookup"
+origin = "authored"
+text = "staging server pelican"
+
+[[query]]
+id = "exact-3"
+category = "exact_lookup"
+origin = "authored"
+text = "Press Kit shared folder"
+
+[[query]]
+id = "exact-4"
+category = "exact_lookup"
+origin = "authored"
+text = "wifi password of the meeting room"
+
+[[query]]
+id = "exact-5"
+category = "exact_lookup"
+origin = "authored"
+text = "contract with Brightwater Ferries"
+
+[[query]]
+id = "para-1"
+category = "paraphrase"
+origin = "authored"
+text = "How do I roll back a bad deployment?"
+
+[[query]]
+id = "para-2"
+category = "paraphrase"
+origin = "authored"
+text = "Which kinds of food must we avoid when we bring something for Priya?"
+
+[[query]]
+id = "para-3"
+category = "paraphrase"
+origin = "authored"
+text = "How long do we keep personal data of customers?"
+
+[[query]]
+id = "para-4"
+category = "paraphrase"
+origin = "authored"
+text = "Can I take my cat on the ferry?"
+
+[[query]]
+id = "para-5"
+category = "paraphrase"
+origin = "authored"
+text = "When was the website too slow for people on mobile data?"
+
+[[query]]
+id = "hop-1"
+category = "multi_hop"
+origin = "authored"
+text = "Which city does the employer of Mira Tolland have its office in?"
+
+[[query]]
+id = "hop-2"
+category = "multi_hop"
+origin = "authored"
+text = "Who works on the service that Harbor depends on?"
+
+[[query]]
+id = "hop-3"
+category = "multi_hop"
+origin = "authored"
+text = "In which town is the company of Elena Voss?"
+
+[[query]]
+id = "hop-4"
+category = "multi_hop"
+origin = "authored"
+text = "Who should know when a change in Harbor could break the website that depends on it?"
+
+[[query]]
+id = "hop-5"
+category = "multi_hop"
+origin = "authored"
+text = "Whose service failed in the January outage?"
+
+[[query]]
+id = "time-1"
+category = "temporal_preference"
+origin = "authored"
+text = "When is the weekly planning meeting?"
+
+[[query]]
+id = "time-2"
+category = "temporal_preference"
+origin = "authored"
+text = "Who is on call this week?"
+
+[[query]]
+id = "time-3"
+category = "temporal_preference"
+origin = "authored"
+text = "How long does the test suite take?"
+
+[[query]]
+id = "time-4"
+category = "temporal_preference"
+origin = "authored"
+text = "Where does the office fruit come from?"
+
+[[query]]
+id = "time-5"
+category = "temporal_preference"
+origin = "authored"
+text = "What is the latest number of bookings in a month?"
+
+[[query]]
+id = "neg-1"
+category = "negation"
+origin = "authored"
+text = "Which boat does not carry cars?"
+
+[[query]]
+id = "neg-2"
+category = "negation"
+origin = "authored"
+text = "Where can I not pay with cash?"
+
+[[query]]
+id = "neg-3"
+category = "negation"
+origin = "authored"
+text = "On which day should nobody call Jonas?"
+
+[[query]]
+id = "neg-4"
+category = "negation"
+origin = "authored"
+text = "What payment method do we refuse for now?"
+
+[[query]]
+id = "neg-5"
+category = "negation"
+origin = "authored"
+text = "What is not reverted when a release is undone?"
+
+[[query]]
+id = "super-1"
+category = "superseded"
+origin = "authored"
+text = "How many days until a refund is paid?"
+
+[[query]]
+id = "super-2"
+category = "superseded"
+origin = "authored"
+text = "Who is our contact at the port authority?"
+
+[[query]]
+id = "super-3"
+category = "superseded"
+origin = "authored"
+text = "Up to what age is a ticket a child ticket?"
+
+[[query]]
+id = "super-4"
+category = "superseded"
+origin = "authored"
+text = "On which floor is the Copperline office?"
+
+[[query]]
+id = "super-5"
+category = "superseded"
+origin = "authored"
+text = "How early can a seat be reserved?"
+
+[[query]]
+id = "none-1"
+category = "no_answer"
+origin = "authored"
+text = "What is the name of Oskar's dog?"
+
+[[query]]
+id = "none-2"
+category = "no_answer"
+origin = "authored"
+text = "How much did we pay for the new laptops?"
+
+[[query]]
+id = "none-3"
+category = "no_answer"
+origin = "authored"
+text = "Which airline flies to Lofoten?"
+
+[[query]]
+id = "none-4"
+category = "no_answer"
+origin = "authored"
+text = "What did the auditors say about our taxes?"
+
+[[query]]
+id = "none-5"
+category = "no_answer"
+origin = "authored"
+text = "When was Copperline founded?"

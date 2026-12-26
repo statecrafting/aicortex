@@ -1,0 +1,510 @@
+format = 1
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000001"
+kind = "fact"
+created = 1767600060
+text = "The Harbor project is a booking system for small ferry lines."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000002"
+kind = "fact"
+created = 1767686520
+text = "Mira Tolland works on Harbor."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000003"
+kind = "fact"
+created = 1767686580
+text = "Jonas Reck works on Harbor."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000004"
+kind = "fact"
+created = 1767773040
+text = "Harbor depends on Tidewater."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000005"
+kind = "fact"
+created = 1767773100
+text = "Tidewater is the service that fetches tide tables and weather warnings."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000006"
+kind = "fact"
+created = 1767859560
+text = "Priya Anand works on Tidewater."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000007"
+kind = "fact"
+created = 1767859620
+text = "The Lantern project is the public website where travellers read timetables."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000008"
+kind = "fact"
+created = 1767946080
+text = "Oskar Lind works on Lantern."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000009"
+kind = "fact"
+created = 1767946140
+text = "Lantern depends on Harbor."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000010"
+kind = "fact"
+created = 1768032600
+text = "Mira Tolland works at Copperline."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000011"
+kind = "fact"
+created = 1768032660
+text = "Copperline is located in Trondheim."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000012"
+kind = "fact"
+created = 1768119120
+text = "Elena Voss works at Brightwater Ferries."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000013"
+kind = "fact"
+created = 1768119180
+text = "Brightwater Ferries is located in Bergen."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000014"
+kind = "fact"
+created = 1768205640
+text = "Brightwater Ferries was the first customer of Harbor and runs three boats."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000015"
+kind = "decision"
+created = 1768292100
+text = "We store every timestamp in UTC and convert to local time only on the screen."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000016"
+kind = "decision"
+created = 1768378560
+text = "We chose PostgreSQL over MongoDB for the booking records because refunds need transactions."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000017"
+kind = "decision"
+created = 1768465020
+text = "The mobile app will be a web app that can be installed, not a native one, to save the cost of two code bases."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000018"
+kind = "decision"
+created = 1768637880
+text = "We will not support payment by invoice in the first year."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000019"
+kind = "decision"
+created = 1768724340
+text = "Passenger names are deleted 30 days after the trip unless a refund is open."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000020"
+kind = "decision"
+created = 1768810800
+text = "Every release needs a review by somebody who did not write the code."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000021"
+kind = "preference"
+created = 1768897260
+text = "Mira prefers short stand-ups, ten minutes at most, without a round of status reports."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000022"
+kind = "preference"
+created = 1768897320
+text = "Jonas does not want to be called on Fridays; he works from home without calls that day."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000023"
+kind = "preference"
+created = 1768983780
+text = "Oskar likes design feedback in writing rather than in a meeting."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000024"
+kind = "preference"
+created = 1768983840
+text = "Priya prefers tea to coffee and is allergic to walnuts."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000025"
+kind = "preference"
+created = 1769070300
+text = "Elena wants the monthly report as a PDF, not as a link to a dashboard."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000026"
+kind = "fact"
+created = 1769156760
+text = "The staging server is called pelican and restarts every night at 03:00."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000027"
+kind = "fact"
+created = 1769156820
+text = "The production database runs in Frankfurt with a read copy in Stockholm."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000028"
+kind = "fact"
+created = 1769243280
+text = "The backup of the booking records is written every six hours and kept for 90 days."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000029"
+kind = "fact"
+created = 1769243340
+text = "Restoring a full backup took 47 minutes in the January drill."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000030"
+kind = "fact"
+created = 1769329800
+text = "The error code HRB-2041 means that a cabin was sold twice."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000031"
+kind = "fact"
+created = 1769329860
+text = "The error code HRB-2014 means that the tide table for the day is missing."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000032"
+kind = "fact"
+created = 1769416320
+text = "The support mailbox is read twice a day, at nine and at three."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000033"
+kind = "fact"
+created = 1769502780
+text = "The wifi password of the meeting room is on the back of the router, not in the handbook."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000034"
+kind = "observation"
+created = 1769589240
+text = "The January outage began when an expired certificate stopped Tidewater from fetching warnings."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000035"
+kind = "observation"
+created = 1769675700
+text = "During the January outage bookings still worked, but the departure page showed old times."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000036"
+kind = "observation"
+created = 1769762160
+text = "Three travellers complained that the confirmation mail landed in spam."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000037"
+kind = "observation"
+created = 1769848620
+text = "The booking page took eight seconds to load over a slow phone connection near the islands."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000038"
+kind = "observation"
+created = 1769935080
+text = "After the picture sizes were halved, the booking page loaded in under three seconds."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000039"
+kind = "task"
+created = 1770021540
+text = "Renew the certificate for the tide service before the end of March."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000040"
+kind = "task"
+created = 1770021600
+text = "Ask the port authority for the new pier numbers."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000041"
+kind = "task"
+created = 1770108060
+text = "Write the accessibility statement for the public website."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000042"
+kind = "task"
+created = 1770194520
+text = "Order a second screen for the desk by the window."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000043"
+kind = "fact"
+created = 1770280980
+text = "The weekly planning meeting is on Monday at ten."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000044"
+kind = "fact"
+created = 1772786640
+text = "The weekly planning meeting is on Tuesday at half past nine."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000045"
+kind = "fact"
+created = 1775810700
+text = "The weekly planning meeting is on Wednesday at eleven."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000046"
+kind = "observation"
+created = 1770367560
+text = "Harbor had 1,200 bookings in January."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000047"
+kind = "observation"
+created = 1772873220
+text = "Harbor had 1,950 bookings in February."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000048"
+kind = "observation"
+created = 1775551680
+text = "Harbor had 3,400 bookings in March."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000049"
+kind = "fact"
+created = 1770454140
+text = "Jonas is on call this week."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000050"
+kind = "fact"
+created = 1773478200
+text = "Priya is on call this week."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000051"
+kind = "fact"
+created = 1775897460
+text = "Oskar is on call this week."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000052"
+kind = "observation"
+created = 1770540720
+text = "The test suite takes 22 minutes on the build machine."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000053"
+kind = "observation"
+created = 1773132780
+text = "The test suite takes 14 minutes on the build machine."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000054"
+kind = "observation"
+created = 1775984040
+text = "The test suite takes 9 minutes on the build machine."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000055"
+kind = "fact"
+created = 1770627300
+text = "The office fruit basket comes from the shop on the corner."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000056"
+kind = "fact"
+created = 1773651360
+text = "The office fruit basket now comes from the farm outside town, every second Thursday."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000057"
+kind = "fact"
+created = 1770713820
+text = "The Copperline office is on the second floor of the old cannery."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000058"
+kind = "correction"
+created = 1774515480
+text = "The Copperline office moved to the third floor of the harbour master's building."
+supersedes = "019b9000-0000-7000-8000-000000000057"
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000059"
+kind = "decision"
+created = 1770800340
+text = "Refunds are paid back within 14 days."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000060"
+kind = "correction"
+created = 1774688400
+text = "Refunds are paid back within 7 days since the new terms of March."
+supersedes = "019b9000-0000-7000-8000-000000000059"
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000061"
+kind = "fact"
+created = 1770886860
+text = "The contact at the port authority is Henrik Dahl."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000062"
+kind = "correction"
+created = 1774861320
+text = "The contact at the port authority is Solveig Moen, since Henrik Dahl retired."
+supersedes = "019b9000-0000-7000-8000-000000000061"
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000063"
+kind = "fact"
+created = 1770973380
+text = "A child ticket is for travellers under 12."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000064"
+kind = "correction"
+created = 1775034240
+text = "A child ticket is for travellers under 16; the earlier limit of 12 was a mistake in the old brochure."
+supersedes = "019b9000-0000-7000-8000-000000000063"
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000065"
+kind = "decision"
+created = 1771059900
+text = "Seats can be reserved up to 60 days before the trip."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000066"
+kind = "correction"
+created = 1775207160
+text = "Seats can be reserved up to 120 days before the trip."
+supersedes = "019b9000-0000-7000-8000-000000000065"
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000067"
+kind = "fact"
+created = 1771146420
+text = "Dogs travel free on the car deck; cats need a carrier."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000068"
+kind = "fact"
+created = 1771232880
+text = "Bicycles cost the same as a child ticket."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000069"
+kind = "fact"
+created = 1771319340
+text = "No boat sails when the wind is above 24 metres per second."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000070"
+kind = "fact"
+created = 1771405800
+text = "The Skarv is the only boat without a lift for wheelchairs."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000071"
+kind = "fact"
+created = 1771492260
+text = "The Tern and the Gannet both carry cars; the Skarv does not."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000072"
+kind = "fact"
+created = 1771578720
+text = "The cafe on the Gannet does not take cash."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000073"
+kind = "reference"
+created = 1771665180
+text = "The brand colours and the logo files are in the shared folder called Press Kit."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000074"
+kind = "reference"
+created = 1771751640
+text = "The contract with Brightwater Ferries is filed under Legal, 2025, folder 7."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000075"
+kind = "fact"
+created = 1771838100
+text = "To put a new version live, merge to the main branch, wait for the green check, then press Promote on the release page."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000076"
+kind = "fact"
+created = 1771924560
+text = "To undo a release, press Promote on the version before it; the database is not rolled back."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000077"
+kind = "fact"
+created = 1772011020
+text = "To add a new pier, enter it in the admin screen first and tell the captains only after the map shows it."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000078"
+kind = "fact"
+created = 1772097480
+text = "New staff get a laptop on the first day and access to production after four weeks."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000079"
+kind = "fact"
+created = 1772183940
+text = "Holiday requests go to Mira at least three weeks ahead."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000080"
+kind = "observation"
+created = 1772270400
+text = "The heating in the meeting room is broken; bring a sweater."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000081"
+kind = "fact"
+created = 1772356860
+text = "The team bought a coffee machine that grinds beans; the old filter machine went to the cellar."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000082"
+kind = "observation"
+created = 1772443320
+text = "Elena said on the phone that the captains find the departure list too small to read at night."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000083"
+kind = "decision"
+created = 1772529780
+text = "The departure list gets a dark mode with larger letters for the bridge."
+
+[[memory]]
+id = "019b9000-0000-7000-8000-000000000084"
+kind = "fact"
+created = 1772616240
+text = "The Lofoten route is closed from November to February."

@@ -162,6 +162,21 @@
     "docs/design/02-rahi-chassis-prerequisites-handoff.md": {
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
+    "eval/README.md": {
+      "contentHash": "9bce79d050998a40c1767cfd73d6657a999023b632a861e55c959f156f4971a0"
+    },
+    "eval/baselines/default.toml": {
+      "contentHash": "c1574431bbd505da0332134d11f8e939c6cd624d36330765faaff4df8a6ae6eb"
+    },
+    "eval/golden/team/judgments.toml": {
+      "contentHash": "b3ad322cba0121618949f5cfea2c0d97fbc766ff28b854ed6eed98d2f5e0ceec"
+    },
+    "eval/golden/team/memories.toml": {
+      "contentHash": "64e4f9f212494562734eebb8709c3deb9c30d2e01acf52d9e1d5b14871b8bba1"
+    },
+    "eval/golden/team/queries.toml": {
+      "contentHash": "55775879ca2b8835f3fe312794229918b8124d1857c3d7bfb133dc65e9418199"
+    },
     "rust-toolchain.toml": {
       "contentHash": "2e1cf1a70b6ab167bfeb943e0e5084717bf39125c6cf5d119c5b13b3f85853ed"
     },
