@@ -175,16 +175,15 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
         .ok_or_else(|| Error::Config(format!("no profile named {}", arguments.config)))?;
     let corpus = Corpus::load(&arguments.root.join("golden").join(&arguments.corpus))
         .map_err(|error| Error::Validation(error.to_string()))?;
-    if arguments.verb == Verb::Cycle {
-        return cycle(&corpus, arguments, &profile).await;
-    }
     let path = arguments
         .root
         .join("baselines")
         .join(format!("{}.toml", profile.name));
     // Everything that can refuse does so before the instance is booted.
     let accepted = match arguments.verb {
-        Verb::Run | Verb::Cycle => baseline(&path)?,
+        // No baseline is involved: the corpus is compared with itself (AC-5).
+        Verb::Cycle => return cycle(&corpus, arguments, &profile).await,
+        Verb::Run => baseline(&path)?,
         Verb::Check => {
             committable(&corpus)?;
             Some(baseline(&path)?.ok_or_else(|| {
