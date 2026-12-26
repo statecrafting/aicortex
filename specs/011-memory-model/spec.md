@@ -209,6 +209,9 @@ which are their own records (017).
       Decision. An import lowers every one of them: it stores each memory as an
       assertion and keeps the archive's words only as a claim in its provenance
       (042 B-8, D-23). They are never read as a `Promotion`.
+- **D-8 (2026-12-26, build, test only).** A test now holds B-1: a new memory's
+  identifier is a UUIDv7, and identifiers sort by the time they were made. No
+  requirement changes.
 
 ## Verification
 
