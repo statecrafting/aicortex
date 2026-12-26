@@ -277,6 +277,10 @@ concern; the routes and the queue count are the surface for now.
   item 128).** The Decision of a resolution carries the reason code only. The
   reviewer's text, 1 to 500 characters and still required for a contradiction,
   is kept on the review item. This changes B-4, D-5 and D-6.
+- **D-14 (2026-12-26, build, tests only).** Tests now hold that promoting and
+  demoting each need `memory.promote`, whatever else a person's token holds
+  (B-5, B-6, D-6), and that an item that shows two memories is labelled with
+  the lower of their trust classes (D-7). No requirement changes.
 
 ## Status
 

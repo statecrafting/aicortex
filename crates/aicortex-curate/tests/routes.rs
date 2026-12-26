@@ -1007,3 +1007,71 @@ async fn b8_the_owner_configures_a_worker() {
     }
     cell.shutdown().await;
 }
+
+/// B-5, B-6, D-6: promoting and demoting each need `memory.promote`, whatever
+/// else a person's token holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d6_promoting_and_demoting_need_memory_promote() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let id = capture(&cell, &alice(), "always run the linter").await;
+    let others: Vec<&'static str> = ApiScope::ALL
+        .iter()
+        .map(|scope| scope.as_str())
+        .filter(|scope| *scope != "memory.promote")
+        .collect();
+    let without = Who::person("sub-alice", &others);
+    let with = Who::person("sub-alice", &["memory.promote"]);
+    for act in ["promote", "demote"] {
+        let path = format!("/api/v1/{act}/{id}");
+        let kind = format!("memory.{act}");
+        let (status, text) = send(&cell, Method::POST, &path, &without, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{act}: {text}");
+        assert!(text.contains("memory.promote"), "{act}: {text}");
+        assert_eq!(decisions(&cell, &kind).await, 0, "{act}");
+        let (status, text) = send(&cell, Method::POST, &path, &with, None).await;
+        assert_eq!(status, StatusCode::OK, "{act}: {text}");
+        assert_eq!(decisions(&cell, &kind).await, 1, "{act}");
+    }
+    cell.shutdown().await;
+}
+
+/// D-7, 019 B-5: an item that shows two memories is labelled with the lower of
+/// their trust classes, whichever of them comes first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_an_item_is_labelled_with_the_lowest_trust_it_shows() {
+    let cell = common::boot_routed(aicortex_curate::routes::routes(Some(grant::grant()))).await;
+    let who = alice();
+    let rule = capture(&cell, &who, "always run the linter").await;
+    let note = capture(&cell, &who, "the linter runs before a commit").await;
+    let path = format!("/api/v1/promote/{rule}");
+    let (status, text) = send(&cell, Method::POST, &path, &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let pairs = [("rvw-first", &rule, &note), ("rvw-last", &note, &rule)];
+    for (item, one, other) in pairs {
+        let open = Statement::with_params(
+            "INSERT INTO review_item (item_id, scope_id, kind, subject, created, state)
+             SELECT ?1, scope_id, 'near_duplicate', ?2, updated + 60, 'open'
+             FROM memory WHERE id = ?3",
+            vec![
+                Value::from(item),
+                Value::from(format!("{one}+{other}")),
+                Value::from(rule.as_str()),
+            ],
+        );
+        cell.store.handle().txn(vec![open]).await.unwrap();
+    }
+    let (status, text) = send(&cell, Method::GET, "/api/v1/review", &who, None).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let listing = parse(&text);
+    for (id, one, other) in pairs {
+        let item = listing["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("{id}: {text}"));
+        assert_eq!(item["memories"], json!([one, other]), "{id}");
+        assert_eq!(item["trust"], "assertion", "{id}");
+    }
+    cell.shutdown().await;
+}
