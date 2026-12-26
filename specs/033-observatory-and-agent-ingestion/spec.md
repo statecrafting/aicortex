@@ -207,6 +207,9 @@ as a design position.
 - **D-9 (2026-12-26, build, test only).** A test now holds what B-1 and B-4 say
   an event leaves in its memory: the agent's model and client in the actor, and
   the task and the links in the provenance. No requirement changes.
+- **D-10 (2026-12-26, build, test only).** A test now holds that the key of a
+  refused event's Decision names no memory (013 B-9). An event's origin is always
+  authenticated, so none is held back for its origin. No requirement changes.
 
 ## Status
 
