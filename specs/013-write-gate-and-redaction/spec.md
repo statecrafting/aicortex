@@ -425,6 +425,10 @@ the chassis's (`rahi://020`, `rahi://025`). Promotion out of quarantine
   the title, which had no limit. The normalized title counts toward the same
   ceiling, so the two together are at most 64 KiB by default. The refusal is
   `too_large`, as for the text.
+- **D-16 (2026-12-26, build, tests only).** Tests now hold B-8 whole: exactly
+  the characters D-3 lists are deleted, from the text and from the title; the
+  result is NFC, also where a deleted character stood between a letter and its
+  accent; and no line ends in whitespace. No requirement changes.
 
 ## Verification
 
