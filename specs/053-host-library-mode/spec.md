@@ -412,6 +412,9 @@ public host API, the resolved dependency tree, and the external-host evidence.
   Two compile-fail tests now give it. They sit with 013's, where such tests
   already run, so no crate gains a dependency. No code and no requirement
   changes.
+- **D-15 (2026-12-26, build, test).** The fixture of B-16 staged one claim and
+  no relation. It now stages two claims, the second superseding the first, so
+  the relation row commits and rolls back with the rest.
 
 ## Verification
 

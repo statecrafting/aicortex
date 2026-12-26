@@ -488,7 +488,9 @@ impl ClaimRepo {
         Ok(())
     }
 
-    /// Read one bounded history page. Scope and subject are mandatory.
+    /// Read one bounded history page. Scope and subject are mandatory. A
+    /// predicate selects the claims of all its versions, because its slots
+    /// ignore the version (052 B-5).
     ///
     /// A page holds what up to `limit` transaction sequences after `after`
     /// wrote for the subject: each sequence is one claim with the relations
@@ -515,7 +517,8 @@ impl ClaimRepo {
                 "claim history limit {limit} is not between 1 and {MAX_CLAIM_PAGE_ROWS}"
             )));
         }
-        let read = json("claim history read", &(scope, subject, predicate, bound))?;
+        let asked_for = predicate.map(|predicate| (&predicate.namespace, &predicate.name));
+        let read = json("claim history read", &(scope, subject, asked_for, bound))?;
         let (within, bound) = match bound {
             TxBound::Sequence(seq) => (
                 "tx_seq <= ?6",
@@ -537,12 +540,10 @@ impl ClaimRepo {
         ];
         let mut asked = "";
         if let Some(predicate) = predicate {
-            asked =
-                " AND predicate_namespace = ?7 AND predicate_name = ?8 AND predicate_version = ?9";
+            asked = " AND predicate_namespace = ?7 AND predicate_name = ?8";
             params.extend([
                 Value::from(predicate.namespace.as_str()),
                 Value::from(predicate.name.as_str()),
-                Value::Integer(i64::from(predicate.version)),
             ]);
         }
         // The claims of the whole read, whichever page they fall on: relations

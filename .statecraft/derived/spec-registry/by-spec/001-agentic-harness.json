@@ -140,7 +140,7 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "001-agentic-engineering-harness": "06cecc58a292b0b5ee4e302aaa268f82f7009d24bcdaaac38055e5c83dd77291",
+      "001-agentic-engineering-harness": "df149a6115df195bad1e103c05117f915545b8c1bee093f7b10f0fe8b6a84d2a",
       "1-purpose": "e8e79fa321ec9a5ff407990e586c2b60720314bd570c6e0461a1d327b25979e9",
       "2-territory": "5c9eee77cc5bdf8cf4cdff7e64e510aca134a5a3274b05196ab264940de1c226",
       "3-behavior": "9d59c72507df510835d1fe8e4791e99d456323af273816b66e0215a697bac832",
@@ -156,7 +156,9 @@
       "revision-22-implementation-record-2026-10-30": "3594645da25b3840bf435488509fd21a7a10f0b1d611faa531d55d80d22ab021",
       "revision-28-implementation-record-2026-11-08": "a40193982f498907d9e89dc56417477074ef2673decafa2e9351b7f57bc16bf0",
       "revision-29-implementation-record-2026-11-26": "75dd557523f09f24a24be65c4b13776c05bee7c6d9566d9403f414b3c0b3ab2a",
-      "revision-49-implementation-record-2026-12-25": "202127c9f281854ddb2423c934cfc827b0c241d398d599732f34ef6542afb281",
+      "revision-49-implementation-record-2026-12-25": "555bd7a5fbfdb7e874838a0144f0590c17d4bb113c2a05a2cb11f644a1476267",
+      "revision-51-implementation-record-2026-12-26": "7849e85dadc1d26aeb4ba33bfe0890bae61c31e5757f41283a37dfa7a7a55c8f",
+      "spec-spine-0-33-0-ahead-of-profile-revision-51-2026-12-26": "8d3c55d159038c73d87de9627801496bc72b392ac2eb00cf3eb1b1596321c350",
       "verification": "a4cc373d91ba6d971ac7ad04ed912c6dad51341da8817eeec4fa1af774bcdb37"
     },
     "sectionHeadings": [
@@ -177,13 +179,15 @@
       "Derived directory move record (2026-10-31)",
       "Revision 28 implementation record (2026-11-08)",
       "Revision 29 implementation record (2026-11-26)",
-      "Revision 49 implementation record (2026-12-25)"
+      "Revision 49 implementation record (2026-12-25)",
+      "spec-spine 0.33.0 ahead of profile revision 51 (2026-12-26)",
+      "Revision 51 implementation record (2026-12-26)"
     ],
     "specPath": "specs/001-agentic-harness/spec.md",
     "status": "approved",
     "summary": "The machinery that turns the corpus into work: AGENTS.md as the cross-agent session protocol and backlog discipline, CLAUDE.md as the Claude Code overlay, six behavioral rules of which three are path-scoped, four subagents, ten skills, settings hooks that report and refuse, one Makefile that is the single definition of the gate and splits its reading half from its writing half, and a CI workflow that runs the same targets. This spec is complete on arrival: the harness exists before the first line of product code.\n",
     "title": "Agentic engineering harness: session protocol, skills, agents, hooks, and the gate"
   },
-  "shardHash": "f2701b68c996507998082ef7005d0f8eed0be7dfe9b5abb23c44df7189508859",
+  "shardHash": "11f9b753e9d4458efe089d9759d2e719bcf8a853aa2abded50107b43a779ff8e",
   "specVersion": "1.11.0"
 }

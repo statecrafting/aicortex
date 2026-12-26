@@ -194,6 +194,16 @@ as a design position.
   `memory.write`. The lifetimes are rahi's defaults (038 B-4). A native client
   is part of the declared ceiling, so the manifest's hash moves and an existing
   deployment adopts it when it migrates (046 B-4).
+- **D-8 (2026-12-26, build, defect).** B-6 makes a replay a no-op, and a
+  replayed event that the gate refused staged another refusal Decision and
+  another digest key each time. The first refusal now also writes an
+  `ingest_item` row, in the same transaction, under a source name of its own.
+  The row holds a digest of the producer's id and the event id, the reason
+  code, and the id that the Decision's id carries. It holds no content, and
+  not the event id, which is the producer's own text. The event is still judged
+  each time, so one that passes later is admitted; only a second refusal of the
+  same event for the same reason writes nothing. A scope erasure deletes the
+  row with the scope's other `ingest_item` rows. No table or column is added.
 
 ## Status
 

@@ -112,7 +112,8 @@ original ID even if its body or producer version changed. Keep IDs stable across
 retries and use a new event ID for a new assertion. Content deduplication may
 return `merged` with an existing memory ID. Mapping retention follows ordinary
 memory erasure; erasure removes the associated replay key. Refused events have
-no stored memory or mapping and are evaluated again on retry.
+no stored memory. They are evaluated again on retry, so one that passes later is
+admitted; a second refusal for the same reason records nothing more.
 
 Every event and scope is validated before any event in a batch is written.
 An unknown kind returns a 400 problem with code `unknown_event_kind` and writes

@@ -113,7 +113,9 @@ repository claims that erasure reaches refusal and quarantine records until
   overridden per candidate by an operator-authenticated call carrying the
   reason code and a justification. The override is a ledgered Decision
   naming the subject who made it, and the memory is admitted with
-  `trust: Assertion` and a marker in its provenance. There is no
+  `trust: Assertion` and a marker in its provenance. An override lifts only
+  the check it names: every other check still runs, and the candidate must pass
+  them (amended 2026-12-26, 068 D-9). There is no
   configuration flag that disables the gate globally.
 - **B-6 (limits).** Text longer than the ceiling (default 64 KiB), a
   candidate with more than the configured media references, and a

@@ -25,8 +25,8 @@ use std::time::Duration;
 use aicortex_api::events::{EVENT_EMBEDDING, scope_label};
 use aicortex_api::{ApiEvent, Events};
 use aicortex_embed::{
-    ConfiguredProvider, EmbeddingConfig, EmbeddingPreflight, EmbeddingWorker, ModelRegistry,
-    ModelRevision, NoTransport, ProgressObserver, ServiceSettings, default_chunker,
+    ConfiguredProvider, DeploymentHealth, EmbeddingConfig, EmbeddingPreflight, EmbeddingWorker,
+    ModelRegistry, ModelRevision, NoTransport, ProgressObserver, ServiceSettings, default_chunker,
     default_worker_config, run_worker, unix_now,
 };
 use aicortex_store::ScopeRepo;
@@ -70,6 +70,8 @@ pub const PENDING: &str = "aicortex_embedding_pending";
 pub const HELD: &str = "aicortex_embedding_held";
 /// Oldest-pending-age gauge name.
 pub const OLDEST_PENDING_AGE: &str = "aicortex_embedding_oldest_pending_age_seconds";
+/// Partial-walk gauge name: 1 when the last refresh ran out of time.
+pub const PARTIAL: &str = "aicortex_embedding_partial";
 
 /// The pacing handed to [`run_worker`]. The shutdown grace is shorter than
 /// the chassis's service join bound (ten seconds) so a drain in progress is
@@ -80,13 +82,14 @@ const SETTINGS: ServiceSettings = ServiceSettings {
     shutdown_grace: Duration::from_secs(5),
 };
 
-/// The four queue gauges.
+/// The four queue gauges, and whether they cover the whole deployment.
 #[derive(Clone, Debug)]
 pub struct Gauges {
     dead: IntGauge,
     pending: IntGauge,
     held: IntGauge,
     oldest: IntGauge,
+    partial: IntGauge,
 }
 
 impl Gauges {
@@ -116,6 +119,10 @@ impl Gauges {
                 OLDEST_PENDING_AGE,
                 "Age in seconds of the oldest unfinished embedding work that is not held",
             )?,
+            partial: gauge(
+                PARTIAL,
+                "1 when the last refresh ran out of time, so the embedding gauges are a lower bound",
+            )?,
         })
     }
 
@@ -125,7 +132,13 @@ impl Gauges {
     ///
     /// [`Error::Config`] when a name is already registered.
     pub fn register(&self, registry: &Registry) -> Result<()> {
-        for gauge in [&self.dead, &self.pending, &self.held, &self.oldest] {
+        for gauge in [
+            &self.dead,
+            &self.pending,
+            &self.held,
+            &self.oldest,
+            &self.partial,
+        ] {
             registry
                 .register(Box::new(gauge.clone()))
                 .map_err(|e| Error::Config(e.to_string()))?;
@@ -133,7 +146,10 @@ impl Gauges {
         Ok(())
     }
 
-    fn record(&self, report: &EmbeddingPreflight) {
+    /// Show what one walk of the deployment found (D-28).
+    pub fn record(&self, health: &DeploymentHealth) {
+        let report = &health.report;
+        self.partial.set(i64::from(!health.complete));
         let to_i64 = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         self.dead.set(to_i64(report.queue.dead));
         self.pending.set(to_i64(report.queue.pending));
@@ -323,7 +339,7 @@ where
         // A failed read leaves the previous values in place; the next
         // refresh tries again.
         if let Ok(health) = outcome {
-            gauges.record(&health.report);
+            gauges.record(&health);
         }
         if pause(&stop, METRICS_INTERVAL).await {
             return Ok(());

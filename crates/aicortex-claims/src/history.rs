@@ -4,9 +4,9 @@ use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_types::{
-    Actor, AuthorityLevel, Claim, ClaimId, ClaimRelation, Interval, PredicateRef, ProposalId,
-    Provenance, RelationKind, RelationTarget, Scope, SlotKey, Sourcing, SubjectRef,
-    SupersessionRule, TimePoint, ValidTimeMode,
+    Actor, AuthorityLevel, Claim, ClaimId, ClaimRelation, Interval, ProposalId, Provenance,
+    RelationKind, RelationTarget, Scope, SlotKey, Sourcing, SubjectRef, SupersessionRule,
+    TimePoint, ValidTimeMode,
 };
 use rahi_types::UnixSeconds;
 use serde::{Deserialize, Serialize};
@@ -126,8 +126,11 @@ pub struct SlotId {
     pub subject_kind: String,
     /// Subject key.
     pub subject_key: String,
-    /// Versioned predicate.
-    pub predicate: PredicateRef,
+    /// Predicate namespace.
+    pub predicate_namespace: String,
+    /// Predicate name. The version a claim was written under is not part of
+    /// the slot (spec 052 B-5, D-25).
+    pub predicate_name: String,
     /// Slot key for cardinality-many predicates.
     pub slot: Option<SlotKey>,
 }
@@ -141,7 +144,8 @@ impl SlotId {
             subject_namespace: claim.subject.namespace.to_string(),
             subject_kind: claim.subject.kind.to_string(),
             subject_key: claim.subject.key.to_string(),
-            predicate: claim.predicate.clone(),
+            predicate_namespace: claim.predicate.namespace.to_string(),
+            predicate_name: claim.predicate.name.to_string(),
             slot: claim.slot.clone(),
         }
     }

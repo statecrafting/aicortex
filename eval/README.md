@@ -87,3 +87,15 @@ the relevant memories that is in it.
 memory is one chunk, and none is a turn of a conversation. This table is no reason
 to keep or to change the default. That needs long memories and conversations in
 the corpus first. `memories.toml` can already name the turn a memory is.
+
+## After a curation cycle
+
+`cycle --corpus team`, with the same variables, measures recall before and after a
+full curation cycle (spec 034, 040 AC-5) and writes `curation.toml`. It exits 1
+when recall at 5, 10 or 20 fell. A memory that was merged or split counts as found
+when what replaced it is returned.
+
+Measured on 2026-12-25: 0.86, 0.92 and 0.98, before and after. **The cycle retired
+nothing on this corpus,** because no two memories say the same and none is long
+enough to split. So the result shows that curation did no harm here, and little
+more.
