@@ -1,0 +1,7 @@
+error: cannot construct `AdmittedRetraction` with struct literal syntax due to private fields
+ --> tests/compile_fail/admitted_retraction_is_not_constructible.rs:6:5
+  |
+6 |     AdmittedRetraction { request }
+  |     ^^^^^^^^^^^^^^^^^^   ------- private field
+  |
+  = note: ...and other private field `sourcing` that was not provided

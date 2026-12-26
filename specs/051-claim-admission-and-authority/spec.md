@@ -14,7 +14,9 @@ depends_on:
 establishes:
   - "crates/aicortex-types/src/claim_evidence.rs"
   - "crates/aicortex-gate/src/claim_gate.rs"
+  - "crates/aicortex-gate/src/retraction.rs"
   - "crates/aicortex-gate/tests/claim_admission.rs"
+  - "crates/aicortex-gate/tests/retraction.rs"
   - "crates/aicortex-gate/testdata/claims/"
   - "crates/aicortex-store/src/claim_proposal_repo.rs"
   - "crates/aicortex-store/src/claim_admission_repo.rs"
@@ -202,7 +204,8 @@ admitted claim is appended, is 052's.
   The ledger receives (D-4): one Decision per admission batch, listing the
   admitted claim ids, the policy version, and the batch's count, where a
   batch is the set of claims admitted in one transaction; and one Decision
-  per refusal, per hold, per user correction, and per policy change. Every
+  per refusal, per hold, per user correction, per retraction, admitted or
+  refused (B-15), and per policy change. Every
   Decision carries ids, reason codes, and, where 013 B-9 requires one, a
   keyed digest, and never a claim value or source content.
 - **B-12 (policy is data and versioned).** `AdmissionPolicy` is a
@@ -237,6 +240,16 @@ admitted claim is appended, is 052's.
   level, never supersedes a claim of higher authority (B-10), and is
   corrected by the scope's owner with `Supersedes` (B-8). The initial
   policy accepts no seed set.
+- **B-15 (retractions; added 2026-12-26, D-11).** A retraction (052 B-6) is
+  admitted only when its actor is a person who owns the claim's scope, and the
+  claim is user-sourced or seed-sourced (B-8). A supplier-sourced claim is
+  corrected (B-8), never retracted, so what the supplier said stays visible.
+  `Gate::evaluate_retraction` is pure, like `evaluate_claim` (B-9), and gives
+  its verdict in B-9's reasons. It also refuses a claim with no admission
+  record, because where it came from is unknown; a reason in which 013's
+  detectors find a credential; and a cited memory that is not available. A
+  retraction is admitted or refused, never held. Its Decision never carries its
+  reason.
 
 ## 4. Functional requirements
 
@@ -280,6 +293,10 @@ admitted claim is appended, is 052's.
   refused with `PolicyDenied`; and the traveler's correction of the seeded
   preference is admitted at `UserCorrected` with a `Supersedes` relation,
   the seeded row byte-identical before and after.
+- **FR-012.** For every kind of actor and every sourcing, only a person who
+  owns the scope retracts, and only a user-sourced or seed-sourced claim. A
+  compile-fail test asserts an `AdmittedRetraction` cannot be constructed
+  outside `aicortex-gate`, and no retraction's Decision contains its reason.
 
 ## 5. Acceptance criteria
 
@@ -406,6 +423,17 @@ supersession ordering, and projection (052).
   proposal that cites an erased memory is refused when it is appended, as a
   claim is, so none arrives after the erasure. The repair verb the same
   decision asks for is 014's and has its own change.
+- **D-11 (2026-12-26, amendment and build, the owner's decision of
+  2026-12-26).** 052 B-6 has a retraction admitted through this spec, which had
+  no rule for one. The owner decided who may retract: the owner of the scope, as
+  a person, and only a claim that rests on their own statement or on an operator
+  seed. B-15 and FR-012 are new, and B-11 names the Decision. The cost, as put to
+  the owner: a supplier's wrong claim stays visible as a conflict until it is
+  corrected at the source or erased. Our own choices: the credential and source
+  checks, which are those a claim passes; the five steps are one closed walk, as
+  057 has the other two; and the Decision kinds are `claims.retraction.admit` and
+  `claims.retraction.refuse`. This change adds the gate's half. The store does
+  not ask it yet: 052 makes its host function take the admitted value.
 
 ## 8. Open questions
 

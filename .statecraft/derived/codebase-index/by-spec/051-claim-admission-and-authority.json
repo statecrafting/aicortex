@@ -17,6 +17,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-gate/src/retraction.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-gate/testdata/claims/",
         "source": "spec-edge"
       },
@@ -26,6 +30,10 @@
       },
       {
         "path": "crates/aicortex-gate/tests/compile_fail/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-gate/tests/retraction.rs",
         "source": "spec-edge"
       },
       {
@@ -86,6 +94,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-gate/src/retraction.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/src/retraction.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-gate/testdata/claims/"
           }
         ],
@@ -107,6 +128,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-gate/tests/claim_admission.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-gate/tests/retraction.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/tests/retraction.rs"
         }
       },
       {
@@ -348,5 +382,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "1d87f4f7893ef75f1cba9d36de89f85aa7c2cb6f32508d4b84898c2c0fcd3ab4"
+  "shardHash": "d2e39fce64c41dd7200a39cdb10374c491b39ecd38b0776b2876af05448db537"
 }
