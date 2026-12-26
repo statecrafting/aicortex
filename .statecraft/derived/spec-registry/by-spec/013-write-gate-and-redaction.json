@@ -184,10 +184,10 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "013-the-write-gate": "ddfb6c45d3b4f6251cbca4320bbc1fdf2164e8d322c4be2d623dff655487e8ed",
+      "013-the-write-gate": "a4cfc8a8771cfdf5b6c3b712ef24d2e5a75e974e538a7f08bf6fd762653067a0",
       "1-purpose": "7dc19e899e09bbb562d78c46dbf6bed2a16689bb1240a46353d3c6dd13ed72fb",
       "2-territory": "331dde62e92be7d302946becc846c094dab5558c450896dc563649fd7e8f7d77",
-      "3-behavior": "8d0b220238ad18df84e8fe9282b4fadabee57668b7e1af018eb32b4bcf0755fa",
+      "3-behavior": "ec1b51270e1aab314ce68b351f49c73fb5a805c0f81f6fb3c6928cbcffafc3f7",
       "4-functional-requirements": "d74f82185651720df4b1f2a0bdcc041da66fad97ed94c6ff6cbd63007dafd7b1",
       "5-acceptance-criteria": "21f2535019e72390c742ef5b579aeb68bda2b0e5b56d7fb9e7a11e7cfddd11ab",
       "6-out-of-scope": "b569fc8b9caf67d51e08eb2812c92fb4dea431aadab65c7dc85292975605c83a",
@@ -210,6 +210,6 @@
     "summary": "Everything that enters the store passes one gate, and the gate runs before the transaction opens. It refuses credentials rather than redacting them, because a redacted secret is still a secret that was transmitted, stored in a log, and possibly embedded. It caps size, requires an establishable origin, and quarantines rather than admits when origin is doubtful. Every refusal is a ledgered Decision with a reason code and never the offending content. The rule set is data, the corpus of fixtures is committed, and the gate is a pure function so its verdicts are reproducible in review.\n",
     "title": "The write gate: refuse secrets, cap size, establish origin, quarantine the rest"
   },
-  "shardHash": "bc77a5c2407875aad80708e528cdee68b7be069f52797de7bf6387f60e1c9a23",
+  "shardHash": "aac6faa07a63db4bcd230ac54c3bb524a98535a96708a372e904da2fbe12c15e",
   "specVersion": "1.11.0"
 }

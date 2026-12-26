@@ -32,6 +32,8 @@ establishes:
 extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/memory_repo.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/repo.rs", nature: additive }
   - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-store/src/decision_key.rs", nature: additive }
   - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/src/lib.rs", nature: additive }
   - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/tests/capture.rs", nature: additive }
@@ -104,7 +106,8 @@ that opens a `GateOverride` item. Tests are
   constant time. Then the service mints the memory id, builds the
   `Override` for that id, and calls `Gate::evaluate_overridden`, which
   re-evaluates the candidate and refuses unless it is still refused for the
-  named code (013 D-8). A refusal whose key is gone (erased with its scope,
+  named code (013 D-8) and passes every other check (amended 2026-12-26, D-9).
+  A refusal whose key is gone (erased with its scope,
   014) cannot be overridden.
 - **B-4 (once).** A refusal Decision is overridden at most once. The override
   record holds the refusal Decision's id under a unique constraint, and the
@@ -240,6 +243,15 @@ that opens a `GateOverride` item. Tests are
   U+001F, which normalization keeps, cannot make one read as the other. The
   route takes no media (020 `CandidateIn`), so a refusal of a submission with
   media is captured again without it, or is not overridden through this route.
+- **D-9 (2026-12-26, amendment, the owner's decision of 2026-12-26, what an
+  override lifts).** An override lifts only the check it names, and the remaining
+  checks still run. A candidate that another check refuses or would quarantine is
+  refused, and counts as a mismatch (B-8). The store counts the title toward its
+  ceiling as the gate does (013 D-15), and no override lifts the store's own
+  ceiling. The shape of an override does not change. This amends B-3, 013 B-5
+  and 012 B-8. An override that names a later refusal while an earlier one
+  stands is refused by the same walk, so the gate no longer compares the two
+  codes first; a test holds every such pair.
 
 ## Status
 
