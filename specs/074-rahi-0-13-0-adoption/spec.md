@@ -101,8 +101,9 @@ No new file. The nine `rahi-*` lines of the workspace manifest (spec 010),
 
 - **FR-001.** `fr001_046_every_rahi_package_resolves_to_one_version`
   passes with every resolved `rahi-*` package at `0.13.0`.
-- **FR-002.** `fr003_059_action_gate_core_resolves_once` passes against the
-  workspace pin.
+- **FR-002.** Spec 059's FR-003 holds: its test, whose name carries that
+  spec's numbering (`fr003_059_action_gate_core_resolves_once`), passes
+  against the workspace pin.
 - **FR-003.** `b4_fr003_the_manifest_is_closed_and_the_migrations_are_assembled`
   passes with the manifest at `1.0.0` against the 0.13.0 chassis constant.
 
@@ -121,8 +122,10 @@ operator verbs and of `RAHI_TRUSTED_PROXY_HOPS` in the deployment guide
 
 ## 7. Resolved decisions
 
-- **D-1 (2026-12-26, wave).** Wave 4, as every chassis adoption before it
-  (071 D-1).
+- **D-1 (2026-12-26, wave).** Wave 4. The contract maps waves to ordinals
+  only through 059, so no range names 074. Every chassis adoption before it is
+  in wave 4 for the reason 070 D-5 gives: it belongs with the packaging whose
+  CI it must pass, not with a product wave.
 
 - **D-2 (2026-12-26, the trial of the bump).** rahi `v0.13.0` is a signed
   tag, and all nine crates are on crates.io at 0.13.0 with trusted-publishing
