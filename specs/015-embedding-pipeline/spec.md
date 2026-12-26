@@ -563,6 +563,11 @@ configuration with a pinned digest rather than a spec-level commitment.
   reads no vector made with another width or another normalization than its own
   (B-8), and a store error does not end the running worker, which counts it and
   finishes the work once the store answers again. No requirement changes.
+- **D-44 (2026-12-26, build, tests only).** Tests now hold two rules of the
+  model fetch: the pause between failed fetches doubles (D-32), and the fetch
+  goes to the admitted host, not to a proxy the environment names (B-5). The
+  five-minute cap is not run, because it would take that long. No requirement
+  changes.
 
 ## Status (2026-10-10, complete)
 
