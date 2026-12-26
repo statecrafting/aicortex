@@ -440,6 +440,11 @@ allows this is not settled here.
   wraps another passes on its answer, and the provider recall uses, which
   cannot know, answers that it is billed at an unknown price, so work of a pass
   would be held.
+- **D-24 (2026-12-26, build, tests only).** Tests now hold four rules that none
+  held: how long held work waits (D-18), a report too large to be an amount,
+  which leaves the debit at its ceiling (D-10), a cap refused for a provider in
+  this process (B-3, D-20), and a paused pass shown as paused by the status
+  route and by `preflight` (B-7, D-22). No requirement changes.
 
 ## Verification
 

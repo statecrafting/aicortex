@@ -492,6 +492,27 @@ async fn fr005_a_local_preview_costs_nothing_and_needs_no_price() {
     assert_eq!(preview.input_tokens, Some(2), "counted by the tokenizer");
     assert_eq!(preview.cost, CostEstimate::Local);
     assert_eq!(row_counts(&store).await, before);
+
+    // B-3: its pass takes no cap, so one is refused and not ignored.
+    let by = Sub::new("operator-1");
+    let approved = cap(100, "USD");
+    let pass = (SCOPE, None, 10);
+    let at = UnixSeconds::new(10);
+    let refused = request_pass(
+        &store,
+        &config,
+        &chunker(),
+        pass,
+        Some((&approved, &by)),
+        at,
+    )
+    .await;
+    assert!(matches!(refused, Err(Error::Validation(_))), "{refused:?}");
+    assert_eq!(row_counts(&store).await, before);
+    let staged = request_pass(&store, &config, &chunker(), pass, None, at)
+        .await
+        .expect("the pass stages without a cap");
+    assert_eq!(staged.staged, 1);
     fixture.shutdown().await;
 }
 
@@ -645,8 +666,27 @@ async fn spent(store: &StoreHandle) -> SpendStatus {
 /// Drain with a retry budget of one attempt, so that whatever counts against
 /// it is dead at once.
 async fn drain(store: &StoreHandle, provider: &Billed, holder: &str, now: u64) -> WorkerReport {
+    drain_some(
+        store,
+        provider,
+        holder,
+        now,
+        default_worker_config().batch_size,
+    )
+    .await
+}
+
+/// [`drain`], taking at most `batch_size` items.
+async fn drain_some(
+    store: &StoreHandle,
+    provider: &Billed,
+    holder: &str,
+    now: u64,
+    batch_size: u32,
+) -> WorkerReport {
     let model = ModelRegistry::active(store).await.unwrap().unwrap();
     let config = WorkerConfig {
+        batch_size,
         retry: RetryPolicy {
             max_attempts: 1,
             ..default_worker_config().retry
@@ -835,6 +875,52 @@ async fn fr007_a_report_above_the_ceiling_is_settled_and_pauses_the_pass() {
         (overruns[0].ceiling_micros, overruns[0].reported_micros),
         (10, 25)
     );
+    fixture.shutdown().await;
+}
+
+/// D-10, D-19: a report too large to be an amount cannot be settled, so the
+/// ceiling stands and the memory is embedded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_a_report_that_is_no_amount_leaves_the_debit_at_its_ceiling() {
+    let (fixture, store) = staged(2).await;
+    authorize(&store, 5 * CEILING, "USD").await;
+    for (reports, now, spent_after) in [
+        (aicortex_store::MAX_SPEND_MICROS + 1, 11, CEILING),
+        (u64::MAX, 12, 2 * CEILING),
+    ] {
+        let provider = Billed {
+            reports: Some(reports),
+            ..Billed::new()
+        };
+        let report = drain_some(&store, &provider, "one", now, 1).await;
+        assert_eq!((report.completed, report.held, report.failed), (1, 0, 0));
+        let status = spent(&store).await;
+        assert_eq!(status.spent_micros, spent_after);
+        assert_eq!((status.overrun_micros, status.paused), (0, false));
+    }
+    fixture.shutdown().await;
+}
+
+/// D-18: held work is looked at again after half an hour at the earliest, and
+/// after half a day once it was held often.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn held_work_waits_longer_each_time_up_to_a_day() {
+    let (fixture, store) = staged(1).await;
+    let provider = Billed::new();
+    authorize(&store, CEILING - 1, "USD").await;
+    let mut now = 11;
+    assert_eq!(drain(&store, &provider, "one", now).await.held, 1);
+    let early = drain(&store, &provider, "one", now + 29 * 60).await;
+    assert_eq!(early.claimed, 0, "held again within half an hour");
+    let due = drain(&store, &provider, "one", now + 60 * 60 + 1).await;
+    assert_eq!(due.held, 1, "the first wait is an hour at most");
+    now += 60 * 60 + 1;
+    for _ in 0..6 {
+        now += DAY + 1;
+        assert_eq!(drain(&store, &provider, "one", now).await.held, 1);
+    }
+    let early = drain(&store, &provider, "one", now + DAY / 2 - 60).await;
+    assert_eq!(early.claimed, 0, "held again within half a day");
     fixture.shutdown().await;
 }
 

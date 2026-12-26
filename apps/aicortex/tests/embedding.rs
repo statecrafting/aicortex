@@ -1041,14 +1041,17 @@ async fn spec049_b7_a_cap_is_approved_by_the_operator_and_its_amounts_are_shown(
     assert_eq!(ask(approved).await, 409);
     assert_eq!(count(&store, staged).await, 1);
 
-    let answer = reqwest::get(format!(
-        "{origin}/embedding/status?scope_id={}",
-        scope.as_str()
-    ))
-    .await
-    .expect("the route answers");
-    let body = answer.text().await.expect("a body");
-    let body: serde_json::Value = serde_json::from_str(&body).expect("a JSON body");
+    let shown = async || {
+        let answer = reqwest::get(format!(
+            "{origin}/embedding/status?scope_id={}",
+            scope.as_str()
+        ))
+        .await
+        .expect("the route answers");
+        let body = answer.text().await.expect("a body");
+        serde_json::from_str::<serde_json::Value>(&body).expect("a JSON body")
+    };
+    let body = shown().await;
     let pass = &body["remote_passes"][0];
     for (key, value) in [
         ("authorized_micros", serde_json::json!(500)),
@@ -1067,6 +1070,38 @@ async fn spec049_b7_a_cap_is_approved_by_the_operator_and_its_amounts_are_shown(
     assert!(verdict.report.iter().any(|l| l == line), "{verdict:?}");
     assert!(
         !format!("{verdict:?}").contains(scope.as_str()),
+        "{verdict:?}"
+    );
+
+    // A batch that does not fit pauses the pass, and both say so.
+    let debit = aicortex_store::BatchDebit {
+        scope_id: scope.as_str().to_owned(),
+        revision: model.revision,
+        batch_id: "too-large".to_owned(),
+        ceiling_micros: 501,
+        currency: "USD".to_owned(),
+    };
+    let admission = aicortex_store::EmbeddingSpendRepo::new()
+        .admit(&store, &debit, UnixSeconds::new(20))
+        .await
+        .expect("the admission is judged");
+    assert!(
+        matches!(admission, aicortex_store::Admission::CapReached(_)),
+        "{admission:?}"
+    );
+    let body = shown().await;
+    let pass = &body["remote_passes"][0];
+    assert_eq!(
+        (&pass["paused"], &pass["state"]),
+        (&true.into(), &"cap_reached".into()),
+        "{body}"
+    );
+    let verdict = self::verdict(&no_env(), &shipped_manifest(), &store).await;
+    assert!(
+        verdict
+            .report
+            .iter()
+            .any(|line| line.contains("passes=1 paused=1")),
         "{verdict:?}"
     );
     fixture.shutdown().await;

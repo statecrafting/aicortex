@@ -320,7 +320,7 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "049-reembedding-preview-and-cost-cap": "f095c17796be5deaa475031cda56b26a280ad98315b38dbfc2d67e762916dd33",
+      "049-reembedding-preview-and-cost-cap": "c81f5601a1fff374767282a3d53a0e9376aec2978a2993e244c623dd7a99ecdf",
       "1-purpose": "670f6a628b950e9ff8730a5af836429246a2bb5f5e6fe87897a944927eb60c94",
       "2-territory": "f013985b3f9bd423963a70d0048df77258084deea2c78e31ca6e0d3690726d17",
       "3-behavior": "3d6494d6ccf0a000f6614a39397cee9295937efd57baa6def9a6f64e573ab253",
@@ -328,7 +328,7 @@
       "5-acceptance-criteria": "65033283505ff386e28ce16b131aa34593361a2203d81e5eb75df81bd2b2c23c",
       "6-out-of-scope": "49cfb82743e4a65c455ffdc42a6cdfa632ed6421cf4071bb01b6be58a972dc07",
       "7-resolved-decisions": "7f370ffff1b40f37c474aeae1a8089238dac6362c3b2af226afb1db6b5b7b2e6",
-      "status-2026-12-22-in-progress": "757582e69a0439d703c01e39766f04182f3e4ea066c5737fb5f999423c945ece",
+      "status-2026-12-22-in-progress": "198733326a9312cb17d9abb56a331832da7567e8f202ebeb787540ecb6059c5b",
       "verification": "504096bbeacf89a24c4bf2eb04ec4aed58cf427c14cf961499055da5d7c95905"
     },
     "sectionHeadings": [
@@ -348,6 +348,6 @@
     "summary": "Spec 015 B-9 makes a model change a migration: a new revision is marked active and a re-embed pass runs over the scope. With the local provider that pass costs CPU time. With a remote provider it sends every chunk of a scope out and is billed per token, and nothing in 015 tells the operator how much before it starts or stops it at an amount they chose. This spec amends 015 B-9: every re-embed pass can be previewed with no provider call, reporting the work and its estimated cost, and a pass that would call a remote provider is refused until an operator approves a finite total cost cap, which admission enforces batch by batch.\n",
     "title": "Re-embedding: a dry run that reports counts and cost, and an approved total cap before any remote call"
   },
-  "shardHash": "2e3dbc08463a2b5ea6dc4f95f69ae8d6c3fc16d123352dac4102fe6c67c84bfd",
+  "shardHash": "ead73b27e9c52fceed0bc2bedba8f869ce8803960dacf535f96a5f91da7bf1fb",
   "specVersion": "1.11.0"
 }
