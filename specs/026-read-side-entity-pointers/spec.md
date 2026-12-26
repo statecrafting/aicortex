@@ -424,6 +424,9 @@ prose, which 017 B-6 forbids.
   either run. Those lines are left out of the comparison, because the client is
   not part of the product. The search for the query's text still reads every
   line.
+- **D-16 (2026-12-26, build, test only).** A test now holds B-6's defaults, 5
+  pointers and 400 tokens, and the range of 128 to 8,000 that a configured token
+  bound is held to. No requirement changes.
 
 ## Status
 
