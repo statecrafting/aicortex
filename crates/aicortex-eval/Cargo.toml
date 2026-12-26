@@ -18,6 +18,9 @@ spec = "040-retrieval-evaluation"
 # both workers and recall over it. The root manifest already globs
 # `crates/*`, so this directory is a member without an edit there.
 [dependencies]
+# AC-5: the curation cycle, and the event stream its schedule reports on.
+aicortex-api = { workspace = true }
+aicortex-curate = { workspace = true }
 aicortex-embed = { workspace = true }
 aicortex-gate = { workspace = true }
 aicortex-graph = { workspace = true }
