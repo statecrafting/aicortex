@@ -748,6 +748,125 @@ async fn b2_the_worker_binds_after_activation_embeds_and_stops_on_shutdown() {
     fixture.shutdown().await;
 }
 
+/// D-21, D-29: a model activated later is taken up by the running worker, which
+/// binds to it without a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d29_the_running_worker_follows_the_active_model() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let config =
+        EmbeddingConfig::from_env(&local_env(&fixture.models_dir())).expect("configuration");
+    insert_scope(&store).await;
+    let live = memory("red green red");
+    insert_memory(&store, &live).await;
+    operator::activate_configured(
+        &config,
+        &shipped_manifest(),
+        None,
+        &Sub::new("test-operator"),
+        NoTransport,
+        &store,
+        UnixSeconds::new(5),
+    )
+    .await
+    .expect("the configured model activates");
+    let first = ModelRegistry::active(&store).await.unwrap().unwrap();
+    stage(&store, live.id, &first).await;
+
+    let (sender, stop) = stop_signal();
+    let running = tokio::spawn(embedding_service::work(config, store.clone(), None, stop));
+    let embedded = |revision: &'static str| {
+        let store = store.clone();
+        async move { count(&store, revision).await == 1 }
+    };
+    let (one, two) = (
+        "SELECT COUNT(*) AS count FROM embedding WHERE model_revision = 1",
+        "SELECT COUNT(*) AS count FROM embedding WHERE model_revision = 2",
+    );
+    eventually("the first revision's embedding", || embedded(one)).await;
+
+    let second = ModelRevision {
+        revision: 2,
+        first_seen: UnixSeconds::new(6),
+        ..first
+    };
+    activate(&store, &second).await;
+    stage(&store, live.id, &second).await;
+    eventually("the second revision's embedding", || embedded(two)).await;
+
+    sender.send_replace(true);
+    let outcome = tokio::time::timeout(Duration::from_secs(20), running)
+        .await
+        .expect("the worker stops")
+        .expect("no panic");
+    assert!(outcome.is_ok(), "{outcome:?}");
+    fixture.shutdown().await;
+}
+
+/// D-28: the figures are those of every scope together, and the age is the
+/// oldest of them all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d28_the_figures_cover_every_scope() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let model = test_model();
+    activate(&store, &model).await;
+    let staged = |scope: &'static str, at: u64| {
+        let (store, model) = (store.clone(), model.clone());
+        async move {
+            let mut txn = TxnBuilder::new();
+            stage_embedding(
+                &mut txn,
+                scope,
+                MemoryId::now_v7(),
+                &model,
+                UnixSeconds::new(at),
+            )
+            .expect("work stages");
+            store.txn(txn.into_statements()).await.expect("commits");
+        }
+    };
+    // In the walk's order the oldest work is neither first nor last.
+    let scopes = [("scope-1", 4), ("scope-2", 2), ("scope-3", 3)];
+    for (scope, _) in scopes {
+        store
+            .execute(
+                "INSERT INTO scope (scope_id, owner, kind, key, created) VALUES (?1, ?1, 'personal', '', 1)",
+                vec![Value::from(scope)],
+            )
+            .await
+            .expect("scope inserts");
+        store
+            .execute(
+                "INSERT INTO scope_counter (scope_id, kind, status, count)
+                 VALUES (?1, 'observation', 'active', 5)",
+                vec![Value::from(scope)],
+            )
+            .await
+            .expect("counter inserts");
+        staged(scope, 1).await;
+        dead_letter_one(&store, &model).await;
+    }
+    for (scope, at) in scopes {
+        staged(scope, at).await;
+    }
+    let health =
+        EmbeddingPreflight::read_deployment(&store, UnixSeconds::new(10), Duration::from_secs(20))
+            .await
+            .expect("a walk");
+    assert!(health.complete);
+    assert_eq!(health.scopes_read, 3);
+    let queue = &health.report.queue;
+    assert_eq!((queue.pending, queue.dead, queue.held), (3, 3, 0));
+    assert_eq!(queue.oldest_pending_age_seconds, Some(8));
+    assert_eq!(health.report.live_memories, 15);
+
+    let gauges = Gauges::new().expect("gauges");
+    gauges.record(&health);
+    assert_eq!((gauges.pending(), gauges.dead()), (3, 3));
+    fixture.shutdown().await;
+}
+
 /// B-3: the gauges follow the queue and the collector returns `Ok` on stop.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b3_the_collector_publishes_the_dead_letter_count_and_stops_on_shutdown() {

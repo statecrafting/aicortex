@@ -555,6 +555,10 @@ configuration with a pinned digest rather than a spec-level commitment.
   For an absent model file, `preflight` said that the build cannot fetch it.
   `serve` does, when the ceiling grants its host (D-32), and the line now says
   so. No requirement changes.
+- **D-42 (2026-12-26, build, tests only).** Tests now hold two rules that none
+  held: the running worker follows a model that is activated later (D-21, D-29),
+  and the reported figures are those of every scope together, with the age of the
+  oldest work among them (D-28). No requirement changes.
 
 ## Status (2026-10-10, complete)
 
