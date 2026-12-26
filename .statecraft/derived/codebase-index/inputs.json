@@ -166,19 +166,19 @@
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
     "eval/README.md": {
-      "contentHash": "43c09bd9d4efab1e6c3f50c75d56093f875b4e12a46b1836233db7b6b5eda913"
+      "contentHash": "a00f8f2be59d2eb287a43d60b9452e710f3c7b9801a86d4c25503baee20bd39e"
     },
     "eval/baselines/default.toml": {
       "contentHash": "f71bb305f34a6517b94cfd7036e1aecbb49f6878065bed2e33d6fea6cbafdebb"
     },
     "eval/golden/team/judgments.toml": {
-      "contentHash": "b3ad322cba0121618949f5cfea2c0d97fbc766ff28b854ed6eed98d2f5e0ceec"
+      "contentHash": "c856f17b632408cb6d48a07d74e7bc66a1e08daac5c08488e2d1b7974f33ea57"
     },
     "eval/golden/team/memories.toml": {
       "contentHash": "64e4f9f212494562734eebb8709c3deb9c30d2e01acf52d9e1d5b14871b8bba1"
     },
     "eval/golden/team/queries.toml": {
-      "contentHash": "55775879ca2b8835f3fe312794229918b8124d1857c3d7bfb133dc65e9418199"
+      "contentHash": "83237da813da09e000afc8d4c90c8b720c7ae1069a066e6eb35ee9a34a2f5bfc"
     },
     "rust-toolchain.toml": {
       "contentHash": "2e1cf1a70b6ab167bfeb943e0e5084717bf39125c6cf5d119c5b13b3f85853ed"

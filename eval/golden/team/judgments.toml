@@ -371,3 +371,163 @@ judged_on = 2026-12-25
 owner_reviewed_on = 2026-12-25
 note = "The company is mentioned and its age is not."
 grades = []
+
+[[judgment]]
+query = "none-near-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "She is named as the contact; no number is given."
+grades = []
+
+[[judgment]]
+query = "none-near-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "Two error codes are explained; neither is about a card."
+grades = []
+
+[[judgment]]
+query = "none-near-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "The age limit of a child ticket and the bicycle price are given; no price is."
+grades = []
+
+[[judgment]]
+query = "none-near-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "The Skarv has no lift and carries no cars; its capacity is not given."
+grades = []
+
+[[judgment]]
+query = "none-near-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "The Tern carries cars and the customer is in Bergen; no departure time is given."
+grades = []
+
+[[judgment]]
+query = "none-near-6"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "Only the months the route is closed are given."
+grades = []
+
+[[judgment]]
+query = "none-near-7"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "Her work, taste and on-call week are given; no birthday is."
+grades = []
+
+[[judgment]]
+query = "none-near-8"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "Where the logo files are is given; nobody is named."
+grades = []
+
+[[judgment]]
+query = "none-near-9"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "The customer and the contract's folder are given; no amount is."
+grades = []
+
+[[judgment]]
+query = "none-near-10"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "The boat and captains in general are mentioned; no captain is named."
+grades = []
+
+[[judgment]]
+query = "none-far-1"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-2"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-3"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-4"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-5"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-6"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-7"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-8"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-9"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []
+
+[[judgment]]
+query = "none-far-10"
+judged_by = { kind = "agent", name = "drafting agent" }
+judged_on = 2026-12-26
+owner_reviewed_on = 2026-12-26
+note = "No memory is about this."
+grades = []

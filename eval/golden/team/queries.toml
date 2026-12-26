@@ -209,3 +209,123 @@ id = "none-5"
 category = "no_answer"
 origin = "authored"
 text = "When was Copperline founded?"
+
+[[query]]
+id = "none-near-1"
+category = "no_answer"
+origin = "authored"
+text = "What is Solveig Moen's phone number?"
+
+[[query]]
+id = "none-near-2"
+category = "no_answer"
+origin = "authored"
+text = "What does the error code for a declined card say?"
+
+[[query]]
+id = "none-near-3"
+category = "no_answer"
+origin = "authored"
+text = "What does a ticket for an adult cost?"
+
+[[query]]
+id = "none-near-4"
+category = "no_answer"
+origin = "authored"
+text = "How many passengers fit on the Skarv?"
+
+[[query]]
+id = "none-near-5"
+category = "no_answer"
+origin = "authored"
+text = "At what time does the Tern leave Bergen?"
+
+[[query]]
+id = "none-near-6"
+category = "no_answer"
+origin = "authored"
+text = "How long does the crossing to Lofoten take?"
+
+[[query]]
+id = "none-near-7"
+category = "no_answer"
+origin = "authored"
+text = "When is Priya's birthday?"
+
+[[query]]
+id = "none-near-8"
+category = "no_answer"
+origin = "authored"
+text = "Who drew the logo?"
+
+[[query]]
+id = "none-near-9"
+category = "no_answer"
+origin = "authored"
+text = "How much does Brightwater Ferries pay us each month?"
+
+[[query]]
+id = "none-near-10"
+category = "no_answer"
+origin = "authored"
+text = "Who is the captain of the Gannet?"
+
+[[query]]
+id = "none-far-1"
+category = "no_answer"
+origin = "authored"
+text = "What is the boiling point of mercury?"
+
+[[query]]
+id = "none-far-2"
+category = "no_answer"
+origin = "authored"
+text = "How do I prune an apple tree?"
+
+[[query]]
+id = "none-far-3"
+category = "no_answer"
+origin = "authored"
+text = "Which spices go into garam masala?"
+
+[[query]]
+id = "none-far-4"
+category = "no_answer"
+origin = "authored"
+text = "What is the capital of Paraguay?"
+
+[[query]]
+id = "none-far-5"
+category = "no_answer"
+origin = "authored"
+text = "How many moons does Saturn have?"
+
+[[query]]
+id = "none-far-6"
+category = "no_answer"
+origin = "authored"
+text = "What happens at the end of Hamlet?"
+
+[[query]]
+id = "none-far-7"
+category = "no_answer"
+origin = "authored"
+text = "What is the offside rule in football?"
+
+[[query]]
+id = "none-far-8"
+category = "no_answer"
+origin = "authored"
+text = "Which vaccine protects against measles?"
+
+[[query]]
+id = "none-far-9"
+category = "no_answer"
+origin = "authored"
+text = "How is a violin tuned?"
+
+[[query]]
+id = "none-far-10"
+category = "no_answer"
+origin = "authored"
+text = "Who painted the ceiling of the Sistine Chapel?"

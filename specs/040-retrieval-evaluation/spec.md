@@ -541,6 +541,17 @@ contradiction the probe finds, which is review (023) or curation (034).
   reports on. Both are crates of this workspace, and no registry package is
   added. Neither depends on `aicortex-eval`, and no crate does, so nothing that
   ships gains a dependency. The measurement follows in its own change.
+- **D-27 (2026-12-26, twenty more queries without an answer).** By the owner's
+  decision of 2026-12-26 there is no relevance floor for now, and the corpus gains
+  more queries that nothing in it answers. An agent drafted twenty: ten name
+  people, boats or places of the corpus, ten have nothing to do with it. The owner
+  accepted their judgments as drafted (D-11). The corpus of D-22 is now 55 queries,
+  25 of them without an answer. The others are unchanged, and so are their figures.
+  - **The baseline is measured again** on this corpus. The owner accepts it by
+    merging the change that adds it.
+  - **What a floor would do** is in `eval/README.md`. No threshold on the best
+    similarity tells the ten that name something in the corpus from questions that
+    have an answer.
 
 ## Verification
 

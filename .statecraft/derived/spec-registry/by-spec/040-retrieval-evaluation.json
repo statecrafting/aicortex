@@ -214,14 +214,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "040-evaluation": "804fc92fea735741a38d43af2b707043973f25643956624db8f2ea51f023709f",
+      "040-evaluation": "4ac64e5ebff52ad17f6dcce58a808c05d5a85affd8f2af31f6e12c659aac2b86",
       "1-purpose": "167d8c6e6afd1f32c0253beaa993a57e96427c498823dc96654346f8ec879aaa",
       "2-territory": "176d7d52f9cba780f571c0b215d9436d84719cd3f6d9b5f053c17755d213e9bc",
       "3-behavior": "f5f642a2525016633d67de43beb55428aade7820b3f61d3cbf9c59c23368a5b3",
       "4-functional-requirements": "5ce43528696693b500079e291fe60a98f2277175f7b62bf12ae0cb43e44eba4a",
       "5-acceptance-criteria": "07c77b4de50741bb2a1f8eb3de2447be7097f292c099839c3459cef0b3110555",
       "6-out-of-scope": "33f2f03fc366e22654b44c1b85d7a1f2ba4047517de079be45f8818b496befe6",
-      "7-resolved-decisions": "c2f178657a5854d0ce58f47a6a78b7291ba743f7e32b6aac735478b2d2f9879c",
+      "7-resolved-decisions": "6e8ff8bde542dcbfcbaac72c631654a68f52448af79c933daeb8e003e2109726",
       "method-additions-2026-10-25-d-3": "140e16fdb1cba62c5e603b1ee682df4697157c8dafca6a56b1fb9add429ddc22",
       "verification": "6d81704f3d575fb29f01c3d51cc1bc61de1857fb3cebd2b896e2a137241f0f29"
     },
@@ -242,6 +242,6 @@
     "summary": "Retrieval quality is the product, and it degrades invisibly. This spec builds the instrument: a committed golden corpus of memories and queries with judged relevance, a runner that loads it into a temporary instance and executes every query, metrics that are the standard ones rather than invented, a baseline file per configuration, and a gate that fails a change which moves a metric down by more than its tolerance without an explicit, justified baseline update. Constitution XIV becomes a command with an exit code.\n",
     "title": "Evaluation: a golden corpus, recall and precision at k, and a gate that refuses a silent regression"
   },
-  "shardHash": "0f289ef0e38511eef2cad1bc3dd8d49135220e77e6f44cee7efa5c2bce3d13d7",
+  "shardHash": "0a966af00a9f65295a6390cee081245a71906b646db80ff58e7cece936a855e7",
   "specVersion": "1.11.0"
 }
