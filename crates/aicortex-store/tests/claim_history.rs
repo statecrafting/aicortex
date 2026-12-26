@@ -573,6 +573,34 @@ async fn a_retraction_of_a_claim_outside_the_bound_does_not_fail_the_read() {
     fixture.shutdown().await;
 }
 
+/// B-5, D-25: a slot ignores the predicate version, so a read by predicate
+/// returns the claims of every version, and its pages combine.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_read_by_predicate_ignores_its_version() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    append(&store, &[(2, "PNR-TWO", None)]).await;
+    let first = proposal(1, "unused", None).claim.predicate;
+    let mut later = first.clone();
+    later.version += 1;
+    let (scope, subject, bound) = (scope(), subject(), TxBound::Sequence(2));
+    let page = |predicate, after| {
+        ClaimRepo::history(&store, &scope, &subject, Some(predicate), &bound, after, 1)
+    };
+    let start = page(&later, 0).await.unwrap();
+    let rest = page(&first, start.next_after.unwrap()).await.unwrap();
+    let mut history = start.history.merge(rest.history).unwrap();
+    if let Some(after) = rest.next_after {
+        history = history
+            .merge(page(&later, after).await.unwrap().history)
+            .unwrap();
+    }
+    assert_eq!(history.claims().len(), 2);
+    assert_eq!(view(&history, 2).slots.len(), 1);
+    fixture.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retraction_of_a_claim_on_another_page_does_not_fail_the_read() {
     let fixture = common::Fixture::migrated().await;
