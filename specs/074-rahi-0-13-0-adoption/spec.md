@@ -1,7 +1,7 @@
 ---
 id: "074-rahi-0-13-0-adoption"
 title: "Move every chassis pin to rahi 0.13.0 together"
-status: draft
+status: approved
 kind: "tooling"
 domain: "chassis"
 created: "2026-12-26"
@@ -137,11 +137,15 @@ operator verbs and of `RAHI_TRUSTED_PROXY_HOPS` in the deployment guide
   0.39.4, age 0.12.1 with basic-toml and crypto-bigint 0.5, curve25519-dalek
   4.1.3 beside 5.1.0, tower-http 0.6.11 beside 0.7.1).
 
+- **D-3 (2026-12-26, approval).** Approved by the owner's decision of
+  2026-12-26, with D-2's facts, B-4's effects and the missing downgrade in
+  front of them. Q-1 of the draft is settled as recommended: this approval
+  lands alone, then `Cargo.toml`, `Cargo.lock` and `deny.toml` with the build
+  record, as 071 D-3. The spec is complete when the second lands.
+
 ## 8. Open questions
 
-- **Q-1.** Two pull requests, as 071 D-3: the approval alone, then
-  `Cargo.toml`, `Cargo.lock` and `deny.toml` with the build record.
-  Recommended: yes.
+None. D-3 settles Q-1 of the draft.
 
 ## Verification
 
