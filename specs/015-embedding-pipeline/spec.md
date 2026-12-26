@@ -548,6 +548,13 @@ configuration with a pinned digest rather than a spec-level commitment.
   code: a file that is present and has another digest was changed or pinned
   wrongly, and a person has to look at it. D-32 now covers an absent file only.
   Whoever wants a new download removes the file. No code changes.
+- **D-41 (2026-12-26, build, defects in two reports).** D-28 rules out a
+  silently partial total, and the metrics gave one: a refresh that ran out of
+  time set the gauges to what it had read. The gauge
+  `aicortex_embedding_partial` is now 1 after such a refresh and 0 otherwise.
+  For an absent model file, `preflight` said that the build cannot fetch it.
+  `serve` does, when the ceiling grants its host (D-32), and the line now says
+  so. No requirement changes.
 
 ## Status (2026-10-10, complete)
 

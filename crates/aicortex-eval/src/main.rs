@@ -1,5 +1,5 @@
-//! `aicortex-eval`: run the corpus, check it against the baseline, or print a
-//! new baseline (spec 040 B-4, B-5).
+//! `aicortex-eval`: run the corpus, check it against the baseline, print a new
+//! baseline, or measure recall over a curation cycle (spec 040 B-4, B-5, AC-5).
 //!
 //! The embedding model is configured by the same `AICORTEX_EMBED_*` variables
 //! as the server, and must be the local provider: nothing here downloads or
@@ -12,15 +12,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use aicortex_embed::{EmbeddingConfig, NoTransport};
+use aicortex_embed::{EmbeddingConfig, EmbeddingProvider, NoTransport};
 use aicortex_eval::report::{Baseline, Comparison};
-use aicortex_eval::runner::{Profile, Run, run};
-use aicortex_eval::{Corpus, JudgeKind};
+use aicortex_eval::runner::{Profile, run};
+use aicortex_eval::{Corpus, JudgeKind, curation};
 use rahi_types::{Error, Sub};
 
 const USAGE: &str = "\
 usage: aicortex-eval run      --corpus <name> [options]
        aicortex-eval check    --corpus <name> [options]
+       aicortex-eval cycle    --corpus <name> [options]
        aicortex-eval baseline --corpus <name> --commit <id> --date <YYYY-MM-DD> [options]
 
 options:
@@ -32,6 +33,7 @@ options:
 enum Verb {
     Run,
     Check,
+    Cycle,
     Baseline { commit: String, date: String },
 }
 
@@ -66,6 +68,7 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
     let verb = match verb.as_str() {
         "run" => Verb::Run,
         "check" => Verb::Check,
+        "cycle" => Verb::Cycle,
         "baseline" => Verb::Baseline {
             commit: flags
                 .remove("--commit")
@@ -117,6 +120,11 @@ fn write(path: &Path, text: &str) -> Result<(), Error> {
         .map_err(|error| Error::Io(format!("cannot write {}: {error}", path.display())))
 }
 
+fn create(directory: &Path) -> Result<(), Error> {
+    std::fs::create_dir_all(directory)
+        .map_err(|error| Error::Io(format!("cannot create {}: {error}", directory.display())))
+}
+
 /// The baseline at `path`, when there is one.
 fn baseline(path: &Path) -> Result<Option<Baseline>, Error> {
     match std::fs::read_to_string(path) {
@@ -129,7 +137,7 @@ fn baseline(path: &Path) -> Result<Option<Baseline>, Error> {
     }
 }
 
-async fn measure(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> Result<Run, Error> {
+async fn provider() -> Result<impl EmbeddingProvider, Error> {
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let config = EmbeddingConfig::from_env(&env)?;
     if !matches!(config, EmbeddingConfig::Local(_)) {
@@ -137,11 +145,28 @@ async fn measure(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> R
             "an evaluation is hermetic (B-4): configure the local embedding provider".to_owned(),
         ));
     }
-    let provider = config
+    config
         .boot(None, &Sub::new("aicortex-eval"), NoTransport)
         .await?
-        .ok_or_else(|| Error::Config("no embedding provider is configured".to_owned()))?;
-    run(corpus, &arguments.corpus, profile, provider).await
+        .ok_or_else(|| Error::Config("no embedding provider is configured".to_owned()))
+}
+
+/// Recall before and after a curation cycle. `Ok(false)` is a loss (AC-5).
+async fn cycle(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> Result<bool, Error> {
+    let measured = curation::cycle(corpus, profile, provider().await?).await?;
+    let out = arguments.out.join(&profile.name);
+    create(&out)?;
+    write(
+        &out.join("curation.toml"),
+        &measured.to_toml(&arguments.corpus, &profile.name),
+    )?;
+    println!("the report is in {}", out.display());
+    let passed = measured.passed();
+    if !passed {
+        let (before, after) = measured.means();
+        eprintln!("recall at 5, 10 and 20 fell from {before:?} to {after:?}");
+    }
+    Ok(passed)
 }
 
 /// Do what was asked. `Ok(false)` is a measured failure.
@@ -156,6 +181,8 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
         .join(format!("{}.toml", profile.name));
     // Everything that can refuse does so before the instance is booted.
     let accepted = match arguments.verb {
+        // No baseline is involved: the corpus is compared with itself (AC-5).
+        Verb::Cycle => return cycle(&corpus, arguments, &profile).await,
         Verb::Run => baseline(&path)?,
         Verb::Check => {
             committable(&corpus)?;
@@ -168,7 +195,7 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
             None
         }
     };
-    let measured = measure(&corpus, arguments, &profile).await?;
+    let measured = run(&corpus, &arguments.corpus, &profile, provider().await?).await?;
     let within = measured.latency.within_budget();
     if !within {
         eprintln!(
@@ -204,8 +231,7 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
         }
     }
     let out = arguments.out.join(&profile.name);
-    std::fs::create_dir_all(&out)
-        .map_err(|error| Error::Io(format!("cannot create {}: {error}", out.display())))?;
+    create(&out)?;
     write(&out.join("quality.toml"), &report)?;
     write(&out.join("latency.toml"), &measured.latency.to_toml())?;
     println!("reports are in {}", out.display());

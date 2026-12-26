@@ -14,7 +14,7 @@ use aicortex_ingest::sources::{
     agent_session::{self, MAX_EVENTS, MAX_REQUEST_BYTES, SCHEMA, SessionEvent},
     decision_feed,
 };
-use aicortex_store::MemoryRepo;
+use aicortex_store::{Authority, Eraser, MemoryRepo};
 use aicortex_types::{MemoryId, ProjectKey, Scope, Status, TrustClass};
 use axum::routing::post;
 use common::Who;
@@ -250,6 +250,129 @@ async fn fr003_replays_including_concurrent_replays_are_noops() {
     cell.shutdown().await;
 }
 
+#[derive(serde::Deserialize)]
+struct Mapping {
+    source_id: String,
+    external_id: String,
+    memory_id: String,
+    digest: String,
+}
+
+async fn mappings(cell: &common::Cell) -> Vec<Mapping> {
+    cell.store
+        .handle()
+        .query_consistent(
+            "SELECT source_id, external_id, memory_id, digest FROM ingest_item
+             ORDER BY source_id, external_id",
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+}
+
+/// B-6 for an event the gate refuses: the event is judged each time, and only
+/// a second refusal for the same reason writes nothing (D-8).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_replayed_refusal_records_nothing_more() {
+    let cell = common::boot_routed(decision_feed::routes()).await;
+    let who = alice();
+    let mut empty = event();
+    empty["event_id"] = json!("an-event-id-in-the-producers-words");
+    empty["body"] = json!("\u{200b}");
+    let (a, b) = tokio::join!(
+        send(&cell, PATH, &who, empty.clone()),
+        send(&cell, PATH, &who, empty.clone())
+    );
+    let c = send(&cell, PATH, &who, empty.clone()).await;
+    for (status, ack) in [a, b, c] {
+        assert_eq!(status, StatusCode::OK, "{ack}");
+        assert_eq!(ack[0], json!({"id": null, "state": "refused"}));
+    }
+    assert_eq!(cell.rows("memory").await, 0);
+    assert_eq!(cell.rows("decision_outbox").await, 1);
+    assert_eq!(cell.rows("decision_key").await, 1);
+
+    // What is kept is a digest and a reason code, and the id in the Decision's.
+    let kept = mappings(&cell).await;
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].source_id, "session-refusals");
+    let (digest, code) = kept[0].external_id.split_once(':').unwrap();
+    assert_eq!(code, "empty_after_normalization");
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(kept[0].digest, "session-refusal-v1");
+    let decision = cell
+        .store
+        .handle()
+        .query_consistent::<Outboxed>("SELECT decision_id FROM decision_outbox", Vec::new())
+        .await
+        .unwrap();
+    assert!(decision[0].decision_id.ends_with(&kept[0].memory_id));
+
+    // Another event is another refusal, and so is one from another producer.
+    let mut other = empty.clone();
+    other["event_id"] = json!("another-event");
+    send(&cell, PATH, &who, other).await;
+    let mut other = empty.clone();
+    other["producer"]["id"] = json!("another-producer");
+    send(&cell, PATH, &who, other).await;
+    assert_eq!(cell.rows("decision_outbox").await, 3);
+
+    // Refused for another reason, it is recorded again: the contract counts
+    // characters, and the gate's ceiling counts bytes.
+    let mut large = empty.clone();
+    large["body"] = json!("\u{e9}t\u{e9} ".repeat(15_000));
+    let (_, ack) = send(&cell, PATH, &who, large).await;
+    assert_eq!(ack[0]["state"], "refused", "{ack}");
+    assert_eq!(cell.rows("decision_outbox").await, 4);
+
+    // The same event with a body that passes is admitted.
+    let mut passes = empty;
+    passes["body"] = event()["body"].clone();
+    let (_, ack) = send(&cell, PATH, &who, passes).await;
+    assert_eq!(ack[0]["state"], "admitted", "{ack}");
+    assert_eq!(cell.rows("memory").await, 1);
+    cell.shutdown().await;
+}
+
+#[derive(serde::Deserialize)]
+struct Outboxed {
+    decision_id: String,
+}
+
+/// The record of a refusal goes with its scope (014 B-9), and no other's does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_erasing_a_scope_removes_its_refusals() {
+    let cell = common::boot_routed(decision_feed::routes()).await;
+    let mut empty = event();
+    empty["body"] = json!("\u{200b}");
+    let bob = Who::person("bob", &["memory.read", "memory.write"]);
+    for who in [&alice(), &bob] {
+        let (_, ack) = send(&cell, PATH, who, empty.clone()).await;
+        assert_eq!(ack[0]["state"], "refused", "{ack}");
+    }
+    assert_eq!(mappings(&cell).await.len(), 2);
+    let authority = Authority::of(scope().owner);
+    Eraser::new()
+        .erase_scope(
+            &cell.store.handle(),
+            &cell.ledger,
+            &scope(),
+            &authority,
+            100,
+            UnixSeconds::new(1_900_000_000),
+        )
+        .await
+        .unwrap();
+    let left = mappings(&cell).await;
+    assert_eq!(left.len(), 1);
+    // A replay after the erasure is a first refusal again.
+    let (_, ack) = send(&cell, PATH, &alice(), empty).await;
+    assert_eq!(ack[0]["state"], "refused");
+    assert_eq!(mappings(&cell).await.len(), 2);
+    cell.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr004_client_credentials_can_capture_but_never_reach_promotion() {
     // As 020's authz test, count entry into the protected subtree. Bearer
@@ -460,7 +583,8 @@ async fn fr001_gate_refusal_auth_bounds_and_acknowledgements_never_echo_content(
     assert_eq!(ack[0]["state"], "refused");
     assert_eq!(ack[0]["id"], Value::Null);
     assert_eq!(cell.rows("memory").await, 1);
-    assert_eq!(cell.rows("ingest_item").await, 1);
+    // The admitted event's mapping, and the refused one's record (D-8).
+    assert_eq!(cell.rows("ingest_item").await, 2);
     let reader = Who::person("alice", &["memory.read"]);
     assert_eq!(
         send(&cell, PATH, &reader, value).await.0,
