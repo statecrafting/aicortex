@@ -9,7 +9,7 @@
 #
 # The image is the one rahi ships its cell with, pinned by digest (rahi
 # docker/Dockerfile, ARG RAUTHY_IMAGE; spec 072 B-1): upstream Rauthy 0.38.4,
-# the pin of rahi 0.12.0. Bump it here when rahi's pin moves. The environment
+# the pin of rahi 0.13.0. Bump it here when rahi's pin moves. The environment
 # below uses the names a 0.38 node reads, after rahi-ops rauthy.env.template
 # (B-2). HEALTH_CHECK_DELAY=0s is set because without it Rauthy answers its
 # health endpoint 200 unconditionally for a while after start, so `up` could
