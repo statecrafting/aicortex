@@ -18,7 +18,11 @@ use aicortex_ingest::portable::read::verify;
 use aicortex_ingest::portable::route::{
     EVENT_EXPORT, EXPORT_ID, MAX_PER_SUBJECT, Stalled, routes_with,
 };
+use aicortex_store::ScopeId;
+use aicortex_types::Scope;
 use common::{Cell, Who, capture_body};
+use rahi_store::{Statement, Value};
+use rahi_types::Sub;
 use reqwest::{Method, Response, StatusCode, header};
 use serde_json::{Value as Json, json};
 use tokio::sync::watch;
@@ -177,6 +181,42 @@ async fn b9_reading_the_scope_is_what_an_export_needs() {
     cell.shutdown().await;
 }
 
+/// B-3: vectors are in the archive when the request asks for them, and only then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_the_request_says_whether_vectors_are_exported() {
+    let (cell, _patient) = cell().await;
+    let alice = who("sub-alice");
+    let id = capture(&cell, &alice, "Alice keeps a red kite.", None).await;
+    let scope = ScopeId::of(&Scope::personal(Sub::new("sub-alice")));
+    let of = || vec![Value::from(&scope), Value::from(id.clone())];
+    let statements = vec![
+        Statement::with_params(
+            "INSERT INTO chunk SELECT ?2, ?1, ?2, revision, 0, 0, 5 FROM embedding_model WHERE active = 1",
+            of(),
+        ),
+        Statement::with_params(
+            "INSERT INTO embedding SELECT ?1, ?2, model_id, revision, 0, dims, normalized,
+                 zeroblob(4 * dims), 1 FROM embedding_model WHERE active = 1",
+            of(),
+        ),
+    ];
+    cell.store.handle().txn(statements).await.unwrap();
+    for (body, asked) in [
+        (None, false),
+        (Some(json!({})), false),
+        (Some(json!({"embeddings": false})), false),
+        (Some(json!({"embeddings": true})), true),
+    ] {
+        let response = send(&cell, PERSONAL, Some(&alice), body.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.bytes().await.unwrap();
+        verify(Cursor::new(&bytes[..])).unwrap();
+        assert_eq!(holds(&bytes, "embeddings/000001.f32"), asked, "{body:?}");
+        assert_eq!(holds(&bytes, "test-local"), asked, "{body:?}");
+    }
+    cell.shutdown().await;
+}
+
 /// More than the sockets between a caller and the cell hold.
 async fn fill(cell: &Cell, who: &Who) -> String {
     let text = "Kites and herons over the bay. ".repeat(1900);
@@ -202,6 +242,16 @@ async fn d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off() {
     let alice = who("sub-alice");
     let victim = fill(&cell, &alice).await;
     let mut events = cell.events.subscribe();
+
+    // Past 16 MiB it says again that it is running.
+    let response = send(&cell, PERSONAL, Some(&alice), None).await;
+    let id = id_of(&response);
+    let length = response.bytes().await.unwrap().len();
+    assert!((16 << 20..32 << 20).contains(&length), "{length}");
+    assert_eq!(
+        states(&mut events, &id).await,
+        ["running", "running", "completed"]
+    );
 
     // One reader leaves, and one stops reading but stays.
     let response = send(&cell, PERSONAL, Some(&alice), None).await;
