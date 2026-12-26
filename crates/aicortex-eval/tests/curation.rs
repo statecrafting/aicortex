@@ -178,7 +178,7 @@ async fn ac5_a_memory_the_cycle_made_harder_to_find_is_a_loss() {
 }
 
 #[test]
-fn ac5_a_fall_at_any_depth_is_a_loss_and_a_rise_elsewhere_does_not_hide_it() {
+fn ac5_a_fall_of_the_mean_at_any_depth_is_a_loss() {
     let of = |pairs: &[([f64; 3], [f64; 3])]| Cycle {
         work: BTreeMap::from([("atomize", Work::default())]),
         queries: pairs
@@ -195,6 +195,7 @@ fn ac5_a_fall_at_any_depth_is_a_loss_and_a_rise_elsewhere_does_not_hide_it() {
         after[depth] = 0.4;
         assert!(!of(&[(half, after)]).passed(), "depth {depth}");
     }
-    // The mean decides: one query may fall when another gains as much.
+    // A gain at another depth does not make up for it. A gain of another query
+    // at the same depth does, because the mean decides.
     assert!(of(&[(half, [0.4; 3]), (half, [0.6; 3])]).passed());
 }

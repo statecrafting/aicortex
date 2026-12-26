@@ -25,6 +25,7 @@ use rahi_store::StoreHandle;
 use rahi_types::{Error, UnixSeconds};
 
 use crate::corpus::{Corpus, FORMAT};
+use crate::report::quoted;
 use crate::runner::{self, Node, Profile, Shared};
 
 /// Where recall is measured: AC-5 names these three.
@@ -106,10 +107,10 @@ impl Cycle {
                 .collect();
             let _ = writeln!(out, "{name} = {{ {} }}", cells.join(", "));
         };
-        // Nothing here needs quoting: the command line refuses a name, and the
-        // corpus a query id, that is not lowercase letters, digits and hyphens.
         let mut out = format!(
-            "format = {FORMAT}\ncorpus = \"{corpus}\"\nprofile = \"{profile}\"\npassed = {}\n",
+            "format = {FORMAT}\ncorpus = {}\nprofile = {}\npassed = {}\n",
+            quoted(corpus),
+            quoted(profile),
             self.passed()
         );
         let (before, after) = self.means();
@@ -125,6 +126,8 @@ impl Cycle {
             );
         }
         // Only what moved: every query's own values are in the quality report.
+        // The corpus refuses an id that is not lowercase letters, digits and
+        // hyphens, so one is a bare key.
         for (id, (before, after)) in &self.queries {
             if before != after {
                 let _ = writeln!(out, "\n[queries.{id}]");
