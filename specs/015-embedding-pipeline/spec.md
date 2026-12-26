@@ -559,6 +559,10 @@ configuration with a pinned digest rather than a spec-level commitment.
   held: the running worker follows a model that is activated later (D-21, D-29),
   and the reported figures are those of every scope together, with the age of the
   oldest work among them (D-28). No requirement changes.
+- **D-43 (2026-12-26, build, tests only).** Tests now hold two more: a query
+  reads no vector made with another width or another normalization than its own
+  (B-8), and a store error does not end the running worker, which counts it and
+  finishes the work once the store answers again. No requirement changes.
 
 ## Status (2026-10-10, complete)
 

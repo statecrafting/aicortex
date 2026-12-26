@@ -2874,6 +2874,26 @@ async fn a_query_under_one_revision_never_reads_another_revisions_vectors() {
             .expect("forged query reads")
             .is_empty()
     );
+    // The same model with another width, or another normalization, is not what
+    // the vectors were made under either.
+    for other in [
+        ModelRevision {
+            dims: first.dims + 1,
+            ..first.clone()
+        },
+        ModelRevision {
+            normalized: !first.normalized,
+            ..first.clone()
+        },
+    ] {
+        assert!(
+            ModelRegistry::vectors(&store, "scope-a", &other, None, 10)
+                .await
+                .expect("the query reads")
+                .is_empty(),
+            "{other:?}"
+        );
+    }
     assert!(
         ModelRegistry::vectors(&store, "scope-b", &first, None, 10)
             .await
@@ -2994,6 +3014,59 @@ async fn the_worker_service_drains_until_shutdown_and_returns_its_report() {
     .expect("the service stops when told to");
     assert_eq!(report.completed, 2);
     assert_eq!(report.store_errors, 0);
+    fixture.shutdown().await;
+}
+
+/// A store error does not end the service. It is counted, and the work is done
+/// once the store answers again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_worker_service_outlives_a_store_error() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let model = test_model(true);
+    activate(&store, &model).await;
+    let memory = test_memory("alice", "The only memory.", 2);
+    insert_memory(&store, "scope-a", &memory).await;
+    let mut txn = TxnBuilder::new();
+    stage_embedding(&mut txn, "scope-a", memory.id, &model, UnixSeconds::new(2))
+        .expect("work stages");
+    store
+        .txn(txn.into_statements())
+        .await
+        .expect("work commits");
+    let rename = |sql: &'static str| {
+        let store = store.clone();
+        async move {
+            store
+                .txn(vec![Statement::new(sql)])
+                .await
+                .expect("the table is renamed")
+        }
+    };
+    rename("ALTER TABLE rahi_processing RENAME TO out_of_reach").await;
+    let embedding_worker = worker_for_model(TestProvider { fail: false }, model, "service", 3);
+    let watcher = store.clone();
+    let shutdown = async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        rename("ALTER TABLE out_of_reach RENAME TO rahi_processing").await;
+        while count(&watcher, "SELECT COUNT(*) AS count FROM embedding", vec![]).await == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let settings = ServiceSettings {
+        idle: Duration::from_millis(50),
+        error_backoff: Duration::from_millis(50),
+        shutdown_grace: Duration::from_secs(5),
+    };
+    let report = tokio::time::timeout(
+        Duration::from_secs(60),
+        run_worker(&embedding_worker, &store, settings, shutdown),
+    )
+    .await
+    .expect("the service stops when told to");
+    assert!(report.store_errors > 0, "{report:?}");
+    assert!(report.last_error.is_some(), "{report:?}");
+    assert_eq!(report.completed, 1);
     fixture.shutdown().await;
 }
 
