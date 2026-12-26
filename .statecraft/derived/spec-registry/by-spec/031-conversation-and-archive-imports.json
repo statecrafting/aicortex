@@ -255,14 +255,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "031-imports": "293960f6b367ce59a39ffe57e5519a1490b702bbdf165a3d6d6cb8dbb1c2b463",
+      "031-imports": "be2714ea401ef33f176f744940ea15d34318fb2031ece5616ca5bad0c35bdc66",
       "1-purpose": "e91161e052a1a58fcf3cd30631d8a5571f48665ee7f4b3a3e0bb25185931c7be",
       "2-territory": "0ff401582b9ba98be62682493b187ff2f36228a65d00eb771070a8ed39a5f4da",
       "3-behavior": "cb79317dff2ece017a7e508c43f0fa47917a194df6a849f55ddf6dd42a5dc4b1",
       "4-functional-requirements": "a0bf6064138822780d99dac7a32482d2327d500ce6f8f1e94ae03c22a3dbae44",
       "5-acceptance-criteria": "0ebe0b02f5d137adf5030e2d995866a4d079d4d1e8e5f9a358cbf13e23721f34",
       "6-out-of-scope": "3f014ba819016f3ea8ae6be95602c07a1ff9b5b5d3df1fc667f4432014891169",
-      "7-resolved-decisions": "a995f305563b41cccbf98c7e15550768f155c1e4340998789ee25006566298b1",
+      "7-resolved-decisions": "fc062681f2296f378b65d3b8086088034d46b9b002df7726eef46006310570e4",
       "conversations-as-messages-amended-2026-10-30-d-2": "7ceaf5795a5fc123b8722eb914369e377634857b38169aedfabe677e859b06fb",
       "status": "edce485a5f38c02212335f512725f7d6ac93ac328ad5d98c6b24077cefa5efdb",
       "verification": "350469a6a7ebd41a03803dde9d7e0b3da2d7f1ee7ad0bb7cd27befafbf422193"
@@ -285,6 +285,6 @@
     "summary": "A memory system is worth little on day one and a great deal once it knows what you already said. This spec brings a user's existing history in: chat exports from the major assistants, a note vault on disk, a read-later archive (mail is spec 067), each as an adapter over the framework. A conversation is stored as one memory per message, linked by a shared conversation id and a turn number in provenance, so each turn keeps its own author and trust class and can be redacted or forgotten alone. The interesting work is not fetching, it is extracting from those turns the memories worth keeping, and doing it without sending the archive anywhere.\n",
     "title": "Bringing a history in: chat exports, note vaults, and read-later archives"
   },
-  "shardHash": "40b0339b54d754f14193ad8900e61486da58a05258e0831245eb4e2c18783a7d",
+  "shardHash": "700576ce23d86b85c96dfc65967f60bf53d6abda35a83b9b63182730397b3059",
   "specVersion": "1.11.0"
 }

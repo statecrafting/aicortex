@@ -457,6 +457,12 @@ import, which is spec 067 (D-12).
   conversation in which no message has text was left out of the run report. Its
   messages are now counted as unmapped, like the others. Nothing of it is
   stored, as before. No requirement changes.
+- **D-17 (2026-12-26, build, tests only).** Tests now hold four rules that none
+  held: a run that used up its budget keeps its upload, and only one that read
+  the file to the end deletes it (B-1); expiry deletes the file, at the scope's
+  next upload (B-1); each named participant is an actor of their own (B-4,
+  B-10); and one message yields at most the rule set's number of candidates
+  (B-3). No requirement changes.
 
 ## Status
 

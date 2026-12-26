@@ -235,6 +235,89 @@ async fn fr002_a_reimport_creates_no_new_memory_and_the_upload_is_gone_after_a_r
     rig.node.shutdown().await;
 }
 
+/// B-1: only a run that read its file to the end deletes it, so one that used
+/// up its budget is taken up again from the same upload.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b1_a_run_that_stopped_early_keeps_its_upload_for_the_next() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let upload = rig.upload(&alice, "tree.json");
+    let mut first = request(&alice, SOURCE);
+    first.options = json!({ "upload": upload.as_str(), "extract": false });
+    first.limits.max_items = 2;
+    let report = rig
+        .runner
+        .run(&rig.node.runtime(), first)
+        .await
+        .expect("the run starts");
+    assert_eq!(report.state, RunState::Exhausted, "{report:?}");
+    assert!(
+        rig.staging.read(&alice, &upload).is_ok(),
+        "it is not read yet"
+    );
+
+    let rest = rig.run(&alice, &upload, false).await;
+    assert_eq!(rest.state, RunState::Completed, "{rest:?}");
+    assert_eq!(report.counts.seen + rest.counts.seen, 5);
+    assert_eq!(
+        turn_numbers(&rig.turns(&alice, "tree-c1").await),
+        [2, 3, 4, 5]
+    );
+    assert!(rig.staging.read(&alice, &upload).is_err());
+    rig.node.shutdown().await;
+}
+
+/// B-4, B-10: a speaker who is neither the user nor the assistant is an actor
+/// of their own, under the name the export gives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_each_named_participant_is_their_own_actor() {
+    let rig = rig().await;
+    let alice = scope("alice");
+    let said = |id: &str, name: serde_json::Value, text: &str| json!({ "id": id, "role": "tool", "name": name, "content": text });
+    let export = json!({ "conversations": [{ "id": "group", "messages": [
+        said("m1", json!("Bob"), "The kickoff is on Monday."),
+        said("m2", json!("Carol"), "The venue is booked."),
+        said("m3", json!("Bob"), "The agenda is with Alice."),
+        said("m4", json!(null), "The room holds twenty people."),
+    ] }] });
+    let bytes = serde_json::to_vec(&export).unwrap();
+    let upload = rig.staging.put(&alice, &bytes).expect("it stages");
+    let report = rig.run(&alice, &upload, false).await;
+    assert_eq!(report.counts.admitted, 4, "{report:?}");
+    let turns = rig.turns(&alice, "group").await;
+    let labels: Vec<_> = turns.iter().map(|m| m.actor.label.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [Some("Bob"), Some("Carol"), Some("Bob"), Some("tool")]
+    );
+    assert_eq!(turns[0].actor.id, turns[2].actor.id);
+    assert_ne!(turns[0].actor.id, turns[1].actor.id);
+    for memory in &turns {
+        assert_eq!(memory.actor.kind.label(), "import");
+        assert_eq!(memory.trust, TrustClass::Assertion);
+    }
+    rig.node.shutdown().await;
+}
+
+/// B-3: one message yields at most what the rule set allows, the first ones.
+#[test]
+fn b3_a_message_yields_no_more_than_the_rule_set_allows() {
+    let sentences = |count: usize| {
+        (1..=count)
+            .map(|n| format!("We decided to use plan number {n} for the launch."))
+            .collect::<Vec<_>>()
+    };
+    let kept = |count: usize| {
+        RuleSet::builtin()
+            .extract(Speaker::of("user"), &sentences(count).join(" "))
+            .into_iter()
+            .map(|kept| kept.text)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kept(12).len(), 12);
+    assert_eq!(kept(13), kept(12));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dry_run_counts_what_the_real_run_counts_and_keeps_the_upload() {
     let rig = rig().await;
@@ -389,6 +472,23 @@ async fn b1_an_upload_belongs_to_its_scope_and_expires() {
     let short = Staging::new(node.dir.path().join("staging")).with_ttl(std::time::Duration::ZERO);
     std::thread::sleep(std::time::Duration::from_millis(20));
     assert!(short.read(&alice, &id).is_err(), "an expired file is gone");
+
+    // Expiry removes the file and not only the right to read it: the next
+    // upload of the scope sweeps what is past its time, and no other scope's.
+    let staging = Staging::new(node.dir.path().join("swept"));
+    let expired = staging.put(&alice, b"[1]").unwrap();
+    let theirs = staging.put(&bob, b"[2]").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let short = staging
+        .clone()
+        .with_ttl(std::time::Duration::from_millis(10));
+    let fresh = short.put(&alice, b"[3]").unwrap();
+    assert!(
+        staging.read(&alice, &expired).is_err(),
+        "the file is deleted"
+    );
+    assert_eq!(staging.read(&alice, &fresh).unwrap(), b"[3]");
+    assert_eq!(staging.read(&bob, &theirs).unwrap(), b"[2]");
     node.shutdown().await;
 }
 
