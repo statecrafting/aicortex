@@ -16,6 +16,7 @@ establishes:
   - "crates/aicortex-api/src/claims.rs"
   - "crates/aicortex-store/src/claims_repo.rs"
   - "crates/aicortex-api/tests/claims.rs"
+  - "crates/aicortex-api/tests/agents.rs"
   - "crates/aicortex-store/tests/work_claims.rs"
   - "crates/aicortex-store/src/working_repo.rs"
   - "crates/aicortex-store/tests/working_notes.rs"
@@ -268,6 +269,23 @@ concern and would wrap the subject this product already uses.
   listing, taking, renewing and releasing claims in the scopes of the person who
   signed the client in, and reach no memory. `statecraft-cli` keeps
   `memory.write` alone.
+- **D-12 (2026-12-24, build, the notes' routes and the agent list).** `POST` and
+  `GET /working` write and read the notes of one work, and `DELETE /working/{id}`
+  removes one early. They need the memory scopes (D-3). No other route takes a
+  working scope, so promoting a note is a capture of its text (B-6).
+  - The writer is the client id of the token, recorded as an `Agent` with the
+    model the request names, a label of at most 64 bytes in which the gate's
+    detectors find no secret. A request without a client writes no note.
+  - A note the gate would hold for review is refused, because nobody reviews what
+    is gone tomorrow. The refusal is recorded like any other (013 B-9).
+  - A claim can be taken in a working scope: the claim routes take `work` in
+    place of `scope`. A note can carry a claim (D-5).
+  - `GET /agents` needs `coordination.read`. It lists the clients that took or
+    renewed a claim, or wrote a note that is still there, in the last day. A claim
+    keeps only who took it last, so an agent whose claims others took since is in
+    the list by its notes alone. Agents
+    that only captured memories are not in it: those routes keep their own actor
+    rule (D-4).
 
 ## Verification
 

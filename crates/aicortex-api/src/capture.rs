@@ -420,21 +420,52 @@ pub(crate) async fn commit(
         return Ok((captured, None));
     };
 
+    let stored = captured.map(Captured::id);
+    let scope = &candidate.parts.scope;
+    let kind = if matches!(verdict, Verdict::Refuse(_)) {
+        KIND_REFUSE
+    } else {
+        KIND_QUARANTINE
+    };
+    let id = stage_decision(api, &mut txn, caller, candidate, (kind, reason), stored)?;
+    claims::commit(api, txn, caller, scope, claim).await?;
+    Ok((captured, Some(id)))
+}
+
+/// Record that the gate did not let `candidate` in, where nothing of it is
+/// stored.
+pub(crate) async fn refuse(
+    api: &Api,
+    caller: &Caller,
+    candidate: &Candidate,
+    reason: &Reason,
+) -> ApiResult<()> {
+    let mut txn = TxnBuilder::new();
+    let refused = (KIND_REFUSE, reason);
+    stage_decision(api, &mut txn, caller, candidate, refused, None)?;
+    api.app.store().txn(txn.into_statements()).await?;
+    Ok(())
+}
+
+/// Stage the Decision about `candidate` and the key its digest is under, and
+/// return the Decision's id.
+fn stage_decision(
+    api: &Api,
+    txn: &mut TxnBuilder,
+    caller: &Caller,
+    candidate: &Candidate,
+    (kind, reason): (&'static str, &Reason),
+    stored: Option<MemoryId>,
+) -> ApiResult<String> {
+    let scope = &candidate.parts.scope;
     let key = DecisionKey::mint()?;
     let digest = DigestRef {
         digest: key.digest(&api.gate.digest_material(candidate)),
         algorithm: DIGEST_ALGORITHM.to_owned(),
         key_id: key.id().to_string(),
     };
-    let stored = captured.map(Captured::id);
-    let scope = &candidate.parts.scope;
-    DecisionKeyRepo::stage(&mut txn, scope, &key, stored, candidate.parts.created);
+    DecisionKeyRepo::stage(txn, scope, &key, stored, candidate.parts.created);
 
-    let kind = if matches!(verdict, Verdict::Refuse(_)) {
-        KIND_REFUSE
-    } else {
-        KIND_QUARANTINE
-    };
     let entry = ledger_entry(kind, reason, scope, caller.sub(), &digest, stored);
     let id = decision_id(&entry, candidate.parts.id);
     if let (Some(memory), KIND_QUARANTINE) = (stored, kind) {
@@ -442,7 +473,7 @@ pub(crate) async fn commit(
         // quarantined memory is never without it. The id is derived from the
         // candidate, so it is known before the Decision is appended.
         DecisionRefRepo::stage(
-            &mut txn,
+            txn,
             scope,
             memory,
             &id,
@@ -455,8 +486,7 @@ pub(crate) async fn commit(
         &gate_decision(&entry, &id),
         candidate.parts.created,
     )?);
-    claims::commit(api, txn, caller, scope, claim).await?;
-    Ok((captured, Some(id)))
+    Ok(id)
 }
 
 /// The id a gate Decision is appended under, derived from the candidate so a

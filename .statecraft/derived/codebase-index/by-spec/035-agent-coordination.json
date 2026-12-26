@@ -1,14 +1,4 @@
 {
-  "diagnostics": {
-    "errors": [],
-    "warnings": [
-      {
-        "code": "W-001",
-        "message": "spec '035-agent-coordination' file unit 'crates/aicortex-api/src/agents.rs' does not exist",
-        "path": "crates/aicortex-api/src/agents.rs"
-      }
-    ]
-  },
   "mapping": {
     "dependsOn": [
       "034-curation-workers"
@@ -39,6 +29,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/agents.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/capture.rs",
         "source": "spec-edge"
       },
@@ -60,6 +54,10 @@
       },
       {
         "path": "crates/aicortex-api/src/router.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/agents.rs",
         "source": "spec-edge"
       },
       {
@@ -151,7 +149,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/agents.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -170,6 +172,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/claims.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/agents.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/agents.rs"
         }
       },
       {
@@ -489,5 +504,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "85e2db926df2a4104ce3ef0b4aa05432fabc6a921ea934bba3860d2cf8c2a672"
+  "shardHash": "740bbf922e0eeb25412d00f7306acacdd730369ea26eebfe101eb8f4fc686c18"
 }
