@@ -4,7 +4,8 @@
 
 use aicortex::{Aicortex, curation_service, promotion_expiry_service};
 use aicortex_curate::{MIN_REVIEW_INTERVAL_SECS, Promoter, ReviewFilter, ReviewQueue};
-use aicortex_store::{Counters, MemoryRepo, ScopeId};
+use aicortex_store::curation_tables::{Worker, WorkerConfig};
+use aicortex_store::{Counters, CurationRepo, Lifecycle, MemoryRepo, ScopeId};
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts,
     PromotionGrant, Provenance, Scope, SourceRef, SourceSystem, Status, TrustClass,
@@ -282,7 +283,22 @@ async fn expires_two_scopes_once_and_stops_promptly() {
         .expect("sleep is interrupted")
         .expect("worker does not panic")
         .expect("worker stops");
-    // 034 B-1: the curation schedule stops as promptly.
+    // 034 B-1: the curation schedule does what a scope enabled, unasked, and
+    // stops as promptly.
+    let carol = Scope::personal(Sub::new("carol"));
+    let (active, trust) = (Status::Active, TrustClass::Assertion);
+    let over = add_memory(&store, &carol, "true for a day", active, trust, 1).await;
+    let mut txn = TxnBuilder::new();
+    Lifecycle::set_valid_until(&mut txn, &carol, over, Some(UnixSeconds::new(2)));
+    store.txn(txn.into_statements()).await.unwrap();
+    let on = WorkerConfig {
+        enabled: true,
+        ..WorkerConfig::default()
+    };
+    let (by, at) = (Sub::new("carol"), UnixSeconds::new(3));
+    CurationRepo::configure(&store, &carol, Worker::Expire, &on, &by, at)
+        .await
+        .unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let signal = move || {
         let mut stopped = stopped.clone();
@@ -292,7 +308,18 @@ async fn expires_two_scopes_once_and_stops_promptly() {
     };
     let events = aicortex_api::Events::new();
     let worker = tokio::spawn(curation_service::work(store.clone(), events, signal));
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let expired = async {
+        loop {
+            let found = MemoryRepo::new().get(&store, &carol, over).await.unwrap();
+            if found.unwrap().status == Status::Expired {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), expired)
+        .await
+        .expect("the schedule expires it");
     stop.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(1), worker)
         .await

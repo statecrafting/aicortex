@@ -806,6 +806,10 @@ isolation (012 B-9).
   (B-1, D-16), the digest's counts (B-6), the periods of D-21, and what makes two
   plans one (D-12). A test of the routes posts the answers of D-22 and D-26. No
   code and no requirement changes.
+- **D-46 (2026-12-26, build, tests only).** Two more rules have a test. An undo
+  reads every change of a run, also when they fill more than one page (B-7). The
+  service that `serve` declares for the schedule expires what a scope's worker
+  should, without anybody asking (B-1). No code and no requirement changes.
 
 ## Verification
 
