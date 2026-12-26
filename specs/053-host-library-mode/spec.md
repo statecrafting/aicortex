@@ -419,6 +419,11 @@ public host API, the resolved dependency tree, and the external-host evidence.
   one: a recorded migration counts as ours only when its version and its name
   both match one of ours (D-12), and an operator configuration that grants no
   document is refused (B-5). No code changes.
+- **D-17 (2026-12-26, build, follows 052 D-26).** `ClaimRepo::stage_retraction`
+  keeps its place in B-10's surface and changes its form: it takes the gate's
+  `AdmittedRetraction`, the acting subject and the time, and returns a Decision
+  for the host to record, as `stage_append` does. A host that calls it must
+  first ask `Gate::evaluate_retraction`. No requirement of this spec changes.
 
 ## Verification
 

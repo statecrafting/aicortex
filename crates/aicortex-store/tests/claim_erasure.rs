@@ -9,9 +9,10 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use aicortex_claims::{ClaimHistory, RegistrySnapshot, Retraction, TxBound, TxStamp, ValidTime};
+use aicortex_claims::{ClaimHistory, RegistrySnapshot, TxBound, ValidTime};
 use aicortex_gate::{
-    AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate, SourceState,
+    AdmissionPolicy, AdmittedClaim, AdmittedRetraction, ClaimContext, ClaimVerdict, Gate,
+    RetractionRequest, RetractionVerdict, SourceState, TargetFacts,
 };
 use aicortex_store::{
     Authority, ClaimAppend, ClaimProposalRepo, ClaimRepo, Eraser, Erasure, Lifecycle, ScopeId,
@@ -21,7 +22,7 @@ use aicortex_types::{
     Actor, ActorId, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal, ClaimValue,
     ContentDigest, EpistemicStatus, Evidence, ExtractorVersion, Hex, MemoryId, Namespace,
     PartLocator, PredicateRef, PredicateSet, ProposalId, Provenance, Scope, SourceRef, SourceSpan,
-    SourceSystem, SpanRange, SpanUnit, Stance, SubjectKey, SubjectKind, SubjectRef,
+    SourceSystem, Sourcing, SpanRange, SpanUnit, Stance, SubjectKey, SubjectKind, SubjectRef,
     SupersessionRule, ValidTimeMode,
 };
 use rahi_store::{Envelope, Statement, TxnBuilder, Value};
@@ -86,6 +87,44 @@ fn admit(proposal: &ClaimProposal, source: MemoryId) -> AdmittedClaim {
     ) {
         ClaimVerdict::Admit(value) => *value,
         other => panic!("claim was not admitted: {other:?}"),
+    }
+}
+
+/// Admit a retraction by the scope's owner, of a claim said to rest on
+/// `sourcing`, with every memory it cites said to be available. The store
+/// checks both again in the transaction.
+fn admit_retraction(
+    scope: &Scope,
+    target: ClaimId,
+    reason: &str,
+    provenance: Provenance,
+    sourcing: Sourcing,
+) -> AdmittedRetraction {
+    let cited = provenance
+        .derived_from
+        .iter()
+        .chain(provenance.spans.iter().map(|span| &span.source));
+    let context = ClaimContext {
+        sources: cited.map(|id| (*id, SourceState::Available)).collect(),
+        targets: BTreeMap::from([(
+            target,
+            TargetFacts {
+                scope: scope.clone(),
+                authority: AuthorityLevel::UserAsserted,
+                sourcing,
+            },
+        )]),
+    };
+    let request = RetractionRequest {
+        scope: scope.clone(),
+        target,
+        reason: reason.to_owned(),
+        by: Actor::human(ActorId::new(scope.owner.as_str()).unwrap()),
+        provenance,
+    };
+    match Gate::standard().evaluate_retraction(&request, &context) {
+        RetractionVerdict::Admit(admitted) => *admitted,
+        RetractionVerdict::Refuse(reason) => panic!("retraction refused: {reason:?}"),
     }
 }
 
@@ -387,18 +426,15 @@ async fn try_retract(
     target: ClaimId,
     claim: &Claim,
 ) -> Result<(), rahi_types::Error> {
-    let retraction = Retraction {
+    let admitted = admit_retraction(
+        &claim.scope,
         target,
-        reason: "wrong PNR ABC123".to_owned(),
-        by: Actor::human(ActorId::new("sub-traveler").unwrap()),
-        provenance: claim.provenance.clone(),
-        tx: TxStamp {
-            seq: 0,
-            recorded_at: at(4),
-        },
-    };
+        "wrong PNR ABC123",
+        claim.provenance.clone(),
+        Sourcing::User,
+    );
     let mut txn = TxnBuilder::new();
-    ClaimRepo::stage_retraction(&mut txn, &claim.scope, &retraction)?;
+    ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("sub-traveler"), at(4))?;
     node.handle().txn(txn.into_statements()).await.map(|_| ())
 }
 
@@ -924,22 +960,15 @@ async fn a_cascade_clears_a_retraction_citing_the_memory_and_keeps_it_in_force()
         } else {
             provenance.derived_from.push(cited);
         }
-        let mut txn = TxnBuilder::new();
-        ClaimRepo::stage_retraction(
-            &mut txn,
+        let admitted = admit_retraction(
             &scope,
-            &Retraction {
-                target: proposal.claim.id,
-                reason: "the email says PNR ABC123 was cancelled".to_owned(),
-                by: Actor::human(ActorId::new("sub-traveler").unwrap()),
-                provenance,
-                tx: TxStamp {
-                    seq: 0,
-                    recorded_at: at(4),
-                },
-            },
-        )
-        .unwrap();
+            proposal.claim.id,
+            "the email says PNR ABC123 was cancelled",
+            provenance,
+            Sourcing::User,
+        );
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("sub-traveler"), at(4)).unwrap();
         node.handle().txn(txn.into_statements()).await.unwrap();
         expected.push((cited, cascade));
     }
@@ -1019,22 +1048,16 @@ async fn a_retraction_citing_an_erased_memory_is_refused_in_the_transaction() {
             } else {
                 provenance.derived_from.push(cited);
             }
-            let mut txn = TxnBuilder::new();
-            ClaimRepo::stage_retraction(
-                &mut txn,
+            let admitted = admit_retraction(
                 &scope,
-                &Retraction {
-                    target: proposal.claim.id,
-                    reason: "the email says so".to_owned(),
-                    by: Actor::human(ActorId::new("sub-traveler").unwrap()),
-                    provenance,
-                    tx: TxStamp {
-                        seq: 0,
-                        recorded_at: at(11),
-                    },
-                },
-            )
-            .unwrap();
+                proposal.claim.id,
+                "the email says so",
+                provenance,
+                Sourcing::User,
+            );
+            let mut txn = TxnBuilder::new();
+            ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("sub-traveler"), at(11))
+                .unwrap();
             let outcome = node.handle().txn(txn.into_statements()).await;
             assert_eq!(outcome.is_ok(), accepted, "by span: {by_span}");
         }
