@@ -531,6 +531,10 @@ tokenizer as the default counter (D-6).
   for all other pull requests (the gate's ratification check). The owner
   ratifies this amendment by approving the review exception on its pull
   request and merging it.
+- **D-12 (2026-12-26, build, tests only).** A delivered memory carries the mark
+  of 014 B-8 when the one it came from is erased, the result itself and a turn
+  beside it alike. The code did so and no test showed it. One does now. No
+  requirement changes.
 
 ## Status
 
