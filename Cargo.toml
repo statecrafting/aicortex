@@ -29,15 +29,15 @@ categories = ["database"]
 # all-nine-together adoption; spec 014 moves them to released rahi v0.4.0.
 # A chassis bump is a single change to
 # these nine lines that revisits deny.toml with it (D-8).
-rahi-types = "=0.12.0"
-rahi-store = "=0.12.0"
-rahi-ledger = "=0.12.0"
-rahi-kernel = "=0.12.0"
-rahi-idp = "=0.12.0"
-rahi-edge = "=0.12.0"
-rahi-ops = "=0.12.0"
-rahi-harness = "=0.12.0"
-rahi-cli = "=0.12.0"
+rahi-types = "=0.13.0"
+rahi-store = "=0.13.0"
+rahi-ledger = "=0.13.0"
+rahi-kernel = "=0.13.0"
+rahi-idp = "=0.13.0"
+rahi-edge = "=0.13.0"
+rahi-ops = "=0.13.0"
+rahi-harness = "=0.13.0"
+rahi-cli = "=0.13.0"
 
 # The router type the Cell returns (B-3). The chassis's edge is built on it,
 # and this is the version rahi locks, so the workspace adds no second copy

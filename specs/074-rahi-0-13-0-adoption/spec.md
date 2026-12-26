@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-26"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -145,6 +145,22 @@ operator verbs and of `RAHI_TRUSTED_PROXY_HOPS` in the deployment guide
   front of them. Q-1 of the draft is settled as recommended: this approval
   lands alone, then `Cargo.toml`, `Cargo.lock` and `deny.toml` with the build
   record, as 071 D-3. The spec is complete when the second lands.
+
+- **D-4 (2026-12-26, build record, step 2).** All nine pins moved to `=0.13.0`.
+  `Cargo.lock` resolves eight rahi crates once each, at 0.13.0, from crates.io;
+  no member depends on the ninth, `rahi-harness` (071 D-5). `action-gate-core`
+  stays at 0.3.1. No code and no test was edited (B-2), and the manifest stays at
+  `1.0.0` (B-3). B-6's re-check on this tree found what D-2 did: every
+  chassis-only ignore and skip still matches, so none is removed, and each reason
+  names 0.13.0. `cargo deny check` passes with no unmatched ignore or skip.
+  Clippy with `-D warnings` is clean, and `cargo test --workspace --locked`
+  passes (1066 passed, 0 failed, 4 ignored). AC-1 and AC-2 hold, and the spec is
+  complete.
+  - *An earlier run failed one test* on an overloaded machine: 016's scan of
+    20,000 chunks ran out of its 2 second budget. The two versions then ran that
+    test in turn, ten times each, under that load: 0.12.0 failed four times and
+    0.13.0 six. So the load fails it with either version. Ten runs are too few to
+    rule out a small difference in speed.
 
 ## 8. Open questions
 
