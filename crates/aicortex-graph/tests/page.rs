@@ -1004,3 +1004,166 @@ async fn fr006_a_page_read_issues_only_selects_and_changes_no_row() {
     }
     node.shutdown().await;
 }
+
+/// B-4, D-4: only an active memory supports a fact or is listed as a mention.
+/// One in quarantine or expired does neither, until it is active again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b4_only_an_active_memory_supports_a_fact_or_is_a_mention() {
+    let node = common::migrated().await;
+    let fixture = Fixture::new(node.handle(), "alice").await;
+    fixture.entity("ent-dana", "person", "Dana", None).await;
+    let source = fixture
+        .memory(
+            1,
+            "Dana likes tea.",
+            1_700_000_100,
+            TrustClass::Assertion,
+            "active",
+        )
+        .await;
+    let window = (1_700_000_100, None);
+    fixture
+        .edge(
+            "edg-1",
+            "ent-dana",
+            "prefers",
+            Err("tea"),
+            900,
+            window,
+            "active",
+            &[source],
+        )
+        .await;
+    fixture.mention(source, "ent-dana", 0, 4, 900).await;
+    for (status, shown) in [
+        ("active", 1),
+        ("quarantined", 0),
+        ("expired", 0),
+        ("superseded", 0),
+        ("erased", 0),
+        ("active", 1),
+    ] {
+        fixture
+            .store
+            .execute(
+                "UPDATE memory SET status = ?2 WHERE id = ?1",
+                vec![Value::from(source.to_string()), Value::from(status)],
+            )
+            .await
+            .unwrap();
+        let page = page(
+            &fixture.store,
+            &fixture.scope_id,
+            "ent-dana",
+            &PageBounds::default(),
+        )
+        .await;
+        assert_eq!(fact_edges(&page).len(), shown, "{status}");
+        assert_eq!(page.mentions.items.len(), shown, "{status}");
+    }
+    node.shutdown().await;
+}
+
+/// B-3, D-5: a contradiction is on the page while it is open and both of its
+/// sides can be cited. A merge that was reversed is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_settled_contradictions_and_reversed_merges_are_left_out() {
+    let node = common::migrated().await;
+    let fixture = Fixture::new(node.handle(), "alice").await;
+    fixture.entity("ent-dana", "person", "Dana", None).await;
+    fixture
+        .entity("ent-d", "person", "D.", Some("ent-dana"))
+        .await;
+    let window = (1_700_000_100, None);
+    for (n, drink) in [(1, "tea"), (2, "coffee")] {
+        let source = fixture
+            .memory(n, drink, 1_700_000_100, TrustClass::Assertion, "active")
+            .await;
+        fixture
+            .edge(
+                &format!("edg-{n}"),
+                "ent-dana",
+                "prefers",
+                Err(drink),
+                900,
+                window,
+                "active",
+                &[source],
+            )
+            .await;
+    }
+    fixture
+        .contradiction("con-1", "edg-1", "edg-2", "prefers", 1_700_000_200)
+        .await;
+    let read = async || {
+        let bounds = PageBounds::default();
+        let page = page(&fixture.store, &fixture.scope_id, "ent-dana", &bounds).await;
+        (page.contradictions.items.len(), page.header.merged.len())
+    };
+    let set = async |sql: &'static str| {
+        fixture.store.execute(sql, vec![]).await.unwrap();
+    };
+    assert_eq!(read().await, (1, 1));
+    set("UPDATE contradiction SET status = 'resolved'").await;
+    assert_eq!(read().await, (0, 1));
+    set("UPDATE contradiction SET status = 'open'").await;
+    set("UPDATE memory SET status = 'expired' WHERE record LIKE '%coffee%'").await;
+    assert_eq!(read().await, (0, 1), "one side alone is no contradiction");
+    set("UPDATE entity_merge SET reversed_at = 1700000400").await;
+    assert_eq!(read().await, (0, 0));
+    node.shutdown().await;
+}
+
+/// B-6, D-6: a bound over the most a section returns is the most, and a bound
+/// of nothing is one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_each_section_returns_between_one_and_fifty() {
+    let node = common::migrated().await;
+    let fixture = Fixture::new(node.handle(), "alice").await;
+    fixture.entity("ent-dana", "person", "Dana", None).await;
+    let window = (1_700_000_100, None);
+    for n in 1..=52 {
+        let text = format!("Dana likes drink {n}.");
+        let source = fixture
+            .memory(n, &text, 1_700_000_100, TrustClass::Assertion, "active")
+            .await;
+        fixture.mention(source, "ent-dana", 0, 4, 900).await;
+        let edge = format!("edg-{n:03}");
+        fixture
+            .edge(
+                &edge,
+                "ent-dana",
+                "prefers",
+                Err(&text),
+                900,
+                window,
+                "active",
+                &[source],
+            )
+            .await;
+        if n > 1 {
+            fixture
+                .contradiction(
+                    &format!("con-{n:03}"),
+                    "edg-001",
+                    &edge,
+                    "prefers",
+                    1_700_000_200,
+                )
+                .await;
+        }
+    }
+    for (asked, returned) in [(1_000, 50), (0, 1)] {
+        let bounds = PageBounds {
+            facts_per_predicate: asked,
+            contradictions: asked,
+            mentions: asked,
+            resume: None,
+        };
+        let page = page(&fixture.store, &fixture.scope_id, "ent-dana", &bounds).await;
+        assert_eq!(fact_edges(&page).len(), returned);
+        assert_eq!(page.contradictions.items.len(), returned);
+        assert_eq!(page.mentions.items.len(), returned);
+    }
+    node.shutdown().await;
+}
