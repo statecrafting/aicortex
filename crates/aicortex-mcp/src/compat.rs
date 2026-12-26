@@ -49,12 +49,16 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The text block for `payload`, the API's framed response.
+    /// The text block for `payload`, the API's answer to `tool`.
+    ///
+    /// Only an answered search or fetch has a document of its own. Any other
+    /// tool's answer, and a refusal, is the payload as it is.
     #[must_use]
-    pub fn text(self, payload: &Value) -> String {
-        match self {
-            Self::Standard => payload.to_string(),
-            Self::SearchFetch => search_fetch_text(payload),
+    pub fn text(self, tool: &str, payload: &Value, is_error: bool) -> String {
+        match (self, tool) {
+            (Self::SearchFetch, "search") if !is_error => search_text(payload),
+            (Self::SearchFetch, "fetch") if !is_error => fetch_text(payload),
+            _ => payload.to_string(),
         }
     }
 }
@@ -69,44 +73,40 @@ fn title(id: &str) -> String {
     format!("Memory {id}")
 }
 
-/// The ids of a response's `items`, which are bare identifiers by 019 B-6.
-fn ids(payload: &Value) -> Vec<String> {
+/// The ids of the entries under `member`, which are bare identifiers by 019
+/// B-6.
+fn ids<'a>(payload: &'a Value, member: &str) -> impl Iterator<Item = &'a str> {
     payload
-        .get("items")
+        .get(member)
         .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.get("id").and_then(Value::as_str))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get("id").and_then(Value::as_str))
 }
 
-/// The document a search or fetch result is rendered as.
-///
-/// One id is a fetch (`id`, `title`, `text`, `url`, `metadata`); anything else
-/// is a search (`results`). `text` is the whole framed response serialized, so
+/// The document of a search: what it found, best first, by id. The content is
+/// read with a fetch.
+fn search_text(payload: &Value) -> String {
+    let results: Vec<Value> = ids(payload, "hits")
+        .map(|id| json!({ "id": id, "title": title(id), "url": url(id) }))
+        .collect();
+    json!({ "results": results }).to_string()
+}
+
+/// The document of a fetch. `text` is the whole framed response serialized, so
 /// the framing statement precedes the envelope inside it.
-fn search_fetch_text(payload: &Value) -> String {
-    let ids = ids(payload);
-    let document = match ids.as_slice() {
-        [id] => json!({
-            "id": id,
-            "title": title(id),
-            "text": payload.to_string(),
-            "url": url(id),
-            "metadata": { "framing_version": payload.get("framing_version") },
-        }),
-        _ => json!({
-            "results": ids
-                .iter()
-                .map(|id| json!({ "id": id, "title": title(id), "url": url(id) }))
-                .collect::<Vec<_>>(),
-        }),
+fn fetch_text(payload: &Value) -> String {
+    let Some(id) = ids(payload, "items").next() else {
+        return payload.to_string();
     };
-    document.to_string()
+    json!({
+        "id": id,
+        "title": title(id),
+        "text": payload.to_string(),
+        "url": url(id),
+        "metadata": { "framing_version": payload.get("framing_version") },
+    })
+    .to_string()
 }
 
 #[cfg(test)]
@@ -130,7 +130,7 @@ mod tests {
             "memories": [],
             "items": [{ "id": "abc" }],
         });
-        let text = Shape::SearchFetch.text(&payload);
+        let text = Shape::SearchFetch.text("fetch", &payload, false);
         let document: Value = serde_json::from_str(&text).expect("a document");
         assert_eq!(document["id"], "abc");
         assert_eq!(document["title"], "Memory abc");
@@ -141,11 +141,21 @@ mod tests {
     }
 
     #[test]
-    fn several_items_render_as_search_results() {
-        let payload = json!({ "items": [{ "id": "a" }, { "id": "b" }] });
-        let document: Value =
-            serde_json::from_str(&Shape::SearchFetch.text(&payload)).expect("a document");
+    fn hits_render_as_search_results_in_their_order() {
+        let payload = json!({ "hits": [{ "id": "b" }, { "id": "a" }] });
+        let text = Shape::SearchFetch.text("search", &payload, false);
+        let document: Value = serde_json::from_str(&text).expect("a document");
+        assert_eq!(document["results"][0]["title"], "Memory b");
+        assert_eq!(document["results"][1]["id"], "a");
         assert_eq!(document["results"].as_array().map(Vec::len), Some(2));
-        assert_eq!(document["results"][1]["title"], "Memory b");
+    }
+
+    #[test]
+    fn a_refusal_is_rendered_whole() {
+        let refusal = json!({ "code": "not_found" });
+        for tool in ["search", "fetch"] {
+            let text = Shape::SearchFetch.text(tool, &refusal, true);
+            assert_eq!(text, refusal.to_string(), "{tool}");
+        }
     }
 }

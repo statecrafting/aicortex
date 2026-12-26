@@ -327,3 +327,23 @@ fn the_committed_corpus_can_carry_its_baseline() {
     let measured: BTreeSet<_> = baseline.queries.keys().collect();
     assert_eq!(measured, corpus.queries().keys().collect());
 }
+
+#[test]
+fn a_conversation_turn_is_read_and_belongs_to_one_memory() {
+    let turn = "text = \"Meetings start at nine.\"\nconversation = { id = \"standup\", turn = 2 }";
+    let corpus = edited("text = \"Meetings start at nine.\"", turn).unwrap();
+    let turns: Vec<(&str, u32)> = corpus
+        .memories()
+        .values()
+        .filter_map(|memory| memory.conversation.as_ref())
+        .map(|reference| (reference.id.as_str(), reference.turn))
+        .collect();
+    assert_eq!(turns, [("standup", 2)]);
+
+    let second = "text = \"Meetings start at ten.\"\nconversation = { id = \"standup\", turn = 2 }";
+    let memories = MEMORIES
+        .replacen("text = \"Meetings start at nine.\"", turn, 1)
+        .replacen("text = \"Meetings start at ten.\"", second, 1);
+    let error = Corpus::parse(&memories, QUERIES, JUDGMENTS).expect_err("one turn, two memories");
+    assert!(error.to_string().contains("is the same turn as"), "{error}");
+}

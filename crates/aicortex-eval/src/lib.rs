@@ -23,5 +23,5 @@ pub use corpus::{
     Category, Corpus, CorpusError, CorpusMemory, CorpusQuery, Judge, JudgeKind, Judgment, Origin,
 };
 pub use metrics::{Grades, Latency, QueryScores, Rate, Summary};
-pub use report::{Baseline, Comparison, Delta, LatencyReport, Quality, QueryResult};
+pub use report::{Baseline, Comparison, Delta, Evidence, LatencyReport, Quality, QueryResult};
 pub use runner::{Profile, Run, run};

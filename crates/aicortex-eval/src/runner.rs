@@ -11,6 +11,9 @@
 //! Recall reports no time per channel, so a channel's latency is measured as
 //! the wall time of a recall restricted to that channel. Those runs happen
 //! for latency alone and never touch the quality report.
+//!
+//! Each result is then delivered once in every evidence unit of 025 (AC-4),
+//! with the counter and the token budget that ship.
 
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener};
@@ -24,7 +27,8 @@ use aicortex_embed::{
 };
 use aicortex_gate::{Candidate, Gate, Origin};
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor, schedule};
-use aicortex_recall::{Channel, ChannelSet, FixedClock, Query, Recall, RecallConfig};
+use aicortex_recall::delivery::{Delivery, DeliveryConfig, DeliveryError, DeliveryRequest};
+use aicortex_recall::{Channel, ChannelSet, FixedClock, Query, Recall, RecallConfig, RecallResult};
 use aicortex_store::{Captured, Lifecycle, ScopeId};
 use aicortex_types::{
     Actor, ActorId, AicortexTime, Importance, MemoryBody, MemoryParts, Provenance, Scope,
@@ -36,8 +40,8 @@ use rahi_store::{
 use rahi_types::{Error, Revision, Sub, UnixSeconds};
 
 use crate::corpus::{Corpus, CorpusMemory};
-use crate::metrics::{Latency, QueryScores, Summary};
-use crate::report::{LatencyReport, Quality, QueryResult};
+use crate::metrics::{Grades, Latency, QueryScores, Summary};
+use crate::report::{Evidence, LatencyReport, Quality, QueryResult, UNITS};
 
 /// The one subject that owns the corpus, and the name of every actor,
 /// source, and lease holder of a run.
@@ -297,6 +301,7 @@ async fn measure<P: EmbeddingProvider>(
     let model_id = model.model_id.as_str().to_owned();
     let dims = model.dims;
     let recall = Recall::new(store.clone(), provider, FixedClock(clock), profile.recall);
+    let delivery = Delivery::new(store.clone(), DeliveryConfig::default());
     let mut queries = BTreeMap::new();
     let mut fused = Vec::new();
     let mut channels: BTreeMap<&'static str, Vec<Duration>> = BTreeMap::new();
@@ -314,6 +319,7 @@ async fn measure<P: EmbeddingProvider>(
                 "query {id}: the {channel} channel did not run: {reason}"
             )));
         }
+        let evidence = deliver(&delivery, &scope, &result, &query.judgment.grades).await?;
         let returned: Vec<_> = result.memories.iter().map(|m| m.memory_id).collect();
         queries.insert(
             id.clone(),
@@ -321,6 +327,7 @@ async fn measure<P: EmbeddingProvider>(
                 category: query.category,
                 scores: QueryScores::of(&returned, &query.judgment.grades, result.truncated()),
                 returned,
+                evidence,
             },
         );
         for channel in Channel::ALL {
@@ -345,6 +352,30 @@ async fn measure<P: EmbeddingProvider>(
             .map(|(channel, samples)| Ok((channel, Latency::of(&samples).ok_or_else(empty)?)))
             .collect::<Result<_, Error>>()?,
     })
+}
+
+/// Deliver one result in every unit, and count what each costs and holds.
+async fn deliver(
+    delivery: &Delivery,
+    scope: &Scope,
+    result: &RecallResult,
+    grades: &Grades,
+) -> Result<BTreeMap<&'static str, Evidence>, Error> {
+    let failed = |error: DeliveryError| match error {
+        DeliveryError::Store(error) => error,
+        other => Error::Integrity(format!("evidence was not delivered: {other}")),
+    };
+    let mut units = BTreeMap::new();
+    for unit in UNITS {
+        let request = DeliveryRequest::parse(Some(unit), None, None).map_err(failed)?;
+        let delivered = delivery
+            .deliver(scope, result, &request)
+            .await
+            .map_err(failed)?
+            .ok_or_else(|| Error::Integrity(format!("no {unit} evidence was delivered")))?;
+        units.insert(unit, Evidence::of(&delivered.report, grades));
+    }
+    Ok(units)
 }
 
 /// Capture every memory, oldest first, so that what a memory supersedes is
@@ -403,6 +434,7 @@ fn parts(scope: &Scope, memory: &CorpusMemory) -> Result<MemoryParts, Error> {
         memory.created,
     );
     provenance.derived_from = memory.supersedes.into_iter().collect();
+    provenance.conversation.clone_from(&memory.conversation);
     Ok(MemoryParts {
         id: memory.id,
         scope: scope.clone(),

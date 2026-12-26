@@ -13,6 +13,7 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use aicortex_index::text::{ChunkText, TextQuery, idf, postings, search, stage_chunk, term_score};
 use aicortex_index::tokenize::{Language, TOKENIZER_VERSION, TokenizerConfig, tokenize};
@@ -369,6 +370,54 @@ async fn text_search_stays_in_scope_and_honours_the_status_filter() {
         .await
         .unwrap();
     assert!(found.candidates.is_empty());
+    node.shutdown().await;
+}
+
+/// B-5: the corpus a score is relative to is the caller's scope alone, so what
+/// another scope holds never moves one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b5_the_statistics_are_the_scopes_own() {
+    let (node, scope_id) = text_node("stats-a").await;
+    let store = node.handle();
+    let (other, other_id) = common::scope("stats-b");
+    common::register_scope(&store, &other).await;
+    index_texts(&store, &scope_id, 1, 1, CORPUS, Status::Active, "a").await;
+    let filter = Filter::retrievable();
+    let asked = query(&scope_id, "worker retries outbox", &filter);
+    let before = search(&store, &asked, ScanConfig::default()).await.unwrap();
+    assert!(before.candidates.len() >= 3);
+
+    let crowd = ["worker worker worker", "retries", "outbox of the worker"];
+    index_texts(&store, &other_id, 1, 500, &crowd, Status::Active, "b").await;
+    let after = search(&store, &asked, ScanConfig::default()).await.unwrap();
+    assert_eq!(after.candidates, before.candidates);
+    node.shutdown().await;
+}
+
+/// B-8: the text channel stops at the budget as the scan does, returns what it
+/// has, and says that it is not all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b8_an_exhausted_budget_marks_the_text_channel() {
+    let (node, scope_id) = text_node("text-budget").await;
+    let store = node.handle();
+    let texts = ["harbor one", "harbor two", "harbor three"];
+    index_texts(&store, &scope_id, 1, 1, &texts, Status::Active, "t").await;
+    let filter = Filter::retrievable();
+    let asked = query(&scope_id, "harbor", &filter);
+    let within = |budget| ScanConfig {
+        page_size: 1,
+        budget,
+    };
+    let cut = search(&store, &asked, within(Duration::ZERO))
+        .await
+        .unwrap();
+    assert!(cut.truncated);
+    assert_eq!((cut.pages, cut.candidates.len()), (1, 1));
+    let whole = search(&store, &asked, within(Duration::from_secs(60)))
+        .await
+        .unwrap();
+    assert!(!whole.truncated);
+    assert_eq!(whole.candidates.len(), 3);
     node.shutdown().await;
 }
 

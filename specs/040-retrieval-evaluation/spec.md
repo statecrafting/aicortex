@@ -41,7 +41,10 @@ establishes:
   - "crates/aicortex-store/tests/query_capture.rs"
   - "eval/external/"
   - "eval/prereg/"
+  - "scripts/eval.sh"
+  - ".github/workflows/eval.yml"
 extends:
+  - { spec: "001-agentic-harness", unit: "Makefile", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -499,8 +502,45 @@ contradiction the probe finds, which is review (023) or curation (034).
     open finding about search and not a value to keep.
   - **The corpus is small.** One query is a fifth of its category, so a category's
     mean moves by up to 0.20 with a single query.
-  - **Not here yet:** `make eval` and its run in CI (B-6, AC-2), the evidence units
-    side by side (AC-4), and the run after a curation cycle (AC-5).
+  - **Not here yet:** the run after a curation cycle (AC-5). `make eval` and its
+    run in CI (B-6, AC-2) came with D-23, and the evidence units side by side
+    (AC-4) with D-24.
+- **D-23 (2026-12-26, `make eval` and its run in CI, B-6 and AC-2).** By the
+  owner's decision of 2026-12-26, CI fetches the model from Hugging Face at the
+  pinned revision, checks both digests and caches it, and the check is advisory
+  until its figures on CI hardware are seen to match the baseline. Making it a
+  required check is then the owner's setting. The rest is this build's choice:
+  - **The model** is fetched by its own target, `make eval-model`. `make eval`
+    uses no network (B-4). A missing or altered model is a failure and never a
+    skip, and a cached one is checked like a new one.
+  - **What needs a run** is asked of the index for each changed file: any claim
+    by 015, 016, 017, 018 or 034 counts, an `extends` too. Two additions: the
+    files of this spec, because a new corpus or baseline is a change to measure,
+    and the text of these specs, because a deleted file loses its claim there.
+  - **Once a week** it runs anyway, for what no claim shows, such as a dependency.
+- **D-24 (2026-12-26, the evidence units side by side, AC-4; this build's
+  choices, measured on 2026-12-25).** A run delivers each query's results once as `chunk`, `window`,
+  `record` and `auto`, with the counter and the token budget that ship and the
+  window radius a request gets when it names none. The quality report has one line
+  per unit, as means and for each query:
+  - **What a line says:** the tokens of the whole payload, the results in it, how
+    many of those the budget made smaller, how many it left out, and the share of
+    the relevant memories that is in the payload.
+  - **Reported and not judged.** The baseline does not record these figures and
+    `check` does not compare them. They are for whoever proposes another default
+    (025 B-3).
+  - **A corpus memory may name its conversation turn,** because `window`, `record`
+    and `auto` treat a turn differently (025 B-2).
+  - **On the judged corpus the four are equal.** Its longest memory is 118 bytes,
+    so each is one chunk, and none is a conversation turn. The figures therefore
+    say nothing for or against a default until the corpus has long memories and
+    conversations, with judgments the owner has reviewed (D-11).
+- **D-25 (2026-12-26, build, two dependencies for AC-5).** AC-5 measures recall
+  over a curation cycle, so `aicortex-eval` depends on `aicortex-curate`, whose
+  workers it runs, and on `aicortex-api`, for the event stream their schedule
+  reports on. Both are crates of this workspace, and no registry package is
+  added. Neither depends on `aicortex-eval`, and no crate does, so nothing that
+  ships gains a dependency. The measurement follows in its own change.
 
 ## Verification
 

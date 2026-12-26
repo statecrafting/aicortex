@@ -23,7 +23,7 @@ BASE ?= origin/$(or $(SPEC_SPINE_DEFAULT_BRANCH),main)
 # The derived directory, read from spec-spine.toml [layout] (spec 062).
 DERIVED_DIR := $(or $(shell sed -n 's/^derived_dir *= *"\(.*\)"/\1/p' spec-spine.toml),.statecraft/derived)
 
-.PHONY: gate refresh spine spec-dag ci build test lint fmt deny coverage attest verify help
+.PHONY: gate refresh spine spec-dag ci build test lint fmt deny coverage eval eval-model attest verify help
 
 ## gate: the governed chain, read-only (check, lint, couple, spec-dag)
 gate:
@@ -82,6 +82,14 @@ deny:
 ## coverage: which source files no spec specifically claims
 coverage:
 	$(SPEC_SPINE) index coverage
+
+## eval: compare recall on the judged corpus with the baseline (spec 040); needs the model
+eval:
+	scripts/eval.sh check
+
+## eval-model: fetch the pinned embedding model that `make eval` needs
+eval-model:
+	scripts/eval.sh model
 
 ## attest: the corpus attestation (spec-spine's ledger seal), never committed
 attest:

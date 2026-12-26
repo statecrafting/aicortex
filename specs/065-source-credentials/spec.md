@@ -488,6 +488,12 @@ consume this spec and belong to the spec that builds mail import (section
   after a deletion has a new id (B-1). A reseal keeps what its owner supplied
   meanwhile, and changes nothing when its Decision cannot be recorded (B-7, B-8).
   No code and no requirement changes.
+- **D-24 (2026-12-26, build, tests only).** Three more rules have a test. A path
+  names each of a person's scopes, and a credential is reached only in its own
+  (B-4, D-21). The routes read the key through the kernel, so one the manifest
+  does not grant is refused and not taken for absent (B-3, D-17). The scan of
+  D-16 now reads `aicortex-ingest` too: there only the runner asks for an opener,
+  and nothing takes the grant. No code and no requirement changes.
 
 ## Verification
 

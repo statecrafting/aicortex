@@ -16,11 +16,11 @@ use aicortex_graph::{
     EdgeRun, EdgeStatus, EntityId, EntityKind, EntityRef, Extraction, ExtractionConfig,
     ExtractionWorker, Extractor, KnownEntity, MentionRef, PatternExtractor, PlannedEdge, Predicate,
     Resolution, Via, WalkOptions, contradictions, edges_of, merge, neighbors, plan_edges,
-    read_scope, resolve, unmerge,
+    read_scope, resolve, stage_merge, unmerge,
 };
 use aicortex_types::MemoryId;
 use common::Versioned;
-use rahi_store::{StoreHandle, Value};
+use rahi_store::{StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 
 /// An extractor that fails once and then reads as the default one does. It
@@ -491,6 +491,40 @@ async fn d7_two_merges_at_once_make_no_chain() {
             "Lee Park"
         };
         assert_eq!(id(gone).await, *survivor);
+    }
+    node.shutdown().await;
+}
+
+/// D-7, D-21: the transaction of a merge decides by itself. Each of these was
+/// right when it was read, and another merge has committed since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d7_a_merge_that_was_read_too_early_is_refused() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let now = UnixSeconds::new(1_700_001_000);
+    let (scope, scope_id) = common::scope("alice");
+    let names = ["Dana Whitfield", "Lee Park", "Kim Stone"];
+    let text = names.map(|name| format!("{name} works on Apollo."));
+    let memory = common::add_memory(&store, &scope, &text.join(" "), 1_700_000_000).await;
+    common::extract(&store, &scope_id, memory).await;
+    let id = async |name: &str| common::entity_named(&store, &scope_id, name).await;
+    let (dana, lee, kim) = (id(names[0]).await, id(names[1]).await, id(names[2]).await);
+    merge(&store, &scope_id, &kim, &lee, now).await.unwrap();
+
+    for (survivor, absorbed, why) in [
+        (&lee, &dana, "the survivor is merged"),
+        (&dana, &lee, "the absorbed one is merged"),
+        (&dana, &kim, "the absorbed one has absorbed another"),
+    ] {
+        let mut txn = TxnBuilder::new();
+        stage_merge(&mut txn, &scope_id, survivor, absorbed, now);
+        let refused = store.txn(txn.into_statements()).await;
+        assert!(
+            matches!(refused, Err(Error::Conflict(_))),
+            "{why}: {refused:?}"
+        );
+        let now_at = [id(names[0]).await, id(names[1]).await, id(names[2]).await];
+        assert_eq!(now_at, [dana.clone(), kim.clone(), kim.clone()], "{why}");
     }
     node.shutdown().await;
 }

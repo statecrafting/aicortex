@@ -381,6 +381,11 @@ language over the graph, which no consumer needs.
   long. `merge` checked that before its transaction, so two merges at once could
   both pass and make a chain. The transaction now checks it too, and the later
   one is a conflict. An import already did (042 D-30).
+- **D-22 (2026-12-26, build, the merge's transaction can be staged).**
+  `stage_merge` holds the transaction of `merge`, unchanged, so that a test can
+  commit another merge between what was read and what is decided. It shows each
+  of the three conditions refused there: the survivor is merged, the absorbed
+  one is merged, or it has absorbed another. No requirement changes.
 
 ## Status
 

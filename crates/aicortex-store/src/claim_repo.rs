@@ -72,9 +72,9 @@ pub struct ClaimAppend<'a> {
     pub source_time: Option<TimePoint>,
     /// Source revision.
     pub source_seq: Option<SourceSeq>,
-    /// Predicate's registered valid-time mode.
+    /// Predicate's registered valid-time mode; any other is refused.
     pub valid_time_mode: ValidTimeMode,
-    /// Predicate's registered supersession rule.
+    /// Predicate's registered supersession rule; any other is refused.
     pub supersession: SupersessionRule,
     /// Hostile-content classification retained for egress.
     pub hostile_content: bool,
@@ -284,8 +284,9 @@ impl ClaimRepo {
     ///
     /// # Errors
     ///
-    /// Empty batch, invalid valid time, cross-slot supersession, or
-    /// serialization failure.
+    /// Empty batch, a valid-time mode or supersession rule other than the
+    /// predicate's registered one, invalid valid time, cross-slot
+    /// supersession, or serialization failure.
     pub fn stage_append(
         txn: &mut TxnBuilder,
         existing: &ClaimHistory,
@@ -302,6 +303,16 @@ impl ClaimRepo {
         let admitted: Vec<AdmittedClaim> = batch.iter().map(|item| item.admitted.clone()).collect();
         for item in batch {
             let claim = item.admitted.claim();
+            // The registry declares both (052 B-2, B-5). A caller that names
+            // another is refused, not corrected (D-24).
+            if item.valid_time_mode != item.admitted.valid_time()
+                || item.supersession != item.admitted.supersession()
+            {
+                return Err(Error::Validation(format!(
+                    "claim {} names a valid-time mode or supersession rule its predicate does not declare",
+                    claim.id
+                )));
+            }
             let probe = ClaimRecord {
                 claim: claim.clone(),
                 valid: item.valid.clone(),
@@ -477,7 +488,9 @@ impl ClaimRepo {
         Ok(())
     }
 
-    /// Read one bounded history page. Scope and subject are mandatory.
+    /// Read one bounded history page. Scope and subject are mandatory. A
+    /// predicate selects the claims of all its versions, because its slots
+    /// ignore the version (052 B-5).
     ///
     /// A page holds what up to `limit` transaction sequences after `after`
     /// wrote for the subject: each sequence is one claim with the relations
@@ -504,7 +517,8 @@ impl ClaimRepo {
                 "claim history limit {limit} is not between 1 and {MAX_CLAIM_PAGE_ROWS}"
             )));
         }
-        let read = json("claim history read", &(scope, subject, predicate, bound))?;
+        let asked_for = predicate.map(|predicate| (&predicate.namespace, &predicate.name));
+        let read = json("claim history read", &(scope, subject, asked_for, bound))?;
         let (within, bound) = match bound {
             TxBound::Sequence(seq) => (
                 "tx_seq <= ?6",
@@ -526,12 +540,10 @@ impl ClaimRepo {
         ];
         let mut asked = "";
         if let Some(predicate) = predicate {
-            asked =
-                " AND predicate_namespace = ?7 AND predicate_name = ?8 AND predicate_version = ?9";
+            asked = " AND predicate_namespace = ?7 AND predicate_name = ?8";
             params.extend([
                 Value::from(predicate.namespace.as_str()),
                 Value::from(predicate.name.as_str()),
-                Value::Integer(i64::from(predicate.version)),
             ]);
         }
         // The claims of the whole read, whichever page they fall on: relations

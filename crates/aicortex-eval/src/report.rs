@@ -30,18 +30,24 @@
 //!
 //! Every metric a run defines is in `metrics` with a tolerance. Lower is
 //! better for `truncation_rate` alone.
+//!
+//! The quality report also says what each evidence unit of 025 costs and holds
+//! (AC-4): the means in `[evidence]`, each query in `[queries.<id>.evidence]`,
+//! one line per unit. A baseline does not record them and `check` does not
+//! judge them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use aicortex_recall::Weights;
+use aicortex_recall::delivery::{DeliveryReport, Reason};
 use aicortex_types::MemoryId;
 use rahi_types::Error;
 use serde::Deserialize;
 
 use crate::corpus::{Category, FORMAT};
-use crate::metrics::{Latency, QueryScores, Summary};
+use crate::metrics::{Grades, Latency, QueryScores, Summary, recall_at};
 
 /// The one metric that is worse when it rises.
 const TRUNCATION: &str = "truncation_rate";
@@ -138,6 +144,66 @@ fn table(out: &mut String, header: &str, metrics: &Metrics) {
     }
 }
 
+/// The evidence units a request can name (025 B-1), in that order. `window` has
+/// the radius a request gets when it names none.
+pub const UNITS: [&str; 4] = ["chunk", "window", "record", "auto"];
+
+/// What delivering one query's results in one unit cost and held (025 B-11).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Evidence {
+    /// The whole payload, in the units of the counter that ships.
+    pub tokens: u64,
+    /// The results that are in the payload.
+    pub delivered: usize,
+    /// Of those, the ones the budget made smaller than the unit asked for.
+    pub reduced: usize,
+    /// The results that are not in the payload.
+    pub dropped: usize,
+    /// How many of the relevant memories are in the payload, as a share.
+    pub recall: Option<f64>,
+}
+
+impl Evidence {
+    /// Read it off a delivery's report.
+    #[must_use]
+    pub fn of(report: &DeliveryReport, grades: &Grades) -> Self {
+        let delivered: Vec<MemoryId> = report.results.iter().map(|r| r.memory_id).collect();
+        Self {
+            tokens: report.used,
+            delivered: delivered.len(),
+            reduced: report
+                .results
+                .iter()
+                .filter(|result| {
+                    result.reason == Reason::Cut
+                        || result
+                            .delivered
+                            .is_some_and(|unit| unit != result.requested)
+                })
+                .count(),
+            dropped: report.dropped.len(),
+            // At least 1, because recall at 0 is undefined and an empty
+            // payload has found nothing.
+            recall: recall_at(&delivered, grades, delivered.len().max(1)),
+        }
+    }
+}
+
+/// One line of an evidence table.
+fn evidence_line(out: &mut String, unit: &str, cells: [(&str, Option<f64>); 5]) {
+    let cells: Vec<String> = cells
+        .into_iter()
+        .filter_map(|(name, value)| Some(format!("{name} = {:?}", value?)))
+        .collect();
+    let _ = writeln!(out, "{unit} = {{ {} }}", cells.join(", "));
+}
+
+/// The mean of the values there are.
+fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let (sum, count) = values.fold((0.0, 0_u32), |(sum, count), value| (sum + value, count + 1));
+    (count > 0).then(|| sum / f64::from(count))
+}
+
 /// What one query returned and scored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueryResult {
@@ -147,6 +213,8 @@ pub struct QueryResult {
     pub scores: QueryScores,
     /// The ids returned, best first.
     pub returned: Vec<MemoryId>,
+    /// What each evidence unit made of them, by the names in [`UNITS`].
+    pub evidence: BTreeMap<&'static str, Evidence>,
 }
 
 /// The deterministic report of a run.
@@ -196,6 +264,21 @@ impl Quality {
             self.summary.no_answer_queries,
         );
         table(&mut out, "metrics", &summary_metrics(&self.summary));
+        out.push_str("\n[evidence]\n");
+        for unit in UNITS {
+            let rows = || self.queries.values().filter_map(|q| q.evidence.get(unit));
+            evidence_line(
+                &mut out,
+                unit,
+                [
+                    ("tokens", mean(rows().map(|e| e.tokens as f64))),
+                    ("delivered", mean(rows().map(|e| e.delivered as f64))),
+                    ("reduced", mean(rows().map(|e| e.reduced as f64))),
+                    ("dropped", mean(rows().map(|e| e.dropped as f64))),
+                    ("recall", mean(rows().filter_map(|e| e.recall))),
+                ],
+            );
+        }
         for (id, result) in &self.queries {
             // Query ids are lowercase letters, digits and hyphens, so each is
             // a bare key.
@@ -212,6 +295,23 @@ impl Quality {
             let category = category_name(result.category);
             let _ = writeln!(out, "category = {}", quoted(category));
             let _ = writeln!(out, "returned = [{}]", returned.join(", "));
+            let _ = writeln!(out, "\n[queries.{id}.evidence]");
+            for unit in UNITS {
+                let Some(e) = result.evidence.get(unit) else {
+                    continue;
+                };
+                evidence_line(
+                    &mut out,
+                    unit,
+                    [
+                        ("tokens", Some(e.tokens as f64)),
+                        ("delivered", Some(e.delivered as f64)),
+                        ("reduced", Some(e.reduced as f64)),
+                        ("dropped", Some(e.dropped as f64)),
+                        ("recall", e.recall),
+                    ],
+                );
+            }
         }
         out
     }

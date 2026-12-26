@@ -53,7 +53,9 @@ pub struct ProjectionCandidate {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "candidates", rename_all = "snake_case")]
 pub enum SlotState {
-    /// One value, possibly corroborated by several equal claims.
+    /// One value, possibly corroborated by several equal claims. Under
+    /// [`SupersessionRule::Accumulate`] the values coexist, so the candidates
+    /// may differ.
     Value(Vec<ProjectionCandidate>),
     /// Different tied values. No candidate is silently selected.
     Conflicted(Vec<ProjectionCandidate>),
@@ -529,11 +531,13 @@ fn supersede(
     active.retain(|(record, _)| !removed.contains(&record.claim.id));
 }
 
-/// Reduce `active` by authority and then by the predicate's rule (B-8).
+/// Reduce `active` by authority and then by the predicate's rule (B-8), for a
+/// rule that lets one value replace another.
 fn reduce(
     active: &mut Vec<(&ClaimRecord, Certainty)>,
     superseded: &mut BTreeMap<ClaimId, BTreeSet<ClaimId>>,
     unresolved: &mut BTreeSet<UnresolvedClaim>,
+    rule: SupersessionRule,
     policy: &ProjectionPolicy,
 ) {
     let max_authority = active
@@ -542,10 +546,7 @@ fn reduce(
         .max()
         .unwrap_or(AuthorityLevel::Inferred);
     active.retain(|(record, _)| record.authority == max_authority);
-    if active
-        .first()
-        .is_none_or(|(record, _)| record.supersession != SupersessionRule::BySourceOrder)
-    {
+    if rule != SupersessionRule::BySourceOrder {
         return;
     }
     let mut windows = BTreeMap::new();
@@ -634,9 +635,19 @@ pub fn project(
         .collect();
     let mut grouped: BTreeMap<SlotId, Vec<(&ClaimRecord, Certainty)>> = BTreeMap::new();
     let mut unresolved: BTreeMap<SlotId, BTreeSet<UnresolvedClaim>> = BTreeMap::new();
+    // The rule of each slot: the one registered with the newest predicate
+    // version among its claims (D-25).
+    let mut rules: BTreeMap<SlotId, (u32, SupersessionRule)> = BTreeMap::new();
     for record in history.claims().values() {
         if !within_tx(record.tx, &as_of.knowledge) {
             continue;
+        }
+        let version = record.claim.predicate.version;
+        let rule = rules
+            .entry(record.slot_id())
+            .or_insert((version, record.supersession));
+        if version > rule.0 {
+            *rule = (version, record.supersession);
         }
         let covered = match coverage(record, query, policy) {
             Ok(covered) => covered,
@@ -714,6 +725,11 @@ pub fn project(
         }
         supersede(&mut active, &mut superseded, &beaten_by);
 
+        let rule = rules
+            .get(&slot)
+            .map_or(SupersessionRule::ExplicitOnly, |(_, rule)| *rule);
+        // Values that accumulate coexist: none is ranked, none conflicts.
+        let accumulates = rule == SupersessionRule::Accumulate;
         let user_supplier_conflict = active.iter().any(|(user, _)| {
             user.admission.sourcing == Sourcing::User
                 && active.iter().any(|(supplier, _)| {
@@ -722,7 +738,9 @@ pub fn project(
                 })
         });
 
-        if user_supplier_conflict {
+        if accumulates {
+            // Only the explicit relations above remove a value.
+        } else if user_supplier_conflict {
             // Neither side is ranked against the other. Each is reduced among
             // its own claims alone, so nothing else can hide it (D-17). A seed
             // is of neither side, and the owner's statement outranks it (D-23).
@@ -730,12 +748,12 @@ pub fn project(
             for own in [Sourcing::User, Sourcing::Supplier] {
                 let mut side = active.clone();
                 side.retain(|(record, _)| record.admission.sourcing == own);
-                reduce(&mut side, &mut superseded, &mut unresolved, policy);
+                reduce(&mut side, &mut superseded, &mut unresolved, rule, policy);
                 kept.extend(side.iter().map(|(record, _)| record.claim.id));
             }
             active.retain(|(record, _)| kept.contains(&record.claim.id));
         } else {
-            reduce(&mut active, &mut superseded, &mut unresolved, policy);
+            reduce(&mut active, &mut superseded, &mut unresolved, rule, policy);
         }
 
         active.sort_by_key(|(record, _)| record.claim.id);
@@ -757,7 +775,7 @@ pub fn project(
         let equal = candidates
             .first()
             .is_none_or(|first| candidates.iter().all(|item| item.value == first.value));
-        let state = if equal {
+        let state = if equal || accumulates {
             SlotState::Value(candidates)
         } else {
             for (index, left) in candidates.iter().enumerate() {
