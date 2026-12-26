@@ -408,6 +408,22 @@ async fn fr005_a_long_query_returns_a_truncated_block_within_the_token_bound() {
     cell.shutdown().await;
 }
 
+/// B-6, B-8: what a deployment that configures nothing gets, and the range a
+/// configured token bound is held to.
+#[test]
+fn b6_the_default_is_five_pointers_and_400_tokens() {
+    let config = PointerConfig::default();
+    assert!(config.enabled());
+    assert_eq!(config.bounds().max_pointers(), 5);
+    assert_eq!(config.bounds().text_bytes(), 8 * 1024);
+    assert_eq!(config.max_tokens(), 400);
+    assert_eq!(config, PointerConfig::new(5, 400, 8 * 1024));
+    for (asked, held) in [(0, 128), (128, 128), (8_000, 8_000), (u64::MAX, 8_000)] {
+        let config = PointerConfig::new(5, asked, 8 * 1024);
+        assert_eq!(config.max_tokens(), held, "{asked}");
+    }
+}
+
 /// B-6 and FR-009: a query longer than the text bound is answered with
 /// success and resolved over its prefix only; a name wholly past the bound,
 /// and one straddling it, produce no pointer, and the block says the text was
