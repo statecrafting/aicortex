@@ -31,6 +31,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/scope_repo.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/repo.rs", nature: additive }
+  - { spec: "013-write-gate-and-redaction", unit: "crates/aicortex-gate/tests/compile_fail/", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/lifecycle.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
@@ -406,6 +407,11 @@ public host API, the resolved dependency tree, and the external-host evidence.
   derivatives reported for a memory stored through `insert` rise by one.
   Rejected: an upsert inside `insert`, which could not tell the caller it
   merged or name the existing id, both of which 014 B-2 requires.
+- **D-14 (2026-12-26, build, tests only).** FR-005 asks for proof that a
+  registration has no other constructor and no free-registrant staging path.
+  Two compile-fail tests now give it. They sit with 013's, where such tests
+  already run, so no crate gains a dependency. No code and no requirement
+  changes.
 
 ## Verification
 
