@@ -563,6 +563,17 @@ contradiction the probe finds, which is review (023) or curation (034).
     that say the same and none long enough to split. AC-5 therefore holds on it
     and is not put to a test by it; the fixture in `tests/curation.rs` has both.
   - It is not part of `check` or of the baseline.
+- **D-27 (2026-12-26, twenty more queries without an answer).** By the owner's
+  decision of 2026-12-26 there is no relevance floor for now, and the corpus gains
+  more queries that nothing in it answers. An agent drafted twenty: ten name
+  people, boats or places of the corpus, ten have nothing to do with it. The owner
+  accepted their judgments as drafted (D-11). The corpus of D-22 is now 55 queries,
+  25 of them without an answer. The others are unchanged, and so are their figures.
+  - **The baseline is measured again** on this corpus. The owner accepts it by
+    merging the change that adds it.
+  - **What a floor would do** is in `eval/README.md`. No threshold on the best
+    similarity tells the ten that name something in the corpus from questions that
+    have an answer.
 
 ## Verification
 

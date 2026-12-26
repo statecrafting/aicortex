@@ -2,14 +2,15 @@
 
 What spec 040 measures recall with.
 
-- `golden/team/` is the judged corpus: 84 memories of an invented team, 35
+- `golden/team/` is the judged corpus: 84 memories of an invented team, 55
   queries, and one judgment per query. `crates/aicortex-eval/src/corpus.rs`
   documents the format.
 - `baselines/default.toml` is the last accepted result for the `default`
   profile. `aicortex-eval check` compares a new run with it.
 
-An agent drafted the memories, the queries and the judgments. The owner reviewed
-all 35 judgments on 2026-12-25 and accepted them as drafted (040 D-11). The
+An agent drafted the memories, the queries and the judgments. The owner accepted
+the judgments as drafted: 35 on 2026-12-25, and on 2026-12-26 the 20 of the
+queries added since, none of which has an answer (040 D-11, D-27). The
 people, companies and places in the memories are invented or used fictitiously.
 
 ## Running it
@@ -35,9 +36,10 @@ variables that `scripts/eval.sh` sets.
 `run` writes the reports without judging them, and `baseline` prints a new
 baseline. Accepting one is a person's edit of the file (040 D-21).
 
-## The first baseline
+## The baseline
 
-Measured on 2026-12-25, five queries of each kind.
+Measured on 2026-12-26: five queries of each kind that has an answer, and 25 that
+have none.
 
 | Kind of query | Recall at 5 | Recall at 10 | Recall at 20 | nDCG at 10 |
 |---|---|---|---|---|
@@ -49,11 +51,20 @@ Measured on 2026-12-25, five queries of each kind.
 | superseded | 1.00 | 1.00 | 1.00 | 1.00 |
 | all with an answer | 0.86 | 0.92 | 0.98 | 0.78 |
 
-Two things to know when reading it:
+Three things to know when reading it:
 
-- **Nothing is ever answered with nothing.** The no-answer rate is 0: all five
+- **Nothing is ever answered with nothing.** The no-answer rate is 0: all 25
   queries that have no answer still returned memories. Recall has no relevance
   floor (040 D-7). This is an open finding about search, not a result to keep.
+- **A score does not say whether a memory answers.** It orders the results of one
+  query and means nothing across queries. Ten of the 25 have nothing to do with
+  the corpus, and their best similarity is low (at most 0.25). But ten name its
+  people, boats or places, and theirs (up to 0.72) is often higher than that of a
+  question that has an answer. So a cutoff on the best similarity that loses no
+  answer leaves 12 of the 25 empty, and one that leaves all 25 empty lowers recall
+  at 10 from 0.92 to 0.20. A reader of the results, person or model, has to judge
+  whether they answer the question. By the owner's decision of 2026-12-26 there is
+  no floor for now.
 - **The corpus is small.** One query is a fifth of its kind, so a kind can move by
   0.20 because of a single query. Read the values of each query, not only the
   means.
