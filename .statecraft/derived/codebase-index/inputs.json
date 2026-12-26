@@ -148,7 +148,7 @@
       "contentHash": "0c7a6753f0908cb88a533f489202e62344933c2923277fce2a00004e6c6cb9c7"
     },
     "clients/matrix.toml": {
-      "contentHash": "945677451015e62d3fa5aff6a6f5f7b9e40257e65d1dad60e0273e0b96aec4d6"
+      "contentHash": "74e54fa99e5684bc8e7dcb924161f214ee18cee30cc008d527355b40b993a54e"
     },
     "crates/aicortex-ingest/src/portable/format.md": {
       "contentHash": "0868424c3b4e82d45c5ccdcd744bc280328b695b8223ee6b97adf946abe4a3fd"
