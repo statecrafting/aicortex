@@ -147,14 +147,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "068-the-operator-gate-override": "678909d8e8b3db72a215da6ca980687393b0044aa444c2224c423c23846d1e70",
+      "068-the-operator-gate-override": "e76967a927c029e73e38dac9c06244dccb12cb552ccd848ee7980e943b6e4bba",
       "1-purpose": "ae563b3c7357f073fffe1fdfd9c8a1f1eae9db2e0d37fa13fb1850588348538b",
       "2-territory": "8fd299b6ea9feaae0b057c48474594e957c493931682836c6dafc373a28d96a6",
       "3-behavior": "3d98dd77d709dd519e97d5c2199e4053f31ae51f13ce03de53825deeeeee9fd9",
       "4-functional-requirements": "3463cf1d8c8cd766cf1720bc5638342c5e9496f4801cbbf0ac50a2b80806bd85",
       "5-acceptance-criteria": "891218bb8ace73bf2b73812563ac98b5e7c59c2d3f4806cadad70b09cd705215",
       "6-out-of-scope": "9c99c41c5a0eb671c47bccc94f3699a9b539b19a4fb258abf52cb895f7e85fb7",
-      "7-resolved-decisions": "cf8e569b1e7553e661898b84d66f1ac858da23d091bd0cc5394ba30c807116b2",
+      "7-resolved-decisions": "0dff4de2ab7919098f5a14d13d1d3db70596a18704207070a0e34a11a17eabb4",
       "status": "8f427bc2144bba06e93bc847f7bc60a19c379b30fe75467c93acf9a20a7f788c",
       "verification": "48d98169bb6a457a3807ed604a1cce0d671180817db6177bd231006f8de0c8d8"
     },
@@ -175,6 +175,6 @@
     "summary": "Spec 013 B-5 says a refusal can be overridden per candidate by an operator-authenticated call, and 013 FR-003 and D-8 bind an override to exactly one candidate, but no surface calls `Gate::evaluate_overridden`, and spec 023 D-4 leaves the producer of its `GateOverride` review item to the spec that defines the operator override path. This is that spec. A person holding `memory.admin` on a scope resubmits a refused candidate naming the refusal's Decision; the content must reproduce that Decision's keyed digest, so the override admits exactly the bytes that were refused and nothing else. A refusal is overridden at most once, the admission appends exactly one Decision naming the operator, and a `GateOverride` review item is opened so a second look is on record.\n",
     "title": "The operator gate override: one refused candidate admitted by a person, bound to its refusal, ledgered, and queued for acknowledgement"
   },
-  "shardHash": "429edcfbb29f4f700cd5b855455092f7073e9af858005593b0cbe19f3e6fe566",
+  "shardHash": "43a40f09eedcbeb59871c369a0a4dff3969d06b7296cdbdbf747286323052057",
   "specVersion": "1.11.0"
 }

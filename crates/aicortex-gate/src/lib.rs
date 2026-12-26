@@ -359,7 +359,9 @@ impl Gate {
         let mut material = Vec::with_capacity(body.text.len() + 64);
         // A body of text alone keeps the form it always had, so a refusal of
         // one recorded earlier still matches. The other form opens with the
-        // separator, which no scope does, and gives every part its length.
+        // separator, before the scope, and gives every part its length. The
+        // first form opens with the scope's owner, so no text, whatever it
+        // begins with, makes one form read as the other.
         let whole = body.title.is_some() || !body.media.is_empty();
         if whole {
             material.push(0x1f);

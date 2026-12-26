@@ -234,7 +234,10 @@ that opens a `GateOverride` item. Tests are
   captured with a title is captured again before it can be overridden. The
   gate's digest material therefore holds the normalized text, the normalized
   title and every media reference, each behind its length. A submission of
-  text alone keeps the material it had, so its refusals need nothing. The
+  text alone keeps the material it had, so its refusals need nothing. The two
+  forms differ from their first byte: the longer one opens with U+001F before
+  the scope, the other with the scope's owner, so a text that begins with
+  U+001F, which normalization keeps, cannot make one read as the other. The
   route takes no media (020 `CandidateIn`), so a refusal of a submission with
   media is captured again without it, or is not overridden through this route.
 

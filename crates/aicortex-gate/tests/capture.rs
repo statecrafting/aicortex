@@ -653,6 +653,11 @@ fn the_digest_material_covers_the_whole_body() {
         material(note().with_title("a".to_owned())),
         material(note().with_title("b".to_owned())),
         material(MemoryBody::text("not".to_owned()).with_title("ea".to_owned())),
+        // Normalization keeps the separator. A text that begins with it and
+        // spells out the parts of "t" titled "T" is still not that body.
+        material(MemoryBody::text("t".to_owned()).with_title("T".to_owned())),
+        material(MemoryBody::text("1\u{1f}t1\u{1f}T".to_owned())),
+        material(MemoryBody::text("\u{1f}1\u{1f}t1\u{1f}T".to_owned())),
         // The separator may stand in a part: only the lengths tell these two apart.
         material(MemoryBody::text("a\u{1f}b".to_owned()).with_title("c".to_owned())),
         material(MemoryBody::text("a".to_owned()).with_title("b\u{1f}c".to_owned())),
