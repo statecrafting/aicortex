@@ -415,6 +415,10 @@ public host API, the resolved dependency tree, and the external-host evidence.
 - **D-15 (2026-12-26, build, test).** The fixture of B-16 staged one claim and
   no relation. It now stages two claims, the second superseding the first, so
   the relation row commits and rolls back with the rest.
+- **D-16 (2026-12-26, build, tests only).** Two rules had no test and now have
+  one: a recorded migration counts as ours only when its version and its name
+  both match one of ours (D-12), and an operator configuration that grants no
+  document is refused (B-5). No code changes.
 
 ## Verification
 
