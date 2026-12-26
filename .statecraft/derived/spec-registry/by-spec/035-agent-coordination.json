@@ -29,6 +29,22 @@
       {
         "kind": "file",
         "path": "crates/aicortex-store/tests/work_claims.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/working_repo.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/working_notes.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/src/working_notes_service.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/working_notes.rs"
       }
     ],
     "extends": [
@@ -46,6 +62,54 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/scope.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "011-memory-model",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/tests/model.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/scope_repo.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/memory_repo.rs"
         }
       },
       {
@@ -145,14 +209,14 @@
     "kind": "feature",
     "risk": "medium",
     "sectionDigests": {
-      "035-agent-coordination": "701dca09fd4aaf44c121d07bbe0def637f60b32e2fc1abc833f1f6ce1ca37098",
+      "035-agent-coordination": "77421277c2ddf167bae3c92a3d1d8579346c096080204d0d61146e13bd3e3dc1",
       "1-purpose": "c073ccc99b205008656158838e1f2c46d785634e37db24ee3772070eaffa7d7f",
       "2-territory": "09bd51a07751f3566f7b18d35281c6dd0ec76edd2aaebab3d9b8f2d2000a9c3e",
       "3-behavior": "8472720a8c939ab3605de3c23938ebe48e0691fffd3fe5f81ea71c1ec202d591",
       "4-functional-requirements": "e0e11fbf24313243607ae5c13d4047d3c6f010edfe56d471bfd11aa8119e1f5c",
       "5-acceptance-criteria": "03c436284c955db8501d89efd51de0d22030fd80c2356bc5c1a981bf0516ec53",
       "6-out-of-scope": "847d8eb3d6dabc43709ba8c70b57d70c955e3fdd22c5882cbce1c46c5e2fee4e",
-      "7-resolved-decisions": "a787eb3c7f8e5e9e41f5b4f10d6d63b2d5e132c7255c467629870108f6c30367",
+      "7-resolved-decisions": "791c5ad8fb5067888f86d72aa280ff66c1dd0049ff4c54bec3474379822d9991",
       "verification": "fc240f992108bf009199d70bc81273f7b6071fc29e978138062ee6884b2fbb53"
     },
     "sectionHeadings": [
@@ -171,6 +235,6 @@
     "summary": "When several agents work in one scope they need to know who did what and to avoid doing the same thing twice. Per-agent identity already exists, because each client is its own OAuth client; this spec adds the two things that build on it. A work claim is a renewable, application-owned hold on a named unit of work with its own fencing token, so two agents cannot both take it. A working-memory scope is a short-lived, high-churn area where agents post what they are doing, visible to their siblings and expired automatically, so coordination does not pollute durable memory.\n",
     "title": "Agent coordination: per-agent identity, work claims, and a shared working memory"
   },
-  "shardHash": "9c96c5cd892525986d0a7110235282cff537c05927a8617f7947d9765f8ed04f",
+  "shardHash": "85e2db926df2a4104ce3ef0b4aa05432fabc6a921ea934bba3860d2cf8c2a672",
   "specVersion": "1.11.0"
 }

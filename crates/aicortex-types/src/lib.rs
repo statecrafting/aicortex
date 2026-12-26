@@ -81,7 +81,7 @@ pub use provenance::{
     AdmissionOverride, ConversationId, ConversationRef, ExtractorVersion, Provenance, SourceRef,
     SourceSystem,
 };
-pub use scope::{ProjectKey, Scope, ScopeKind, ShareKey};
+pub use scope::{ProjectKey, Scope, ScopeKind, ShareKey, WorkKey};
 pub use span::{ContentDigest, Hex, PartKind, PartLocator, SourceSpan, SpanRange, SpanUnit};
 pub use trust::{DecisionRef, Promotion, PromotionGrant, TrustClass};
 

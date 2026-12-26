@@ -21,6 +21,7 @@ pub mod ingest_preflight;
 pub mod ingest_surface;
 pub mod promotion_expiry_service;
 pub mod search_surface;
+pub mod working_notes_service;
 
 use std::sync::OnceLock;
 
@@ -225,6 +226,7 @@ impl Cell for Aicortex {
             &shutdown,
             rahi_cli::process_env(),
         )?);
+        services.extend(working_notes_service::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

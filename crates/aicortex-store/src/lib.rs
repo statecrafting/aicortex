@@ -107,6 +107,7 @@ pub mod recall_trace_table;
 pub mod review_tables;
 pub mod scope_repo;
 pub mod text_postings;
+pub mod working_repo;
 
 pub use audit::{EventKind, History, HistoryEvent, MAX_HISTORY_EVENTS, history};
 pub use claim_admission_repo::{
