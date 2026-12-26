@@ -288,6 +288,10 @@ the need.
   channel stops at the budget and says so (B-8). The vectors of a model that does
   not normalize are compared by direction, and a zero vector is similar to
   nothing (B-3, D-5). No code and no requirement changes.
+- **D-16 (2026-12-26, build, test only).** The 20000-chunk test compared the
+  results before it asked whether the scan had stopped at its budget (B-8), so a
+  slow machine read as a wrong ranking. It now asks that first, for the seam
+  too. Every assertion it made is still there.
 
 ## Verification
 

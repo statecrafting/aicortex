@@ -91,10 +91,16 @@ async fn fr001_fr007_a_20000_chunk_scan_matches_the_reference_within_budget() {
         let outcome = scan(&store, &query, ScanConfig::default()).await.unwrap();
         let elapsed = started.elapsed();
 
+        // A scan that ran out of time read less, so its results differ too.
+        // Say so first (B-8).
+        assert!(
+            !outcome.truncated,
+            "the scan used up its {DEFAULT_BUDGET:?} budget after {} of 20000 chunks, in {elapsed:?}",
+            outcome.scanned
+        );
+        assert_eq!(outcome.scanned, 20_000);
         // FR-001: the same top 20, in the same order, with the same scores.
         assert_eq!(ids(&outcome.candidates), reference(&chunks, &needle, 20));
-        assert!(!outcome.truncated);
-        assert_eq!(outcome.scanned, 20_000);
         // FR-007: the 20000 case is inside the budget on this machine.
         assert!(
             elapsed < DEFAULT_BUDGET,
@@ -113,6 +119,7 @@ async fn fr001_fr007_a_20000_chunk_scan_matches_the_reference_within_budget() {
     };
     let index = ScanIndex::new(store.clone(), ScanConfig::default());
     let seam = index.search(&query).await.unwrap();
+    assert!(!seam.truncated, "the seam's scan used up its budget");
     assert_eq!(ids(&seam.candidates), reference(&chunks, &needle, 20));
     node.shutdown().await;
 }
