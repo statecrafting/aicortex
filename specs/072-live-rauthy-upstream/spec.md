@@ -188,6 +188,11 @@ Any change to what the live tests assert.
   it Rauthy answers its health endpoint 200 unconditionally for a while after
   start, so `up` could report a node healthy before its store is, and FR-001
   would not mean what it says. No behavior of B-1 to B-4 changes.
+- **D-8 (2026-12-26, the pin at rahi 0.13.0).** This workspace pins rahi 0.13.0
+  since 074. The `RAUTHY_IMAGE` line of rahi's `docker/Dockerfile` was compared
+  at the tags `v0.12.0` and `v0.13.0` (`3407ce50`): both name
+  `ghcr.io/sebadob/rauthy:0.38.4` at the digest that `IMAGE` has, so B-1 holds
+  with `IMAGE` unchanged. The script's comment now names 0.13.0.
 
 ## 8. Open questions
 
