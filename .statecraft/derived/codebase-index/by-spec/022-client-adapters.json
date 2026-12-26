@@ -41,6 +41,14 @@
         "source": "spec-edge"
       },
       {
+        "path": "clients/sign-in.mjs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "clients/tokens.mjs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/clients.rs",
         "source": "spec-edge"
       },
@@ -54,6 +62,10 @@
       },
       {
         "path": "crates/aicortex-api/tests/clients.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/hook_sign_in.rs",
         "source": "spec-edge"
       },
       {
@@ -156,6 +168,32 @@
       {
         "locations": [
           {
+            "file": "clients/sign-in.mjs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "clients/sign-in.mjs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "clients/tokens.mjs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "clients/tokens.mjs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/clients.rs"
           }
         ],
@@ -177,6 +215,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/tests/clients.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/hook_sign_in.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/hook_sign_in.rs"
         }
       },
       {
@@ -275,5 +326,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "965cb481a533e20e15ba32f89557a72b27b42c74cacefc682975fc48739f7253"
+  "shardHash": "cc62a2127d394fafd978f6d052c31cd5a2f15ac3d666f6bf84fcaa943091de2f"
 }
