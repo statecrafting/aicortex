@@ -990,6 +990,72 @@ async fn a_page_commits_only_if_its_run_and_its_cursor_are_still_the_ones_it_beg
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_whose_lease_was_taken_by_another_is_not_stored() {
+    // Someone else takes the lease over and over, so between the moment a page
+    // gets its token and the moment it commits, the token has moved on.
+    let node = node().await;
+    let alice = scope("alice");
+    let stub = Stub::new("notes", SourceKind::Authenticated, fixture(100));
+    let runner = runner(&[stub], IngestPolicy::default());
+    let runtime = node.runtime();
+    let started = runner
+        .start(&runtime, request(&alice, "notes"))
+        .await
+        .unwrap();
+    let store = node.handle();
+    let taking = tokio::spawn(async move {
+        loop {
+            store
+                .txn(vec![rahi_store::Statement::new(
+                    "UPDATE lease_fence SET token = token + 1",
+                )])
+                .await
+                .expect("the token moves");
+        }
+    });
+    let report = runner.drive(&runtime, started).await;
+    taking.abort();
+    let _ = taking.await;
+    assert_eq!(report.state, RunState::Failed, "{report:?}");
+    assert_eq!(report.failure, Some(RunFailure::StoreFailed));
+    assert_eq!(node.memory_rows(&alice).await, 0);
+    assert_eq!(node.cursor(&alice, "notes").await, None);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_still_stores_pages_is_not_taken_for_an_abandoned_one() {
+    let node = node().await;
+    let alice = scope("alice");
+    let stub = Stub::new("notes", SourceKind::Authenticated, fixture(300));
+    stub.set_faults(Faults {
+        park_at: Some(1),
+        ..Faults::default()
+    });
+    let runner = runner(std::slice::from_ref(&stub), IngestPolicy::default());
+    let runtime = node.runtime();
+    let started = runner
+        .start(&runtime, request(&alice, "notes"))
+        .await
+        .unwrap();
+    // It began long ago, and has just stored its first page.
+    node.exec("UPDATE ingest_run SET started = 1, touched = 1", vec![])
+        .await;
+    let task = tokio::spawn({
+        let (runner, runtime) = (runner.clone(), runtime.clone());
+        async move { runner.drive(&runtime, started).await }
+    });
+    stub.reached.notified().await;
+    let second = runner.start(&runtime, request(&alice, "notes")).await;
+    assert!(matches!(second, Err(Error::Conflict(_))), "{second:?}");
+    stub.release.notify_one();
+    let report = task.await.unwrap();
+    assert_eq!(report.state, RunState::Completed, "{report:?}");
+    assert_eq!(node.memory_rows(&alice).await, 300);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_whose_row_is_gone_stops_as_superseded_and_stores_nothing_more() {
     // The row can vanish from under a run when its scope is erased.
     let node = node().await;
