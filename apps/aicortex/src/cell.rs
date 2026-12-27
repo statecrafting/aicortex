@@ -20,6 +20,7 @@ pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
+pub mod product_metrics;
 pub mod promotion_expiry_service;
 pub mod query_capture_service;
 pub mod search_surface;
@@ -224,6 +225,8 @@ impl Cell for Aicortex {
     /// so `serve` refuses to start rather than failing at first use, and so
     /// does an intake policy that names neither choice (spec 030 D-7), and a
     /// scrub pattern that cannot be read (spec 040 D-29).
+    ///
+    /// The counts on `/metrics` come from one more service (spec 043 B-5).
     fn services(state: AppState, shutdown: ServiceShutdown) -> Result<Vec<ManagedService>> {
         claim_grants()?;
         ingest_surface::policy(&rahi_cli::process_env())?;
@@ -240,6 +243,7 @@ impl Cell for Aicortex {
         )?);
         services.extend(working_notes_service::compose(&state, &shutdown)?);
         services.extend(query_capture_service::compose(&state, &shutdown)?);
+        services.extend(product_metrics::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

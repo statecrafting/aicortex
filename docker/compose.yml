@@ -21,8 +21,9 @@ services:
       - "127.0.0.1:8460:8443"
     environment:
       RAHI_PUBLIC_URL: http://localhost:8460
-      # A client connects with a URL and a sign-in. docs/configuration.md says
-      # what the other values, `token` and `off`, do.
+      # `open` is for a first run on your own machine: change it before you
+      # publish the port anywhere else. With it, a client connects with a URL and a
+      # sign-in. docs/configuration.md says what `token` and `off` do.
       RAHI_IDP_REGISTRATION: open
     volumes:
       - data:/data

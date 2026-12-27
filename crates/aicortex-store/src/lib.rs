@@ -223,3 +223,7 @@ pub use credential_repo::{
     CredentialAccount, CredentialError, CredentialInfo, CredentialLabel, CredentialRepo, KeyCounts,
     OpenerGrant, Resealed, RunOpener, SealingKey, SourceSecret, WrittenCredential,
 };
+
+/// Counts over the whole deployment, for its operator (spec 043 B-5).
+pub mod deployment_counts;
+pub use deployment_counts::DeploymentCounts;

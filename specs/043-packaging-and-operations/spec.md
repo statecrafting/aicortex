@@ -17,13 +17,20 @@ establishes:
   - "docker/compose.yml"
   - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
-  - "docs/operations.md"
+  - { kind: section, file: "docs/operations.md", anchor: "operations" }
+  - "apps/aicortex/src/product_metrics.rs"
+  - "apps/aicortex/tests/metrics.rs"
+  - "crates/aicortex-store/src/deployment_counts.rs"
   - { kind: section, file: "docs/configuration.md", anchor: "configuration" }
   - "apps/aicortex/tests/configuration.rs"
   - "apps/aicortex/tests/packaging.rs"
   - ".github/workflows/image.yml"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: "apps/aicortex/src/egress_status.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
 summary: >
   The chassis already owns the image shape, the volume, the supervision, the
   four verbs, the probes, and the metrics. This spec adds only what is this
@@ -206,6 +213,25 @@ mechanics, and the verbs themselves.
     and the container works.
   - *Not yet shown.* FR-001's build of both architectures in CI, and capture and
     recall on the image (FR-005, AC-2, AC-3).
+
+- **D-9 (2026-12-27, build, the metrics read from the store).** Of B-5's list,
+  this adds memories by status, the review queue's depth by kind, curation runs
+  by state and outbound calls by host. The embedding queue, truncation and the
+  curators' errors were there.
+  - The three counts are the sum of one scoped read per scope within a time
+    budget, every 30 seconds, as 015 D-28 does. Memories come from the maintained
+    counters (012 B-6), so no memory row is read. A read cut short is shown.
+  - The outbound calls are the count that `GET /api/v1/status` shows (041 B-7).
+    The counter takes the kernel's permit and no name, so the `host` label holds
+    only hosts that a setting names and the manifest admits, and never one from a
+    request or a redirect.
+  - `docs/operations.md` lists every metric of the product. A test serves a cell
+    and compares its page with the list, names and types, in both directions.
+  - *Open: "by scope".* `/metrics` asks for no sign-in, and a scope label would
+    say who keeps memories here and how many. Memories are counted by status
+    until the owner has decided on that part of B-5.
+  - *Not yet built:* the capture rate, gate verdicts by reason, and recall
+    latency by channel.
 
 ## Verification
 
