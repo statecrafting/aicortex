@@ -235,18 +235,18 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "052-bitemporal-claim-history-and-projection": "cb567f83937e6b9fe5c1301eab199f264d5de878d2d241e05f90cedd09ee8ac6",
+      "052-bitemporal-claim-history-and-projection": "2a35ae81530753d5b43505055506e0f4b4847e310609794a378c15a6779c78a5",
       "1-purpose": "31d73c4edb2c60dd46ad4ede85dd5b9fabf3e0f60de0fed06ee3d3665e2343fd",
       "2-territory": "0ccc9354c4d2e522609522dec87965757c484098918bd5a2923e416cae1dbaea",
       "3-1-three-times": "7d07260f14855407b1a72b9ddaf09ab2f23a4688e7688fcf72b2151f63cf91fc",
-      "3-2-append-only-history": "baa7e666d99c6643fd3d3b6203984b90a7a4851415c09d9e0afd53c2e7aad99e",
+      "3-2-append-only-history": "4e50e3609d5ac19ab71685e679c240272e11eeee20f649c99db12652e3dab3ab",
       "3-3-projection": "2290086555b5a136c15e5739b27456da6ec6018d74870531802421f42fa3e9e0",
       "3-4-erasure-and-the-store": "9f123c1099a3ccfcb42b227a8cbb2604faf90d0b6ddc3d3336538250ac530853",
-      "3-behavior": "a82af99341c9077e1bbd3834caf216d63139937b93d53db8e60551ae61938a38",
+      "3-behavior": "dcb4e61ebfcfa68a0c1719afa89446230a57f0fbf31f3c116374535cd082fd2d",
       "4-functional-requirements": "da73527884beb42631b7fe3df4c0fff3c03e468f29c793e5c7db2cde47d30350",
       "5-acceptance-criteria": "19394e4e46f248234c70d30e1f15414126ba5c345bda452279aa0e03895f64c1",
       "6-out-of-scope": "46d7e9227f2c5029eeeaa6655a0162a4a7a7b620bffce55d3dbd572078eb82b1",
-      "7-resolved-decisions": "1a0eb77327daf44854141088808662aa99e34d5195a39e8e7afec06a7a763d4b",
+      "7-resolved-decisions": "1addefcd50ab68e0018520ed37cb70c21fe130a5b03cc1638f311ace2facd192",
       "8-open-questions": "86e71edda5cbd133b5aee073d30c6a5906cd1bab747b66bff695bef7ff04d1d3",
       "9-obligations": "e63bcacdbfdc3b1ea73f71f9516e54b00c73b8ac8e603f952cbe689948bd2a95",
       "verification": "fb5a41202e69804b5a4239eca84bf25606f6ef07aaa6bba529db82e09663dec8"
@@ -273,6 +273,6 @@
     "summary": "A claim has three times: when it holds in the world (valid time, with precision, zone, open ends, and uncertainty), when the source said so (source-declared time), and when this store learned it (transaction time). History is append-only on the transaction axis; retraction, correction, and supersession are appended records, and only erasure removes content, leaving a tombstone. Supersession is scoped to one subject, predicate, and slot, so a schedule change to one segment supersedes that attribute alone. The current view is a deterministic projection of history under an explicit as-of on both axes and a policy version, ordered by the source's own time and the claim's authority, never by arrival, so reordered email delivery yields the same answer.\n",
     "title": "Bitemporal claim history: valid time apart from record time, supersession per slot, and a current view that is a pure function"
   },
-  "shardHash": "25f732c2f8f250835f0067e871e628d0f762e7f064bcaaa517bac5242909337e",
+  "shardHash": "466d793a245c6bb97c4d029f4c7ca32dcc6d483ad916f9e0bb2777a0929b45e4",
   "specVersion": "1.11.0"
 }

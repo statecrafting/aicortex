@@ -113,7 +113,7 @@ pub use claim_gate::{
     ClaimVerdict, INITIAL_POLICY_ID, KIND_CLAIM_BATCH, KIND_CLAIM_CORRECTION, KIND_CLAIM_HOLD,
     KIND_CLAIM_REFUSE, KIND_POLICY_CHANGE, PolicyDocument, PolicyError, PolicyRef, Qualification,
     SeedAcceptance, SourceState, TargetFacts, batch_entry, ceiling_of, correction_entry,
-    policy_entry, proposal_entry,
+    import_approvals, policy_entry, proposal_entry,
 };
 pub use limits::{
     DEFAULT_MAX_BODY_BYTES, DEFAULT_MAX_MEDIA_REFS, DEFAULT_MEDIA_TOP_LEVELS, Limits,

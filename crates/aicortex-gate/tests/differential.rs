@@ -828,6 +828,7 @@ fn facts(
         scope,
         authority,
         sourcing,
+        import_approvals: Vec::new(),
     }
 }
 

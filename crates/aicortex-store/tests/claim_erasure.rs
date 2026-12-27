@@ -112,6 +112,7 @@ fn admit_retraction(
                 scope: scope.clone(),
                 authority: AuthorityLevel::UserAsserted,
                 sourcing,
+                import_approvals: Vec::new(),
             },
         )]),
     };
