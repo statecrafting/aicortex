@@ -620,6 +620,7 @@ impl Run<'_> {
             return self.stage(at, item, keys).await;
         };
         let verdict = self.gate.evaluate(&candidate);
+        aicortex_api::verdicts::count(&verdict);
         let (admitted, held) = match &verdict {
             Verdict::Admit(admitted) => (admitted, None),
             Verdict::Quarantine(admitted, reason) => (admitted, Some(reason)),

@@ -52,6 +52,18 @@
         "path": "crates/aicortex-store/src/deployment_counts.rs"
       },
       {
+        "kind": "file",
+        "path": "crates/aicortex-api/src/verdicts.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-api/tests/verdicts.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-ingest/tests/verdicts.rs"
+      },
+      {
         "anchor": "configuration",
         "file": "docs/configuration.md",
         "kind": "section"
@@ -109,6 +121,94 @@
           "kind": "file",
           "path": "apps/aicortex/tests/embedding_fetch.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "018-retrieval-and-recall-trace",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/src/recall.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "018-retrieval-and-recall-trace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/search_surface.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/capture.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/memories.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/search.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "035-agent-coordination",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/agents.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "030-source-adapter-framework",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/drive.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "032-capture-sources-and-webhooks",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/webhook/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "033-observatory-and-agent-ingestion",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/decision_feed.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "042-portability-and-migration",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/import.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -119,14 +219,14 @@
     "kind": "tooling",
     "risk": "high",
     "sectionDigests": {
-      "043-packaging-and-operations": "88da753ca812386cafadac9c26f11ee366efb88709218e8ec4f82cd306a3097c",
+      "043-packaging-and-operations": "f5b89bbb12b749b83ac4ee00dd4461e5c0058b88023702f8952d7a031a023ee7",
       "1-purpose": "a8f6a8a3ead4d42c4154ac3e44764e8520c5708f588615f974ea2cdbd5929f0b",
       "2-territory": "bd17f2a9bd7361fe050d7ed82ee9c02bbded91c38c604b7ae28486bb116cf4bd",
       "3-behavior": "f6ea71eff27f9f5622f50d409773e5bc2eb2d20870027caac8eecd28cbb63704",
       "4-functional-requirements": "2a6ddf725fb6f2c16fea2c8bb3e9c6c4b9cd0584f5b8149bb3c07ecf0619fde5",
       "5-acceptance-criteria": "3fdfc90b51db837c85d24cddcd184fde0ce52f824115b87f7a805a19a44d8ce5",
       "6-out-of-scope": "6e65fd5a7e9c2840e5e8fc727d588e9c9b5f5b1578d31eb95d4accaecc57739f",
-      "7-resolved-decisions": "ed56143bbb24cbf0e5fe1b44b51056af171a0fef72ad279c1bb37b10205285d9",
+      "7-resolved-decisions": "e27b9fc4ab9fa5fbfb1347f50b31ab47724fe9b24b935e91ef07db1526607cf4",
       "verification": "abec3552a1601b8f46273d1d8bf6fc9b9ee4c6d62083f6c4bf6c5e2acd8de3af"
     },
     "sectionHeadings": [
@@ -145,6 +245,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "661260f885fcc9c00d96ea4e61dcc65bfd66f845e3754b472478315545ff868f",
+  "shardHash": "19a6a6c2720c3b650c93eb1af1686b59b8b09c0fc97fc46fa54bc67e23cd4ab6",
   "specVersion": "1.11.0"
 }

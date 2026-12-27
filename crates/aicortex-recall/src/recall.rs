@@ -7,7 +7,7 @@
 //! through spec 019's envelope, so this crate's output never has to be.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aicortex_embed::{EmbeddingProvider, ModelRegistry};
 use aicortex_index::Comparable;
@@ -43,6 +43,10 @@ pub struct RecallResult {
     pub memories: Vec<RecalledMemory>,
     /// Why they are in this order.
     pub trace: RecallTrace,
+    /// How long each channel that ran took (043 B-5). The vector channel's time
+    /// includes embedding the query. It is no part of the trace, which would
+    /// differ between two equal queries.
+    pub timings: Vec<(Channel, Duration)>,
 }
 
 impl RecallResult {
@@ -57,6 +61,13 @@ impl RecallResult {
     pub const fn truncated(&self) -> bool {
         self.trace.truncated
     }
+}
+
+/// What `work` came to, and how long it took.
+async fn timed<T>(work: impl Future<Output = T>) -> (T, Duration) {
+    let started = Instant::now();
+    let done = work.await;
+    (done, started.elapsed())
 }
 
 /// Recall over one store with one embedder and one clock.
@@ -115,12 +126,14 @@ impl<P: EmbeddingProvider, C: Clock> Recall<P, C> {
         };
 
         let active = ModelRegistry::active(&self.store).await?;
+        let embedding = Instant::now();
         let needle = self.embed(query, active.as_ref()).await;
+        let embedding = embedding.elapsed();
         let entities = channels::resolve_entities(&self.store, &scope, &query.text).await?;
 
         let enabled = |channel| query.k > 0 && query.channels.contains(channel);
         let (vector, text, recency, graph) = tokio::join!(
-            async {
+            timed(async {
                 if !enabled(Channel::Vector) {
                     return Ok(ChannelOutput::skipped(Channel::Vector, "disabled"));
                 }
@@ -140,8 +153,8 @@ impl<P: EmbeddingProvider, C: Clock> Recall<P, C> {
                     )),
                     (_, Err(reason)) => Ok(ChannelOutput::skipped(Channel::Vector, reason)),
                 }
-            },
-            async {
+            }),
+            timed(async {
                 if !enabled(Channel::Text) {
                     return Ok(ChannelOutput::skipped(Channel::Text, "disabled"));
                 }
@@ -152,23 +165,34 @@ impl<P: EmbeddingProvider, C: Clock> Recall<P, C> {
                         "no active model revision",
                     )),
                 }
-            },
-            async {
+            }),
+            timed(async {
                 if enabled(Channel::Recency) {
                     channels::recency(&env).await
                 } else {
                     Ok(ChannelOutput::skipped(Channel::Recency, "disabled"))
                 }
-            },
-            async {
+            }),
+            timed(async {
                 if enabled(Channel::Graph) {
                     channels::graph(&env, &entities).await
                 } else {
                     Ok(ChannelOutput::skipped(Channel::Graph, "disabled"))
                 }
-            },
+            }),
         );
-        let mut outputs: Vec<ChannelOutput> = vec![vector?, text?, recency?, graph?];
+        let mut outputs = Vec::with_capacity(Channel::ALL.len());
+        let mut timings = Vec::with_capacity(Channel::ALL.len());
+        for (output, mut took) in [vector, text, recency, graph] {
+            let output = output?;
+            if output.channel == Channel::Vector {
+                took = took.saturating_add(embedding);
+            }
+            if output.skipped.is_none() {
+                timings.push((output.channel, took));
+            }
+            outputs.push(output);
+        }
 
         // B-4: the winning chunk's range travels with the result.
         let chunk_ids: Vec<String> = outputs
@@ -264,7 +288,11 @@ impl<P: EmbeddingProvider, C: Clock> Recall<P, C> {
             truncated,
             freshness,
         };
-        Ok(RecallResult { memories, trace })
+        Ok(RecallResult {
+            memories,
+            trace,
+            timings,
+        })
     }
 
     /// The query vector, or the reason there is none.

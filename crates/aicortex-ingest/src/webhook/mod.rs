@@ -5,7 +5,7 @@ pub mod browser;
 pub mod chat;
 pub mod verify;
 
-use aicortex_api::{Api, ApiRoute};
+use aicortex_api::{Api, ApiRoute, verdicts};
 use aicortex_gate::{
     Candidate, DigestRef, KIND_QUARANTINE, KIND_REFUSE, Origin, Verdict, ledger_entry,
 };
@@ -206,6 +206,7 @@ async fn capture(
         },
     );
     let verdict = api.gate.evaluate(&candidate);
+    verdicts::count(&verdict);
     let scope = &candidate.parts.scope;
     let mut txn = TxnBuilder::new();
     if let Some(binding) = binding {

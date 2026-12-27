@@ -169,6 +169,7 @@ pub async fn patch_one(
             parts.provenance.derived_from = vec![old];
             let candidate = Candidate::new(parts, Origin::Authenticated);
             let verdict = api.gate.evaluate(&candidate);
+            crate::verdicts::count(&verdict);
             let (stored, _) = commit(&api, &caller, &candidate, &verdict, Some(old), claim).await?;
             match (verdict, stored) {
                 (Verdict::Refuse(reason), _) => return Err(ApiError::refused(&reason)),
