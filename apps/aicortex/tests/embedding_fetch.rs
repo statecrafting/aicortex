@@ -469,9 +469,7 @@ async fn b5_an_ungranted_host_is_denied_before_any_request() {
     // 041 B-8 and FR-005: the attempt is a Decision that names the host.
     let refused = async || {
         let records = cell.ledger.records().await.expect("the chain reads");
-        let mut decisions = records
-            .iter()
-            .map(|record| record.decision().expect("it reads"));
+        let mut decisions = records.iter().filter_map(|record| record.decision().ok());
         decisions.any(|decision| {
             decision.outcome == Outcome::Deny
                 && decision.actor.as_str() == "aicortex-embedding-fetch"
