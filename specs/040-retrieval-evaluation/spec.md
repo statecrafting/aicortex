@@ -609,7 +609,7 @@ contradiction the probe finds, which is review (023) or curation (034).
     every row that found it (014 B-7). The ranks of the others stay as they were.
   - **The window is 1 to 366 days.** A shorter one also ends the rows already
     kept sooner, a longer one prolongs none. A scope keeps at most 10000 rows, and
-    the oldest go first.
+    the oldest go first, never the one just written.
   - **Turning capture off removes nothing.** Removing the rows is a request of its
     own (041 B-11).
   - **The setting is read where the row is written,** so a search that is still

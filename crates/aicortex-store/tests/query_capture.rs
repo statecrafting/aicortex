@@ -341,6 +341,11 @@ async fn d28_rows_and_passes_are_bounded() {
     assert_eq!(held(&node).await, u64::from(MAX_ROWS) + 1);
     let first = "SELECT COUNT(*) AS count FROM query_capture WHERE capture_id = 'filler 1'";
     assert_eq!(common::count(&node, first, vec![]).await, 1, "only bob's");
+    // Also when a clock went back, the new row is not the one that goes.
+    assert_eq!(capture(&node, &alice, "late", NOW).await, Capture::Kept);
+    let late = "SELECT COUNT(*) AS count FROM query_capture WHERE query = 'late'";
+    assert_eq!(common::count(&node, late, vec![]).await, 1);
+    assert_eq!(held(&node).await, u64::from(MAX_ROWS) + 1);
     let removed = Captures::purge(&node.handle(), at(later)).await.unwrap();
     assert_eq!(removed, u64::from(PURGE_ROWS));
     node.shutdown().await;
