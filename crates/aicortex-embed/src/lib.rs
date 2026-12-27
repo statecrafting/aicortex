@@ -26,7 +26,7 @@ pub mod static_model;
 pub mod wordpiece;
 pub mod worker;
 
-pub use activation::{Activation, activate_provider};
+pub use activation::{Activation, activate_first, activate_provider};
 pub use chunk::{Chunk, ChunkConfig, Chunker};
 pub use config::{
     CapabilityFailure, ConfiguredProvider, DeclaredPrice, EMBEDDING_SERVICE, EmbeddingConfig,

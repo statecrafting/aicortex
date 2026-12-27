@@ -7,10 +7,14 @@
 use std::future::Future;
 
 use aicortex_types::{Memory, MemoryId};
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{ProcessingKey, ReceiptKey, Statement, StoreHandle, TxnBuilder, Value, Work};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+
+use crate::decision_outbox::DecisionOutbox;
+use crate::scope_repo::seconds_to_sql;
 
 /// Rahi processing namespace holding embedding jobs.
 pub const EMBEDDING_NAMESPACE: &str = "aicortex.memory";
@@ -26,6 +30,78 @@ pub struct ActiveEmbedding {
     pub model_id: String,
     /// Monotonic model configuration revision.
     pub revision: u32,
+}
+
+/// The Decision kind of a first activation (015 B-11).
+pub const KIND_FIRST_ACTIVATION: &str = "embedding.first_activation";
+
+/// The model a deployment starts with (015 B-11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstModel {
+    /// Configured provider model identity.
+    pub model_id: String,
+    /// Vector width.
+    pub dims: u16,
+    /// Whether the vectors are L2-normalized.
+    pub normalized: bool,
+    /// SHA-256 of the weights, lowercase hex.
+    pub weights_sha256: String,
+    /// SHA-256 of the tokenizer, lowercase hex.
+    pub tokenizer_sha256: String,
+}
+
+/// Make `model` revision 1 and active, if this store has never had a model
+/// revision and holds no vector. Answers whether it did.
+///
+/// The condition is part of the write, and the store orders the writes, so of
+/// two nodes that start together one activates. The Decision commits with the
+/// row and only with it.
+///
+/// # Errors
+///
+/// Store errors.
+pub async fn activate_first_model(
+    store: &StoreHandle,
+    model: &FirstModel,
+    actor: &Sub,
+    now: UnixSeconds,
+) -> Result<bool, Error> {
+    let decision = Decision::new(
+        DecisionId::new(format!("{KIND_FIRST_ACTIVATION}-{}", MemoryId::now_v7())),
+        DecisionKind::new(KIND_FIRST_ACTIVATION),
+        actor.clone(),
+        Outcome::Allow,
+        "the configured local model is the first of this store",
+    )
+    .with_payload(serde_json::json!({
+        "model_id": model.model_id,
+        "revision": 1,
+        "dims": model.dims,
+        "normalized": model.normalized,
+        "weights_sha256": model.weights_sha256,
+        "tokenizer_sha256": model.tokenizer_sha256,
+    }));
+    let results = store
+        .txn(vec![
+            Statement::with_params(
+                "INSERT INTO embedding_model
+                 (model_id, revision, dims, normalized, first_seen, active)
+                 SELECT ?1, 1, ?2, ?3, ?4, 1
+                 WHERE NOT EXISTS (SELECT 1 FROM embedding_model)
+                   AND NOT EXISTS (SELECT 1 FROM embedding)",
+                vec![
+                    Value::from(model.model_id.as_str()),
+                    Value::Integer(i64::from(model.dims)),
+                    Value::from(model.normalized),
+                    Value::Integer(seconds_to_sql(now)),
+                ],
+            ),
+            DecisionOutbox::stage_deployment_if_changed(&decision, now)?,
+        ])
+        .await?;
+    Ok(results
+        .first()
+        .is_some_and(|result| result.rows_affected > 0))
 }
 
 /// One memory as observed by a worker through the leader.

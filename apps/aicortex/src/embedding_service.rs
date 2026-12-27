@@ -26,10 +26,10 @@ use aicortex_api::events::{EVENT_EMBEDDING, scope_label};
 use aicortex_api::{ApiEvent, Events};
 use aicortex_embed::{
     ConfiguredProvider, DeploymentHealth, EmbeddingConfig, EmbeddingPreflight, EmbeddingWorker,
-    ModelRegistry, ModelRevision, NoTransport, ProgressObserver, ServiceSettings, default_chunker,
-    default_worker_config, run_worker, unix_now,
+    ModelRegistry, ModelRevision, NoTransport, ProgressObserver, ServiceSettings, activate_first,
+    default_chunker, default_worker_config, run_worker, unix_now,
 };
-use aicortex_store::ScopeRepo;
+use aicortex_store::{DeploymentCounts, ScopeRepo};
 use prometheus::{IntGauge, Opts, Registry};
 use rahi_cli::{ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
@@ -47,6 +47,9 @@ pub const METRICS_NAME: &str = "embedding-metrics";
 
 /// The actor recorded against provider boot.
 const WORKER_ACTOR: &str = "aicortex-embedding-worker";
+
+/// The actor of a first activation (B-11): the process, not a person.
+const SERVE_ACTOR: &str = "aicortex-serve";
 
 /// How often the worker re-reads the registry while it has nothing to run,
 /// and while it runs, to notice a model change.
@@ -379,10 +382,9 @@ async fn model_changed(store: &StoreHandle, bound: &ModelRevision) {
 ///
 /// It binds to the active model revision when the configured provider
 /// produces that model's vectors, runs until the process stops or the active
-/// model changes, and then looks again. With no model active, or an active
-/// model the configuration does not serve, it waits and polls: a fresh
-/// deployment captures without jobs until an operator activates a model
-/// (D-21, D-29). A remote provider is never booted, because this build links
+/// model changes, and then looks again. A local model is activated first where
+/// no model ever was (B-11). With no model active, or an active model the
+/// configuration does not serve, it waits and polls (D-21, D-29). A remote provider is never booted, because this build links
 /// no remote transport (D-27).
 ///
 /// Before anything binds, `fetch` installs every absent pinned artifact. A
@@ -443,6 +445,9 @@ where
             backoff = backoff.saturating_mul(2).min(FETCH_BACKOFF_CAP);
         }
     }
+    if first_model(&config, &store, &stop).await {
+        return Ok(());
+    }
     let holder = format!("aicortex-embed-{}", std::process::id());
     let actor = Sub::new(WORKER_ACTOR);
     loop {
@@ -496,6 +501,54 @@ where
         if stopped {
             return Ok(());
         }
+    }
+}
+
+/// Activate the configured local model where no model ever was (B-11), trying
+/// again until the store has answered. True when the process is stopping.
+async fn first_model<S, Fut>(config: &EmbeddingConfig, store: &StoreHandle, stop: &S) -> bool
+where
+    S: Fn() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let actor = Sub::new(SERVE_ACTOR);
+    let mut backoff = SETTINGS.error_backoff;
+    loop {
+        let outcome = tokio::select! {
+            biased;
+            () = stop() => return true,
+            outcome = activate_first(config, store, &actor, unix_now()) => outcome,
+        };
+        match outcome {
+            Ok(None) => return false,
+            Ok(Some(model)) => {
+                // Only a log line depends on this read.
+                let waiting = DeploymentCounts::read(store, METRICS_BUDGET)
+                    .await
+                    .map_or_else(
+                        |_| "an unknown number of".to_owned(),
+                        |counts| {
+                            let active = counts.memories.get("active").copied().unwrap_or(0);
+                            let bound = if counts.complete { "" } else { "at least " };
+                            format!("{bound}{active}")
+                        },
+                    );
+                eprintln!(
+                    "{WORKER_NAME}: activated {} as the first embedding model; {waiting} memories \
+                     were stored before it and wait for a re-embedding pass",
+                    model.model_id.as_str()
+                );
+                return false;
+            }
+            Err(error) => eprintln!(
+                "{WORKER_NAME}: first activation failed, retrying in {}s: {error}",
+                backoff.as_secs()
+            ),
+        }
+        if pause(stop, backoff).await {
+            return true;
+        }
+        backoff = backoff.saturating_mul(2).min(FETCH_BACKOFF_CAP);
     }
 }
 

@@ -38,11 +38,18 @@ image with the model that recall is measured with (spec 040).
 
    `curl http://localhost:8460/readyz` answers with `"status":"ready"`.
 
-3. Activate the model. This is an operator's act: `POST
-   /operator/embedding/activate`, from a signed-in browser session that has the
-   role `aicortex_operator`. A client's token carries no role, so no client can
-   do it. **The activation path is untested end to end.** Until the model is
-   active, recall works as without one.
+3. The instance activates the model itself, because it is the first one of this
+   store. The log says so, and how many memories were stored before it:
+
+   ```sh
+   docker compose -f docker/compose.yml logs aicortex | grep 'first embedding model'
+   ```
+
+   Memories stored before have no vectors yet. An operator starts the pass that
+   makes them: `POST /operator/embedding/reembed`, from a signed-in browser
+   session that has the role `aicortex_operator`. A client's token carries no
+   role, so no client can do it. **That path is untested end to end.** A later
+   change of model is an operator's act too, `POST /operator/embedding/activate`.
 
 ## Metrics
 

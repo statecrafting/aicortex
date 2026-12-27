@@ -133,6 +133,27 @@ impl DecisionOutbox {
         Self::stage_receipt(&ScopeId::stored(DEPLOYMENT_KEY), decision, now)
     }
 
+    /// As [`Self::stage_deployment`], but the Decision is kept only if the
+    /// statement right before it in the transaction changed a row.
+    pub(crate) fn stage_deployment_if_changed(
+        decision: &Decision,
+        now: UnixSeconds,
+    ) -> Result<Statement, Error> {
+        let encoded = serde_json::to_string(decision)
+            .map_err(|_| Error::Validation("Decision serialization failed".to_owned()))?;
+        Ok(Statement::with_params(
+            "INSERT INTO decision_outbox
+             (scope_id, decision_id, decision, created, next_attempt, state)
+             SELECT ?1, ?2, ?3, ?4, ?4, 'pending' WHERE changes() = 1",
+            vec![
+                Value::from(DEPLOYMENT_KEY),
+                Value::from(decision.id.as_str()),
+                Value::from(encoded),
+                Value::Integer(seconds_to_sql(now)),
+            ],
+        ))
+    }
+
     /// Stage a dead row for a Decision that cannot be read back, so health
     /// counts it. `cause` is a fixed label, never content.
     pub(crate) fn stage_dead(

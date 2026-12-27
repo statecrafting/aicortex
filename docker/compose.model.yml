@@ -5,8 +5,8 @@
 #   docker compose -f docker/compose.yml -f docker/compose.model.yml up --build
 #
 # The first command fetches the model once and checks it. The build checks it
-# again and fetches nothing. docs/operations.md has the check by hand, and the
-# step that is still needed: an operator activates the model.
+# again and fetches nothing. The first start of a new store activates the model.
+# docs/operations.md has the check by hand.
 
 services:
   aicortex:

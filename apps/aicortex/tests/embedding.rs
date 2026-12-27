@@ -32,8 +32,9 @@ use aicortex::embedding_service::{self, Gauges, METRICS_NAME, WORKER_NAME};
 use aicortex_embed::static_model::EMBEDDINGS_TENSOR;
 use aicortex_embed::{
     Billing, EmbeddingConfig, EmbeddingPreflight, EmbeddingProvider, ModelId, ModelRegistry,
-    ModelRevision, NoTransport, operator, stage_embedding,
+    ModelRevision, NoTransport, activate_first, operator, stage_embedding,
 };
+use aicortex_store::{FirstModel, activate_first_model};
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
     Scope, SourceRef, SourceSystem, TrustClass,
@@ -686,9 +687,8 @@ async fn services_include_the_named_worker_when_a_provider_is_configured() {
     fixture.shutdown().await;
 }
 
-/// B-2 end to end: a worker started before any model is active idles, binds
-/// when an operator activates the configured model, embeds a staged memory,
-/// and returns `Ok` only when told to stop.
+/// B-2 end to end: a worker started before any model is active binds once
+/// one is, embeds a staged memory, and returns `Ok` only when told to stop.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn b2_the_worker_binds_after_activation_embeds_and_stops_on_shutdown() {
     let fixture = Fixture::migrated().await;
@@ -703,8 +703,13 @@ async fn b2_the_worker_binds_after_activation_embeds_and_stops_on_shutdown() {
         None,
         stop,
     ));
-    // With no model active the service idles: it neither returns nor fails.
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The worker activates the model (B-11) and idles: it neither returns nor
+    // fails. The operator's activation then finds the model active.
+    eventually("the first activation", || {
+        let store = store.clone();
+        async move { ModelRegistry::active(&store).await.unwrap().is_some() }
+    })
+    .await;
     assert!(
         !running.is_finished(),
         "the worker returned before shutdown"
@@ -724,7 +729,7 @@ async fn b2_the_worker_binds_after_activation_embeds_and_stops_on_shutdown() {
     )
     .await
     .expect("the configured model activates");
-    assert_eq!(activation.model.revision, 1);
+    assert_eq!((activation.model.revision, activation.changed), (1, false));
     let model = ModelRegistry::active(&store)
         .await
         .expect("registry reads")
@@ -747,6 +752,171 @@ async fn b2_the_worker_binds_after_activation_embeds_and_stops_on_shutdown() {
         .expect("the worker stops on shutdown")
         .expect("the worker does not panic");
     assert!(outcome.is_ok(), "{outcome:?}");
+    fixture.shutdown().await;
+}
+
+/// What the outbox holds of first activations.
+async fn first_activations(store: &StoreHandle) -> Vec<serde_json::Value> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        decision: String,
+    }
+    let rows: Vec<Row> = store
+        .query_consistent(
+            "SELECT decision FROM decision_outbox
+             WHERE json_extract(decision, '$.kind') = 'embedding.first_activation'",
+            vec![],
+        )
+        .await
+        .expect("the outbox reads");
+    rows.iter()
+        .map(|row| serde_json::from_str(&row.decision).expect("a Decision"))
+        .collect()
+}
+
+/// B-11: where no model ever was, the worker activates the configured one by
+/// itself, also beside memories stored before. They keep waiting for a
+/// re-embedding pass; what is staged from then on is embedded.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn b11_the_worker_activates_the_first_local_model_once() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let env = local_env(&fixture.models_dir());
+    let config = EmbeddingConfig::from_env(&env).expect("configuration parses");
+    insert_scope(&store).await;
+    insert_memory(&store, &memory("green green")).await;
+
+    let (sender, stop) = stop_signal();
+    let running = tokio::spawn(embedding_service::work(
+        config.clone(),
+        store.clone(),
+        None,
+        stop,
+    ));
+    eventually("the first activation", || {
+        let store = store.clone();
+        async move { ModelRegistry::active(&store).await.unwrap().is_some() }
+    })
+    .await;
+    let model = ModelRegistry::active(&store).await.unwrap().unwrap();
+    assert_eq!(
+        (model.revision, model.model_id.as_str()),
+        (1, "static-fixture")
+    );
+
+    let recorded = first_activations(&store).await;
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let decision = recorded.first().unwrap();
+    assert_eq!(decision["actor"], "aicortex-serve");
+    assert_eq!(
+        decision["payload"],
+        serde_json::json!({
+            "model_id": "static-fixture",
+            "revision": 1,
+            "dims": 2,
+            "normalized": true,
+            "weights_sha256": sha(&weights()),
+            "tokenizer_sha256": sha(TOKENIZER.as_bytes()),
+        })
+    );
+
+    let later = memory("red green red");
+    insert_memory(&store, &later).await;
+    stage(&store, later.id, &model).await;
+    eventually("the later memory's embedding", || {
+        let store = store.clone();
+        async move { count(&store, "SELECT COUNT(*) AS count FROM embedding").await == 1 }
+    })
+    .await;
+    sender.send_replace(true);
+    let outcome = tokio::time::timeout(Duration::from_secs(20), running)
+        .await
+        .expect("the worker stops")
+        .expect("no panic");
+    assert!(outcome.is_ok(), "{outcome:?}");
+
+    // A later start finds a revision and changes nothing.
+    let actor = Sub::new("aicortex-serve");
+    let again = activate_first(&config, &store, &actor, UnixSeconds::new(9)).await;
+    assert_eq!(again.unwrap(), None);
+    assert_eq!(first_activations(&store).await.len(), 1);
+    fixture.shutdown().await;
+}
+
+/// B-11: of two nodes that start together one activates, whether they name the
+/// same model or not, and one Decision says which.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn b11_two_nodes_activate_one_model() {
+    for other in ["one", "two"] {
+        let fixture = Fixture::migrated().await;
+        let store = fixture.handle();
+        let actor = Sub::new("aicortex-serve");
+        let named = |model: &str| FirstModel {
+            model_id: model.to_owned(),
+            dims: 2,
+            normalized: true,
+            weights_sha256: "w".to_owned(),
+            tokenizer_sha256: "t".to_owned(),
+        };
+        let (left, right) = (named("one"), named(other));
+        let now = UnixSeconds::new(5);
+        let (left, right) = tokio::join!(
+            activate_first_model(&store, &left, &actor, now),
+            activate_first_model(&store, &right, &actor, now),
+        );
+        assert_ne!(left.unwrap(), right.unwrap(), "exactly one activates");
+        let model = ModelRegistry::active(&store).await.unwrap().unwrap();
+        assert_eq!(
+            ModelRegistry::latest_revision(&store).await.unwrap(),
+            Some(1)
+        );
+        let recorded = first_activations(&store).await;
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        let said = &recorded.first().unwrap()["payload"]["model_id"];
+        assert_eq!(said, model.model_id.as_str());
+        fixture.shutdown().await;
+    }
+}
+
+/// B-11: a store that ever had a revision keeps its state, and neither a remote
+/// model nor a file that fails its pin is activated.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_nothing_else_is_activated() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let actor = Sub::new("aicortex-serve");
+    let now = UnixSeconds::new(5);
+    let env = local_env(&fixture.models_dir());
+
+    let remote = EmbeddingConfig::from_env(&remote_env("https://models.example")).unwrap();
+    let outcome = activate_first(&remote, &store, &actor, now).await;
+    assert_eq!(outcome.unwrap(), None);
+
+    let mut wrong = env.clone();
+    wrong.insert("AICORTEX_EMBED_WEIGHTS_SHA256".to_owned(), sha(b"another"));
+    let wrong = EmbeddingConfig::from_env(&wrong).unwrap();
+    assert!(activate_first(&wrong, &store, &actor, now).await.is_err());
+    assert_eq!(ModelRegistry::latest_revision(&store).await.unwrap(), None);
+
+    let retired = "INSERT INTO embedding_model
+        (model_id, revision, dims, normalized, first_seen, active)
+        VALUES ('retired', 4, 2, 1, 1, 0)";
+    let retired = rahi_store::Statement::with_params(retired, vec![]);
+    store.txn(vec![retired]).await.unwrap();
+    let config = EmbeddingConfig::from_env(&env).unwrap();
+    let outcome = activate_first(&config, &store, &actor, now).await;
+    assert_eq!(outcome.unwrap(), None);
+    let first = FirstModel {
+        model_id: "static-fixture".to_owned(),
+        dims: 2,
+        normalized: true,
+        weights_sha256: "w".to_owned(),
+        tokenizer_sha256: "t".to_owned(),
+    };
+    let written = activate_first_model(&store, &first, &actor, now).await;
+    assert!(!written.unwrap(), "the write holds to the condition itself");
+    assert_eq!(ModelRegistry::active(&store).await.unwrap(), None);
+    assert!(first_activations(&store).await.is_empty());
     fixture.shutdown().await;
 }
 

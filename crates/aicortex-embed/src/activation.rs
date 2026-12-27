@@ -8,10 +8,15 @@
 //! vectors stay queryable under their own revision until an operator drops
 //! it, and a re-embedding pass (a separate, per-scope step) fills the new
 //! one.
+//!
+//! `serve` makes the configured local model revision 1 by itself where none
+//! ever was (B-11). Every later change is the operator's.
 
+use aicortex_store::{FirstModel, activate_first_model};
 use rahi_store::{StoreHandle, TxnBuilder};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 
+use crate::config::{EmbeddingConfig, NoTransport};
 use crate::provider::EmbeddingProvider;
 use crate::registry::{ModelRegistry, ModelRevision};
 
@@ -23,6 +28,43 @@ pub struct Activation {
     /// Whether this call made a revision active: `true` on first activation
     /// and on a model change, `false` when the provider already was.
     pub changed: bool,
+}
+
+/// Make a configured local model the first revision, if this store has never
+/// had one and holds no vector (B-11). Answers the revision it activated.
+///
+/// The files are held to their pins first. A remote provider is never
+/// activated here: sending text away stays an operator's act.
+///
+/// # Errors
+///
+/// Artifact errors from boot, and store errors.
+pub async fn activate_first(
+    config: &EmbeddingConfig,
+    store: &StoreHandle,
+    actor: &Sub,
+    now: UnixSeconds,
+) -> Result<Option<ModelRevision>, Error> {
+    let EmbeddingConfig::Local(local) = config else {
+        return Ok(None);
+    };
+    // Spares every later start a second load of the model. The write decides.
+    if ModelRegistry::latest_revision(store).await?.is_some() {
+        return Ok(None);
+    }
+    let Some(provider) = config.boot(None, actor, NoTransport).await? else {
+        return Ok(None);
+    };
+    let model = ModelRevision::from_provider(&provider, 1, now, true)?;
+    let first = FirstModel {
+        model_id: model.model_id.as_str().to_owned(),
+        dims: model.dims,
+        normalized: model.normalized,
+        weights_sha256: local.weights.sha256.clone(),
+        tokenizer_sha256: local.tokenizer.sha256.clone(),
+    };
+    let done = activate_first_model(store, &first, actor, now).await?;
+    Ok(done.then_some(model))
 }
 
 /// Make the provider's model the active revision.
