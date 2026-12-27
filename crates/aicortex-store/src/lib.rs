@@ -103,6 +103,8 @@ pub mod memory_repo;
 pub mod migrations;
 pub mod predicate_registry_repo;
 pub mod provenance_repo;
+pub mod query_capture;
+pub mod query_scrub;
 pub mod recall_trace_table;
 pub mod review_tables;
 pub mod scope_repo;
@@ -171,6 +173,8 @@ pub use predicate_registry_repo::{
     KIND_REGISTER, PredicateRegistryRepo, Registration, document_digest,
 };
 pub use provenance_repo::ProvenanceRepo;
+pub use query_capture::QueryCaptureRepo;
+pub use query_scrub::ScrubPattern;
 pub use recall_trace_table::{RECALL_TRACE_VERSION, recall_trace_migration};
 pub use review_tables::{
     REVIEW_SOURCE_VERSION, REVIEW_VERSION, review_migration, stage_review_sources,

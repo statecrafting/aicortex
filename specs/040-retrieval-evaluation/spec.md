@@ -40,6 +40,7 @@ establishes:
   - "crates/aicortex-eval/tests/prereg.rs"
   - "crates/aicortex-eval/tests/contradictions.rs"
   - "crates/aicortex-store/src/query_capture.rs"
+  - "crates/aicortex-store/src/query_scrub.rs"
   - "crates/aicortex-store/tests/query_capture.rs"
   - "eval/external/"
   - "eval/prereg/"
@@ -50,7 +51,10 @@ extends:
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
 amends:
   - "010-chassis-adoption-and-workspace"
@@ -574,6 +578,38 @@ contradiction the probe finds, which is review (023) or curation (034).
   - **What a floor would do** is in `eval/README.md`. No threshold on the best
     similarity tells the ten that name something in the corpus from questions that
     have an answer.
+- **D-28 (2026-12-26, build, captured queries in the store, B-11 and FR-008).**
+  The first part of B-11: three tables, the repository over them and the scrubbing.
+  Nothing captures yet. The route that turns it on and the search that offers its
+  queries follow in their own change. Where B-11 is silent, this build chose:
+  - **There is no way to turn scrubbing off.** B-11 has it on by default and names
+    nobody who may change that.
+  - **A number goes by how many digits it has.** Seven or more, with spaces,
+    hyphens, dots, slashes or brackets between them, are removed, also when they
+    are no telephone or card number. A date such as 2026-12-26 stays when the
+    number starts with it. Keeping too little costs only a query to measure with.
+  - **An added pattern is not a regular expression.** `#` is a digit, `@` a
+    letter, `*` either, and `+` means one or more. Such a pattern is matched in
+    one pass, so none can make a search slow, and it needs no new dependency.
+    Every rule reads the original text, and all that any of them covers goes, so
+    a pattern never saves the rest of an address or a number it cuts.
+  - **The filter is treated like the query.** Its texts are scrubbed, and a
+    credential in one keeps the whole query out. A UUID in `entities` is
+    checked but not scrubbed, because that member holds ids by contract. In every
+    other member it is text like any other: some services issue keys of that form.
+  - **Of the trace, a row holds the id, rank and score of each result** and no
+    query hash: the hash of a short query says what the scrubbing removed. The
+    results have a table of their own, so that erasing a memory removes it from
+    every row that found it (014 B-7). The ranks of the others stay as they were.
+  - **The window is 1 to 366 days.** A shorter one also ends the rows already
+    kept sooner, a longer one prolongs none. A scope keeps at most 10000 rows, and
+    the oldest go first, never the one just written.
+  - **Turning capture off removes nothing.** Removing the rows is a request of its
+    own (041 B-11).
+  - **The setting is read where the row is written,** so a search that is still
+    running when capture is turned off, or the scope erased, leaves no row.
+  - **A working scope cannot turn capture on,** which D-13 left open. No search
+    reads one (035 B-6).
 
 ## Verification
 

@@ -39,16 +39,6 @@
       },
       {
         "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-store/src/query_capture.rs' does not exist",
-        "path": "crates/aicortex-store/src/query_capture.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-store/tests/query_capture.rs' does not exist",
-        "path": "crates/aicortex-store/tests/query_capture.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'eval/external/' does not exist",
         "path": "eval/external/"
       },
@@ -78,6 +68,10 @@
       },
       {
         "path": "Makefile",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/migrate.rs",
         "source": "spec-edge"
       },
       {
@@ -150,6 +144,26 @@
       },
       {
         "path": "crates/aicortex-store/src/migrations.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/query_capture.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/query_scrub.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/erasure.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/query_capture.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/schema.rs",
         "source": "spec-edge"
       },
       {
@@ -403,7 +417,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/query_capture.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -412,7 +430,24 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/query_scrub.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/query_scrub.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/query_capture.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -506,6 +541,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/tests/migrate.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/search.rs"
           }
         ],
@@ -571,6 +619,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/erasure.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/schema.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "docs/design/00-lineage.md"
           }
         ],
@@ -625,5 +699,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "d9c98248e8e95557da08189e3a9a2f712c1e6b34425702c0348d3b7811addfcd"
+  "shardHash": "3e0c38935a2f75236b0a7242c713ecb3286face92654d27100ded99bf40ebdbd"
 }
