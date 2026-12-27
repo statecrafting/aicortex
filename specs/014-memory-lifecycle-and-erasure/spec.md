@@ -869,6 +869,14 @@ which are deployment configuration.
   sentence of B-7 is added. It is built with 018 D-13, which also has the run of
   B-12 count such traces and take the ids out, as `recall_traces`.
   `implementation` stays `complete`.
+- **D-37 (2026-12-27, build).** The run of B-12 holds a scope to D-24 as well.
+  Where an erasure of the scope is finished and nothing was written to the scope
+  since, what D-24 takes the owner's name out of has none after the run, and the
+  counts call it `scope_names`. What the run itself removes, and a recall trace,
+  are no writing. A scope whose later memories were all erased too counts as one
+  that nothing was written to. The receipt of a run names the scope by its id
+  alone (D-34), and an erasure of the scope leaves it so. No requirement changes,
+  and `implementation` stays `complete`.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

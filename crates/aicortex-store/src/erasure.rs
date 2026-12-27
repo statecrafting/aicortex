@@ -118,11 +118,12 @@ const BLANK_TOMBSTONES_SQL: &str = "UPDATE memory
         THEN json_extract(record, '$.scope') IS NOT json(?2) ELSE 1 END";
 
 /// The scope in the delivered receipts of single erasures (D-24). One that is
-/// not delivered yet still has to reach the chain as it was written.
+/// not delivered yet still has to reach the chain as it was written, and the
+/// one of a run (B-12) names the scope by its id alone.
 const BLANK_RECEIPTS_SQL: &str = "UPDATE erasure_receipt
     SET decision = CASE WHEN json_valid(decision)
         THEN json_set(decision, '$.payload.scope', ?2) ELSE '{}' END
-    WHERE scope_id = ?1 AND target <> '' AND delivered = 1
+    WHERE scope_id = ?1 AND target NOT IN ('', 'reconcile') AND delivered = 1
         AND CASE WHEN json_valid(decision)
             THEN json_extract(decision, '$.payload.scope') <> ?2 ELSE 1 END";
 
@@ -529,7 +530,7 @@ const READY_CASCADE_SQL: &str = "UPDATE erasure_receipt SET ready = CASE WHEN EX
 /// Every table a scope erasure empties whose rows can arrive without a memory
 /// is named here, beside its deletion: one that is left out survives the next
 /// request, which then replays the finished erasure.
-const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
+pub(crate) const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     SELECT id FROM memory WHERE scope_id = ?1 AND status <> 'erased'
     UNION ALL SELECT key_id FROM decision_key WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM claim_history WHERE scope_id = ?1 AND erased = 0
@@ -1825,7 +1826,7 @@ fn unnamed(scope: &Scope) -> String {
 }
 
 /// A scope of the same kind that names nobody and nothing (D-24).
-fn blank(scope: &Scope) -> Result<Scope, Error> {
+pub(crate) fn blank(scope: &Scope) -> Result<Scope, Error> {
     let illegal = |error| Error::Integrity(format!("the blank scope is illegal: {error}"));
     let kind = match &scope.kind {
         ScopeKind::Personal => ScopeKind::Personal,
