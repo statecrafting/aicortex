@@ -29,7 +29,8 @@ use rahi_store::{
     EncKey, EncKeys, ProcessingKey, ReceiptKey, Statement, Store, StoreConfig, StoreHandle,
     StoreSecrets, TxnBuilder, Work,
 };
-use rahi_types::{Config, Principal, Sub, UnixSeconds};
+use rahi_types::{Config, Principal, Role, Sub, UnixSeconds};
+use reqwest::Method;
 use serde_json::{Value, json};
 
 const PLANTED: [&str; 6] = [
@@ -564,5 +565,58 @@ async fn b3_an_operator_exports_their_own_scopes_only() {
     };
     assert!(holds("The pass is green."));
     assert!(!holds("which note is green") && !holds("sub-other"));
+    node.shutdown().await.expect("the node stops");
+}
+
+/// B-3: behind the chassis's gate, a signed-in person without the operator role
+/// reaches none of these routes, and one who holds it does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_person_without_the_operator_role_is_refused() {
+    let (node, directory) = opened().await;
+    let state = state_of(&node.handle(), directory.path()).await;
+    let role = state.kernel().manifest().auth.operator_role.clone();
+    let env = BTreeMap::<String, String>::new();
+    let gated = |roles: &[&str]| {
+        let principal = Principal {
+            sub: Sub::new("sub-op"),
+            email: None,
+            email_verified: false,
+            roles: roles.iter().map(|role| Role::new(*role)).collect(),
+            issued_at: UnixSeconds::new(1),
+        };
+        rahi_edge::Edge::builder(state.clone())
+            .mount_operator("/operator", aicortex::operator_router(state.clone(), &env))
+            .csrf_exemption(std::sync::Arc::new(|_: &str, _: &axum::http::HeaderMap| {
+                true
+            }))
+            .build()
+            .layer(axum::Extension(principal))
+    };
+    let person = served(gated(&["reader"])).await;
+    let operator = served(gated(&[role.as_str()])).await;
+    let client = reqwest::Client::default();
+    let run = "sources/src-1/runs/run-1";
+    for (method, path) in [
+        (Method::GET, "scopes"),
+        (Method::GET, "dead-letters"),
+        (Method::POST, "dead-letters/requeue"),
+        (Method::GET, "runs?scope_id=x"),
+        (Method::GET, "curation"),
+        (Method::POST, "curation/run"),
+        (Method::POST, "curation/run-1/undo"),
+        (Method::POST, "sources/src-1/runs"),
+        (Method::GET, run),
+        (Method::DELETE, run),
+        (Method::POST, "scopes/personal/export"),
+        (Method::POST, "query-capture/export"),
+    ] {
+        let ask = async |origin: &str| {
+            let url = format!("{origin}/operator/{path}");
+            let sent = client.request(method.clone(), url).send().await.unwrap();
+            sent.status()
+        };
+        assert_eq!(ask(&person).await, 403, "{method} {path}");
+        assert_ne!(ask(&operator).await, 403, "{method} {path}");
+    }
     node.shutdown().await.expect("the node stops");
 }
