@@ -336,14 +336,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "014-lifecycle": "0234bbb3b8ae825515daa23fddbb5383eb85a7326cc5707d2dba19d300089853",
+      "014-lifecycle": "a12f2f4463f7119f3af0c97d04a618d9e5f7e43659577ad523500b3394e5d1e6",
       "1-purpose": "e92fd2c2b9dff859293607f2223a4e1e0043857528660d70ebf899ad1e165873",
       "2-territory": "14fa0db0d197eaaad7477946f4313a264e2f9273631c5a4125b8d81851ea1dee",
-      "3-behavior": "b29159a359c3f6153e87fc9408ab60affb92804ed9b978913d3fb6ab47459084",
+      "3-behavior": "d27cb48e6faf9648323c2e4f7d822dada0e2407e03e874fa32d99e1dc31f4dbb",
       "4-functional-requirements": "592e3b9f27b0475262b28fe74ddebe16058ed27824801e694949f5c501a6845b",
       "5-acceptance-criteria": "cbca38c21ddea4b218f2299146b3e3d93869a27e266d5f71bd3749bfe0a90235",
       "6-out-of-scope": "e63bcaeb07fa3bb0e09b9884e76197a589453fa61648b113130d5858c6015d3f",
-      "7-resolved-decisions": "a0558046ac664435fa349a4a6769f9d0b9960e7fb762d37466130e22bc6431e4",
+      "7-resolved-decisions": "3c148568a54f408786d9fc1f07142625bf7900fccb2dd8670686d211e19f9f44",
       "verification": "f0d11b7350e1951bc6f1d8ce072c5b11ce8bd5e724c2b72143247c2568c91c79"
     },
     "sectionHeadings": [
@@ -362,6 +362,6 @@
     "summary": "A memory store that can only append becomes wrong over time and then confidently recalls the wrong thing. This spec gives a memory the rest of its life: an exact fingerprint that merges a repeated capture instead of duplicating it, supersession that keeps the old row readable but unretrievable, correction that records who said the old value was wrong, expiry for memories that were true until a date, and erasure that removes content, chunks, embeddings, and index entries in one transaction while the ledger records only that it happened.\n",
     "title": "Lifecycle: supersession, correction, expiry, deduplication, and erasure that reaches the vectors"
   },
-  "shardHash": "ac04b2f9ae1613f61e42fec78b071473f657c11fe789d5fde7a7d854f5bd3864",
+  "shardHash": "564dfb1323afc9ab5e777affb93ea909cd5155c1450240f4eb77a3584f380d4a",
   "specVersion": "1.11.0"
 }

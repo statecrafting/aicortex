@@ -1,4 +1,6 @@
-//! The managed service that runs the curation schedule (spec 034 B-1, D-40).
+//! The managed service that runs the curation schedule (spec 034 B-1, D-40),
+//! and after each round takes the ids of erased memories out of stored recall
+//! traces (018 B-6).
 #![forbid(unsafe_code)]
 
 use std::{future::Future, sync::OnceLock, time::Duration};
@@ -6,6 +8,7 @@ use std::{future::Future, sync::OnceLock, time::Duration};
 use aicortex_api::Events;
 use aicortex_curate::schedule::{Round, Scheduler};
 use aicortex_embed::unix_now;
+use aicortex_store::recall_trace_table::{self, TracePass};
 use prometheus::{IntCounter, Registry};
 use rahi_cli::{ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
@@ -22,6 +25,7 @@ const IDLE_SECS: u64 = 300;
 struct Metrics {
     runs: IntCounter,
     errors: IntCounter,
+    traces: IntCounter,
 }
 
 fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
@@ -36,13 +40,22 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
         let runs = counter("aicortex_curation_runs_total", "Curation runs that ended")?;
         let errors = counter(
             "aicortex_curation_errors_total",
-            "Failed curation passes, scopes or rounds",
+            "Failed curation passes, scopes or rounds, and failed passes over recall traces",
         )?;
-        METRICS.get_or_init(|| Metrics { runs, errors })
+        let traces = counter(
+            "aicortex_recall_trace_cleared_total",
+            "Stored recall traces that lost the id of an erased memory, or were removed",
+        )?;
+        METRICS.get_or_init(|| Metrics {
+            runs,
+            errors,
+            traces,
+        })
     };
     if let Some(registry) = registry {
         let _ = registry.register(Box::new(metrics.runs.clone()));
         let _ = registry.register(Box::new(metrics.errors.clone()));
+        let _ = registry.register(Box::new(metrics.traces.clone()));
     }
     Ok(metrics.clone())
 }
@@ -77,6 +90,22 @@ const fn delay(round: &Round) -> u64 {
     }
 }
 
+/// Count the stored traces a pass changed or removed; one it only listed is not.
+fn count(metrics: &Metrics, pass: &TracePass) {
+    metrics.traces.inc_by(pass.cleared + pass.removed);
+}
+
+/// Pass over the stored recall traces until nothing is left to do.
+async fn clear_traces(store: &StoreHandle, metrics: &Metrics) -> Result<()> {
+    loop {
+        let pass = recall_trace_table::remove_erased(store).await?;
+        count(metrics, &pass);
+        if !pass.is_full() {
+            return Ok(());
+        }
+    }
+}
+
 /// Run rounds until stopped, also during a round or a pause. What a stopped
 /// pass committed stays, and the next one does the rest (034 FR-006).
 ///
@@ -103,6 +132,14 @@ where
             metrics.errors.inc();
             IDLE_SECS
         };
+        let cleared = tokio::select! {
+            biased;
+            () = stop() => return Ok(()),
+            cleared = clear_traces(&store, &metrics) => cleared,
+        };
+        if cleared.is_err() {
+            metrics.errors.inc();
+        }
         tokio::select! {
             biased;
             () = stop() => return Ok(()),
@@ -128,12 +165,26 @@ mod tests {
     }
 
     #[test]
-    fn both_metrics_are_registered() -> Result<()> {
+    fn a_trace_that_was_changed_or_removed_is_counted() -> Result<()> {
+        let metrics = metrics(None)?;
+        let before = metrics.traces.get();
+        let pass = TracePass {
+            removed: 2,
+            listed: 7,
+            cleared: 3,
+        };
+        count(&metrics, &pass);
+        assert_eq!(metrics.traces.get() - before, 5);
+        Ok(())
+    }
+
+    #[test]
+    fn the_metrics_are_registered() -> Result<()> {
         let registry = Registry::new();
         metrics(Some(&registry))?;
         metrics(Some(&registry))?;
         let names = registry.gather();
-        assert_eq!(names.len(), 2);
+        assert_eq!(names.len(), 3);
         Ok(())
     }
 }

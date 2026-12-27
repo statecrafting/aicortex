@@ -1947,6 +1947,8 @@ mod tests {
         "provenance",
         // Exists only beside a captured query.
         "query_capture_result",
+        // Exists only beside a trace, and goes with it.
+        "recall_trace_memory",
         // Exists only beside a review item.
         "review_source",
         // The scope itself, and its counters.
