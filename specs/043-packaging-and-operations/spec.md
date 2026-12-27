@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
@@ -16,7 +16,8 @@ establishes:
   - "docker/compose.yml"
   - "apps/aicortex/src/operator.rs"
   - "docs/operations.md"
-  - "docs/configuration.md"
+  - { kind: section, file: "docs/configuration.md", anchor: "configuration" }
+  - "apps/aicortex/tests/configuration.rs"
   - ".github/workflows/image.yml"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
@@ -154,6 +155,28 @@ mechanics, and the verbs themselves.
   without them (B-2).
 - **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-2 says `serve`
   fetches the weights (015 D-32). It still said `preflight`.
+- **D-5 (2026-12-27, build, the start before 042 completes).** 048 D-2 lets a
+  spec start while a dependency is open, when it uses nothing the dependency has
+  yet to build. Open in 042 are the typed claims of an import (042 D-44) and a
+  migration run on a real instance. This spec uses the export and the import,
+  which are on `main`, and neither of those. It stays `in-progress` until 042
+  completes and its own acceptance holds.
+- **D-6 (2026-12-27, build, the configuration reference).** B-4 and FR-002 speak
+  of the config type, and there is not one type: the product reads its settings
+  in several crates, and the chassis has its own. The test therefore compares the
+  document with what the code reads.
+  - Every quoted `AICORTEX_` name in the sources of the app and its crates has a
+    row, and every such row is read by the sources.
+  - The chassis's settings are named by its public constants, and the fields of
+    its `Config` by a pattern without a rest, so a new field stops the test from
+    compiling. A new setting outside `Config` is not noticed by itself: whoever
+    raises the rahi version compares the list.
+  - The chassis's settings for its own tests are left out.
+  - Each row states a default, what is accepted, when a change takes effect, and
+    the owning spec. Settings are read once at the start, so "while running" is a
+    restart, or the next run of a command.
+  - The document is claimed as a section, whose text is hashed, so a change to it
+    makes this spec's record stale. The claim covers the whole document.
 
 ## Verification
 
