@@ -414,6 +414,10 @@ documents.
   event stream need `memory.read` (B-3). A subscriber that missed events is told
   so without a count (B-6, D-8). Each field of a search's filter reaches the
   search (B-9, 018 B-1). No code and no requirement changes.
+- **D-27 (2026-12-27, build, tests only).** The test of the stored trace (018 B-6)
+  compares the hits of two searches. A hit's score falls with its age in seconds,
+  so the test failed when a second passed between them. Both searches now run at one
+  time of the clock. No assertion and no requirement changes.
 
 ## Status
 
