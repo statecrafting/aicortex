@@ -16,6 +16,7 @@ mod embedding;
 pub mod embedding_fetch;
 pub mod embedding_preflight;
 pub mod embedding_service;
+mod erasure_operator;
 pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
@@ -68,7 +69,9 @@ impl Aicortex {
 /// [`Cell::operator_routes`] calls it with the process environment; a test
 /// supplies a map, because the provider configuration is read here (015 D-27).
 pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
-    embedding::mount(Router::new()).with_state(embedding::Embedding::new(state, env))
+    embedding::mount(Router::new())
+        .with_state(embedding::Embedding::new(state.clone(), env))
+        .merge(erasure_operator::mount(Router::new()).with_state(state))
 }
 
 /// The process's grants, kept for a cell composed again in the same process.
@@ -193,7 +196,7 @@ impl Cell for Aicortex {
     /// The operator surface, mounted by the chassis behind the operator
     /// role. Spec 015 adds the embedding verbs (activate, re-embed, drop,
     /// status); the provider configuration is read from the process
-    /// environment once, here.
+    /// environment once, here. Spec 014 adds its B-12 route.
     fn operator_routes(state: AppState) -> Router {
         operator_router(state, &rahi_cli::process_env())
     }

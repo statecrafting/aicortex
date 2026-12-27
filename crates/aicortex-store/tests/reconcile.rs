@@ -303,8 +303,10 @@ fn expected() -> BTreeMap<&'static str, u64> {
         ("derivative_rows", DERIVATIVES.len() as u64 + 1),
         ("digest_keys", 1),
         ("edges_marked", 2),
+        ("entity_vectors", 0),
         ("import_mappings", 1),
         ("memories_marked", 2),
+        ("names", 0),
         ("pass_markers", 1),
         ("proposals", 1),
         ("review_reasons", 2),
@@ -314,14 +316,20 @@ fn expected() -> BTreeMap<&'static str, u64> {
 
 async fn dry(node: &common::Node, scope: &Scope) -> Reconciled {
     Eraser::new()
-        .reconcile_dry_run(&node.handle(), &ScopeId::of(scope))
+        .reconcile_dry_run(&node.handle(), ScopeId::of(scope).as_str(), false)
         .await
         .unwrap()
 }
 
 async fn run(node: &common::Node, scope: &Scope) -> Result<Reconciled, rahi_types::Error> {
     Eraser::new()
-        .reconcile(&node.handle(), &ScopeId::of(scope), &operator(), NOW)
+        .reconcile(
+            &node.handle(),
+            ScopeId::of(scope).as_str(),
+            &operator(),
+            false,
+            NOW,
+        )
         .await
 }
 
@@ -538,8 +546,11 @@ async fn b12_a_run_waits_for_the_lease_of_a_scope_erasure() {
         .await
         .unwrap();
     let (store, id) = (node.handle(), scope_id.clone());
-    let waiting =
-        tokio::spawn(async move { Eraser::new().reconcile(&store, &id, &operator(), NOW).await });
+    let waiting = tokio::spawn(async move {
+        Eraser::new()
+            .reconcile(&store, id.as_str(), &operator(), false, NOW)
+            .await
+    });
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert!(!waiting.is_finished());
     assert!(!dry(&node, &seeded.scope).await.is_clean());
@@ -572,5 +583,87 @@ async fn b12_an_unknown_scope_answers_as_a_clean_one() {
     assert!(clean.is_clean() && clean.decision.is_none(), "{clean:?}");
     assert_eq!(run(&node, &unknown).await.unwrap(), clean);
     assert_eq!(dry(&node, &unknown).await, clean);
+    node.shutdown().await;
+}
+
+/// 017 B-11: in such a run a name goes when no remaining memory states it, and
+/// the entity takes the name most of them state. An entity's vector goes only
+/// when that is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn b12_names_and_vectors() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    let scope_id = ScopeId::of(&scope);
+    let s = scope_id.as_str();
+    let live = capture(&node, &scope, "Dana met Bea").await.to_string();
+    let entities = [
+        ("dana", "Dana Whitfield", &["Dana Whitfield", "Dana"][..]),
+        ("quinn", "Quinn", &["Quinn"][..]),
+        // Shown under a name that is not among its names.
+        ("bea", "Beatrice", &["Bea"][..]),
+    ];
+    for (id, canonical, aliases) in entities {
+        let row = [
+            ("scope_id", s),
+            ("entity_id", id),
+            ("kind", "person"),
+            ("canonical", canonical),
+            ("vector", "0000"),
+        ];
+        put(&node, "entity", &row).await;
+        for alias in aliases {
+            let row = [("scope_id", s), ("entity_id", id), ("alias", alias)];
+            put(&node, "entity_alias", &row).await;
+        }
+    }
+    for (entity, start, end) in [("dana", "0", "4"), ("bea", "9", "12")] {
+        let row = [
+            ("scope_id", s),
+            ("memory_id", live.as_str()),
+            ("entity_id", entity),
+            ("byte_start", start),
+            ("byte_end", end),
+        ];
+        put(&node, "mention", &row).await;
+    }
+    let before = snapshot(&node, &scope).await;
+    let untouched = run(&node, &scope).await.unwrap();
+    assert!(untouched.is_clean(), "nothing was erased: {untouched:?}");
+    assert_eq!(snapshot(&node, &scope).await, before);
+
+    let gone = capture(&node, &scope, "Dana Whitfield met Quinn").await;
+    erase(&node, &scope, gone, false).await;
+    let said = dry(&node, &scope).await;
+    // Two names no memory states, and one entity to name again.
+    assert_eq!(said.counts.get("names"), Some(&3), "{said:?}");
+    assert_eq!(said.counts.get("entity_vectors"), Some(&0));
+    assert_eq!(said.entity_vectors, 3);
+
+    let done = run(&node, &scope).await.unwrap();
+    assert_eq!((&done.counts, done.entity_vectors), (&said.counts, 3));
+    for (id, name) in [("dana", "Dana"), ("quinn", ""), ("bea", "Bea")] {
+        let named = format!(
+            "SELECT COUNT(*) AS count FROM entity WHERE entity_id = '{id}'
+                AND canonical = '{name}' AND vector IS NOT NULL"
+        );
+        assert_eq!(count(&node, &named).await, 1, "{id}");
+    }
+    let names = "SELECT COUNT(*) AS count FROM entity_alias WHERE alias IN ('Dana', 'Bea')";
+    assert_eq!(count(&node, names).await, 2);
+    let names = "SELECT COUNT(*) AS count FROM entity_alias";
+    assert_eq!(count(&node, names).await, 2);
+    assert!(run(&node, &scope).await.unwrap().is_clean());
+
+    let (store, eraser) = (node.handle(), Eraser::new());
+    let said = eraser.reconcile_dry_run(&store, s, true).await.unwrap();
+    assert_eq!(said.counts.get("entity_vectors"), Some(&3));
+    let done = eraser
+        .reconcile(&store, s, &operator(), true, NOW)
+        .await
+        .unwrap();
+    assert_eq!((&done.counts, done.entity_vectors), (&said.counts, 0));
+    let left = "SELECT COUNT(*) AS count FROM entity WHERE COALESCE(vector, vector_model,
+        vector_revision, vector_dims, vector_normalized) IS NOT NULL";
+    assert_eq!(count(&node, left).await, 0);
     node.shutdown().await;
 }
