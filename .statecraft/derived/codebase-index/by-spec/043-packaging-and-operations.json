@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '043-packaging-and-operations' file unit 'docker/Dockerfile' does not exist",
-        "path": "docker/Dockerfile"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '043-packaging-and-operations' file unit 'docker/compose.yml' does not exist",
-        "path": "docker/compose.yml"
-      },
-      {
-        "code": "W-001",
         "message": "spec '043-packaging-and-operations' file unit 'apps/aicortex/src/operator.rs' does not exist",
         "path": "apps/aicortex/src/operator.rs"
       },
@@ -40,6 +30,26 @@
       },
       {
         "path": "apps/aicortex/tests/configuration.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/packaging.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/Dockerfile",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/Dockerfile.dockerignore",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/compose.yml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/smoke.sh",
         "source": "spec-edge"
       },
       {
@@ -80,7 +90,24 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/packaging.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/packaging.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docker/Dockerfile"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -89,12 +116,42 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "docker/Dockerfile.dockerignore"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "docker/Dockerfile.dockerignore"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docker/compose.yml"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
           "kind": "file",
           "path": "docker/compose.yml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docker/smoke.sh"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "docker/smoke.sh"
         }
       },
       {
@@ -142,5 +199,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "09de7444cf06b26830fd30f6eed4fb7323f38327ac86324baa52651f7a192a72"
+  "shardHash": "563990087a71a34eeeffad646710c800dc24d487e46854c46eb622fa30e87168"
 }

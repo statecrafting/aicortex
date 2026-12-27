@@ -1,0 +1,33 @@
+# aicortex on one machine (spec 043 B-1, B-9).
+#
+#   docker compose -f docker/compose.yml up --build
+#
+# Then open http://localhost:8460. The first start prints the administrator's
+# sign-in once: `docker compose -f docker/compose.yml logs aicortex`.
+#
+# This image has no embedding model. It keeps what you capture, but until a
+# model is active, recall does not search by the words of a question.
+name: aicortex
+
+services:
+  aicortex:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: aicortex:dev
+    ports:
+      # This machine only. Publishing it further is a decision of its own: with
+      # `open` below, anyone who can reach the port can register a client.
+      - "127.0.0.1:8460:8443"
+    environment:
+      RAHI_PUBLIC_URL: http://localhost:8460
+      # A client connects with a URL and a sign-in. docs/configuration.md says
+      # what the other values, `token` and `off`, do.
+      RAHI_IDP_REGISTRATION: open
+    volumes:
+      - data:/data
+    # What the chassis needs to stop in order: its own 40 seconds, then rauthy's.
+    stop_grace_period: 50s
+
+volumes:
+  data:

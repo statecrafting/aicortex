@@ -241,6 +241,12 @@ which the product does not perform.
     one file that may build an HTTP client. FR-005 is asserted where the model
     fetch is refused its host, in `tests/embedding_fetch.rs`.
 
+- **D-9 (2026-12-27, build, the reach of D-8's proof).** D-8 covers the
+  `aicortex` process. The identity provider bundled in the image looks up its
+  latest version at one public host, `api.github.com`, shortly after it starts;
+  the request carries no memory content. Observed while building the image (043
+  D-7). Rahi starts that process and is asked to turn the lookup off.
+
 ## Verification
 
 ```verify:cli
