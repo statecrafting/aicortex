@@ -21,16 +21,17 @@ mod reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 
-use aicortex_claims::{ClaimHistory, RegistrySnapshot, Retraction, TxStamp, ValidTime};
+use aicortex_claims::{ClaimHistory, RegistrySnapshot, ValidTime};
 use aicortex_gate::{
-    AdmissionPolicy, Candidate, ClaimContext, ClaimVerdict, Gate, Origin, Verdict,
+    AdmissionPolicy, Candidate, ClaimContext, ClaimVerdict, Gate, Origin, RetractionRequest,
+    RetractionVerdict, Verdict,
 };
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, Extractor, PatternExtractor};
 use aicortex_ingest::BoxFuture;
 use aicortex_ingest::portable::{ArchiveSink, ExportOptions, FORMAT, Manifest, export};
 use aicortex_store::{
-    Authority, Captured, ClaimAppend, ClaimRepo, Eraser, Erasure, Lifecycle, ScopeId,
-    stage_extraction,
+    Authority, Captured, ClaimAdmissionRepo, ClaimAppend, ClaimRepo, Eraser, Erasure, Lifecycle,
+    ScopeId, stage_extraction,
 };
 use aicortex_types::{
     Actor, ActorId, AgentOrigin, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal,
@@ -917,23 +918,26 @@ async fn relate(node: &Node, scope: &Scope, from: ClaimId, to: MemoryId) {
 }
 
 async fn retract(node: &Node, scope: &Scope, target: ClaimId, reason: &str) {
-    let provenance = parts(scope, "x").provenance;
+    let request = RetractionRequest {
+        scope: scope.clone(),
+        target,
+        reason: reason.to_owned(),
+        by: Actor::human(ActorId::new(scope.owner.as_str()).unwrap()),
+        provenance: parts(scope, "x").provenance,
+    };
+    let targets = ClaimAdmissionRepo::targets(&node.handle(), scope, [target])
+        .await
+        .unwrap();
+    let context = ClaimContext {
+        sources: BTreeMap::new(),
+        targets,
+    };
+    let admitted = match Gate::standard().evaluate_retraction(&request, &context) {
+        RetractionVerdict::Admit(admitted) => *admitted,
+        RetractionVerdict::Refuse(reason) => panic!("retraction refused: {reason:?}"),
+    };
     let mut txn = TxnBuilder::new();
-    ClaimRepo::stage_retraction(
-        &mut txn,
-        scope,
-        &Retraction {
-            target,
-            reason: reason.to_owned(),
-            by: Actor::human(ActorId::new("tester").unwrap()),
-            provenance,
-            tx: TxStamp {
-                seq: 0,
-                recorded_at: at(4),
-            },
-        },
-    )
-    .unwrap();
+    ClaimRepo::stage_retraction(&mut txn, &admitted, &scope.owner, at(4)).unwrap();
     node.handle().txn(txn.into_statements()).await.unwrap();
 }
 

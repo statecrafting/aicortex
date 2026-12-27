@@ -34,6 +34,7 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/lifecycle.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/claim_repo.rs", note: "claim history is append-only: no statement updates or deletes a claim or relation row except erasure's tombstone" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-claims/src/projection.rs", note: "the current view is a pure function of claim history, an explicit as-of on both axes, and a policy version" }
@@ -141,7 +142,10 @@ additive extension of 014's erasure so erasure reaches claims.
   from Wednesday leaves Monday's value current for Monday.
 - **B-6 (retraction and correction).** A retraction is an appended
   `Retraction { target: ClaimId, reason, by: Actor, provenance }`, admitted
-  through 051 like any claim-level act. A correction is a new claim plus a
+  under 051 B-15: only the scope's owner, as a person, retracts, and only a
+  claim that rests on their own statement or on an operator seed. A supplier's
+  wrong claim is corrected instead (amended 2026-12-26, D-26). The append takes
+  the admitted value and nothing else. A correction is a new claim plus a
   `Supersedes` relation at `UserCorrected` authority (051 B-8). Neither
   removes or edits the target row. A retracted claim stays in history and
   is excluded from views whose knowledge bound includes the retraction.
@@ -460,6 +464,15 @@ to a different log; the two are recorded as overlapping and not merged.
     read in part would project wrongly.
   - The policy version becomes `4`. A view names a slot's predicate by
     namespace and name.
+- **D-26 (2026-12-26, amendment, the owner's decision of 2026-12-26).** B-6
+  said a retraction is admitted through 051, and 051 had no rule for one. The
+  owner chose who may retract what; 051 B-15 holds the rule and B-6 now points
+  to it. The cost, which the owner accepted: a supplier's wrong claim stays
+  visible as a conflict until it is corrected or erased. This build's own
+  choices: `ClaimRepo::stage_retraction` takes the gate's `AdmittedRetraction`,
+  returns its Decision, and has no other form; and the row is written only when
+  the stored claim has the sourcing the gate judged, checked in the same
+  transaction. Retractions stored before this change stay in force.
 
 ## 8. Open questions
 

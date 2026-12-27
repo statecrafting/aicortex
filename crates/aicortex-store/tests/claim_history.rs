@@ -11,10 +11,11 @@ use std::collections::BTreeMap;
 
 use aicortex_claims::{
     AsOf, ClaimHistory, CurrentView, HistoryError, ProjectionError, ProjectionPolicy,
-    RegistrySnapshot, Retraction, SlotState, TxBound, TxStamp, ValidBound, ValidTime, project,
+    RegistrySnapshot, SlotState, TxBound, ValidBound, ValidTime, project,
 };
 use aicortex_gate::{
-    AdmissionPolicy, AdmittedClaim, ClaimContext, ClaimVerdict, Gate, TargetFacts,
+    AdmissionPolicy, AdmittedClaim, AdmittedRetraction, ClaimContext, ClaimVerdict, Gate,
+    KIND_RETRACTION_ADMIT, RetractionRequest, RetractionVerdict, SourceState, TargetFacts,
 };
 use aicortex_store::{ClaimAppend, ClaimHistoryPage, ClaimRepo, ScopeId};
 use aicortex_types::{
@@ -94,6 +95,44 @@ fn admit(proposal: &ClaimProposal, source: Option<aicortex_types::MemoryId>) -> 
     ) {
         ClaimVerdict::Admit(value) => *value,
         other => panic!("claim was not admitted: {other:?}"),
+    }
+}
+
+/// Admit a retraction by the scope's owner, of a claim said to rest on
+/// `sourcing`, with every memory it cites said to be available. The store
+/// checks both again in the transaction.
+fn admit_retraction(
+    scope: &Scope,
+    target: ClaimId,
+    reason: &str,
+    provenance: Provenance,
+    sourcing: Sourcing,
+) -> AdmittedRetraction {
+    let cited = provenance
+        .derived_from
+        .iter()
+        .chain(provenance.spans.iter().map(|span| &span.source));
+    let context = ClaimContext {
+        sources: cited.map(|id| (*id, SourceState::Available)).collect(),
+        targets: BTreeMap::from([(
+            target,
+            TargetFacts {
+                scope: scope.clone(),
+                authority: AuthorityLevel::UserAsserted,
+                sourcing,
+            },
+        )]),
+    };
+    let request = RetractionRequest {
+        scope: scope.clone(),
+        target,
+        reason: reason.to_owned(),
+        by: Actor::human(ActorId::new(scope.owner.as_str()).unwrap()),
+        provenance,
+    };
+    match Gate::standard().evaluate_retraction(&request, &context) {
+        RetractionVerdict::Admit(admitted) => *admitted,
+        RetractionVerdict::Refuse(reason) => panic!("retraction refused: {reason:?}"),
     }
 }
 
@@ -345,18 +384,19 @@ async fn retraction_appends_and_never_changes_the_claim_row() {
     .unwrap();
     store.txn(txn.into_statements()).await.unwrap();
     let before = claim_document(&store, proposal.claim.id).await;
-    let retraction = Retraction {
-        target: proposal.claim.id,
-        reason: "withdrawn".to_owned(),
-        by: Actor::human(ActorId::new("traveler").unwrap()),
-        provenance: proposal.claim.provenance.clone(),
-        tx: TxStamp {
-            seq: 0,
-            recorded_at: at(4),
-        },
-    };
+    let admitted = admit_retraction(
+        &scope(),
+        proposal.claim.id,
+        "withdrawn",
+        proposal.claim.provenance.clone(),
+        Sourcing::User,
+    );
     let mut txn = TxnBuilder::new();
-    ClaimRepo::stage_retraction(&mut txn, &scope(), &retraction).unwrap();
+    let decision =
+        ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("traveler"), at(4)).unwrap();
+    assert_eq!(decision.kind, KIND_RETRACTION_ADMIT);
+    assert_eq!(decision.payload["claim_id"], proposal.claim.id.to_string());
+    assert!(!format!("{decision:?}").contains("withdrawn"));
     store.txn(txn.into_statements()).await.unwrap();
     let after = claim_document(&store, proposal.claim.id).await;
     assert_eq!(before, after);
@@ -430,19 +470,16 @@ async fn append(store: &rahi_store::StoreHandle, items: &[(u128, &str, Option<u1
 }
 
 async fn retract(store: &rahi_store::StoreHandle, id: u128) {
-    let proposal = proposal(id, "unused", None);
-    let retraction = Retraction {
-        target: proposal.claim.id,
-        reason: "withdrawn".to_owned(),
-        by: Actor::human(ActorId::new("traveler").unwrap()),
-        provenance: proposal.claim.provenance,
-        tx: TxStamp {
-            seq: 0,
-            recorded_at: at(4),
-        },
-    };
+    let claim = proposal(id, "unused", None).claim;
+    let admitted = admit_retraction(
+        &scope(),
+        claim.id,
+        "withdrawn",
+        claim.provenance,
+        Sourcing::User,
+    );
     let mut txn = TxnBuilder::new();
-    ClaimRepo::stage_retraction(&mut txn, &scope(), &retraction).unwrap();
+    ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("traveler"), at(4)).unwrap();
     store.txn(txn.into_statements()).await.unwrap();
 }
 
@@ -570,6 +607,25 @@ async fn a_retraction_of_a_claim_outside_the_bound_does_not_fail_the_read() {
             .map_err(|error| error.to_string()),
         Ok(1)
     );
+    fixture.shutdown().await;
+}
+
+/// B-6, 051 B-15: the store refuses a retraction whose claim does not have the
+/// sourcing the gate was told, so a stale or wrong fact withdraws nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retraction_judged_on_another_sourcing_is_refused_in_the_transaction() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    append(&store, &[(1, "PNR-ONE", None)]).await;
+    for (sourcing, accepted) in [(Sourcing::Seed, false), (Sourcing::User, true)] {
+        let provenance = proposal(1, "unused", None).claim.provenance;
+        let admitted = admit_retraction(&scope(), claim_id(1), "withdrawn", provenance, sourcing);
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("traveler"), at(4)).unwrap();
+        let outcome = store.txn(txn.into_statements()).await;
+        assert_eq!(outcome.is_ok(), accepted, "{sourcing:?}");
+    }
+    assert_eq!(count(&store, "claim_retraction", &scope()).await, 1);
     fixture.shutdown().await;
 }
 

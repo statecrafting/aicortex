@@ -6,7 +6,9 @@ use aicortex_claims::{
     AdmissionRef, ClaimHistory, ClaimRecord, HistoryRelation, Retraction, SourceSeq, TxBound,
     TxStamp, ValidTime,
 };
-use aicortex_gate::AdmittedClaim;
+use aicortex_gate::{
+    AdmittedClaim, AdmittedRetraction, LedgerEntry, RetractionVerdict, retraction_entry,
+};
 use aicortex_types::{
     AuthorityLevel, Claim, ClaimId, Evidence, Namespace, PredicateName, PredicateRef,
     RelationTarget, Scope, Sourcing, SubjectRef, SupersessionRule, TimePoint, ValidTimeMode,
@@ -42,8 +44,8 @@ const INSERT_SOURCE: &str = "INSERT INTO claim_source
     (scope_id, claim_id, source_memory_id) VALUES (?1, ?2, (
         SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
     ))";
-// `document` is NOT NULL: with no live claim to retract, or when it cites a
-// memory the scope does not hold or has erased, the row has none, and the whole
+// `document` is NOT NULL: with no live claim of the admitted sourcing to
+// retract (051 B-15), or when it cites a memory the scope does not hold or has erased, the row has none, and the whole
 // transaction fails. Every span has a `source`: `?4` is a serialized
 // `Retraction`, whose `SourceSpan::source` is a `MemoryId`, not an option. A
 // citation without an id would be refused here, which is the safe side.
@@ -51,6 +53,7 @@ const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     (scope_id, target_claim_id, tx_seq, recorded_at, document)
     SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
         SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
+            AND sourcing = ?5
     ) AND NOT EXISTS (
         SELECT 1 FROM (
             SELECT value AS id FROM json_each(?4, '$.provenance.derived_from')
@@ -459,19 +462,34 @@ impl ClaimRepo {
         Ok(decisions)
     }
 
-    /// Stage a retraction in the caller's transaction. The transaction fails
-    /// when the scope holds no live claim with the target's id, or when the
-    /// retraction cites a memory the scope does not hold or has erased.
+    /// Stage an admitted retraction in the caller's transaction and return its
+    /// Decision (051 B-11, B-15). The transaction fails when the scope holds no
+    /// live claim with the target's id and the sourcing the gate judged, or
+    /// when the retraction cites a memory the scope does not hold or has
+    /// erased.
     ///
     /// # Errors
     ///
     /// Serialization failure or a time outside SQLite's integer range.
     pub fn stage_retraction(
         txn: &mut TxnBuilder,
-        scope: &Scope,
-        retraction: &Retraction,
-    ) -> Result<(), Error> {
-        let scope_id = ScopeId::of(scope);
+        admitted: &AdmittedRetraction,
+        actor: &Sub,
+        at: UnixSeconds,
+    ) -> Result<LedgerEntry, Error> {
+        let request = admitted.request();
+        let scope_id = ScopeId::of(&request.scope);
+        // The store assigns the sequence; a read takes it from the row.
+        let retraction = Retraction {
+            target: request.target,
+            reason: request.reason.clone(),
+            by: request.by.clone(),
+            provenance: request.provenance.clone(),
+            tx: TxStamp {
+                seq: 0,
+                recorded_at: at,
+            },
+        };
         txn.push(Statement::with_params(
             NEXT_TX,
             vec![Value::from(&scope_id)],
@@ -481,11 +499,13 @@ impl ClaimRepo {
             vec![
                 Value::from(&scope_id),
                 Value::from(retraction.target.to_string()),
-                Value::Integer(sql_time(retraction.tx.recorded_at)?),
-                Value::from(json("retraction", retraction)?),
+                Value::Integer(sql_time(at)?),
+                Value::from(json("retraction", &retraction)?),
+                Value::from(admitted.sourcing().label()),
             ],
         ));
-        Ok(())
+        let verdict = RetractionVerdict::Admit(Box::new(admitted.clone()));
+        Ok(retraction_entry(&verdict, request, actor))
     }
 
     /// Read one bounded history page. Scope and subject are mandatory. A
