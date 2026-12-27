@@ -177,15 +177,33 @@ async fn fr001_child_runs_the_cycle() {
     cycle().await;
 }
 
-/// Capture, embed, extract, curate and recall through `aicortex serve`.
+/// The cycle, over again on fresh ports when another process took one between
+/// the moment it was chosen and the moment it was bound.
 async fn cycle() {
+    for _ in 0..5 {
+        if cycle_on_fresh_ports().await.is_some() {
+            return;
+        }
+    }
+    panic!("a port was taken in every attempt");
+}
+
+/// How long one step may take.
+const READY_WITHIN: Duration = Duration::from_secs(120);
+
+/// What a process says that found its port taken.
+const TAKEN: &str = "Address already in use";
+
+/// Capture, embed, extract, curate and recall through `aicortex serve`. `None`
+/// when a port was taken.
+async fn cycle_on_fresh_ports() -> Option<()> {
     let manifest = Manifest::parse(Aicortex::MANIFEST).expect("the shipped manifest parses");
     assert!(manifest.resources.egress.is_empty());
     let root = tempfile::tempdir().expect("a temporary root");
     let issuer = Issuer::start().await;
-    let cell = Deployment::prepare(root.path(), &issuer, &manifest).await;
+    let cell = Deployment::prepare(root.path(), &issuer, &manifest).await?;
 
-    let serving = cell.serve().await;
+    let serving = cell.serve().await?;
     let on = json!({ "enabled": true });
     cell.ok(Method::PUT, "/query-capture", Some(on)).await;
     let mut ids = Vec::new();
@@ -212,7 +230,7 @@ async fn cycle() {
     cell.ok(Method::PUT, atomize, Some(split)).await;
     drop(serving);
 
-    let serving = cell.serve().await;
+    let serving = cell.serve().await?;
     cell.until("the curation run", async || {
         let view = cell.ok(Method::GET, "/curation", None).await;
         let runs = view["runs"].as_array().unwrap();
@@ -238,6 +256,7 @@ async fn cycle() {
     assert_eq!(kept["enabled"], true, "{status}");
     assert!(kept["held"].as_u64().unwrap() > 1, "{status}");
     drop(serving);
+    Some(())
 }
 
 /// How many memories `channel` ranked, by the trace of an answer.
@@ -339,7 +358,8 @@ struct Deployment {
 
 impl Deployment {
     /// Keys, schema, the client secret, and the local model in place and active.
-    async fn prepare(root: &Path, issuer: &Issuer, manifest: &Manifest) -> Self {
+    /// `None` when a port was taken.
+    async fn prepare(root: &Path, issuer: &Issuer, manifest: &Manifest) -> Option<Self> {
         let models = root.join("models");
         std::fs::create_dir_all(&models).unwrap();
         let weights = weights();
@@ -382,6 +402,9 @@ impl Deployment {
         for verb in ["first-boot", "migrate"] {
             let output = command(&env).arg(verb).output().unwrap();
             let complaint = String::from_utf8_lossy(&output.stderr);
+            if complaint.contains(TAKEN) {
+                return None;
+            }
             assert!(output.status.success(), "{verb}: {complaint}");
         }
         let config = Config::from_env(&env).unwrap();
@@ -389,7 +412,11 @@ impl Deployment {
         std::fs::write(secret, "of the stand-in, which asks for none").unwrap();
 
         // What the operator's activation route calls (015 D-21).
-        let booted = Booted::open::<Aicortex>(&env).await.expect("it opens");
+        let booted = match Booted::open::<Aicortex>(&env).await {
+            Ok(booted) => booted,
+            Err(error) if error.message().contains(TAKEN) => return None,
+            Err(error) => panic!("the deployment does not open: {error}"),
+        };
         operator::activate_configured(
             &EmbeddingConfig::from_env(&env).unwrap(),
             manifest,
@@ -402,17 +429,17 @@ impl Deployment {
         .await
         .expect("the local model activates");
         booted.store.shutdown().await.expect("the store closes");
-        Self {
+        Some(Self {
             token: issuer.token(&config),
             env,
             log: root.join("serve.log"),
             origin: issuer.origin.clone(),
             http: reqwest::Client::default(),
-        }
+        })
     }
 
-    /// `aicortex serve`, once it is ready.
-    async fn serve(&self) -> Serving {
+    /// `aicortex serve`, once it is ready. `None` when a port was taken.
+    async fn serve(&self) -> Option<Serving> {
         let log = std::fs::File::create(&self.log).unwrap();
         let child = command(&self.env)
             .arg("serve")
@@ -420,13 +447,24 @@ impl Deployment {
             .stderr(Stdio::from(log))
             .spawn()
             .expect("serve starts");
-        let serving = Serving(child);
-        self.until("serve", async || {
-            let answer = self.http.get(format!("{}/readyz", self.origin)).send();
-            answer.await.is_ok_and(|answer| answer.status() == 200)
-        })
-        .await;
-        serving
+        let mut serving = Serving(child);
+        let deadline = Instant::now() + READY_WITHIN;
+        loop {
+            // One that has ended says why, and nothing is worth waiting for.
+            if let Some(status) = serving.0.try_wait().unwrap() {
+                let said = self.said();
+                assert!(said.contains(TAKEN), "serve ended with {status}:\n{said}");
+                return None;
+            }
+            // Whoever took the port may accept a connection and never answer.
+            let answer = self.http.get(format!("{}/readyz", self.origin));
+            let answer = answer.timeout(Duration::from_secs(5)).send();
+            if answer.await.is_ok_and(|answer| answer.status() == 200) {
+                return Some(serving);
+            }
+            assert!(Instant::now() < deadline, "not ready:\n{}", self.said());
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
     }
 
     async fn ok(&self, method: Method, path: &str, body: Option<Value>) -> Value {
@@ -454,7 +492,7 @@ impl Deployment {
     }
 
     async fn until(&self, what: &str, condition: impl AsyncFn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = Instant::now() + READY_WITHIN;
         while !condition().await {
             assert!(Instant::now() < deadline, "no {what}:\n{}", self.said());
             tokio::time::sleep(Duration::from_millis(300)).await;
