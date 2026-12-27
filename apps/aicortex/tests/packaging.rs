@@ -9,6 +9,9 @@
 )]
 
 const COMPOSE: &str = include_str!("../../../docker/compose.yml");
+const COMPOSE_MODEL: &str = include_str!("../../../docker/compose.model.yml");
+const EVALUATION: &str = include_str!("../../../scripts/eval.sh");
+const OPERATIONS: &str = include_str!("../../../docs/operations.md");
 const DOCKERFILE: &str = include_str!("../../../docker/Dockerfile");
 const CONFIGURATION: &str = include_str!("../../../docs/configuration.md");
 const LOCKFILE: &str = include_str!("../../../Cargo.lock");
@@ -153,5 +156,54 @@ fn b2_the_default_image_has_no_weights_and_each_variant_says_so() {
             )),
             "{variant}"
         );
+    }
+}
+
+/// D-10: one pin. The compose file and the runbook name the model, the revision
+/// and the digests that the evaluation fetches and checks.
+#[test]
+fn d10_the_compose_model_is_the_evaluated_one() {
+    let shell = |name: &str| {
+        lines(EVALUATION)
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap_or_else(|| panic!("eval.sh sets no {name}"))
+    };
+    let (name, revision) = (shell("NAME"), shell("REVISION"));
+    let source = shell("SOURCE")
+        .replace("$NAME", name)
+        .replace("$REVISION", revision);
+    let digest = |file: &str| {
+        lines(EVALUATION)
+            .find_map(|line| line.strip_suffix(&format!("  {file}")))
+            .unwrap_or_else(|| panic!("eval.sh pins no {file}"))
+    };
+
+    let set: Vec<_> = lines(COMPOSE_MODEL).map(str::trim).collect();
+    for line in [
+        "WEIGHTS: embedded".to_owned(),
+        format!("MODEL: {name}@{revision}"),
+        format!("WEIGHTS_URL: {source}/model.safetensors"),
+        format!("WEIGHTS_SHA256: {}", digest("model.safetensors")),
+        format!("VOCABULARY_URL: {source}/tokenizer.json"),
+        format!("VOCABULARY_SHA256: {}", digest("tokenizer.json")),
+        // Where `make eval-model` puts it.
+        format!(
+            "model: ${{AICORTEX_MODEL_DIR:-${{HOME}}/.cache/aicortex/models/{name}/{revision}}}"
+        ),
+    ] {
+        assert!(set.contains(&line.as_str()), "{line}");
+    }
+    assert!(
+        shell("MODEL_DIR").ends_with("$HOME/.cache/aicortex/models/$NAME/$REVISION}"),
+        "the evaluation keeps the model elsewhere"
+    );
+    for file in ["model.safetensors", "tokenizer.json"] {
+        let line = format!("{}  {file}", digest(file));
+        assert!(OPERATIONS.contains(&line), "{line}");
+    }
+
+    // It adds to the compose file and loosens nothing there.
+    for key in ["ports", "environment", "network_mode"] {
+        assert!(!set.iter().any(|line| line.starts_with(key)), "{key}");
     }
 }

@@ -3,6 +3,47 @@
 What an operator of an aicortex instance watches and does. The settings are in
 [configuration.md](configuration.md).
 
+## Starting with an embedding model
+
+Without an active embedding model an instance keeps what you capture, but recall
+does not search by the words of a question: it returns recent memories and those
+linked to an entity the question names. `docker/compose.model.yml` builds the
+image with the model that recall is measured with (spec 040).
+
+1. Fetch the model, once. This checks each file against its pinned SHA-256 and
+   refuses any other:
+
+   ```sh
+   make eval-model
+   ```
+
+   It ends with `eval: fetched the model into` and the directory. To use files
+   you already have, name their directory in `AICORTEX_MODEL_DIR` and check them
+   there yourself before the build:
+
+   ```sh
+   cd "$AICORTEX_MODEL_DIR" && shasum -a 256 model.safetensors tokenizer.json
+   ```
+
+   ```text
+   f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2  model.safetensors
+   e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50  tokenizer.json
+   ```
+
+2. Build and start. The build checks the files again and stops at a wrong one:
+
+   ```sh
+   docker compose -f docker/compose.yml -f docker/compose.model.yml up --build
+   ```
+
+   `curl http://localhost:8460/readyz` answers with `"status":"ready"`.
+
+3. Activate the model. This is an operator's act: `POST
+   /operator/embedding/activate`, from a signed-in browser session that has the
+   role `aicortex_operator`. A client's token carries no role, so no client can
+   do it. **The activation path is untested end to end.** Until the model is
+   active, recall works as without one.
+
 ## Metrics
 
 `GET /metrics` answers in the Prometheus text format. It asks for no sign-in, so
