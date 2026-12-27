@@ -30,6 +30,8 @@ extends:
   - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/manifest.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/live.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/live.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: context }
@@ -326,6 +328,16 @@ server.
   `notify` line named the hook under `~`, which Codex, running it without a
   shell, would not expand; the line now finds the home directory. AC-2 stays
   open until two clients are run against a real instance.
+- **D-14 (2026-12-27, build).** The live run of 020 D-14 now signs
+  both hooks in against a real Rauthy with the shipped scripts and renews them.
+  It then ends one sign-in in each of three ways: the person removes the device,
+  the command signs out, and the refresh token is used too early. The other hook
+  still renews each time: what D-12 had only read of Rauthy 0.38.4 is now
+  observed, on 2026-12-27. The fixture has no instance behind it, so the end of
+  the access token at the instance, and the capture itself, are not covered.
+  The run found one fault: when the instance could not end the access token,
+  `sign-in.mjs --out` reported a failure and kept the token file, although the
+  sign-in was over. It now removes the file and says how long that token lasts.
 
 ## Status
 

@@ -65,7 +65,15 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/tests/common/live.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/tests/hook_sign_in.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/live.rs",
         "source": "spec-edge"
       },
       {
@@ -285,6 +293,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/tests/common/live.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/common/live.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/live.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/live.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "spec-spine.toml"
           }
         ],
@@ -326,5 +360,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "cc62a2127d394fafd978f6d052c31cd5a2f15ac3d666f6bf84fcaa943091de2f"
+  "shardHash": "5631545ab1340dfbea6fea74504129ba2e2978ec29ceb3c8d4e205445c70e072"
 }
