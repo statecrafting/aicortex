@@ -1,0 +1,37 @@
+{
+  "name": "admit-archive-statement-reviewed",
+  "why": "B-16: reviewed, it is inferred, whatever level the archive gave it",
+  "proposer": "owner",
+  "claim": {
+    "predicate": "travel:segment.seat@1",
+    "subject": {
+      "kind": "segment",
+      "key": "LO281-2026-10-03"
+    },
+    "value": {
+      "type": "text",
+      "text": "14C"
+    },
+    "epistemic": {
+      "stance": "requested"
+    },
+    "slot": "traveler-1"
+  },
+  "evidence": [
+    {
+      "kind": "archive_statement",
+      "archive": "sha256:abababababababababababababababababababababababababababababababab",
+      "authority": "user_corrected"
+    },
+    {
+      "kind": "review_approval",
+      "by": "$REVIEWER",
+      "decision": "claims.review-0001"
+    }
+  ],
+  "expect": {
+    "verdict": "admit",
+    "authority": "inferred",
+    "sourcing": "supplier"
+  }
+}

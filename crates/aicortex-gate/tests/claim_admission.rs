@@ -24,9 +24,9 @@ use aicortex_gate::{
 };
 use aicortex_types::{
     Actor, ActorId, AgentOrigin, AuthorityLevel, Claim, ClaimId, ClaimParts, ClaimProposal,
-    ClaimValue, ContentDigest, EpistemicStatus, Evidence, Hex, MemoryId, PartLocator, PredicateRef,
-    PredicateSet, ProposalId, ProposedRelation, Provenance, Scope, Score, SlotKey, SourceRef,
-    SourceSpan, SourceSystem, SpanRange, SpanUnit, SubjectKey, SubjectKind, SubjectRef,
+    ClaimValue, ContentDigest, EpistemicStatus, Evidence, Hex, MediaDigest, MemoryId, PartLocator,
+    PredicateRef, PredicateSet, ProposalId, ProposedRelation, Provenance, Scope, Score, SlotKey,
+    SourceRef, SourceSpan, SourceSystem, SpanRange, SpanUnit, SubjectKey, SubjectKind, SubjectRef,
 };
 use rahi_types::{Sub, UnixSeconds};
 use serde::Deserialize;
@@ -496,4 +496,61 @@ fn b12_a_policy_cannot_raise_a_ceiling_or_qualify_on_inference() {
         serde_json::from_value::<AdmissionPolicy>(round).unwrap(),
         policy
     );
+}
+
+/// FR-013: whatever else a proposal offers and whatever the policy, an
+/// archive's word beside it is never admitted without a review, and never
+/// above `inferred` with one.
+#[test]
+fn fr013_an_archives_word_waits_for_a_review_and_stays_at_the_lowest_level() {
+    let archive = Evidence::ArchiveStatement {
+        archive: MediaDigest::parse(format!("sha256:{}", "ab".repeat(32))).unwrap(),
+        authority: AuthorityLevel::UserCorrected,
+    };
+    let review: Evidence = serde_json::from_value(serde_json::json!({
+        "kind": "review_approval", "by": REVIEWER, "decision": "claims.review-0001"
+    }))
+    .unwrap();
+    let (mut held, mut admitted) = (0, 0);
+    for fixture in corpus() {
+        let mut proposal = fixture.proposal();
+        proposal
+            .evidence
+            .retain(|item| !matches!(item, Evidence::ReviewApproval { .. }));
+        proposal.evidence.push(archive.clone());
+        let verdict = fixture.judge(&proposal);
+        assert!(
+            verdict.admitted().is_none(),
+            "{}: {verdict:?}",
+            fixture.name
+        );
+        held += usize::from(verdict.label() == "hold");
+
+        proposal.evidence.push(review.clone());
+        let verdict = fixture.judge(&proposal);
+        if let Some(claim) = verdict.admitted() {
+            assert_eq!(
+                claim.authority(),
+                AuthorityLevel::Inferred,
+                "{}",
+                fixture.name
+            );
+            admitted += 1;
+        }
+    }
+    assert!(
+        held >= 5 && admitted >= 5,
+        "{held} held, {admitted} admitted"
+    );
+}
+
+/// B-12, B-16: no policy lifts an archive's word above the lowest level.
+#[test]
+fn b16_a_policy_cannot_raise_an_archives_word() {
+    let raised = serde_json::from_value::<AdmissionPolicy>(serde_json::json!({
+        "id": "travel.admission",
+        "version": 2,
+        "ceilings": [{ "evidence": "archive_statement", "level": "extracted" }]
+    }));
+    assert!(raised.is_err());
 }

@@ -1,0 +1,36 @@
+{
+  "name": "refuse-archive-with-user-statement",
+  "why": "B-16: an archive is not dressed as the owner's own word",
+  "proposer": "owner",
+  "claim": {
+    "predicate": "travel:segment.seat@1",
+    "subject": {
+      "kind": "segment",
+      "key": "LO281-2026-10-03"
+    },
+    "value": {
+      "type": "text",
+      "text": "14C"
+    },
+    "epistemic": {
+      "stance": "requested"
+    },
+    "slot": "traveler-1"
+  },
+  "evidence": [
+    {
+      "kind": "user_statement",
+      "by": "$OWNER",
+      "authority": "user_asserted"
+    },
+    {
+      "kind": "archive_statement",
+      "archive": "sha256:abababababababababababababababababababababababababababababababab",
+      "authority": "user_corrected"
+    }
+  ],
+  "expect": {
+    "verdict": "refuse",
+    "reason": "policy_denied"
+  }
+}

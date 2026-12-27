@@ -12,9 +12,9 @@
 //!   lives only inside [`Evidence::ModelScore`]; [`AuthorityLevel`] has no
 //!   conversion from it (B-6).
 //! - **Authority is assigned, never supplied.** A proposal carries no
-//!   authority field. The one level an actor writes, inside a
-//!   [`Evidence::UserStatement`], is recorded as evidence and recomputed by
-//!   the gate (B-5).
+//!   authority field. A level written inside an [`Evidence::UserStatement`] or
+//!   an [`Evidence::ArchiveStatement`] is recorded as evidence and recomputed
+//!   by the gate (B-5).
 
 use core::fmt;
 use core::str::FromStr;
@@ -27,6 +27,7 @@ use crate::actor::Actor;
 use crate::claim::{Claim, ClaimId, RelationKind};
 use crate::claim_time::{checked_string, closed_vocabulary};
 use crate::error::{Result, TypeError, validate_key};
+use crate::memory::MediaDigest;
 use crate::provenance::ExtractorVersion;
 use crate::span::SourceSpan;
 use crate::trust::DecisionRef;
@@ -136,6 +137,8 @@ closed_vocabulary! {
         ReviewApproval => "review_approval",
         /// [`Evidence::OperatorSeed`].
         OperatorSeed => "operator_seed",
+        /// [`Evidence::ArchiveStatement`].
+        ArchiveStatement => "archive_statement",
     }
 }
 
@@ -252,6 +255,15 @@ pub enum Evidence {
         /// The seed set and version.
         seed: SeedRef,
     },
+    /// An imported archive said so (B-16). Anyone can edit an archive, so
+    /// this is the lowest rank of evidence.
+    ArchiveStatement {
+        /// The archive's content digest.
+        archive: MediaDigest,
+        /// The level the archive gave the claim. Recorded as what it said,
+        /// and never what the claim earns here (B-5).
+        authority: AuthorityLevel,
+    },
 }
 
 impl Evidence {
@@ -267,6 +279,7 @@ impl Evidence {
             Self::Corroboration { .. } => EvidenceKind::Corroboration,
             Self::ReviewApproval { .. } => EvidenceKind::ReviewApproval,
             Self::OperatorSeed { .. } => EvidenceKind::OperatorSeed,
+            Self::ArchiveStatement { .. } => EvidenceKind::ArchiveStatement,
         }
     }
 

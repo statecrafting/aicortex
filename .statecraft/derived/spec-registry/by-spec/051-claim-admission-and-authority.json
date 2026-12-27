@@ -129,6 +129,14 @@
           "kind": "file",
           "path": "crates/aicortex-store/tests/claim_erasure.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "057-action-gate-closed-evaluation-adoption",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/tests/differential.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -225,17 +233,17 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "051-claim-admission-and-authority": "67bd5c4bf6c0fd42e5073fbb2786e7e33c62fd15d933a8c1ccfbe13b2031fad6",
+      "051-claim-admission-and-authority": "0a89c7caaa9141eab3fa4c0bbcadedb8d4448bc9e31de3eef896112237632777",
       "1-purpose": "89fe197e2952912e3f8cca0126fb77ae4d5638d848b9293e50976e84e96c6084",
       "2-territory": "1ed098d1fddf8bebc6772975619cbbb5ac682cedac85b3a2caa403981502e416",
       "3-1-three-layers": "2fe245b3cbd8e9248df7fe36e3f8c665655aa7d6c783beafcec34196bb6ac0ca",
-      "3-2-evidence-and-authority": "2851cd3a0169a335508507111be10573c2fe540a908a1d2b23d30dd42ad4918f",
-      "3-3-the-gate-and-the-record": "d02ac37f4a0c63500deac26aae238694462293e86df320cacdf234fd7a4ec7ca",
-      "3-behavior": "4817780f46b535c2c8f99511af2c236536166bc18f266ac8b6ffb1a110eadc88",
-      "4-functional-requirements": "d773857708554abd51807e012fb9ba3c6f8b78690161d74005fc7eb4f0331433",
+      "3-2-evidence-and-authority": "2ce12dbcacf6f406a23250fa6234ba6e21312c4ae1abd70839e4ac8d9c5386fa",
+      "3-3-the-gate-and-the-record": "e346302a56a5fb614aa80a1d8213ba6911a53772cca3538b7c1d3c2ab624831f",
+      "3-behavior": "708285e956f629ed6a8dad028955e2254398ccf3b103affab6a2718a7cb85dd2",
+      "4-functional-requirements": "a6da536dd51a99b7765122e7ba91ddfd204a19fb28126865732ea5b7e530783c",
       "5-acceptance-criteria": "da0e4f098d8e69773cb0bccc3186c1b7c8471c9f7aea8caee114dde1f52c20a1",
       "6-out-of-scope": "846679c62f8a82d1f9f572b89ae10c21e455f6c6fa92b7a552db87e14a112864",
-      "7-resolved-decisions": "e8c60dcdc979daa3dd2e20117cc5e642ffe5aaccc07919e85f36512374ec9f86",
+      "7-resolved-decisions": "6da97c9079fe280bc71bfe2b089903994875361225730e3e191a9ac50a7d6638",
       "8-open-questions": "3058c8de9df4854b3e7e13662cc7f53ebaf7ec8113e1fde887681db033711142",
       "9-obligations": "18d380622e4416db12fbd7c78afcd3315b98123a1f10ada9670715817d3b751e",
       "verification": "40d387ea3407aad9b4ee03a33f1062e817c8e957188914dff15ecb01c826077d"
@@ -261,6 +269,6 @@
     "summary": "Three things that ingest pipelines routinely blur are kept apart: an observation (the source as received, stored as a memory through 013's gate), a proposal (a typed claim some actor suggests, with its evidence), and an admitted claim (a proposal the gate accepted under a named policy, with a decision record). Admission reuses the existing gate crate and its purity, adds a claim verdict whose `AdmittedClaim` only the gate can mint, and records every admission. Model-produced scores are stored as evidence and never serve as authority. A user's correction is first-class evidence carrying an authority level, and it is appended, never an edit.\n",
     "title": "Claim admission: an observation is not a proposal, a proposal is not a claim, and a score is never authority"
   },
-  "shardHash": "d2e39fce64c41dd7200a39cdb10374c491b39ecd38b0776b2876af05448db537",
+  "shardHash": "c842ef88eae8c7366b2522472b1fcab892feb6a5d0f112ff529673c39555288d",
   "specVersion": "1.11.0"
 }
