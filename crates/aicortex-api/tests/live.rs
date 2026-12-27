@@ -195,6 +195,8 @@ impl Hooks {
             })
             .expect("the command prints a code");
         self.rauthy.approve_device(&self.session, &code).await;
+        // Read to the end, so that the command never waits on a full pipe.
+        lines.for_each(|line| drop(line.unwrap()));
         assert!(child.wait().unwrap().success(), "{client} signed in");
     }
 
