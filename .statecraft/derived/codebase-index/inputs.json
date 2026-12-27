@@ -145,10 +145,10 @@
       "contentHash": "a437ae1bde7a612f0373f45dc99035da3967d3c2a2c5641512aac2cd4ed9e310"
     },
     "clients/capture-core.mjs": {
-      "contentHash": "b9a2ed2d62f8279d3f6922c75e91c45a9b040a06579ff4bfaea9f39e3d16407d"
+      "contentHash": "2b0fb923b59f8e680ba431524625e47b38728d6e33f37222e0b24f1e052b296b"
     },
     "clients/matrix.toml": {
-      "contentHash": "74e54fa99e5684bc8e7dcb924161f214ee18cee30cc008d527355b40b993a54e"
+      "contentHash": "be2918d9a2a3bc9cdecca648798d78dd10918e48252ced47118a6cb48ca0a5e7"
     },
     "clients/sign-in.mjs": {
       "contentHash": "7bd5b0be36ed985db6e0140709fd5d08fc84520c206a5b307fe5436c4158e613"

@@ -358,7 +358,14 @@ async fn b10_fr009_a_hook_renews_in_the_window_and_stores_what_it_got() {
     }
     assert_eq!(bearers(&stub), vec![Some("Bearer access-2".to_owned()); 2]);
     assert_eq!(stored(home.path())["access_token"], "access-2");
-    assert_eq!(log(home.path()), "");
+    // The stub answers a capture with no body, so that is all each run can say.
+    let log = log(home.path());
+    assert_eq!(log.lines().count(), 2, "{log}");
+    assert!(
+        log.lines()
+            .all(|line| line.ends_with("codex: sent, but the answer could not be read")),
+        "{log}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

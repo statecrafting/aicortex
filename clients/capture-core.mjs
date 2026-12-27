@@ -11,7 +11,7 @@
 //   AICORTEX_TOKEN_FILE    a file holding one, or what sign-in.mjs stored
 //                          (default ~/.aicortex/<client>.token; see tokens.mjs)
 //   AICORTEX_CAPTURE=off   turns automatic capture off
-//   AICORTEX_HOOK_LOG      where failures are recorded (default ~/.aicortex/hook.log)
+//   AICORTEX_HOOK_LOG      where each run says what it did (default ~/.aicortex/hook.log)
 //
 // A session event is { event, role, text }. Only event "message" with role
 // "user" or "assistant" can produce a memory. Tool calls, tool output, plugin
@@ -33,6 +33,7 @@ export const LABELS = {
 
 const LINE = /^\s*(?:[-*]\s+)?(preference|correction|decision|commitment|remember)\s*:\s*(\S.*?)\s*$/i;
 const MAX_TEXT = 2000;
+const MAX_LOG_BYTES = 1024 * 1024;
 
 export function extract(events) {
   const found = [];
@@ -64,21 +65,46 @@ export function buildRequest(client, session, items) {
   };
 }
 
+// One line for each run: counts and fixed words, never the text of a memory.
+// A full log is moved aside once, so the two files stay small.
 export function record(message) {
   try {
     const file = process.env.AICORTEX_HOOK_LOG ?? home("hook.log");
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > MAX_LOG_BYTES) fs.renameSync(file, `${file}.1`);
     fs.appendFileSync(file, `${new Date().toISOString()} aicortex-capture ${message}\n`);
   } catch {
     // The log is best effort; a hook that cannot log still must not fail.
   }
 }
 
+// What the deployment did with the items, from its answer. The answer is not
+// trusted: only counts and one short code of it reach the log.
+async function outcome(response) {
+  const answer = parseJson(await response.text());
+  if (!response.ok) {
+    const known = typeof answer?.code === "string" && /^[a-z_]{1,64}$/.test(answer.code);
+    const code = known ? ` (${answer.code})` : "";
+    return `capture answered HTTP ${response.status}${code}`;
+  }
+  if (!Array.isArray(answer?.results)) return "sent, but the answer could not be read";
+  const count = (test) => answer.results.filter(test).length;
+  const stored = count((one) => one?.verdict === "admit" && !one.merged);
+  const known = count((one) => one?.verdict !== "refuse" && one?.merged === true);
+  const held = count((one) => one?.verdict === "quarantine" && !one.merged);
+  const refused = count((one) => one?.verdict === "refuse");
+  const again = response.headers.get("idempotent-replayed") === "true" ? " again, and this was the first answer" : "";
+  return `sent ${answer.results.length}${again}: ${stored} stored, ${known} already there, ${held} waiting for review, ${refused} refused`;
+}
+
 export async function runHook({ client, session, events }) {
   try {
     if ((process.env.AICORTEX_CAPTURE ?? "").toLowerCase() === "off") return;
     const items = extract(events);
-    if (items.length === 0) return;
+    if (items.length === 0) {
+      const read = events.filter((item) => item?.event === "message").length;
+      return record(`${client}: nothing to send: no line in ${read} messages begins with a label such as "Decision:"`);
+    }
     const base = (process.env.AICORTEX_URL ?? "").replace(/\/+$/, "");
     if (!base) return record(`${client}: AICORTEX_URL is not set; nothing sent`);
     const token = await bearer(client, base, (why) => record(`${client}: ${why}`));
@@ -95,7 +121,7 @@ export async function runHook({ client, session, events }) {
       redirect: "error",
       signal: timeout(),
     });
-    if (!response.ok) record(`${client}: capture answered HTTP ${response.status}`);
+    record(`${client}: ${await outcome(response)}`);
   } catch (error) {
     record(`${client}: capture failed: ${error?.message ?? error}`);
   }

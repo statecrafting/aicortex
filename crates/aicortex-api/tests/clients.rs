@@ -412,6 +412,64 @@ async fn the_off_switch_and_a_missing_token_send_nothing() {
     }
 }
 
+/// D-15: a run with nothing to send, a refusal and an unreadable answer each
+/// leave one line, a server's own words reach the log only as a short code, and
+/// a full log is moved aside.
+#[tokio::test(flavor = "multi_thread")]
+async fn d15_every_run_leaves_one_line_in_the_log() {
+    let token = [("AICORTEX_ACCESS_TOKEN", "t")];
+    let turn = |text: &str| {
+        serde_json::json!({ "args": [{
+            "type": "agent-turn-complete", "thread-id": "s", "input-messages": [text],
+            "last-assistant-message": "Done."
+        }] })
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let log = scratch.path().join("hook.log");
+    let run = |url: &str, text: &str| {
+        let before = std::fs::read_to_string(&log).unwrap_or_default();
+        run_hook("codex", &turn(text), url, &token, scratch.path());
+        let after = std::fs::read_to_string(&log).unwrap();
+        let line = after.strip_prefix(&before).unwrap().trim_end().to_owned();
+        assert_eq!(line.lines().count(), 1, "{line}");
+        line.split_once("codex: ").unwrap().1.to_owned()
+    };
+
+    let (url, seen) = stub(StatusCode::OK).await;
+    assert_eq!(
+        run(&url, "We made a decision: ship on Friday."),
+        "nothing to send: no line in 2 messages begins with a label such as \"Decision:\""
+    );
+    assert!(seen.lock().unwrap().is_empty());
+    let unread = "sent, but the answer could not be read";
+    assert_eq!(run(&url, "Decision: ship on Friday."), unread);
+
+    for (body, said) in [
+        (
+            r#"{"code":"empty_after_normalization","title":"x"}"#,
+            " (empty_after_normalization)",
+        ),
+        (r#"{"code":"Two words\nand a line"}"#, ""),
+        ("not json", ""),
+    ] {
+        let app = Router::new().route(
+            "/api/v1/capture",
+            post(move || async move { (StatusCode::UNPROCESSABLE_ENTITY, body) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let line = run(&url, "Decision: ship on Friday.");
+        assert_eq!(line, format!("capture answered HTTP 422{said}"));
+    }
+
+    std::fs::write(&log, "x".repeat(1024 * 1024 + 1)).unwrap();
+    run_hook("codex", &turn("Hello."), &url, &token, scratch.path());
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+    let aside = std::fs::metadata(scratch.path().join("hook.log.1")).unwrap();
+    assert_eq!(aside.len(), 1024 * 1024 + 1);
+}
+
 /// The Claude Code hook reads a transcript only from under its projects
 /// directory: an input naming any other file reads nothing and sends nothing.
 #[tokio::test(flavor = "multi_thread")]
@@ -493,9 +551,24 @@ async fn the_hook_captures_into_the_real_cell() {
         .await
         .unwrap();
     assert_eq!(again["items"].as_array().unwrap().len(), 5);
-    assert!(
-        !std::fs::read_to_string(scratch.path().join("hook.log")).is_ok_and(|log| !log.is_empty())
+
+    // D-15: each run says what became of its items, and quotes none of them.
+    let log = std::fs::read_to_string(scratch.path().join("hook.log")).unwrap();
+    let said: Vec<&str> = log
+        .lines()
+        .filter_map(|line| line.split_once("claude-code: "))
+        .map(|(_, said)| said)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "sent 5: 5 stored, 0 already there, 0 waiting for review, 0 refused",
+            "sent 5 again, and this was the first answer: 5 stored, 0 already there, 0 waiting for review, 0 refused",
+        ]
     );
+    for quoted in ["tabs, not spaces", "staging cluster"] {
+        assert!(!log.contains(quoted), "{log}");
+    }
     cell.shutdown().await;
 }
 

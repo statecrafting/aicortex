@@ -141,14 +141,14 @@
     ],
     "risk": "medium",
     "sectionDigests": {
-      "022-client-adapters": "88ca2787621af7e45ac88c50e1b0871ca5cff27a4d538865bcb553f68f7ec373",
+      "022-client-adapters": "a9d2e6eb018808ded53cffe0aa28daad9537299722761384172c685b2ad5b9c5",
       "1-purpose": "03696686a843665f3bdd97c36255676f45f7dbbf26fba1b2d6efce9eae50ece7",
       "2-territory": "41b5088baeca1a4ad42c1ad9018402f8720492fbf564be98ab1c623da18fadc2",
       "3-behavior": "a90dea6b38a02ba6900a1d4a1449c2c75bf46488f2f2d555b1a1282d60d55bd2",
       "4-functional-requirements": "c9c628ed10a7444079698f79a7d5118ce20fa3aa89c2aad4e597757a5d0ac9b2",
       "5-acceptance-criteria": "44491057a47245cffe05f59b4259c32845aa5ff25fe007abc3a4cb439fbd2e2e",
       "6-out-of-scope": "7cf1f75b904541bfcd1e807a51ffe72c4113af3e984d11369225f32d1a76be4a",
-      "7-resolved-decisions": "34d2cfad5d2b21a7f66581a9ec56db750fc632c5c1174d7e243ebaa1dfcfc5fd",
+      "7-resolved-decisions": "f3239bd01a59902416a75ce43838634e600eccc0ddbbc0be46b9fb9dcd35f958",
       "status": "ebdccd796fa59300d349e807f31d01583dade67b3f465b5772dcb57dc5bacf64",
       "verification": "d521eaded9a74c8d10e024275fcf34bfe5d66880bace4203b0777e5774f748b6"
     },
@@ -169,6 +169,6 @@
     "summary": "Connecting is one URL, and everything a client needs beyond that is generated rather than written by hand. This spec owns the capability matrix: which clients support remote MCP, which support OAuth against it, and what each offers for automatic capture, which is the only place they genuinely differ. It ships per-client configuration snippets and the hook or notification payloads that turn a session into captured memories, and a route that serves the correct snippet for a client so setup is a copy rather than a document to follow.\n",
     "title": "Client adapters: one capability matrix, four install paths, zero client code in the core"
   },
-  "shardHash": "5631545ab1340dfbea6fea74504129ba2e2978ec29ceb3c8d4e205445c70e072",
+  "shardHash": "b1aa1047396f07f95d83cb0774b696e8f78aab66794f40797a33bc7200b0c706",
   "specVersion": "1.11.0"
 }
