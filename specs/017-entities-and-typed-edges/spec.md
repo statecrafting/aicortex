@@ -391,6 +391,10 @@ language over the graph, which no consumer needs.
   sentence of B-11 is added. Such a run is not the erasure of one memory, so it
   asks only whether a remaining memory states the name. It is built with 014
   D-35, and `implementation` stays `complete`.
+- **D-24 (2026-12-27, build, a dead letter that an operator puts back).** It is
+  tried again at the same version, and its attempts count from then (043 D-14).
+  The scheduling pass still leaves dead letters out (D-18). No requirement
+  changes.
 
 ## Status
 
