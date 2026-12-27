@@ -246,6 +246,8 @@ pub const DERIVATIVES: &[Derivative] = &[
     Derivative::new("mention", "memory_id", "scope_id"),
     Derivative::new("edge_source", "memory_id", "scope_id"),
     Derivative::new("extraction", "memory_id", "scope_id"),
+    // Spec 040 B-11: where a captured query found the memory.
+    Derivative::new("query_capture_result", "memory_id", "scope_id"),
 ];
 
 /// The derivative tables later specs add, named here before they exist.
@@ -1939,6 +1941,8 @@ mod tests {
         "mention",
         "promotion",
         "provenance",
+        // Exists only beside a captured query.
+        "query_capture_result",
         // Exists only beside a review item.
         "review_source",
         // The scope itself, and its counters.

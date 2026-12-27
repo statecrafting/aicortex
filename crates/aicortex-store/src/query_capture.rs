@@ -5,9 +5,12 @@
 //! after [`crate::query_scrub`], the filter, the time, and the id, rank and
 //! score of each result, never a memory's text. A query in which the write
 //! gate's detectors find a credential is not kept at all. Rows are removed when
-//! their window ends, when the owner asks, and with their scope.
+//! their window ends, when the owner asks, and with their scope. Erasing a
+//! memory removes it from the results of every row.
 //!
 //! Nothing here sends a row anywhere.
+
+use std::collections::BTreeMap;
 
 use aicortex_gate::{RuleSet, normalize, secrets};
 use aicortex_types::{MemoryId, Scope, ScopeKind};
@@ -58,13 +61,22 @@ pub fn migration() -> Migration {
             capture_id TEXT NOT NULL,
             query TEXT NOT NULL,
             filter TEXT NOT NULL,
-            results TEXT NOT NULL,
             captured INTEGER NOT NULL,
             expires INTEGER NOT NULL CHECK (expires > captured),
             PRIMARY KEY (scope_id, capture_id)
         );
         CREATE INDEX query_capture_order ON query_capture (scope_id, captured, capture_id);
-        CREATE INDEX query_capture_expires ON query_capture (expires);",
+        CREATE INDEX query_capture_expires ON query_capture (expires);
+        CREATE TABLE query_capture_result (
+            scope_id TEXT NOT NULL,
+            capture_id TEXT NOT NULL,
+            memory_id TEXT NOT NULL,
+            rank INTEGER NOT NULL,
+            score REAL NOT NULL,
+            PRIMARY KEY (scope_id, capture_id, memory_id)
+        );
+        CREATE INDEX query_capture_result_memory
+            ON query_capture_result (scope_id, memory_id);",
     )
 }
 
@@ -136,13 +148,20 @@ struct Row {
     capture_id: String,
     query: String,
     filter: String,
-    results: String,
     captured: i64,
     expires: i64,
 }
 
+#[derive(Deserialize)]
+struct ResultRow {
+    capture_id: String,
+    memory_id: String,
+    rank: u32,
+    score: f64,
+}
+
 impl Row {
-    fn decode(self) -> Result<CapturedQuery, Error> {
+    fn decode(self, results: Vec<CapturedResult>) -> Result<CapturedQuery, Error> {
         let broken = || Error::Integrity("a captured query does not read back".to_owned());
         let time = |at: i64| {
             u64::try_from(at)
@@ -151,7 +170,7 @@ impl Row {
         };
         Ok(CapturedQuery {
             filter: serde_json::from_str(&self.filter).map_err(|_| broken())?,
-            results: serde_json::from_str(&self.results).map_err(|_| broken())?,
+            results,
             captured: time(self.captured)?,
             expires: time(self.expires)?,
             id: self.capture_id,
@@ -160,15 +179,27 @@ impl Row {
     }
 }
 
+/// The one member of a search's filter that holds ids by contract (018).
+/// A UUID anywhere else is text like any other.
+const ID_MEMBER: &str = "entities";
+
 const SETTING_SQL: &str = "SELECT enabled, retention_days FROM query_capture_setting
     WHERE scope_id = ?1";
 
 /// The setting is read again where the row is written, so a query that was
 /// running when the owner turned capture off, or erased the scope, leaves none.
 const CAPTURE_SQL: &str = "INSERT INTO query_capture
-        (scope_id, capture_id, query, filter, results, captured, expires)
-    SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6 + retention_days * 86400
+        (scope_id, capture_id, query, filter, captured, expires)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?5 + retention_days * 86400
     FROM query_capture_setting WHERE scope_id = ?1 AND enabled = 1";
+
+/// A result is kept beside its row, and only while its memory exists: one that
+/// was erased while the search ran is left out.
+const RESULT_SQL: &str = "INSERT INTO query_capture_result
+        (scope_id, capture_id, memory_id, rank, score)
+    SELECT ?1, ?2, ?3, ?4, ?5
+    WHERE EXISTS (SELECT 1 FROM query_capture WHERE scope_id = ?1 AND capture_id = ?2)
+      AND EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased')";
 
 /// The repository of captured queries.
 #[derive(Clone, Copy, Debug, Default)]
@@ -284,10 +315,10 @@ impl QueryCaptureRepo {
         let unwritable =
             |error: serde_json::Error| Error::Validation(format!("a query's parts: {error}"));
         let mut filter = serde_json::to_value(filter).map_err(unwritable)?;
-        let Some(query) = cleaned(query, added) else {
+        let Some(query) = checked(query).map(|query| scrub(&query, added)) else {
             return Ok(Capture::Credential);
         };
-        if !clean(&mut filter, added) {
+        if !clean(&mut filter, added, false) {
             return Ok(Capture::Credential);
         }
         let mut id = [0_u8; 16];
@@ -296,26 +327,36 @@ impl QueryCaptureRepo {
             .map_err(|_| Error::Integrity("no entropy for a capture id".to_owned()))?;
         let id: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
         let scope = ScopeId::of(scope);
+        let mut statements = vec![Statement::with_params(
+            CAPTURE_SQL,
+            vec![
+                Value::from(&scope),
+                Value::from(id.as_str()),
+                Value::from(query),
+                Value::from(filter.to_string()),
+                Value::Integer(seconds(now)?),
+            ],
+        )];
+        statements.extend(results.iter().map(|result| {
+            Statement::with_params(
+                RESULT_SQL,
+                vec![
+                    Value::from(&scope),
+                    Value::from(id.as_str()),
+                    Value::from(result.memory_id.to_string()),
+                    Value::from(result.rank),
+                    Value::Real(result.score),
+                ],
+            )
+        }));
+        statements.extend(removal(
+            "scope_id = ?1 AND capture_id IN (
+                 SELECT capture_id FROM query_capture WHERE scope_id = ?1
+                 ORDER BY captured DESC, capture_id DESC LIMIT -1 OFFSET ?2)",
+            &[Value::from(&scope), Value::from(MAX_ROWS)],
+        ));
         let kept = store
-            .txn(vec![
-                Statement::with_params(
-                    CAPTURE_SQL,
-                    vec![
-                        Value::from(&scope),
-                        Value::from(id),
-                        Value::from(query),
-                        Value::from(filter.to_string()),
-                        Value::from(serde_json::to_string(results).map_err(unwritable)?),
-                        Value::Integer(seconds(now)?),
-                    ],
-                ),
-                Statement::with_params(
-                    "DELETE FROM query_capture WHERE scope_id = ?1 AND capture_id IN (
-                         SELECT capture_id FROM query_capture WHERE scope_id = ?1
-                         ORDER BY captured DESC, capture_id DESC LIMIT -1 OFFSET ?2)",
-                    vec![Value::from(&scope), Value::from(MAX_ROWS)],
-                ),
-            ])
+            .txn(statements)
             .await?
             .first()
             .is_some_and(|result| result.rows_affected == 1);
@@ -342,7 +383,7 @@ impl QueryCaptureRepo {
         };
         let rows: Vec<Row> = store
             .query_consistent(
-                "SELECT capture_id, query, filter, results, captured, expires FROM query_capture
+                "SELECT capture_id, query, filter, captured, expires FROM query_capture
                  WHERE scope_id = ?1 AND expires > ?2 AND (captured, capture_id) > (?3, ?4)
                  ORDER BY captured, capture_id LIMIT ?5",
                 vec![
@@ -354,7 +395,36 @@ impl QueryCaptureRepo {
                 ],
             )
             .await?;
-        rows.into_iter().map(Row::decode).collect()
+        let ids: Vec<&str> = rows.iter().map(|row| row.capture_id.as_str()).collect();
+        let ids = serde_json::to_string(&ids)
+            .map_err(|_| Error::Integrity("capture ids do not serialize".to_owned()))?;
+        let found: Vec<ResultRow> = store
+            .query_consistent(
+                "SELECT capture_id, memory_id, rank, score FROM query_capture_result
+                 WHERE scope_id = ?1 AND capture_id IN (SELECT value FROM json_each(?2))
+                 ORDER BY capture_id, rank",
+                vec![Value::from(&ScopeId::of(scope)), Value::from(ids)],
+            )
+            .await?;
+        let mut results: BTreeMap<String, Vec<CapturedResult>> = BTreeMap::new();
+        for row in found {
+            let memory_id = MemoryId::parse(&row.memory_id)
+                .map_err(|_| Error::Integrity("a captured result names no memory".to_owned()))?;
+            results
+                .entry(row.capture_id)
+                .or_default()
+                .push(CapturedResult {
+                    memory_id,
+                    rank: row.rank,
+                    score: row.score,
+                });
+        }
+        rows.into_iter()
+            .map(|row| {
+                let results = results.remove(&row.capture_id).unwrap_or_default();
+                row.decode(results)
+            })
+            .collect()
     }
 
     /// How many rows of the scope live at `now`.
@@ -387,12 +457,9 @@ impl QueryCaptureRepo {
     /// The store's error.
     pub async fn clear(store: &StoreHandle, scope: &Scope) -> Result<u64, Error> {
         let results = store
-            .txn(vec![Statement::with_params(
-                "DELETE FROM query_capture WHERE scope_id = ?1",
-                vec![Value::from(&ScopeId::of(scope))],
-            )])
+            .txn(removal("scope_id = ?1", &[Value::from(&ScopeId::of(scope))]).into())
             .await?;
-        Ok(results.first().map_or(0, |result| result.rows_affected))
+        Ok(results.last().map_or(0, |result| result.rows_affected))
     }
 
     /// Remove up to [`PURGE_ROWS`] rows of any scope whose window ended by
@@ -404,58 +471,67 @@ impl QueryCaptureRepo {
     /// The store's error.
     pub async fn purge(store: &StoreHandle, now: UnixSeconds) -> Result<u64, Error> {
         let results = store
-            .txn(vec![Statement::with_params(
-                "DELETE FROM query_capture WHERE (scope_id, capture_id) IN (
-                     SELECT scope_id, capture_id FROM query_capture WHERE expires <= ?1
-                     ORDER BY expires LIMIT ?2)",
-                vec![Value::Integer(seconds(now)?), Value::from(PURGE_ROWS)],
-            )])
+            .txn(
+                removal(
+                    "(scope_id, capture_id) IN (
+                         SELECT scope_id, capture_id FROM query_capture WHERE expires <= ?1
+                         ORDER BY expires, scope_id, capture_id LIMIT ?2)",
+                    &[Value::Integer(seconds(now)?), Value::from(PURGE_ROWS)],
+                )
+                .into(),
+            )
             .await?;
-        Ok(results.first().map_or(0, |result| result.rows_affected))
+        Ok(results.last().map_or(0, |result| result.rows_affected))
     }
+}
+
+/// Remove the rows that `which` selects, their results first, because `which`
+/// may read the rows.
+fn removal(which: &str, with: &[Value]) -> [Statement; 2] {
+    ["query_capture_result", "query_capture"].map(|table| {
+        Statement::with_params(format!("DELETE FROM {table} WHERE {which}"), with.to_vec())
+    })
 }
 
 /// Remove a scope's captured queries and its setting (scope erasure, 014 B-9).
 /// Without the setting, capture is off again.
 pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
-    for statement in [
-        "DELETE FROM query_capture WHERE scope_id = ?1",
-        "DELETE FROM query_capture_setting WHERE scope_id = ?1",
-    ] {
-        txn.push(Statement::with_params(
-            statement,
-            vec![Value::from(scope_id)],
-        ));
+    for statement in removal("scope_id = ?1", &[Value::from(scope_id)]) {
+        txn.push(statement);
     }
+    txn.push(Statement::with_params(
+        "DELETE FROM query_capture_setting WHERE scope_id = ?1",
+        vec![Value::from(scope_id)],
+    ));
 }
 
-/// `text` scrubbed, or nothing when it holds a credential.
-fn cleaned(text: &str, added: &[ScrubPattern]) -> Option<String> {
+/// `text` as the write gate reads it, or nothing when it holds a credential.
+fn checked(text: &str) -> Option<String> {
     let text = normalize::text(text);
-    match secrets::scan(&text, &RuleSet::standard().secrets) {
-        Some(_) => None,
-        None => Some(scrub(&text, added)),
-    }
+    secrets::scan(&text, &RuleSet::standard().secrets)
+        .is_none()
+        .then_some(text)
 }
 
 /// Scrub every text of a filter in place. `false` when one holds a credential.
 ///
-/// An id stays as it is: its digits are no telephone number, and without it the
-/// filter could not be used again.
-fn clean(value: &mut serde_json::Value, added: &[ScrubPattern]) -> bool {
+/// `ids` says that the value belongs to [`ID_MEMBER`]. A UUID there is checked
+/// like the rest and not scrubbed: its digits are no telephone number, and
+/// without it the filter could not be used again.
+fn clean(value: &mut serde_json::Value, added: &[ScrubPattern], ids: bool) -> bool {
     match value {
         serde_json::Value::String(text) => {
-            if text.len() == 36 && uuid::Uuid::try_parse(text).is_ok() {
-                return true;
-            }
-            let Some(scrubbed) = cleaned(text, added) else {
+            let Some(checked) = checked(text) else {
                 return false;
             };
-            *text = scrubbed;
+            let id = ids && checked.len() == 36 && uuid::Uuid::try_parse(&checked).is_ok();
+            *text = if id { checked } else { scrub(&checked, added) };
             true
         }
-        serde_json::Value::Array(values) => values.iter_mut().all(|value| clean(value, added)),
-        serde_json::Value::Object(fields) => fields.values_mut().all(|value| clean(value, added)),
+        serde_json::Value::Array(values) => values.iter_mut().all(|value| clean(value, added, ids)),
+        serde_json::Value::Object(fields) => fields
+            .iter_mut()
+            .all(|(name, value)| clean(value, added, name == ID_MEMBER)),
         _ => true,
     }
 }

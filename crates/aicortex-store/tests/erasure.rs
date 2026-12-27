@@ -1861,6 +1861,16 @@ const CONTENT: &str = "vellichor marmalade";
 /// hold one: the table, its columns and their values, `$1` being the scope.
 const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
     (
+        "query_capture",
+        "capture_id, query, filter, captured, expires, scope_id",
+        "'q', 'vellichor marmalade', '{}', 1, 2, $1",
+    ),
+    (
+        "query_capture_setting",
+        "enabled, retention_days, updated_by, updated, scope_id",
+        "1, 30, 'quillfeather', 1, $1",
+    ),
+    (
         "webhook_link",
         "id, platform, digest, expires, scope_id",
         "'l', 'slack', x'00', 1, $1",
@@ -2082,6 +2092,11 @@ const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
         "edge_source",
         "edge_id, memory_id, scope_id",
         "'d', '{memory}', $1",
+    ),
+    (
+        "query_capture_result",
+        "capture_id, memory_id, rank, score, scope_id",
+        "'q', '{memory}', 1, 0.5, $1",
     ),
     (
         "contradiction",

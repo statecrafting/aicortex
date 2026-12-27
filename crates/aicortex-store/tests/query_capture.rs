@@ -12,9 +12,9 @@ use aicortex_store::query_capture::{
     Capture, CaptureSetting, CapturedResult, DEFAULT_RETENTION_DAYS, MAX_PAGE, MAX_RETENTION_DAYS,
     MAX_ROWS, PURGE_ROWS, QueryCaptureRepo as Captures,
 };
-use aicortex_store::{Authority, Eraser, ScopeId, ScrubPattern};
-use aicortex_types::{Scope, WorkKey};
-use rahi_store::{Statement, Value};
+use aicortex_store::{Authority, Eraser, Erasure, Lifecycle, ScopeId, ScrubPattern};
+use aicortex_types::{Memory, MemoryId, Scope, WorkKey};
+use rahi_store::{Statement, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde_json::json;
 
@@ -59,6 +59,36 @@ async fn queries(node: &common::Node, scope: &Scope, when: u64) -> Vec<String> {
 async fn held(node: &common::Node) -> u64 {
     let sql = "SELECT COUNT(*) AS count FROM query_capture";
     common::count(node, sql, vec![]).await
+}
+
+async fn results_held(node: &common::Node) -> u64 {
+    let sql = "SELECT COUNT(*) AS count FROM query_capture_result";
+    common::count(node, sql, vec![]).await
+}
+
+async fn remember(node: &common::Node, memory: &Memory) {
+    let mut txn = TxnBuilder::new();
+    let (admitted, work) = (common::admit(memory), common::work(memory));
+    Lifecycle::new()
+        .capture(&node.handle(), &mut txn, &admitted, &work)
+        .await
+        .unwrap();
+    node.handle().txn(txn.into_statements()).await.unwrap();
+}
+
+/// A captured query that found `memories`, in this order.
+async fn found(node: &common::Node, scope: &Scope, memories: &[MemoryId], when: u64) {
+    let results: Vec<CapturedResult> = (1_u32..)
+        .zip(memories)
+        .map(|(rank, id)| CapturedResult {
+            memory_id: *id,
+            rank,
+            score: 0.5,
+        })
+        .collect();
+    let (store, none) = (node.handle(), json!({}));
+    let kept = Captures::capture(&store, scope, "a query", &none, &results, &[], at(when)).await;
+    assert_eq!(kept.unwrap(), Capture::Kept);
 }
 
 /// A credential's shape, put together here.
@@ -106,15 +136,16 @@ async fn fr008_a_query_is_kept_scrubbed() {
     let alice = common::scope("alice");
     configure(&node, &alice, on(1)).await;
     let memory = common::memory(&alice, "Dana keeps the spare key", NOW);
+    remember(&node, &memory).await;
     let results = [CapturedResult {
         memory_id: memory.id,
         rank: 1,
-        score: 0.25,
+        score: 0.1 + 0.2,
     }];
     let entity = "01234567-89ab-4def-8123-456789012345";
     let filter = json!({
-        "sources": ["ann@example.com"],
-        "entities": [entity, "0123456789"],
+        "sources": ["ann@example.com", entity],
+        "entities": [entity, format!("{entity}\u{200b}"), "0123456789"],
         "created_from": 1_700_000_000,
     });
     let added = [ScrubPattern::parse("BK-#+").unwrap()];
@@ -144,8 +175,9 @@ async fn fr008_a_query_is_kept_scrubbed() {
     assert_eq!(
         rows[0].filter,
         json!({
-            "sources": ["[email]"],
-            "entities": [entity, "[phone]"],
+            // The same text is no id here, so its digits go like any others.
+            "sources": ["[email]", "[phone]ab-4def-[number]"],
+            "entities": [entity, entity, "[phone]"],
             "created_from": 1_700_000_000,
         })
     );
@@ -284,9 +316,9 @@ async fn d28_rows_are_paged_and_cleared() {
 
 async fn fill(node: &common::Node, scope: &Scope, rows: u32) {
     let sql = "INSERT INTO query_capture
-            (scope_id, capture_id, query, filter, results, captured, expires)
+            (scope_id, capture_id, query, filter, captured, expires)
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
-        SELECT ?1, 'filler ' || i, 'filler', '{}', '[]', ?3 + i, ?3 + i + 60 FROM n";
+        SELECT ?1, 'filler ' || i, 'filler', '{}', ?3 + i, ?3 + i + 60 FROM n";
     let with = vec![
         Value::from(&ScopeId::of(scope)),
         Value::from(rows),
@@ -311,6 +343,92 @@ async fn d28_rows_and_passes_are_bounded() {
     assert_eq!(common::count(&node, first, vec![]).await, 1, "only bob's");
     let removed = Captures::purge(&node.handle(), at(later)).await.unwrap();
     assert_eq!(removed, u64::from(PURGE_ROWS));
+    node.shutdown().await;
+}
+
+/// B-11, 014 B-7: erasing a memory removes it from the results of every query
+/// that found it, and one that was erased meanwhile is not written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_an_erased_memory_is_in_no_result() {
+    let node = common::node().await;
+    let alice = common::scope("alice");
+    configure(&node, &alice, on(1)).await;
+    let memories =
+        ["the tea is green", "the coffee is black"].map(|text| common::memory(&alice, text, NOW));
+    for memory in &memories {
+        remember(&node, memory).await;
+    }
+    let [first, second] = memories.map(|memory| memory.id);
+    found(&node, &alice, &[first, second], NOW).await;
+    found(&node, &alice, &[second, first], NOW + 1).await;
+
+    let rows = Captures::page(&node.handle(), &alice, None, 10, at(NOW + 1)).await;
+    for row in rows.unwrap() {
+        let ranks: Vec<u32> = row.results.iter().map(|r| r.rank).collect();
+        assert_eq!(ranks, [1, 2]);
+    }
+
+    let authority = Authority::of(common::sub("alice"));
+    let request = Erasure::new(&alice, first, &authority, at(NOW + 2));
+    let store = node.handle();
+    let erased = Eraser::new().erase(&store, &node.ledger, &request).await;
+    erased.unwrap();
+    found(&node, &alice, &[first, second], NOW + 3).await;
+
+    let rows = Captures::page(&store, &alice, None, 10, at(NOW + 3))
+        .await
+        .unwrap();
+    let left: Vec<Vec<(MemoryId, u32)>> = rows
+        .iter()
+        .map(|row| row.results.iter().map(|r| (r.memory_id, r.rank)).collect())
+        .collect();
+    assert_eq!(left, [[(second, 2)], [(second, 1)], [(second, 2)]]);
+    node.shutdown().await;
+}
+
+/// B-11: the results of a row go with it, whichever way it goes, and those of
+/// another row stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_a_rows_results_go_with_it() {
+    let node = common::node().await;
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    let store = node.handle();
+    let mut ids = Vec::new();
+    for scope in [&alice, &bob] {
+        configure(&node, scope, on(1)).await;
+        let memory = common::memory(scope, "the tea is green", NOW);
+        remember(&node, &memory).await;
+        ids.push(memory.id);
+    }
+    // A query that is not kept leaves no result either.
+    let carol = common::scope("carol");
+    let memory = common::memory(&carol, "the tea is green", NOW);
+    remember(&node, &memory).await;
+    let results = [CapturedResult {
+        memory_id: memory.id,
+        rank: 1,
+        score: 0.5,
+    }];
+    let none = json!({});
+    let kept = Captures::capture(&store, &carol, "a query", &none, &results, &[], at(NOW)).await;
+    assert_eq!(kept.unwrap(), Capture::Off);
+    assert_eq!(results_held(&node).await, 0);
+    // Another scope's memory is none of this scope's results.
+    found(&node, &alice, &[ids[0], ids[1]], NOW).await;
+    found(&node, &bob, &[ids[1]], NOW + 9).await;
+    assert_eq!(results_held(&node).await, 2);
+    assert_eq!(Captures::purge(&store, at(NOW + DAY)).await.unwrap(), 1);
+    assert_eq!(results_held(&node).await, 1);
+
+    found(&node, &alice, &[ids[0]], NOW).await;
+    fill(&node, &alice, MAX_ROWS).await;
+    capture(&node, &alice, "newest", NOW + DAY).await;
+    assert_eq!(results_held(&node).await, 1, "the oldest row went");
+
+    found(&node, &alice, &[ids[0]], NOW + DAY).await;
+    assert_eq!(results_held(&node).await, 2);
+    Captures::clear(&store, &alice).await.unwrap();
+    assert_eq!(results_held(&node).await, 1);
     node.shutdown().await;
 }
 

@@ -155,6 +155,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/erasure.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/query_capture.rs",
         "source": "spec-edge"
       },
@@ -615,6 +619,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/erasure.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/schema.rs"
           }
         ],
@@ -682,5 +699,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "33fe9fed89e46ae808af5877dbc46114e9418c74f92e7736478bff0309dacfc3"
+  "shardHash": "bdfa7277bd2e9568a55226e353e22a3c2775290e8ed3493112d4183d113a4023"
 }
