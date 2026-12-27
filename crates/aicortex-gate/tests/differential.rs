@@ -690,6 +690,14 @@ fn claim_corpus() -> Vec<ClaimFixture> {
             serde_json::from_value(value)
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
         })
+        // The replaced evaluators predate this kind of evidence (051 B-16), so
+        // they have no answer to compare; 051's own tests hold its rule.
+        .filter(|fixture: &ClaimFixture| {
+            fixture
+                .evidence
+                .iter()
+                .all(|item| item.kind() != aicortex_types::EvidenceKind::ArchiveStatement)
+        })
         .collect()
 }
 

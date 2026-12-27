@@ -31,6 +31,7 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/src/claim_repo.rs", nature: additive }
   - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/tests/claim_erasure.rs", nature: additive }
+  - { spec: "057-action-gate-closed-evaluation-adoption", unit: "crates/aicortex-gate/tests/differential.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-gate/src/claim_gate.rs", note: "an admitted claim exists only as the output of the gate; a model score is evidence and never the sole ground of admission" }
 references:
@@ -135,6 +136,9 @@ admitted claim is appended, is 052's.
     deployment's seed data, loaded deliberately by an operator rather than
     extracted from a source or stated by the scope's owner. `SeedRef` names
     the seed set and its version (B-14, D-8).
+  - `ArchiveStatement { archive, authority }`: an imported archive said so
+    (042). It names the archive's content digest and keeps the level the
+    archive gave the claim, as a record of what it said (B-16, D-12).
   Evidence is stored with the proposal and, on admission, with the
   admission record. It is never discarded when a claim is superseded.
 - **B-5 (authority levels).** `AuthorityLevel` is a closed, totally
@@ -147,6 +151,8 @@ admitted claim is appended, is 052's.
   `UserAsserted`, and `UserCorrected` when it targets an existing claim.
   An `OperatorSeed` is at most `Extracted` (B-14): a seed is below every
   user level, so any statement by the scope's owner outranks it.
+  An `ArchiveStatement` is at most `Inferred`, the lowest level, and so is any
+  proposal that carries one (B-16).
   An agent actor can never reach a `User*` level (011 B-5's rule about
   agents, applied to authority).
 - **B-6 (a score is never authority).** No admission rule may admit a
@@ -250,6 +256,13 @@ admitted claim is appended, is 052's.
   detectors find a credential; and a cited memory that is not available. A
   retraction is admitted or refused, never held. Its Decision never carries its
   reason.
+- **B-16 (an archive's statement; added 2026-12-27, D-12).** A claim that comes
+  from an imported archive carries `ArchiveStatement`. It is `Hold` until a human
+  reviewer approves it, whatever else it offers and whatever predicate the policy
+  has qualified, and is then admitted at `Inferred`. The level the archive gave
+  it is kept and never used (B-5). A proposal that combines it with
+  `UserStatement` or `OperatorSeed` is refused as `PolicyDenied`, because either
+  would admit it without that review.
 
 ## 4. Functional requirements
 
@@ -297,6 +310,9 @@ admitted claim is appended, is 052's.
   owns the scope retracts, and only a user-sourced or seed-sourced claim. A
   compile-fail test asserts an `AdmittedRetraction` cannot be constructed
   outside `aicortex-gate`, and no retraction's Decision contains its reason.
+- **FR-013.** With an `ArchiveStatement` added, no fixture of the corpus is
+  admitted without a `ReviewApproval`, and none above `Inferred` with one. No
+  policy raises its ceiling.
 
 ## 5. Acceptance criteria
 
@@ -434,6 +450,22 @@ supersession ordering, and projection (052).
   057 has the other two; and the Decision kinds are `claims.retraction.admit` and
   `claims.retraction.refuse`. This change adds the gate's half. The store does
   not ask it yet: 052 makes its host function take the admitted value.
+- **D-12 (2026-12-27, amendment and build, the owner's decision of
+  2026-12-27).** The owner decided that each typed claim of an imported archive
+  waits for a review, with no approval for a group for now, and that an
+  archive's word is the lowest rank of evidence (042 D-44). `ArchiveStatement`,
+  B-16 and FR-013 are new. Our own choices:
+  - The five levels stay as they are, and its level is `Inferred`, the lowest.
+  - The level covers the whole proposal. The other evidence of such a claim comes
+    with the same archive, so it does not lift the claim. A qualified predicate
+    needs at least `Extracted`, so none admits it either.
+  - Such a claim is supplier-sourced (B-8): a later statement of the scope's
+    owner contradicts it and does not replace it, and it is not retracted (B-15).
+  - Its rule is part of the check that B-14's is, so the walk of 057 keeps its
+    checks. 057's differential test leaves out inputs with this evidence, because
+    the evaluators it compares with predate it.
+  Nothing makes this evidence yet: the import still leaves typed claims out and
+  counts them. The review route and the import follow in 023 and 042.
 
 ## 8. Open questions
 
