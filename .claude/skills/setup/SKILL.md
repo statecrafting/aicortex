@@ -34,9 +34,8 @@ that path for every command below.
 Install whatever `AGENTS.md` (or `CLAUDE.md`) names for the language
 gates: a pinned toolchain file, a package manager, optional linters. Report
 each as present or absent; a missing optional tool is a note, a missing
-required one is a halt. `jq` is a convenience the hooks in
-`.claude/settings.json` use; each hook says what it skipped when `jq` is
-absent.
+required one is a halt. Statecraft's hooks need `jq`: without it the push
+and pull-request gates refuse, and the reporting hooks say what they skipped.
 
 ### 3. Fetch the base ref
 

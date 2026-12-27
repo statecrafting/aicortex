@@ -23,7 +23,13 @@ BASE ?= origin/$(or $(SPEC_SPINE_DEFAULT_BRANCH),main)
 # The derived directory, read from spec-spine.toml [layout] (spec 062).
 DERIVED_DIR := $(or $(shell sed -n 's/^derived_dir *= *"\(.*\)"/\1/p' spec-spine.toml),.statecraft/derived)
 
-.PHONY: gate refresh spine spec-dag ci build test lint fmt deny coverage eval eval-model attest verify help
+.PHONY: tools gate refresh spine spec-dag ci build test lint fmt deny coverage eval eval-model attest verify help
+
+## tools: install the spec-spine that spec-spine.toml pins into .bin/
+# The script is on main already: the setup profile renders it, and CI installs
+# spec-spine with it.
+tools:
+	sh scripts/statecraft/install-spec-spine.sh
 
 ## gate: the governed chain, read-only (check, lint, couple, spec-dag)
 gate:
