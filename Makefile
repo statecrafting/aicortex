@@ -26,6 +26,8 @@ DERIVED_DIR := $(or $(shell sed -n 's/^derived_dir *= *"\(.*\)"/\1/p' spec-spine
 .PHONY: tools gate refresh spine spec-dag ci build test lint fmt deny coverage eval eval-model attest verify help
 
 ## tools: install the spec-spine that spec-spine.toml pins into .bin/
+# The script is on main already: the setup profile renders it, and CI installs
+# spec-spine with it.
 tools:
 	sh scripts/statecraft/install-spec-spine.sh
 

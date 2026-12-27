@@ -616,8 +616,8 @@ consumes this repository as a registered target.
 
 - **D-24 (2026-12-27, owner decision, Statecraft's own hooks).** The owner
   decided that Statecraft's own hooks replace the ones this repository
-  carried, which were a copy of the spec-spine kit's. The kit no longer
-  exists, so the copy received no fixes: it selected the engine without
+  carried, which were a copy of the spec-spine kit's. spec-spine removed the
+  kit in its release 0.23.0, so the copy received no fixes: it selected the engine without
   reading the pin, and it read the engine's exit codes by a table that
   changed in 0.26.0. `.claude/settings.json` loses its `hooks`; permissions
   and attribution stay. B-5 and the summary are amended to match.
@@ -627,8 +627,10 @@ consumes this repository as a registered target.
   is unchanged.
 
   FR-005 named an em-dash hook that `.claude/settings.json` did not contain.
-  It now names the check that does refuse the character. `make tools` installs
-  the engine the pin names into `.bin/`, because the pull-request hook refuses
+  It now names the check that does refuse the character. `make tools` runs
+  `scripts/statecraft/install-spec-spine.sh`, which the profile already renders
+  and `govern.yml` already runs, to install the pinned engine into `.bin/`,
+  because the pull-request hook refuses
   when no engine matches the pin. `AGENTS.md`, `CLAUDE.md` and the `/setup`
   skill no longer point at hooks in this repository, and `AGENTS.md` no longer
   calls the skills a byte-for-byte copy of a kit that is gone.

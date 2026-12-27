@@ -237,7 +237,8 @@ The skills the loop calls:
 - `/commit`: conventional commit, impact-focused, spec id in scope.
 - `/code-review`: correctness, spec-drift, and memory-invariant review.
 
-The ten came from the spec-spine kit, which no longer exists. The
+The ten came from the spec-spine kit, which spec-spine removed in its release
+0.23.0. The
 project layer the skills read lives in this file (the pin, the binary, the
 gate command list in "Working the backlog", the resolved default branch) and
 in the path-scoped rules (the memory invariants, the evaluation corpus); do

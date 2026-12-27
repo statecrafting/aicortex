@@ -140,14 +140,14 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "001-agentic-engineering-harness": "cd5d54a63238d23dcc52ef5c3754e0b82c55d5a4a289efde67ddcf1e7a8d6d5e",
+      "001-agentic-engineering-harness": "24af94df6d572d0dce1c7801ee0079e038fdca3947f3c65036e1fc52a1b9266b",
       "1-purpose": "e8e79fa321ec9a5ff407990e586c2b60720314bd570c6e0461a1d327b25979e9",
       "2-territory": "5c9eee77cc5bdf8cf4cdff7e64e510aca134a5a3274b05196ab264940de1c226",
       "3-behavior": "855aee3f83879e99e8881a146a51f0b19e2eb593e1a7a1084ac4390ffb62ef97",
       "4-functional-requirements": "3e3617969aa60b9fcc8af546038c693acee5a619da0d27b9ccf66808f58e3efa",
       "5-acceptance-criteria": "2ce15f8bf0c4e272f5a86c5b6c58a49d1bbc69897db137aa26c9f964ff464edb",
       "6-out-of-scope": "758afe22a2084f65e8c5136b8df32a85a8aa9016de657b1907b71a5a6cb0d102",
-      "7-resolved-decisions": "357bc4eab9cab831514c2ec0dd9a439daf2d0c6af74f02e88321e25775bc504a",
+      "7-resolved-decisions": "3cdcab750b9201604a3d31551fb63d981f7f8a3e3decc51e5fc12fd2c7ac2742",
       "derived-directory-move-record-2026-10-31": "1a37362504ac3403605a0b61cf8a27def4699312c82ac07e46d0c43af417f508",
       "engine-upgrade-record-2026-10-02": "3bd336d442dbe47ed7de32ee12c3efc8ea7df6443d022b258dd9280f0269ff37",
       "profile-upgrade-record-2026-10-02": "d26d084ec1ac53f0450dc009347a561cd698b3b52ed68517f57d2dbcf429c187",
@@ -188,6 +188,6 @@
     "summary": "The machinery that turns the corpus into work: AGENTS.md as the cross-agent session protocol and backlog discipline, CLAUDE.md as the Claude Code overlay, six behavioral rules of which three are path-scoped, four subagents, ten skills, the reliance on Statecraft's own hooks, one Makefile that is the single definition of the gate and splits its reading half from its writing half, and a CI workflow that runs the same targets. This spec is complete on arrival: the harness exists before the first line of product code.\n",
     "title": "Agentic engineering harness: session protocol, skills, agents, hooks, and the gate"
   },
-  "shardHash": "81f0fc6fd9862f5b5af06244ee811faebcf8939088c7623e591ac5626635f157",
+  "shardHash": "d1ba50f36b32e3009086ea249bc51dcf88004575162f9e688f2c36b4eb953c24",
   "specVersion": "1.11.0"
 }
