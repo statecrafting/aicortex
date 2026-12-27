@@ -18,6 +18,7 @@ use crate::curation_tables::ATOMIZER;
 use crate::decision_ref::validate_decision;
 use crate::erasure::{Authority, Eraser, Receipt, erasure_lease_key, json_error, nonnegative};
 use crate::graph_tables;
+use crate::recall_trace_table as traces;
 use crate::scope_repo::ScopeId;
 
 /// The decision kind a run that changed something is appended under (B-12).
@@ -360,6 +361,16 @@ fn parts(eraser: &Eraser) -> Vec<Part> {
                 .to_owned(),
         ],
     });
+    // The ids in stored recall traces (018 B-6).
+    parts.push(Part {
+        name: RECALL_TRACES,
+        postings: false,
+        rows: traces::NAMING_ERASED_SQL.to_owned(),
+        write: vec![
+            traces::REMOVE_ERASED_SQL.to_owned(),
+            traces::UNLIST_ERASED_SQL.to_owned(),
+        ],
+    });
     // The names no remaining memory states (017 B-11). Nothing of a scope in
     // which nothing was erased.
     let erased = "EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND status = 'erased')";
@@ -399,6 +410,7 @@ fn parts(eraser: &Eraser) -> Vec<Part> {
 }
 
 const ENTITY_VECTORS: &str = "entity_vectors";
+const RECALL_TRACES: &str = "recall_traces";
 const IMPORT_MAPPINGS: &str = "import_mappings";
 
 /// What a run did, or what a dry run says it would do (B-12): counts only.
@@ -573,6 +585,11 @@ impl Eraser {
         operation: &str,
         part: &Part,
     ) -> Result<bool, Error> {
+        let batch = if part.name == RECALL_TRACES {
+            traces::TRACE_BATCH
+        } else {
+            RECONCILE_BATCH
+        };
         let rows: Vec<FoundRow> = store
             .query_consistent(
                 format!(
@@ -581,10 +598,7 @@ impl Eraser {
                      FROM (SELECT DISTINCT id FROM ({}) ORDER BY id LIMIT ?2) AS found",
                     part.rows
                 ),
-                vec![
-                    Value::from(scope),
-                    Value::Integer(i64::from(RECONCILE_BATCH)),
-                ],
+                vec![Value::from(scope), Value::Integer(i64::from(batch))],
             )
             .await?;
         if rows.is_empty() {

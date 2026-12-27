@@ -34,6 +34,12 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/reconcile.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/reconcile.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "apps/aicortex/src/curation_service.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
+  - { spec: "023-review-and-promotion", unit: "apps/aicortex/tests/promotion_expiry.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
@@ -47,6 +53,7 @@ extends:
   - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/lib.rs", nature: additive }
   - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/scan.rs", nature: additive }
   - { spec: "016-vector-index-and-scan", unit: "crates/aicortex-index/src/text.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: section, file: "docs/operations.md", anchor: "operations" }, nature: additive }
 summary: >
   One query, four candidate channels (vector, text, recency, graph), one
   fused order, and a trace that explains it. Fusion is reciprocal rank with
@@ -112,6 +119,8 @@ against the memory tables.
 - **B-6 (persisted traces).** A trace may be persisted against a scope for
   later evaluation and debugging, keyed by `query_hash`, with a retention
   window and no memory bodies inside it: it holds ids, scores, and ranks.
+  A persisted trace names no erased memory: a read never answers its id, and
+  the stored trace loses it in a bounded pass after the erasure (added by D-13).
   Persistence is off by default and on for the evaluation corpus.
 - **B-7 (status and quarantine).** Only `Active` memories are candidates.
   `Quarantined`, `Superseded`, `Expired`, and `Erased` are excluded in
@@ -341,6 +350,38 @@ expansion, likewise.
   budget ran out left nothing out and is not marked: recency is one bounded
   read, so it never is. `tests/channels.rs` holds this, and behaviours of B-1,
   B-2, B-10 and B-11 that no test held. No behaviour changes.
+
+- **D-13 (2026-12-27, amendment, the owner's decision of 2026-12-27).** The last
+  sentence of B-6 is added, and it is built here, so `implementation` stays
+  `complete`. It replaces what D-10 says of a trace that names an erased memory.
+  This build's choices:
+  - **A trace keeps its shape.** `erased` stands where the id stood, in the trace
+    and in the delivery report, with the rank and the score. The entry under
+    `priors`, where the id is the key, goes.
+  - **A table lists the memories each trace names.** It is written with the trace
+    and goes with it, so the pass finds the traces of an erased memory without
+    reading the others. A trace that an older binary stored is listed by the pass
+    first. The migration is additive. A scope erasure removes the list with the
+    traces. The erasure of one memory leaves it, because it tells the pass where
+    the id is; the pass then removes the entry with the id. An archive (042) holds
+    neither the traces nor the list.
+  - **The pass runs after each round of the curation schedule,** every five
+    minutes when there is nothing to do, on one node at a time, whether or not
+    curation is on. A transaction covers 20 traces: the largest trace is about
+    280 KB, and 50 of them took more than a second. The counter is
+    `aicortex_recall_trace_cleared_total`.
+  - **No trace is stored for an erased scope.** The search answers as before,
+    without a `trace_id`, and the pass removes such a trace where it finds one. A
+    scope that is written to again is no longer an erased one (014 D-24).
+  - **Every reader.** `TraceStore::by_hash` is the only one that answers a stored
+    trace, and it reads the trace and what is erased in one statement. No route,
+    export, debug or operator output shows one. The stale pass of 034 reads the
+    ids to find active memories without a recall, and answers none of them.
+  - **014 B-12's run** counts the traces that name an erased memory, and takes the
+    ids out.
+  - **A backup taken between the erasure and the pass** holds the trace as it was
+    stored; an instance restored from it answers the id to nobody, and its own
+    pass takes it out.
 
 ## Status
 
