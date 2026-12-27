@@ -116,6 +116,7 @@ pub struct Api {
 pub struct ApiRoute {
     path: &'static str,
     scope: ApiScope,
+    also: Option<ApiScope>,
     method: MethodRouter<Api>,
 }
 
@@ -127,8 +128,16 @@ impl ApiRoute {
         Self {
             path,
             scope,
+            also: None,
             method,
         }
+    }
+
+    /// The same route for a caller that holds `scope` as well (042 D-43).
+    #[must_use]
+    pub const fn and(mut self, scope: ApiScope) -> Self {
+        self.also = Some(scope);
+        self
     }
 }
 
@@ -376,10 +385,11 @@ pub fn router_with(api: Api) -> Router {
             scoped(ApiScope::MemoryRead, k, get(events::events)),
         );
     for supplied in api.supplied.iter() {
-        routes = routes.route(
-            supplied.path,
-            scoped(supplied.scope, k, supplied.method.clone()),
-        );
+        let mut method = scoped(supplied.scope, k, supplied.method.clone());
+        if let Some(also) = supplied.also {
+            method = scoped(also, k, method);
+        }
+        routes = routes.route(supplied.path, method);
     }
     if let Some((slack, browser)) = &api.signed_webhooks {
         routes = routes
