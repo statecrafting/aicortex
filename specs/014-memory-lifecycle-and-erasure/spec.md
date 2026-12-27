@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: critical
 wave: 1
 depends_on:
@@ -16,6 +16,7 @@ establishes:
   - "crates/aicortex-store/src/fingerprint.rs"
   - "crates/aicortex-store/src/erasure.rs"
   - "crates/aicortex-store/src/reconcile.rs"
+  - "apps/aicortex/src/erasure_operator.rs"
   - "crates/aicortex-store/tests/reconcile.rs"
   - "crates/aicortex-store/tests/lifecycle.rs"
   - "crates/aicortex-store/tests/erasure.rs"
@@ -49,6 +50,9 @@ extends:
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-store/src/import_tables.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-store/src/graph_tables.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure reaches every derivative; memory content never enters the ledger" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure destroys the B-9 digest key of every Decision about the erased memory or scope" }
@@ -844,6 +848,20 @@ which are deployment configuration.
   - A live memory derived from the target of a cascading erasure, or a live part
     of an erased memory, is marked and counted as `remaining`. Its owner erases
     it by the normal route.
+
+- **D-35 (2026-12-27, the owner's decision of 2026-12-27).** The rest of B-12:
+  the operator's route, the names, and the vectors. `implementation` is
+  `complete` again. The rest is this build's choice:
+  - `POST /operator/erasure/reconcile` takes `scope_id`, `dry_run` and
+    `vectors`. It answers the counts by part, `remaining`, `entity_vectors` and
+    the id of the Decision. It answers no name, no word and no id of a memory.
+  - A name goes as the addition to 017 B-11 says, and an entity that loses the
+    name it is shown under takes another as 017 has it. A scope in which nothing
+    was erased keeps every name.
+  - An entity's vector does not say which memory it came from. So `vectors` is
+    off unless asked for, and then it clears the vector of every entity of the
+    scope; until a mention brings another, those are matched by name alone.
+    `entity_vectors` says in every answer how many entities have one.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

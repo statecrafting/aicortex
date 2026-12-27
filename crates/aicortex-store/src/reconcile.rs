@@ -17,6 +17,7 @@ use serde::Deserialize;
 use crate::curation_tables::ATOMIZER;
 use crate::decision_ref::validate_decision;
 use crate::erasure::{Authority, Eraser, Receipt, erasure_lease_key, json_error, nonnegative};
+use crate::graph_tables;
 use crate::scope_repo::ScopeId;
 
 /// The decision kind a run that changed something is appended under (B-12).
@@ -359,9 +360,45 @@ fn parts(eraser: &Eraser) -> Vec<Part> {
                 .to_owned(),
         ],
     });
+    // The names no remaining memory states (017 B-11). Nothing of a scope in
+    // which nothing was erased.
+    let erased = "EXISTS (SELECT 1 FROM memory WHERE scope_id = ?1 AND status = 'erased')";
+    parts.push(Part {
+        name: "names",
+        postings: false,
+        rows: format!("{} AND {erased}", graph_tables::UNSTATED_ALIASES_SQL),
+        write: vec![
+            graph_tables::REMOVE_UNSTATED_SQL.to_owned(),
+            graph_tables::RENAME_LISTED_SQL.to_owned(),
+        ],
+    });
+    parts.push(Part {
+        name: "names",
+        postings: false,
+        rows: format!("{} AND {erased}", graph_tables::MISNAMED_SQL),
+        write: vec![graph_tables::RENAME_LISTED_SQL.to_owned()],
+    });
+    // Nothing says which memory a vector came from, so all of them go, and
+    // only when that is asked for.
+    parts.push(Part {
+        name: ENTITY_VECTORS,
+        postings: false,
+        rows: format!(
+            "SELECT e.entity_id AS k, e.entity_id AS id FROM entity e
+             WHERE e.scope_id = ?1 AND e.vector IS NOT NULL AND {erased}"
+        ),
+        write: vec![
+            "UPDATE entity SET vector_model = NULL, vector_revision = NULL, vector_dims = NULL,
+                vector_normalized = NULL, vector = NULL
+             WHERE scope_id = ?1 AND vector IS NOT NULL
+                AND entity_id IN (SELECT value FROM json_each(?2))"
+                .to_owned(),
+        ],
+    });
     parts
 }
 
+const ENTITY_VECTORS: &str = "entity_vectors";
 const IMPORT_MAPPINGS: &str = "import_mappings";
 
 /// What a run did, or what a dry run says it would do (B-12): counts only.
@@ -373,6 +410,9 @@ pub struct Reconciled {
     /// the live parts of an erased memory. A run marks them, and their owner
     /// decides.
     pub remaining: u64,
+    /// The entities with a vector that a run asked to remove vectors would
+    /// clear. They are in `counts` only when that was asked for.
+    pub entity_vectors: u64,
     /// The Decision of a run that changed something.
     pub decision: Option<DecisionId>,
 }
@@ -401,6 +441,8 @@ impl Eraser {
     ///
     /// Works under the lease of a scope erasure. An unfinished run is
     /// continued, under the Decision it began with, and its counts cover both.
+    /// With `vectors`, the vector of every entity goes too: until a mention
+    /// brings another, such an entity is matched by its names alone.
     ///
     /// # Errors
     ///
@@ -408,12 +450,16 @@ impl Eraser {
     pub async fn reconcile(
         &self,
         store: &StoreHandle,
-        scope: &ScopeId,
+        scope_id: &str,
         operator: &Authority,
+        vectors: bool,
         now: UnixSeconds,
     ) -> Result<Reconciled, Error> {
+        let scope = &ScopeId::stored(scope_id);
         let lease = store.lease(&erasure_lease_key(scope)).await?;
-        let result = self.reconcile_leased(store, scope, operator, now).await;
+        let result = self
+            .reconcile_leased(store, scope, operator, vectors, now)
+            .await;
         lease.release().await;
         result
     }
@@ -427,20 +473,31 @@ impl Eraser {
     pub async fn reconcile_dry_run(
         &self,
         store: &StoreHandle,
-        scope: &ScopeId,
+        scope_id: &str,
+        vectors: bool,
     ) -> Result<Reconciled, Error> {
+        let scope = &ScopeId::stored(scope_id);
         let mut counts = BTreeMap::new();
+        let mut entity_vectors = 0;
         for part in parts(self) {
             let sql = format!(
                 "{ERASURES} SELECT COUNT(DISTINCT k) AS count FROM ({})",
                 part.rows
             );
             let found = count(store, sql, vec![Value::from(scope)]).await?;
-            *counts.entry(part.name).or_insert(0) += found;
+            let counted = counts.entry(part.name).or_insert(0);
+            if part.name == ENTITY_VECTORS {
+                entity_vectors = found;
+                if !vectors {
+                    continue;
+                }
+            }
+            *counted += found;
         }
         Ok(Reconciled {
             counts,
             remaining: remaining(store, scope).await?,
+            entity_vectors,
             decision: None,
         })
     }
@@ -450,6 +507,7 @@ impl Eraser {
         store: &StoreHandle,
         scope: &ScopeId,
         operator: &Authority,
+        vectors: bool,
         now: UnixSeconds,
     ) -> Result<Reconciled, Error> {
         let open = self
@@ -457,7 +515,9 @@ impl Eraser {
             .await?
             .filter(|receipt| receipt.delivered == 0);
         if open.is_none() {
-            let found = self.reconcile_dry_run(store, scope).await?;
+            let found = self
+                .reconcile_dry_run(store, scope.as_str(), vectors)
+                .await?;
             if found.is_clean() {
                 return Ok(found);
             }
@@ -468,6 +528,9 @@ impl Eraser {
             .await?;
         if begun.ready == 0 {
             for part in parts(self) {
+                if part.name == ENTITY_VECTORS && !vectors {
+                    continue;
+                }
                 while self
                     .reconcile_step(store, scope, &begun.decision_id, &part)
                     .await?
@@ -492,9 +555,11 @@ impl Eraser {
         let decision = self
             .deliver(store, scope, RECONCILE_TARGET, &receipt, &totals, now)
             .await?;
+        let after = self.reconcile_dry_run(store, scope.as_str(), false).await?;
         Ok(Reconciled {
             counts: counted(self, &receipt)?,
-            remaining: remaining(store, scope).await?,
+            remaining: after.remaining,
+            entity_vectors: after.entity_vectors,
             decision: Some(decision.id),
         })
     }
