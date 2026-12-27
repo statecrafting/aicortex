@@ -47,9 +47,14 @@ report=$(docker run --name "$name-preflight" "${run[@]}" -e RAHI_IDP_REGISTRATIO
   env -i PATH="$PATH" HOME=/data "${settings[@]}" \
     rauthy serve -c /data/rauthy/config.toml >/tmp/rauthy.log 2>&1 &
   for _ in $(seq 60); do
-    if (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then break; fi
+    if (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then up=yes; break; fi
     sleep 1
   done
+  if [ "${up:-no}" != yes ]; then
+    tail -n 40 /tmp/rauthy.log
+    echo "rauthy did not answer within 60 seconds"
+    exit 1
+  fi
   aicortex preflight; code=$?
   kill %1; wait %1
   exit $code') || { echo "$report"; fail "preflight failed"; }
