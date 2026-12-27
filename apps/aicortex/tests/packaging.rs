@@ -234,7 +234,8 @@ fn runbook_commands() -> Vec<Vec<String>> {
 fn b7_every_command_of_the_runbook_exists() {
     let commands = runbook_commands();
     for verb in ["backup", "restore", "preflight", "idp"] {
-        assert!(commands.iter().any(|words| words[0] == verb), "{verb}");
+        let runs = |words: &Vec<String>| words.first().is_some_and(|word| word == verb);
+        assert!(commands.iter().any(runs), "{verb}");
     }
     for words in commands {
         if let Err(error) = rahi_cli::verbs::parse(&words) {
