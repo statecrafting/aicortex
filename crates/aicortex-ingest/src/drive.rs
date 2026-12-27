@@ -630,6 +630,7 @@ impl Drive<'_> {
             batch.counts.unmapped += 1;
             return Ok(());
         };
+        aicortex_api::verdicts::count(&prepared.verdict);
         let source = &self.started.request.source;
         let (admitted, held_back) = match judge(&prepared.verdict) {
             Judged::Stored {

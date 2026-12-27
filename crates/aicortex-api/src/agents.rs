@@ -231,7 +231,9 @@ pub async fn post(
     };
     parts.actor = Actor::agent(agent, origin);
     let candidate = Candidate::new(parts, Origin::Authenticated);
-    let admitted = match api.gate.evaluate(&candidate) {
+    let verdict = api.gate.evaluate(&candidate);
+    crate::verdicts::count(&verdict);
+    let admitted = match verdict {
         Verdict::Admit(admitted) => admitted,
         // Nobody reviews a note that is gone tomorrow, so what the gate would
         // hold for a person is refused here.

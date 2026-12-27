@@ -22,12 +22,13 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use aicortex_embed::{Billing, EmbeddingProvider, ModelId, Vector};
 use aicortex_recall::delivery::Companion;
 use aicortex_recall::{
-    Clock, Delivery, DeliveryConfig, DeliveryError, DeliveryRequest, EnvelopeInput, Extra, Filter,
-    Query, Recall, RecallConfig, RecallResult, SystemClock, TraceStore, frame_memories,
+    Channel, Clock, Delivery, DeliveryConfig, DeliveryError, DeliveryRequest, EnvelopeInput, Extra,
+    Filter, Query, Recall, RecallConfig, RecallResult, SystemClock, TraceStore, frame_memories,
 };
 use aicortex_store::{MemoryRepo, ScopeId};
 use aicortex_types::{Memory, Scope};
@@ -138,11 +139,14 @@ impl Clock for SharedClock {
     }
 }
 
+/// Told the time each recall channel of a search took.
+pub type ChannelHook = Arc<dyn Fn(Channel, Duration) + Send + Sync>;
+
 /// What `POST /search` is configured with.
 ///
 /// The default has no query embedder (the vector channel is skipped and the
 /// trace says so), the wall clock, the shipped recall and delivery settings,
-/// persistence off (018 B-6), no truncation hook, and query capture with no
+/// persistence off (018 B-6), no truncation or channel hook, and query capture with no
 /// patterns of the deployment's own, in the scopes that turned it on.
 #[derive(Clone)]
 pub struct Search {
@@ -153,6 +157,7 @@ pub struct Search {
     pointers: PointerConfig,
     trace_retention_secs: Option<u64>,
     on_truncated: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_channel: Option<ChannelHook>,
     capture: QueryCapture,
 }
 
@@ -166,6 +171,7 @@ impl Default for Search {
             pointers: PointerConfig::default(),
             trace_retention_secs: None,
             on_truncated: None,
+            on_channel: None,
             capture: QueryCapture::default(),
         }
     }
@@ -231,6 +237,14 @@ impl Search {
     #[must_use]
     pub fn with_truncation_hook(mut self, hook: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.on_truncated = Some(hook);
+        self
+    }
+
+    /// The same, calling `hook` with the time of every channel a search ran,
+    /// which is what the cell measures (043 B-5).
+    #[must_use]
+    pub fn with_channel_hook(mut self, hook: ChannelHook) -> Self {
+        self.on_channel = Some(hook);
         self
     }
 
@@ -415,6 +429,11 @@ pub async fn search(
         && let Some(hook) = &config.on_truncated
     {
         hook();
+    }
+    if let Some(hook) = &config.on_channel {
+        for (channel, took) in &result.timings {
+            hook(*channel, *took);
+        }
     }
 
     // Entity pointers (026): only when asked, only in the scope this search

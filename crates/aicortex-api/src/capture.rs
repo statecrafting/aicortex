@@ -41,6 +41,7 @@ use crate::dto::{
 use crate::error::{ApiError, ApiResult, problem_type};
 use crate::events::{ApiEvent, EventData, scope_label};
 use crate::router::{Api, Caller};
+use crate::verdicts;
 
 /// The request header a retrying client names its attempt with (B-8).
 pub const IDEMPOTENCY_KEY: &str = "idempotency-key";
@@ -344,6 +345,7 @@ async fn capture_one(
     let parts = parts(caller, scope, candidate, now())?;
     let candidate = Candidate::new(parts, Origin::Authenticated);
     let verdict = api.gate.evaluate(&candidate);
+    verdicts::count(&verdict);
     let (stored, decision) = commit(api, caller, &candidate, &verdict, None, claim).await?;
 
     let (label, problem) = match &verdict {

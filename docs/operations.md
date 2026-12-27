@@ -54,6 +54,12 @@ store and the kernel's decisions. A counter starts at 0 when the instance
 starts. The gauges marked "every 30 seconds" are read from the store on that
 beat, so a change shows a little later.
 
+The capture rate is the rate of `aicortex_gate_verdicts_total` with the verdict
+`admit` or `quarantine`: text that is stored already counts too. It covers
+captures, corrections, notes, ingest runs, imports, webhooks and the decision
+feed. It leaves out dry runs, what a curator derives, and a release from
+quarantine.
+
 | Metric | Type | Labels | What it says |
 |---|---|---|---|
 | `aicortex_memories` | gauge | `status` | memories by status, every 30 seconds |
@@ -66,6 +72,8 @@ beat, so a change shows a little later.
 | `aicortex_embedding_held` | gauge | none | work of a re-embedding pass that waits at its cost cap |
 | `aicortex_embedding_dead_letters` | gauge | none | embedding work that used up its attempts |
 | `aicortex_embedding_partial` | gauge | none | 1 when the last read of the four above ran out of time, so they are a lower bound |
+| `aicortex_gate_verdicts_total` | counter | `verdict`, `reason` | what the write gate decided about offered memories; a reason is absent until the first one |
+| `aicortex_recall_channel_seconds` | histogram | `channel` | how long each channel of a recall took; a channel that was skipped is not counted |
 | `aicortex_recall_truncated_total` | counter | none | recalls that a channel's time budget cut short |
 | `aicortex_query_capture_total` | counter | `outcome` | queries offered by scopes that keep them; absent until the first one |
 | `aicortex_query_capture_expired_total` | counter | none | kept queries removed at the end of their time |

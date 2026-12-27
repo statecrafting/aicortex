@@ -184,6 +184,9 @@ async fn fr004_a_served_cell_shows_every_documented_metric_and_no_other() {
         "aicortex_review_items_open{kind=\"stale_memory\"} 0",
         "aicortex_curation_runs_recorded{state=\"completed\"} 1",
         "aicortex_counts_partial 0",
+        "aicortex_gate_verdicts_total{reason=\"none\",verdict=\"admit\"} 0",
+        "aicortex_recall_channel_seconds_count{channel=\"vector\"} 0",
+        "aicortex_recall_channel_seconds_count{channel=\"graph\"} 0",
     ] {
         assert!(page.lines().any(|shown| shown == line), "{line}");
     }
@@ -196,7 +199,10 @@ async fn fr004_a_served_cell_shows_every_documented_metric_and_no_other() {
         .filter_map(|(_, rest)| rest.split_once('='))
         .map(|(label, _)| label)
         .collect();
-    assert_eq!(labels, BTreeSet::from(["kind", "state", "status"]));
+    assert_eq!(
+        labels,
+        BTreeSet::from(["channel", "kind", "reason", "state", "status"])
+    );
     let kinds = page
         .lines()
         .filter(|line| line.starts_with("aicortex_review_items_open{"))
