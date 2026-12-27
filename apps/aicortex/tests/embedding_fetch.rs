@@ -23,7 +23,7 @@ use aicortex::embedding_fetch::{HttpsFetcher, WeightFetch, needs_provisioning};
 use aicortex::embedding_service;
 use aicortex::{Aicortex, egress_status};
 use aicortex_embed::static_model::EMBEDDINGS_TENSOR;
-use aicortex_embed::{EmbeddingConfig, NoTransport, WeightFetcher, operator};
+use aicortex_embed::{EmbeddingConfig, ModelRegistry, WeightFetcher};
 use axum::handler::HandlerWithoutStateExt;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::IntoResponse;
@@ -31,7 +31,7 @@ use rahi_cli::Cell as _;
 use rahi_kernel::{CapabilityKind, Egress, Governed, Kernel, Manifest};
 use rahi_ledger::{Ledger, LedgerSigner, Outcome};
 use rahi_store::{EncKey, EncKeys, Store, StoreConfig, StoreHandle, StoreSecrets};
-use rahi_types::{Error, Sub, UnixSeconds};
+use rahi_types::{Error, Sub};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
 use ring::digest::{SHA256, digest};
 use safetensors::Dtype;
@@ -612,18 +612,12 @@ async fn b2_b5_the_worker_fetches_before_it_binds() {
         async move { !needs_provisioning(&config) }
     })
     .await;
-    let activation = operator::activate_configured(
-        &config,
-        &manifest,
-        None,
-        &Sub::new("test-operator"),
-        NoTransport,
-        &store,
-        UnixSeconds::new(5),
-    )
-    .await
-    .expect("the configured model activates");
-    assert_eq!(activation.model.revision, 1);
+    // The files are there now, so the worker activates the model itself (B-11).
+    eventually("the first activation", || {
+        let store = store.clone();
+        async move { ModelRegistry::active(&store).await.unwrap().is_some() }
+    })
+    .await;
     assert!(
         !running.is_finished(),
         "the worker returned before shutdown"

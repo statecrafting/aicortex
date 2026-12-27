@@ -173,6 +173,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/decision_outbox.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/embedding_memory.rs",
         "source": "spec-edge"
       },
@@ -218,6 +222,14 @@
       },
       {
         "path": "crates/aicortex-store/tests/schema.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/compose.model.yml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docs/operations.md",
         "source": "spec-edge"
       },
       {
@@ -801,6 +813,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/decision_outbox.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_outbox.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/erasure.rs"
           }
         ],
@@ -931,6 +956,37 @@
       {
         "locations": [
           {
+            "file": "docker/compose.model.yml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "docker/compose.model.yml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docs/operations.md",
+            "span": {
+              "endLine": 99,
+              "startLine": 1
+            }
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "anchor": "operations",
+          "file": "docs/operations.md",
+          "kind": "section"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-embed/src/worker.rs"
           }
         ],
@@ -946,5 +1002,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "a76f3bd0877a9cd3a785c78442b4c93d555273e3349d1103d17ab4db2d0081e3"
+  "shardHash": "00e1e9b26f0fb3dbb8013a86f247514946621e3cf4cc16d79e1c44daa6e97ba9"
 }
