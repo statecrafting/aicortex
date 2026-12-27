@@ -384,16 +384,17 @@ impl Rauthy {
         (cookie, csrf): &(String, String),
         method: reqwest::Method,
         path: &str,
-        body: &Value,
+        body: Option<&Value>,
     ) -> String {
         let request = self
             .req(method, self.url(path))
             .header("cookie", cookie)
             .header("x-csrf-token", csrf);
-        let answer = Self::json_body(request, body)
-            .send()
-            .await
-            .expect("rauthy answers the person");
+        let request = match body {
+            Some(body) => Self::json_body(request, body),
+            None => request,
+        };
+        let answer = request.send().await.expect("rauthy answers the person");
         let status = answer.status();
         let text = answer.text().await.unwrap_or_default();
         assert!(status.is_success(), "{path} answered {status}: {text}");
@@ -408,7 +409,7 @@ impl Rauthy {
             "device_accepted": "accept",
         });
         let path = "/auth/v1/oidc/device/verify";
-        self.as_person(session, reqwest::Method::POST, path, &body)
+        self.as_person(session, reqwest::Method::POST, path, Some(&body))
             .await;
     }
 
@@ -422,14 +423,14 @@ impl Rauthy {
     ) -> usize {
         let path = format!("/auth/v1/users/{user_id}/devices");
         let devices = self
-            .as_person(session, reqwest::Method::GET, &path, &json!({}))
+            .as_person(session, reqwest::Method::GET, &path, None)
             .await;
         let devices: Vec<Value> = serde_json::from_str(&devices).expect("a list of devices");
         let mut removed = 0;
         for device in devices {
             if device["client_id"] == client_id {
                 let body = json!({ "device_id": device["id"] });
-                self.as_person(session, reqwest::Method::DELETE, &path, &body)
+                self.as_person(session, reqwest::Method::DELETE, &path, Some(&body))
                     .await;
                 removed += 1;
             }
