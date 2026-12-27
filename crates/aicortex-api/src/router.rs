@@ -436,6 +436,22 @@ pub fn router_with(api: Api) -> Router {
     Router::new().nest(API_PREFIX, routes)
 }
 
+/// `routes` without the API prefix and without their scope gates, for the
+/// chassis's operator surface (043 B-3).
+///
+/// The chassis lets a request through to that surface only from the browser
+/// session of a person with the operator role. Such a session holds a role and
+/// no scope, so the gates of [`router_with`] would refuse it. The [`Caller`] is
+/// the same, and so are the memory scopes a handler resolves: the caller's own.
+pub fn operator_router(api: Api, routes: impl IntoIterator<Item = ApiRoute>) -> Router {
+    routes
+        .into_iter()
+        .fold(Router::new(), |router, supplied| {
+            router.route(supplied.path, supplied.method)
+        })
+        .with_state(api)
+}
+
 /// The two signature-authenticated webhook endpoints alone, under the API
 /// prefix and outside every scope gate (032 B-1). [`router_with`] mounts
 /// the same two through [`Api::with_signed_webhooks`]; a test that serves

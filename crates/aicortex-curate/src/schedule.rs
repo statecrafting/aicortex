@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_api::events::{ApiEvent, EventData, Events, RunCounts, scope_label};
 use aicortex_store::curation_runs::{CurationRun, CurationState};
-use aicortex_store::{CurationRepo, ScopeRepo};
+use aicortex_store::{CurationRepo, ScopeId, ScopeRepo};
 use aicortex_types::Scope;
 use rahi_store::StoreHandle;
 use rahi_types::{Error, UnixSeconds};
@@ -128,6 +128,22 @@ impl Scheduler {
         }
         self.told.retain(|(id, _), _| listed.contains(id));
         Ok(round)
+    }
+
+    /// Give every worker that `scope` enabled one bounded pass now, whether or
+    /// not one rests (043 B-3).
+    pub async fn once(
+        events: Events,
+        store: &StoreHandle,
+        scope: &Scope,
+        clock: impl Fn() -> UnixSeconds,
+    ) -> Round {
+        let mut round = Round::default();
+        let id = ScopeId::of(scope);
+        Self::new(events)
+            .scope(store, id.as_str(), scope, &clock, &mut round)
+            .await;
+        round
     }
 
     async fn scope(

@@ -72,7 +72,14 @@ impl Aicortex {
 pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
     embedding::mount(Router::new())
         .with_state(embedding::Embedding::new(state.clone(), env))
-        .merge(operator::mount(erasure_operator::mount(Router::new())).with_state(state))
+        .merge(operator::mount(erasure_operator::mount(Router::new())).with_state(state.clone()))
+        .merge(operator::own_runs(state, env))
+}
+
+/// Where uploads wait for the run that reads them.
+fn staging(state: &AppState) -> std::sync::Arc<aicortex_ingest::upload::Staging> {
+    let root = state.config().data_dir.join("uploads");
+    std::sync::Arc::new(aicortex_ingest::upload::Staging::new(root))
 }
 
 /// The process's grants, kept for a cell composed again in the same process.
@@ -146,9 +153,7 @@ impl Cell for Aicortex {
     /// in [`Cell::services`], before anything listens, so what is composed here
     /// without it never answers a request.
     fn routes(state: AppState) -> Router {
-        let staging = std::sync::Arc::new(aicortex_ingest::upload::Staging::new(
-            state.config().data_dir.join("uploads"),
-        ));
+        let staging = staging(&state);
         let runner = ingest_surface::runner(
             &rahi_cli::process_env(),
             &staging,

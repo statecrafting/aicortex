@@ -56,7 +56,7 @@ pub use events::{ApiEvent, Events};
 pub use query_capture::{CaptureOutcome, QueryCapture};
 pub use router::{
     API_PREFIX, Api, ApiRoute, Caller, DEMOTE_PREFIX, Limits, PROMOTE_PREFIX, QUERY_CAPTURE_PREFIX,
-    REVIEW_PREFIX, bearer_routes, router, router_with, signed_webhooks_router,
+    REVIEW_PREFIX, bearer_routes, operator_router, router, router_with, signed_webhooks_router,
 };
 pub use scopes::ApiScope;
 pub use search::{QueryEmbedder, Search};

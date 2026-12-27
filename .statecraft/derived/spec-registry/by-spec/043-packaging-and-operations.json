@@ -191,6 +191,30 @@
         "spec": "020-http-api-and-scopes",
         "unit": {
           "kind": "file",
+          "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "034-curation-workers",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/control.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "034-curation-workers",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-curate/src/schedule.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
           "path": "crates/aicortex-api/src/capture.rs"
         }
       },
@@ -259,14 +283,14 @@
     "kind": "tooling",
     "risk": "high",
     "sectionDigests": {
-      "043-packaging-and-operations": "7ec56a60b5181d1fc1217234f3fa5bfafec7b5c176a9b8a837783e231cdf5551",
+      "043-packaging-and-operations": "05822ff2380335dfb88a6dd43a55a0814d5534fdb124eb466fd460033ce3d2fe",
       "1-purpose": "a8f6a8a3ead4d42c4154ac3e44764e8520c5708f588615f974ea2cdbd5929f0b",
       "2-territory": "bd17f2a9bd7361fe050d7ed82ee9c02bbded91c38c604b7ae28486bb116cf4bd",
-      "3-behavior": "1e631214f2026ff054e06600f6bea83f4d9af9f84e18570b5cf608e7b9301bdd",
+      "3-behavior": "7109bb516c06cc92d86f5448687e948e4b80f493fce96c0d61446fd7d9469e9c",
       "4-functional-requirements": "2a6ddf725fb6f2c16fea2c8bb3e9c6c4b9cd0584f5b8149bb3c07ecf0619fde5",
       "5-acceptance-criteria": "3fdfc90b51db837c85d24cddcd184fde0ce52f824115b87f7a805a19a44d8ce5",
       "6-out-of-scope": "6e65fd5a7e9c2840e5e8fc727d588e9c9b5f5b1578d31eb95d4accaecc57739f",
-      "7-resolved-decisions": "c4afc81720dd5d67e868a95de17cd9d2d7ccd8237c5d7311ecd75e9222af852e",
+      "7-resolved-decisions": "724a327e1c24fe58a567f6c7ef351ae3f33dc9c1ce3286bc516ccbac04182ef3",
       "verification": "abec3552a1601b8f46273d1d8bf6fc9b9ee4c6d62083f6c4bf6c5e2acd8de3af"
     },
     "sectionHeadings": [
@@ -285,6 +309,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "88d80cdf14957a12536b617c402cedc88dd69a0e4ce35f52c4025b000edd064c",
+  "shardHash": "a2c3e7b47d80b01de73914adaeb73c8d17ee0dbb011700f3c14d4d081601ae60",
   "specVersion": "1.11.0"
 }
