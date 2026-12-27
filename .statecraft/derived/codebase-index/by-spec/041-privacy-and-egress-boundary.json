@@ -71,6 +71,10 @@
       {
         "path": "crates/aicortex-store/src/query_capture.rs",
         "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/query_capture.rs",
+        "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
@@ -272,6 +276,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/query_capture.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/query_capture.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/manifest.toml"
           }
         ],
@@ -313,5 +330,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "98d1a24591c4a9dad2b55461fb24d17e91073eee4822b2767eadfa94269b2050"
+  "shardHash": "eb4a7ec48a342f7e93543dddf115045e81abe9e0c066c5236b135fc9c9e1183d"
 }

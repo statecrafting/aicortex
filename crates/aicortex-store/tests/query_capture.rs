@@ -212,6 +212,37 @@ async fn fr008_a_query_with_a_credential_is_not_kept() {
     node.shutdown().await;
 }
 
+/// 041 D-6: the listing of a person's scopes goes by who owns the scope, and
+/// not by who made its setting.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b11_041_a_scope_is_listed_for_its_owner_alone() {
+    let node = common::node().await;
+    let store = node.handle();
+    let (alice, bob) = (common::scope("alice"), common::scope("bob"));
+    remember(&node, &common::memory(&bob, "bob's", NOW)).await;
+    Captures::configure(&store, &bob, on(30), &alice.owner, at(NOW))
+        .await
+        .unwrap();
+    assert_eq!(capture(&node, &bob, "a query", NOW).await, Capture::Kept);
+    let states = async |scope: &Scope, limit| {
+        Captures::states_of_owner(&store, &scope.owner, at(NOW), limit)
+            .await
+            .unwrap()
+    };
+    assert_eq!(states(&alice, 10).await, Vec::new());
+    let listed = states(&bob, 10).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].scope_id, ScopeId::of(&bob).as_str());
+    assert!(listed[0].enabled && listed[0].named.is_some());
+    assert_eq!(listed[0].held, 1);
+    // Nothing was written to this one, so her decision speaks for it.
+    configure(&node, &alice, on(30)).await;
+    let listed = states(&alice, 10).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].named, None);
+    assert_eq!(states(&bob, 0).await, Vec::new());
+}
+
 /// B-11, 041 FR-008: a row is read until its window ends and is then removed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr008_a_row_goes_when_its_window_ends() {

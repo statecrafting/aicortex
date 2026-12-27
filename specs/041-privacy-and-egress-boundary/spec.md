@@ -28,6 +28,7 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/mod.rs", nature: additive }
   - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-store/src/query_capture.rs", nature: additive }
+  - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-store/tests/query_capture.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "apps/aicortex/manifest.toml", note: "the egress ceiling is the whole privacy claim; additions are reviewable" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-embed/src/remote.rs", note: "no content leaves except through a declared, governed host" }
@@ -207,7 +208,7 @@ which the product does not perform.
     feature outside the ceiling fails the check by name, beside the owning
     spec's own check. The backup warns instead: `aicortex backup` uploads, the
     running instance does not, and its upload does not pass this product's
-    governed facade.
+    governed facade. The check reports it; nothing enforces it yet.
   - *Calls.* The count is kept where the product's one HTTP client sends,
     before the request, so a call that fails is counted and a refused one is
     not; the ledger holds the refusal (B-8). It is per node and starts at zero

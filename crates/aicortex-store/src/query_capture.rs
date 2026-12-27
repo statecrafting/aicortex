@@ -142,12 +142,14 @@ impl From<StateRow> for CaptureState {
     }
 }
 
-/// The scopes that `?1` owns, those alone. Only an owner decides on capture, so
-/// a setting that `?1` made is of a scope that `?1` owns, also when nothing was
-/// written to the scope yet. No query of a working scope is kept.
+/// The scopes that `?1` owns, those alone. A scope that nothing was written to
+/// has no row that says who owns it; only an owner decides on capture, so a
+/// setting that `?1` made speaks for it. Where there is a row, that decides,
+/// whoever made the setting. No query of a working scope is kept.
 const STATES_OF_OWNER_SQL: &str = "WITH mine AS (
         SELECT scope_id FROM scope WHERE owner = ?1 AND kind <> 'working'
-        UNION SELECT scope_id FROM query_capture_setting WHERE updated_by = ?1)
+        UNION SELECT p.scope_id FROM query_capture_setting p WHERE p.updated_by = ?1
+            AND NOT EXISTS (SELECT 1 FROM scope o WHERE o.scope_id = p.scope_id))
     SELECT mine.scope_id AS scope_id, s.kind AS kind, s.key AS key,
         COALESCE(q.enabled, 0) AS enabled,
         (SELECT COUNT(*) FROM query_capture c

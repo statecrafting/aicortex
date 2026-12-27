@@ -133,6 +133,14 @@
           "kind": "file",
           "path": "crates/aicortex-store/src/query_capture.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/query_capture.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -152,14 +160,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "041-the-privacy-boundary": "b71340e319db2401ae558c48c07ae95d9fa6b1d84be7abb1332fb71c6456feb9",
+      "041-the-privacy-boundary": "1c2d4bc4e99e5560b55f8fdc0b36ef7f35f6529e84c82a4fe68c0d792f523d45",
       "1-purpose": "42ccb8dc4065d358cccbc4cb3abddb555fa4e633e555f480a4a22da313deadf0",
       "2-territory": "1ae10cb344a48e40b4d7811d67b27cd0e7cfc292d411e391c1dee087292b3844",
       "3-behavior": "e2b08e8d7190ee27421a46903d851863fb6c083ce034ab35337e9b60e05a7395",
       "4-functional-requirements": "1193bcd90a18d2655c12dcb7a8ccaa71ce8fa5522849342c93ba1e6d5d3d1020",
       "5-acceptance-criteria": "2b1ecde504ee8a4d4f0615dec0bb2461eca737fcdf8201b43bc2b8dcc020d7a5",
       "6-out-of-scope": "6b1a4916703b43fe2ab5b01a4516608673ccc7573c0ffae3e2deafef853cd7a6",
-      "7-resolved-decisions": "c25d33ad67986c9cded4a9771942474faa6af4c25c32f91380f92d474e84e23e",
+      "7-resolved-decisions": "bac20105e8c73e1458025fcf5c984df7c718f33ae676c5e4c6a603f44915bfa9",
       "verification": "cb0205e15dd70e1f58d16dfda3d4424e7e5904c9453156996c9ef72168d0dae9"
     },
     "sectionHeadings": [
@@ -178,6 +186,6 @@
     "summary": "The product's claim is that the user's memory stays theirs. This spec turns that from a sentence in a README into a checkable property. In the default configuration the manifest declares no egress host at all, so the process can make no outbound call and a test proves it. Every feature that would need one names it, justifies it, and is off by default. Telemetry does not exist. Backups go where the operator configured and nowhere else. The boundary is stated once here and inherited by every spec that could cross it.\n",
     "title": "The privacy boundary: what leaves the container, proved by the manifest rather than promised"
   },
-  "shardHash": "98d1a24591c4a9dad2b55461fb24d17e91073eee4822b2767eadfa94269b2050",
+  "shardHash": "eb4a7ec48a342f7e93543dddf115045e81abe9e0c066c5236b135fc9c9e1183d",
   "specVersion": "1.11.0"
 }
