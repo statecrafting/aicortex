@@ -566,6 +566,9 @@ which would create two authorities.
   imports. For typed claims (D-40) it is decided that each one waits for a
   review, and that an archive's word is the lowest rank of evidence. That is
   not built; until it is, they are left out and counted.
+- **D-45 (2026-12-27, amendment, the owner's decision of 2026-12-27).** The parts
+  that the atomizer split a memory into are left out of an import and counted, as
+  built: their provenance names `curate.atomize`, a reserved extractor (D-43).
 
 ## Verification
 

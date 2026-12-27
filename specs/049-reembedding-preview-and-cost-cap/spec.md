@@ -328,24 +328,8 @@ yet. This spec stays `in-progress` until 041 completes (D-4).
 Today held work resumes by itself, up to a day after the raise (D-18). The call
 this needs is requested of Rahi.
 
-**Open question for the owner (FR-002, D-20).** FR-002 says that a remote
-re-embed request without a cap is refused. A pass over a large scope takes
-several requests, one for each page, and each is such a request. As built, a
-request without a cap is accepted while an authorization exists for exactly that
-scope and revision, in the provider's currency, and the pass is not paused; in
-every other case it is refused. A request that carries a cap is always a new
-authorization or a raise under B-6, also on a later page: it is refused unless
-the cap is larger. What can be spent is the same under either reading, because
-the cap is a total (B-6). Read strictly, FR-002 needs a larger cap for every
-page. Which reading holds is not settled here.
-
-**Open question for the owner (B-5, D-17).** B-5 says that a batch which would
-cross the cap "leaves its outbox rows pending". As built, a held row is in state
-`failed` in Rahi's queue table, with the time of its next attempt. It is not
-lost, does not become dead, and is counted as held and never as a failure. A
-row left in state `pending` would be claimed again before every newer capture,
-because the queue serves the oldest first, and that is against B-8. Whether B-5
-allows this is not settled here.
+**Two readings,** of FR-002 and of B-5, were left to the owner and are settled
+as built (D-25).
 
 - **D-13 (2026-12-23, amendment, the owner's decision of 2026-12-23, decisions
   item 128).** Drafted 2026-12-22 and approved with D-14. B-8 exempts a new capture from the cap,
@@ -418,8 +402,7 @@ allows this is not settled here.
   target, the cap and the preview's counts and estimate. The work is
   staged for the revision that was approved, also when another model becomes
   active meanwhile. A pass is staged in pages. As built, a later page needs no
-  cap of its own; whether FR-002 allows that is an open question for the owner
-  (Status). If staging fails after the authorization is recorded, the
+  cap of its own; FR-002 allows that (D-25). If staging fails after the authorization is recorded, the
   authorization stands and the request is repeated without a cap. A cap given to a local provider, or with a dry run, is refused.
 - **D-21 (2026-12-23, build, the declared maximum).** The maximum price is
   `AICORTEX_EMBED_MAX_PRICE_MICROS_PER_MILLION_TOKENS`, in the currency of the
@@ -445,6 +428,20 @@ allows this is not settled here.
   which leaves the debit at its ceiling (D-10), a cap refused for a provider in
   this process (B-3, D-20), and a paused pass shown as paused by the status
   route and by `preflight` (B-7, D-22). No requirement changes.
+- **D-25 (2026-12-27, amendment, the owner's decision of 2026-12-27).** Two
+  readings are settled as built.
+  - *FR-002.* One authorization covers a whole re-embedding pass. A pass over a
+    large scope takes several requests, one for each page. One without a cap is
+    accepted while an authorization exists for exactly that scope and revision,
+    in the provider's currency, and the pass is not paused (D-20). In every other
+    case it is refused, as FR-002 says. One that carries a cap is always a new
+    authorization or a raise under B-6. The cap is a total, so this spends no
+    more than a cap for each page would.
+  - *B-5.* The outbox rows it leaves pending may be in state `failed` in the
+    queue's table, with the time of their next attempt (D-17). Such a row is not
+    lost, does not become dead, and is counted as held and never as a failure. In
+    state `pending` it would be claimed again before every newer capture, which
+    B-8 rules out.
 
 ## Verification
 
