@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = crate::working_repo::VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = crate::query_capture::VERSION;
 
 /// Who made each capture, on its row of the source log (spec 014 D-32).
 pub const SOURCE_ACTOR_VERSION: u32 = crate::claims_repo::VERSION + 1;
@@ -532,7 +532,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 33]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 34]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -734,5 +734,9 @@ static LIST: std::sync::LazyLock<[Migration; 33]> = std::sync::LazyLock::new(|| 
         // Not declared additive: an older binary would neither expire the notes
         // nor erase them (spec 035 D-10).
         crate::working_repo::migration(),
+        // Not declared additive: an older binary would erase a scope and leave
+        // its captured queries, and would not remove them in time (spec 040
+        // D-28).
+        crate::query_capture::migration(),
     ]
 });
