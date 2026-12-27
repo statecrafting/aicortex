@@ -15,12 +15,16 @@ establishes:
   - "docker/Dockerfile"
   - "docker/Dockerfile.dockerignore"
   - "docker/compose.yml"
+  - "docker/compose.model.yml"
   - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
   - { kind: section, file: "docs/operations.md", anchor: "operations" }
   - "apps/aicortex/src/product_metrics.rs"
   - "apps/aicortex/tests/metrics.rs"
   - "crates/aicortex-store/src/deployment_counts.rs"
+  - "crates/aicortex-api/src/verdicts.rs"
+  - "crates/aicortex-api/tests/verdicts.rs"
+  - "crates/aicortex-ingest/tests/verdicts.rs"
   - { kind: section, file: "docs/configuration.md", anchor: "configuration" }
   - "apps/aicortex/tests/configuration.rs"
   - "apps/aicortex/tests/packaging.rs"
@@ -31,6 +35,17 @@ extends:
   - { spec: "041-privacy-and-egress-boundary", unit: "apps/aicortex/src/egress_status.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/recall.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "apps/aicortex/src/search_surface.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/capture.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/memories.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
+  - { spec: "035-agent-coordination", unit: "crates/aicortex-api/src/agents.rs", nature: additive }
+  - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "032-capture-sources-and-webhooks", unit: "crates/aicortex-ingest/src/webhook/mod.rs", nature: additive }
+  - { spec: "033-observatory-and-agent-ingestion", unit: "crates/aicortex-ingest/src/sources/decision_feed.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import.rs", nature: additive }
 summary: >
   The chassis already owns the image shape, the volume, the supervision, the
   four verbs, the probes, and the metrics. This spec adds only what is this
@@ -240,6 +255,32 @@ mechanics, and the verbs themselves.
     until the owner has decided on that part of B-5.
   - *Not yet built:* the capture rate, gate verdicts by reason, and recall
     latency by channel.
+
+- **D-10 (2026-12-27, build, compose with a model).** AC-2 asks for a recall that
+  finds what was captured, and without an active model recall does not search by
+  the words of a question (018, 016). `docker/compose.model.yml` is an addition
+  to the compose file that builds the variant with weights from a model the
+  person has fetched and checked. It names the model of 040's evaluation, and a
+  test holds its revision and digests to `scripts/eval.sh`, so there is one pin.
+  The default compose file and the image still name no model (D-7).
+  AC-2 is shown only with a model active. Activating one needs an operator's
+  browser session, and that path is untested end to end; the runbook says so.
+
+- **D-11 (2026-12-27, build, verdicts and channel times).** The rest of B-5's
+  list: gate verdicts by reason, the capture rate and recall latency by channel.
+  - *Verdicts* are counted where something from outside is judged: captures,
+    corrections, notes, ingest runs, imports, webhooks and the decision feed. A
+    dry run is not counted, since nothing was offered for keeping. Neither is
+    what a curator derives from memories that were judged before, nor a release
+    from quarantine, which is a person's act. A judgement counts, also when the
+    text turns out to be stored already or the write fails. The labels are the
+    gate's verdict and reason codes (013).
+  - *The capture rate* is the rate of the same counter, so it has no metric of
+    its own.
+  - *Latency* is measured around each channel inside one recall. The vector
+    channel's time includes embedding the query. A channel that was skipped has
+    no time, or a missing model would look like a fast one. The times are beside
+    the trace and not in it: two equal queries have equal traces (018).
 
 ## Verification
 

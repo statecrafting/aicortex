@@ -1,5 +1,6 @@
 //! `aicortex-eval`: run the corpus, check it against the baseline, print a new
-//! baseline, or measure recall over a curation cycle (spec 040 B-4, B-5, AC-5).
+//! baseline, or measure recall over a curation cycle (spec 040 B-4, B-5, AC-5);
+//! and run a preregistered confirmation on a sealed set (B-10).
 //!
 //! The embedding model is configured by the same `AICORTEX_EMBED_*` variables
 //! as the server, and must be the local provider: nothing here downloads or
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aicortex_embed::{EmbeddingConfig, EmbeddingProvider, NoTransport};
+use aicortex_eval::prereg::{self, SealedSet, Verdict};
 use aicortex_eval::report::{Baseline, Comparison};
 use aicortex_eval::runner::{Profile, run};
 use aicortex_eval::{Corpus, JudgeKind, curation};
@@ -23,6 +25,13 @@ usage: aicortex-eval run      --corpus <name> [options]
        aicortex-eval check    --corpus <name> [options]
        aicortex-eval cycle    --corpus <name> [options]
        aicortex-eval baseline --corpus <name> --commit <id> --date <YYYY-MM-DD> [options]
+       aicortex-eval seal     --data <dir>
+       aicortex-eval confirm  <prereg> --data <dir> --date <YYYY-MM-DD>
+                              [--root <dir>] [--branch <ref>]
+
+`seal` prints the digest of a set. `confirm` runs a sealed set once, for the
+preregistration <root>/prereg/<prereg>.toml, and appends the outcome to it.
+It exits 0 for a pass and 1 for a fail or an inconclusive result.
 
 options:
   --config <profile>  the recall profile (default: default)
@@ -46,17 +55,55 @@ struct Arguments {
     out: PathBuf,
 }
 
-/// A name that is safe as one path component.
-fn name(flag: &str, value: &str) -> Result<String, String> {
-    let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-    if value.is_empty() || !value.bytes().all(plain) {
-        return Err(format!("{flag} is lowercase letters, digits and hyphens"));
-    }
-    Ok(value.to_owned())
+/// The commands about a sealed set, which take no corpus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Sealed {
+    Seal {
+        data: PathBuf,
+    },
+    Confirm {
+        prereg: String,
+        data: PathBuf,
+        date: String,
+        root: PathBuf,
+        branch: String,
+    },
 }
 
-fn parse(arguments: &[String]) -> Result<Arguments, String> {
-    let (verb, rest) = arguments.split_first().ok_or("no command")?;
+/// `None` when the command is not one of [`Sealed`].
+fn parse_sealed(arguments: &[String]) -> Result<Option<Sealed>, String> {
+    let (prereg, rest) = match arguments {
+        [verb, rest @ ..] if verb == "seal" => (None, rest),
+        [verb, prereg, rest @ ..] if verb == "confirm" => (Some(prereg), rest),
+        [verb] if verb == "confirm" => return Err("confirm needs a preregistration".to_owned()),
+        _ => return Ok(None),
+    };
+    // First, so that a forgotten name is what the answer is about.
+    let prereg = prereg
+        .map(|prereg| name("the preregistration", prereg))
+        .transpose()?;
+    let mut flags = flags(rest)?;
+    let data = PathBuf::from(flags.remove("--data").ok_or("--data is needed")?);
+    let parsed = match prereg {
+        None => Sealed::Seal { data },
+        Some(prereg) => Sealed::Confirm {
+            prereg,
+            data,
+            date: date(flags.remove("--date").ok_or("--date is needed")?)?,
+            root: PathBuf::from(flags.remove("--root").unwrap_or("eval")),
+            branch: flags
+                .remove("--branch")
+                .unwrap_or(prereg::DEFAULT_BRANCH)
+                .to_owned(),
+        },
+    };
+    match flags.keys().next() {
+        Some(flag) => Err(format!("unknown option {flag}")),
+        None => Ok(Some(parsed)),
+    }
+}
+
+fn flags(rest: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     let mut flags = BTreeMap::new();
     let mut rest = rest.iter();
     while let Some(flag) = rest.next() {
@@ -65,6 +112,57 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
             return Err(format!("{flag} is given twice"));
         }
     }
+    Ok(flags)
+}
+
+/// A name that is safe as one path component.
+fn name(flag: &str, value: &str) -> Result<String, String> {
+    let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
+    if value.is_empty() || value.starts_with('-') || !value.bytes().all(plain) {
+        return Err(format!(
+            "{flag} is lowercase letters, digits and hyphens, and starts with no hyphen"
+        ));
+    }
+    Ok(value.to_owned())
+}
+
+/// A day of the calendar. It goes into a record that is kept.
+fn date(value: &str) -> Result<String, String> {
+    let parts: Vec<&str> = value.split('-').collect();
+    let number = |part: &str, width: usize| {
+        (part.len() == width && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+    };
+    let known = if let [year, month, day] = parts.as_slice() {
+        number(year, 4)
+            .zip(number(month, 2))
+            .zip(number(day, 2))
+            .is_some_and(|((year, month), day)| {
+                let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100))
+                    || year.is_multiple_of(400);
+                let days = match month {
+                    2 if leap => 29,
+                    2 => 28,
+                    4 | 6 | 9 | 11 => 30,
+                    1..=12 => 31,
+                    _ => 0,
+                };
+                (1..=days).contains(&day)
+            })
+    } else {
+        false
+    };
+    if known {
+        Ok(value.to_owned())
+    } else {
+        Err("--date is a day, as in 2027-01-31".to_owned())
+    }
+}
+
+fn parse(arguments: &[String]) -> Result<Arguments, String> {
+    let (verb, rest) = arguments.split_first().ok_or("no command")?;
+    let mut flags = flags(rest)?;
     let verb = match verb.as_str() {
         "run" => Verb::Run,
         "check" => Verb::Check,
@@ -74,7 +172,7 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
                 .remove("--commit")
                 .ok_or("--commit is needed")?
                 .to_owned(),
-            date: flags.remove("--date").ok_or("--date is needed")?.to_owned(),
+            date: date(flags.remove("--date").ok_or("--date is needed")?)?,
         },
         other => return Err(format!("unknown command {other}")),
     };
@@ -169,6 +267,44 @@ async fn cycle(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> Res
     Ok(passed)
 }
 
+/// Do what was asked of a sealed set (B-10).
+async fn sealed(asked: &Sealed) -> Result<bool, Error> {
+    let (prereg, data, date, root, branch) = match asked {
+        Sealed::Seal { data } => {
+            println!("{}", SealedSet::load(data)?.digest);
+            return Ok(true);
+        }
+        Sealed::Confirm {
+            prereg,
+            data,
+            date,
+            root,
+            branch,
+        } => (prereg, data, date, root, branch),
+    };
+    // Everything that can refuse does so before the set is run.
+    let (registered, standing) = prereg::registered(root, branch, prereg)?;
+    let set = SealedSet::load(data)?;
+    registered.admits(&set)?;
+    let profiles = [
+        registered.baseline().profile("baseline")?,
+        registered.candidate().profile("candidate")?,
+    ];
+    let mut measured = Vec::new();
+    for profile in &profiles {
+        measured.push(run(&set.corpus, prereg, profile, provider().await?).await?);
+    }
+    let [baseline, candidate] = measured.as_slice() else {
+        return Err(Error::Integrity("two configurations are compared".into()));
+    };
+    let outcome = registered.judge(&baseline.quality, &candidate.quality)?;
+    let record = outcome.to_toml(date, &standing);
+    // Written before it is shown, so that no result is seen and not recorded.
+    prereg::append(root, prereg, &record)?;
+    println!("{record}\ncommit this to {branch}, whatever it says: it is the record of the run");
+    Ok(outcome.verdict == Verdict::Pass)
+}
+
 /// Do what was asked. `Ok(false)` is a measured failure.
 async fn execute(arguments: &Arguments) -> Result<bool, Error> {
     let profile = Profile::named(&arguments.config)
@@ -238,10 +374,19 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
     Ok(passed)
 }
 
+enum Asked {
+    Sealed(Sealed),
+    Corpus(Arguments),
+}
+
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let arguments = match parse(&raw) {
-        Ok(arguments) => arguments,
+    let asked = parse_sealed(&raw).and_then(|sealed| match sealed {
+        Some(sealed) => Ok(Asked::Sealed(sealed)),
+        None => parse(&raw).map(Asked::Corpus),
+    });
+    let asked = match asked {
+        Ok(asked) => asked,
         Err(reason) => {
             eprintln!("{reason}\n{USAGE}");
             return ExitCode::from(3);
@@ -251,7 +396,14 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
         .map_err(|error| Error::Io(format!("no runtime: {error}")))
-        .and_then(|runtime| runtime.block_on(execute(&arguments)));
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                match &asked {
+                    Asked::Sealed(asked) => sealed(asked).await,
+                    Asked::Corpus(arguments) => execute(arguments).await,
+                }
+            })
+        });
     match outcome {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
@@ -283,6 +435,69 @@ mod tests {
         ))
         .unwrap();
         assert!(matches!(parsed.verb, Verb::Baseline { .. }));
+    }
+
+    #[test]
+    fn b10_the_commands_of_a_sealed_set_are_read() {
+        let parsed = parse_sealed(&words("confirm less-text --data /set --date 2027-01-02"));
+        let Some(Sealed::Confirm {
+            prereg,
+            branch,
+            root,
+            ..
+        }) = parsed.unwrap()
+        else {
+            unreachable!("it is a confirmation");
+        };
+        assert_eq!(
+            (prereg.as_str(), branch.as_str()),
+            ("less-text", "origin/main")
+        );
+        assert_eq!(root, PathBuf::from("eval"));
+        assert!(parse_sealed(&words("seal --data /set")).unwrap().is_some());
+        assert!(parse_sealed(&words("run --corpus team")).unwrap().is_none());
+        for line in [
+            "seal",
+            "seal --data /set --date 2027-01-02",
+            "confirm",
+            "confirm less-text",
+            "confirm less-text --data /set",
+            "confirm ../less-text --data /set --date 2027-01-02",
+            "confirm --data /set --date 2027-01-02",
+        ] {
+            assert!(parse_sealed(&words(line)).is_err(), "{line:?}");
+        }
+        let forgotten = parse_sealed(&words("confirm --data /set --date 2027-01-02"));
+        assert!(forgotten.unwrap_err().starts_with("the preregistration is"));
+    }
+
+    #[test]
+    fn a_date_is_a_day_of_the_calendar() {
+        for day in ["2027-01-31", "2028-02-29", "2000-02-29", "2027-12-01"] {
+            assert_eq!(date(day).as_deref(), Ok(day));
+        }
+        for day in [
+            "",
+            "D",
+            "2027-1-31",
+            "2027-01-32",
+            "2027-01-00",
+            "2027-13-01",
+            "2027-00-01",
+            "2027-04-31",
+            "2027-02-29",
+            "2100-02-29",
+            "31-01-2027",
+            "2027-01-31T10",
+            "2027-01-+1",
+            "2027-01-31-1",
+        ] {
+            assert!(date(day).is_err(), "{day:?}");
+            let line = format!("confirm less-text --data /set --date {day}");
+            assert!(parse_sealed(&words(&line)).is_err(), "{day:?}");
+            let line = format!("baseline --corpus golden --commit abc --date {day}");
+            assert!(parse(&words(&line)).is_err(), "{day:?}");
+        }
     }
 
     #[test]

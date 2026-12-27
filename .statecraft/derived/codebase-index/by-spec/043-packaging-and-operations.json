@@ -35,6 +35,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/src/search_surface.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/configuration.rs",
         "source": "spec-edge"
       },
@@ -51,6 +55,58 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/agents.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/capture.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/memories.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/search.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/src/verdicts.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/verdicts.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/drive.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/portable/import.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/sources/decision_feed.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/src/webhook/mod.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-ingest/tests/verdicts.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-recall/src/recall.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/deployment_counts.rs",
         "source": "spec-edge"
       },
@@ -64,6 +120,10 @@
       },
       {
         "path": "docker/Dockerfile.dockerignore",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docker/compose.model.yml",
         "source": "spec-edge"
       },
       {
@@ -161,6 +221,45 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/verdicts.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/verdicts.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/verdicts.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/verdicts.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/tests/verdicts.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/tests/verdicts.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/deployment_counts.rs"
           }
         ],
@@ -195,6 +294,19 @@
         "unit": {
           "kind": "file",
           "path": "docker/Dockerfile.dockerignore"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docker/compose.model.yml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "docker/compose.model.yml"
         }
       },
       {
@@ -246,7 +358,7 @@
           {
             "file": "docs/operations.md",
             "span": {
-              "endLine": 43,
+              "endLine": 92,
               "startLine": 1
             }
           }
@@ -301,6 +413,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/search_surface.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/search_surface.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/embedding_fetch.rs"
           }
         ],
@@ -309,6 +434,136 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/embedding_fetch.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/agents.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/agents.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/capture.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/capture.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/memories.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/memories.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/search.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/search.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/drive.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/drive.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/portable/import.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/portable/import.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/sources/decision_feed.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/sources/decision_feed.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-ingest/src/webhook/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-ingest/src/webhook/mod.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-recall/src/recall.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/src/recall.rs"
         }
       },
       {
@@ -329,5 +584,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "b8c90bfd72aae8a02cf8e16699a562b53d6ab8ee202f8a53b19c7fc155e888bc"
+  "shardHash": "197bf9ca7051e9e9e90376c22d3839d9bc37cc8f359f6a6bb3b599bf535f998b"
 }

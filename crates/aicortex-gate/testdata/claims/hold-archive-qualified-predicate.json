@@ -1,0 +1,49 @@
+{
+  "name": "hold-archive-qualified-predicate",
+  "why": "B-16: other evidence beside it does not lift it to a qualified predicate",
+  "proposer": "agent",
+  "claim": {
+    "predicate": "travel:booking.locator@1",
+    "subject": {
+      "kind": "booking",
+      "key": "PNR-XK2Q9L"
+    },
+    "value": {
+      "type": "text",
+      "text": "XK2Q9L"
+    },
+    "epistemic": {
+      "stance": "asserted"
+    }
+  },
+  "evidence": [
+    {
+      "kind": "rule_match",
+      "rule": {
+        "name": "pnr-locator",
+        "version": "1"
+      }
+    },
+    {
+      "kind": "archive_statement",
+      "archive": "sha256:abababababababababababababababababababababababababababababababab",
+      "authority": "user_corrected"
+    }
+  ],
+  "policy": {
+    "id": "travel.admission",
+    "version": 3,
+    "qualified": [
+      {
+        "namespace": "travel",
+        "predicate": "booking.locator",
+        "min_authority": "extracted",
+        "decision": "owner.qualify-locator"
+      }
+    ]
+  },
+  "expect": {
+    "verdict": "hold",
+    "reason": "authority_insufficient"
+  }
+}

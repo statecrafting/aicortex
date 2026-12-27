@@ -99,3 +99,22 @@ Measured on 2026-12-25: 0.86, 0.92 and 0.98, before and after. **The cycle retir
 nothing on this corpus,** because no two memories say the same and none is long
 enough to split. So the result shows that curation did no harm here, and little
 more.
+
+## Confirming a gain on a sealed set
+
+A gain on this corpus is a hypothesis, because the corpus is what recall was tuned
+on. A sealed set can confirm it, once (040 B-10). There is no such set yet.
+
+1. Keep the set outside the repository, as `memories.toml`, `queries.toml` and
+   `judgments.toml`. `aicortex-eval seal --data <dir>` prints its digest.
+2. Write `prereg/<name>.toml`: what is compared, by which metric, and which result
+   passes or fails. `crates/aicortex-eval/src/prereg.rs` shows the format. Merge it
+   before any run.
+3. Run `aicortex-eval confirm <name> --data <dir> --date <YYYY-MM-DD>` with the
+   variables that `scripts/eval.sh` sets, on an up-to-date `origin/main`. It appends
+   the outcome to the file.
+4. Merge that, also when it is a fail. It is the record of the run, and from then on
+   the set is development data.
+
+The exit code is 0 for a pass, 1 for a fail or an inconclusive result, and 3 when
+the run was refused or nothing was measured.

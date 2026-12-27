@@ -48,7 +48,9 @@ pub mod router;
 pub mod scopes;
 pub mod search;
 pub mod status;
+pub mod verdicts;
 
+pub use aicortex_recall::Channel;
 pub use error::{ApiError, ApiResult, Problem};
 pub use events::{ApiEvent, Events};
 pub use query_capture::{CaptureOutcome, QueryCapture};

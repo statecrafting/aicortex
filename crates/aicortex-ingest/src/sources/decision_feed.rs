@@ -1,6 +1,6 @@
 //! Authenticated session capture, with transactional replay protection (033 B-2 to B-7).
 
-use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
+use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller, verdicts};
 use aicortex_gate::{
     Candidate, DigestRef, KIND_QUARANTINE, KIND_REFUSE, Origin, Reason, Verdict, ledger_entry,
 };
@@ -123,6 +123,7 @@ async fn capture(api: &Api, event: &SessionEvent, scope: &Scope) -> ApiResult<Ac
         // producer's actor claim. All mapped trust remains Assertion (033 B-3).
         let candidate = Candidate::new(parts, Origin::Authenticated);
         let verdict = api.gate.evaluate(&candidate);
+        verdicts::count(&verdict);
         // Judged each time, so an event that passes now is admitted; a refusal
         // already on record for this reason stages nothing more (033 B-6).
         let refusal = match &verdict {

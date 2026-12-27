@@ -247,6 +247,15 @@ which the product does not perform.
   the request carries no memory content. Observed while building the image (043
   D-7). Rahi starts that process and is asked to turn the lookup off.
 
+- **D-10 (2026-12-27, the owner's decision of 2026-12-27, B-5).** The storage of
+  a backup fails `app.egress` when its host is outside the ceiling, as every
+  other feature does. D-7 let it warn. B-5 says that host is in the ceiling when
+  it is configured, and a warning is easy to miss. A deployment that backs up to
+  object storage therefore needs a build whose manifest declares the host.
+  The check compares the host of `RAHI_BACKUP_S3_ENDPOINT`. It judges the
+  configuration and does not stop `aicortex backup` itself; that is the
+  chassis's to do.
+
 ## Verification
 
 ```verify:cli

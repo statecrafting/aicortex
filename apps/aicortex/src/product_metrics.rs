@@ -7,6 +7,7 @@
 
 use std::{collections::BTreeMap, future::Future, time::Duration};
 
+use aicortex_api::verdicts;
 use aicortex_curate::ReviewKind;
 use aicortex_store::DeploymentCounts;
 use prometheus::{
@@ -121,47 +122,74 @@ impl Gauges {
     }
 }
 
-/// The calls to each outside host, read from the count that `GET
-/// /api/v1/status` shows (041 B-7) whenever `/metrics` is asked for.
-struct OutboundCalls {
+/// One figure of a counter: its label values, and the count.
+type Figures = Vec<(Vec<String>, u64)>;
+
+/// A counter that another part of the process keeps, read whenever `/metrics`
+/// is asked for.
+struct Kept {
     described: IntCounterVec,
-    calls: fn() -> BTreeMap<String, u64>,
+    family: fn() -> Result<IntCounterVec>,
+    read: fn() -> Figures,
 }
 
-impl OutboundCalls {
-    fn new(calls: fn() -> BTreeMap<String, u64>) -> Result<Self> {
+impl Kept {
+    fn new(family: fn() -> Result<IntCounterVec>, read: fn() -> Figures) -> Result<Self> {
         Ok(Self {
-            described: Self::family()?,
-            calls,
+            described: family()?,
+            family,
+            read,
         })
     }
-
-    fn family() -> Result<IntCounterVec> {
-        IntCounterVec::new(
-            Opts::new(
-                "aicortex_outbound_calls_total",
-                "Calls made to each outside host since the start",
-            ),
-            &["host"],
-        )
-        .map_err(config)
-    }
 }
 
-impl Collector for OutboundCalls {
+impl Collector for Kept {
     fn desc(&self) -> Vec<&Desc> {
         self.described.desc()
     }
 
     fn collect(&self) -> Vec<MetricFamily> {
-        let Ok(family) = Self::family() else {
+        let Ok(family) = (self.family)() else {
             return Vec::new();
         };
-        for (host, count) in (self.calls)() {
-            family.with_label_values(&[host.as_str()]).inc_by(count);
+        for (labels, count) in (self.read)() {
+            family.with_label_values(&labels).inc_by(count);
         }
         family.collect()
     }
+}
+
+/// The calls that `GET /api/v1/status` shows (041 B-7).
+fn outbound_calls() -> Result<IntCounterVec> {
+    let opts = Opts::new(
+        "aicortex_outbound_calls_total",
+        "Calls made to each outside host since the start",
+    );
+    IntCounterVec::new(opts, &["host"]).map_err(config)
+}
+
+fn calls() -> Figures {
+    let calls = egress_status::calls().into_iter();
+    calls.map(|(host, count)| (vec![host], count)).collect()
+}
+
+/// The gate's judgements of what was offered.
+fn gate_verdicts() -> Result<IntCounterVec> {
+    let opts = Opts::new(
+        "aicortex_gate_verdicts_total",
+        "What the write gate decided about offered memories since the start",
+    );
+    IntCounterVec::new(opts, &["verdict", "reason"]).map_err(config)
+}
+
+fn judged() -> Figures {
+    let mut counts = verdicts::counts();
+    // Captures have a rate from the start, also while there are none.
+    counts.entry(("admit", verdicts::NO_REASON)).or_default();
+    let counts = counts.into_iter();
+    counts
+        .map(|((verdict, reason), count)| (vec![verdict.to_owned(), reason.to_owned()], count))
+        .collect()
 }
 
 /// Register the metrics and compose the service that keeps them current.
@@ -174,9 +202,12 @@ pub fn compose(state: &AppState, shutdown: &ServiceShutdown) -> Result<Vec<Manag
         return Ok(Vec::new());
     };
     let registry = obs.metrics().registry();
-    registry
-        .register(Box::new(OutboundCalls::new(egress_status::calls)?))
-        .map_err(config)?;
+    for kept in [
+        Kept::new(outbound_calls, calls)?,
+        Kept::new(gate_verdicts, judged)?,
+    ] {
+        registry.register(Box::new(kept)).map_err(config)?;
+    }
     let gauges = Gauges::new(registry)?;
     let signal = shutdown.clone();
     let stop = move || {
@@ -265,11 +296,11 @@ mod tests {
     }
 
     #[test]
-    fn outbound_calls_are_read_when_the_page_is() {
+    fn a_kept_counter_is_read_when_the_page_is() {
         let registry = Registry::new();
-        let calls = || BTreeMap::from([("models.example".to_owned(), 3)]);
+        let calls = || vec![(vec!["models.example".to_owned()], 3)];
         registry
-            .register(Box::new(OutboundCalls::new(calls).unwrap()))
+            .register(Box::new(Kept::new(outbound_calls, calls).unwrap()))
             .unwrap();
         let line = "aicortex_outbound_calls_total{host=\"models.example\"} 3";
         assert!(text(&registry).contains(line));

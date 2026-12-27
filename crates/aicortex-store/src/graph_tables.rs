@@ -246,6 +246,9 @@ macro_rules! bearers {
 /// check on the entity's id, not on an index over every concept of the scope.
 macro_rules! stating {
     () => {
+        stating!("AND x.memory_id NOT IN (SELECT value FROM json_each(?2))")
+    };
+    ($remaining:literal) => {
         concat!(
             "FROM (SELECT EXISTS (SELECT 1 FROM entity c
                 WHERE +c.scope_id = ?1 AND +c.kind = 'concept' AND c.entity_id IN (
@@ -259,7 +262,9 @@ macro_rules! stating {
             bearers!(),
             " AND (x.byte_end - x.byte_start = length(CAST(a.alias AS BLOB))
                 OR (k.linked AND x.byte_end - x.byte_start > length(CAST(a.alias AS BLOB))))
-              AND x.memory_id NOT IN (SELECT value FROM json_each(?2))
+              ",
+            $remaining,
+            "
               AND m.scope_id = x.scope_id AND m.id = x.memory_id AND m.status <> 'erased'
               AND CASE WHEN json_valid(m.record) THEN (
                 SELECT said = CAST(a.alias AS BLOB) OR (substr(said, 1, 2) = CAST('[[' AS BLOB)
@@ -300,6 +305,44 @@ const RENAME_SQL: &str = concat!(
      WHERE scope_id = ?1 AND entity_id IN (",
     affected!(),
     ") AND NOT EXISTS (SELECT 1 FROM entity_alias k WHERE k.scope_id = ?1
+            AND k.entity_id = entity.entity_id AND k.alias = entity.canonical)"
+);
+
+/// What follows is for a scope held to the rules in force (014 B-12), where a
+/// name goes when no remaining memory states it (B-11). `?2` is a list of
+/// entities. The names no memory states, by entity:
+pub(crate) const UNSTATED_ALIASES_SQL: &str = concat!(
+    "SELECT a.rowid AS k, a.entity_id AS id FROM entity_alias a
+     WHERE a.scope_id = ?1 AND NOT EXISTS (SELECT 1 ",
+    stating!(""),
+    ")"
+);
+
+pub(crate) const REMOVE_UNSTATED_SQL: &str = concat!(
+    "DELETE FROM entity_alias AS a WHERE a.scope_id = ?1
+       AND a.entity_id IN (SELECT value FROM json_each(?2))
+       AND NOT EXISTS (SELECT 1 ",
+    stating!(""),
+    ")"
+);
+
+/// The entities shown under a name that is not one of theirs.
+pub(crate) const MISNAMED_SQL: &str = "SELECT e.entity_id AS k, e.entity_id AS id FROM entity e
+    WHERE e.scope_id = ?1 AND e.canonical <> '' AND NOT EXISTS (
+        SELECT 1 FROM entity_alias k WHERE k.scope_id = ?1
+            AND k.entity_id = e.entity_id AND k.alias = e.canonical)";
+
+/// Name them as [`RENAME_SQL`] does.
+pub(crate) const RENAME_LISTED_SQL: &str = concat!(
+    "UPDATE entity SET canonical = COALESCE((
+        SELECT a.alias FROM entity_alias a
+        WHERE a.scope_id = ?1 AND a.entity_id = entity.entity_id
+        ORDER BY (SELECT COUNT(*) FROM (SELECT DISTINCT x.memory_id ",
+    stating!(""),
+    " LIMIT 100)) DESC, a.alias LIMIT 1), '')
+     WHERE scope_id = ?1 AND canonical <> ''
+        AND entity_id IN (SELECT value FROM json_each(?2))
+        AND NOT EXISTS (SELECT 1 FROM entity_alias k WHERE k.scope_id = ?1
             AND k.entity_id = entity.entity_id AND k.alias = entity.canonical)"
 );
 

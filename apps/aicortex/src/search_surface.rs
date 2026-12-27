@@ -3,7 +3,8 @@
 //! The API crate links no model and no metrics registry, so what a search needs
 //! from the process is supplied here: a query embedder built from the same
 //! embedding configuration the worker reads, a counter of truncated result sets
-//! on the chassis's metrics registry, and what the deployment adds to the
+//! and the time each channel took (043 B-5) on the chassis's metrics registry,
+//! and what the deployment adds to the
 //! capture of queries (040 B-11).
 //!
 //! A deployment with no provider, or with a remote one (this build links no
@@ -18,12 +19,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use aicortex_api::{CaptureOutcome, QueryCapture, QueryEmbedder, Search};
+use aicortex_api::{CaptureOutcome, Channel, QueryCapture, QueryEmbedder, Search};
 use aicortex_embed::{
     ConfiguredProvider, EmbeddingConfig, EmbeddingProvider, ModelId, NoTransport, Vector,
 };
 use aicortex_store::ScrubPattern;
-use prometheus::{IntCounter, IntCounterVec, Opts, Registry};
+use prometheus::{HistogramOpts, HistogramVec, IntCounter, IntCounterVec, Opts, Registry};
 use rahi_types::{EnvReader, Error, Sub};
 
 /// The counter of result sets a channel's budget cut short (018 B-9).
@@ -32,6 +33,14 @@ pub const TRUNCATED_TOTAL: &str = "aicortex_recall_truncated_total";
 /// The counter of queries offered by scopes that keep them (040 B-11), by
 /// outcome: `kept`, `credential` or `failed`.
 pub const CAPTURED_TOTAL: &str = "aicortex_query_capture_total";
+
+/// The time each recall channel took, by channel (043 B-5).
+pub const CHANNEL_SECONDS: &str = "aicortex_recall_channel_seconds";
+
+/// Its buckets, up to and past the default budget of a search.
+const CHANNEL_BUCKETS: [f64; 11] = [
+    0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5,
+];
 
 /// The variable that names the deployment's own scrub patterns, separated by
 /// semicolons (040 D-29).
@@ -139,6 +148,26 @@ fn truncated(registry: Option<&Registry>) -> IntCounter {
         .clone()
 }
 
+/// The channel times, created and registered once per process.
+fn channel_seconds(registry: Option<&Registry>) -> HistogramVec {
+    static TIMES: OnceLock<HistogramVec> = OnceLock::new();
+    TIMES
+        .get_or_init(|| {
+            let opts = HistogramOpts::new(CHANNEL_SECONDS, "How long each recall channel took")
+                .buckets(CHANNEL_BUCKETS.to_vec());
+            let times = HistogramVec::new(opts, &["channel"])
+                .unwrap_or_else(|_| unreachable!("the metric name and help are valid"));
+            for channel in Channel::ALL {
+                let _ = times.with_label_values(&[channel.label()]);
+            }
+            if let Some(registry) = registry {
+                let _ = registry.register(Box::new(times.clone()));
+            }
+            times
+        })
+        .clone()
+}
+
 /// The deployment's own scrub patterns (040 B-11).
 ///
 /// # Errors
@@ -208,8 +237,14 @@ pub fn search(env: &dyn EnvReader) -> Search {
     let obs = rahi_edge::obs::current();
     let registry = obs.as_ref().map(|obs| obs.metrics().registry());
     let counter = truncated(registry);
+    let times = channel_seconds(registry);
     let search = Search::default()
         .with_truncation_hook(Arc::new(move || counter.inc()))
+        .with_channel_hook(Arc::new(move |channel, took| {
+            times
+                .with_label_values(&[channel.label()])
+                .observe(took.as_secs_f64());
+        }))
         .with_query_capture(capture(env, registry));
     match EmbeddingConfig::from_env(env).ok().and_then(embedder) {
         Some(embedder) => search.with_embedder(embedder),
