@@ -312,6 +312,10 @@ pub const DIGESTER: &str = "curate.digest";
 /// erasure of the memory finds them (014 B-8).
 pub const ATOMIZER: &str = "curate.atomize";
 
+/// Every extractor name that belongs to this instance's own curators. An
+/// archive cannot bring a memory in under one of them (042 D-43).
+pub const CURATORS: [&str; 2] = [DIGESTER, ATOMIZER];
+
 /// The retirement valve of one `(scope, worker)` (B-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Valve {

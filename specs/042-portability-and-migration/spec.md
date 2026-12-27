@@ -20,9 +20,11 @@ establishes:
   - "crates/aicortex-ingest/src/portable/route.rs"
   - "crates/aicortex-ingest/src/portable/import.rs"
   - "crates/aicortex-ingest/src/portable/import_graph.rs"
+  - "crates/aicortex-ingest/src/portable/import_route.rs"
   - "crates/aicortex-ingest/src/portable/format.md"
   - "crates/aicortex-ingest/src/sources/openbrain.rs"
   - "crates/aicortex-ingest/tests/export_route.rs"
+  - "crates/aicortex-ingest/tests/import_route.rs"
   - "crates/aicortex-ingest/tests/portable.rs"
   - "crates/aicortex-ingest/tests/portable/read.rs"
   - "crates/aicortex-ingest/tests/portable/import.rs"
@@ -41,6 +43,9 @@ extends:
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "001-agentic-harness", unit: "spec-spine.toml", nature: additive }
   - { spec: "030-source-adapter-framework", unit: "crates/aicortex-ingest/src/drive.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "apps/aicortex/src/graph_service.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "crates/aicortex-store/src/curation_tables.rs", nature: additive }
+  - { spec: "031-conversation-and-archive-imports", unit: "crates/aicortex-ingest/src/upload.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
@@ -99,14 +104,21 @@ inside `aicortex-ingest`.
   their original timestamps and an `Import` actor (B-8), and provenance
   records the original source, the original actor as the archive states it,
   and the import.
-- **B-5 (round trip).** Export then import into an empty scope reproduces
+- **B-5 (round trip; amended 2026-12-27, D-44).** Export then import into an empty scope reproduces
   the memory set, the graph, and the lifecycle states exactly, with new
   local ids and a mapping table recorded in the import run. The exceptions
   are these and no others (D-4): an erased memory, whose content is gone; a
   memory the target's gate refuses or quarantines; a ledger decision
   reference, which belongs to the source instance; history the source had
-  already truncated, which the archive marks as truncated; and the actor and
-  trust class, which B-8 sets.
+  already truncated, which the archive marks as truncated; the actor, the
+  trust class, and the name of an extractor, which B-8 and D-33 set; a name or
+  a literal that no surviving memory states; a vector, which is computed again;
+  what was erased in the target scope, and what derives from it; a memory that
+  names an extractor the target keeps for its own curators (D-43); a typed
+  claim (D-40); and a record that is invalid or over a limit of the format.
+  The actor, the trust class and the extractor's name are set for every memory.
+  Each of the others is reported by the import, or is absent from the archive by
+  the rules of `format.md`.
 - **B-6 (the migration adapter).** `openbrain.rs` reads a user's own data
   from a predecessor deployment they control, over its public HTTP surface,
   with credentials the user supplies for their own instance. It maps rows
@@ -388,7 +400,7 @@ which would create two authorities.
   software's own form is stored as its digest and reported by file and line.
   Local ids are derived from the scope, the archive, and the original id.
   Times follow D-24.
-- **D-33 (2026-12-23, build).** Open, for the owner; the most careful choice is
+- **D-33 (2026-12-23, build; settled by D-44).** The most careful choice is
   built. The extractor of an imported row is stored as `archive:` and its
   name, or `archive:unnamed` when that is not one word, so no archive can
   claim to be this instance's extractor or a person. B-5 excepts the actor,
@@ -453,7 +465,7 @@ which would create two authorities.
     in the receipt was removed with the memory. What an archive derives from
     such a memory is marked and kept. The import reports it as `unresolved`,
     and it carries `origin_erased`.
-  - Open, for the owner: whom the Decision of such a removal names. Built is the
+  - Settled by D-44: whom the Decision of such a removal names. Built is the
     principal who imports, with the reason `cascaded_origin` and the erasure it
     follows, because that principal's import carries it out. The alternative is
     the subject of that earlier erasure, who decided it but did not act now.
@@ -483,7 +495,7 @@ which would create two authorities.
     `d38_an_export_ends_with_its_reader_and_a_failed_one_breaks_off` in
     `tests/export_route.rs`. The test says itself when a reader has waited too
     long, so its result does not depend on how fast it runs.
-- **D-39 (2026-12-24, build).** Open, for the owner, and not built: the route
+- **D-39 (2026-12-24, build; settled and built by D-43).** Was open: the route
   for an import and who may use it. B-4 describes the import and names neither.
   - Proposed: `POST /scopes/{id}/import` with the id of a file staged through
     031's `POST /uploads`, because the import reads the archive twice (D-14).
@@ -525,6 +537,35 @@ which would create two authorities.
   and an erasure in another scope does not stop it; the route exports vectors
   only when the request asks for them (B-3); and an export reports `running`
   again after 16 MiB (D-38). No code changes.
+- **D-43 (2026-12-27, build, on the owner's decision of 2026-12-27).** The route
+  for an import, as D-39 proposed it.
+  - **Two permissions.** `POST /scopes/{id}/import` asks for `memory.write` and
+    `memory.delete`, and each is refused by the chassis's own gate. Only the
+    owner of a scope reaches it (020 D-4).
+  - **The archive is an upload** of 031, named by `upload_id` and staged for the
+    same scope. It is read to its end before the answer. One that is not whole
+    or not of the format is refused with 422, and nothing of it is used.
+  - **The answer** is 202 with the archive's content digest, which names the
+    import, and with how many vectors and typed claims are left out (D-40).
+    `GET /events` reports `running`, then `completed` or `failed`.
+    `GET /scopes/{id}/import/{archive}` (`memory.read`) answers what is stored,
+    what was merged, and each note with its count. It says `stopped` when the
+    import is not finished and this node does not run it. It does not list the
+    records of a note yet.
+  - **An import that stops** keeps what it committed and its upload, and the
+    same request goes on from there. One that completes deletes its upload. A
+    subject has one import at a time on a node; the next is answered 409.
+  - **A reserved extractor.** A memory whose provenance names an extractor of
+    this instance's curators, `curate.digest` or `curate.atomize` today, is
+    never stored: the import reads the provenance first. It is noted as
+    `reserved_extractor` and as nothing else.
+- **D-44 (2026-12-27, amendment, the owner's decision of 2026-12-27).** B-5 lists
+  every exception. Three open questions are settled as built: an extractor's
+  name keeps its `archive:` prefix and every imported memory is extracted again
+  (D-33), and the Decision of a removal under D-36 names the person who
+  imports. For typed claims (D-40) it is decided that each one waits for a
+  review, and that an archive's word is the lowest rank of evidence. That is
+  not built; until it is, they are left out and counted.
 
 ## Verification
 

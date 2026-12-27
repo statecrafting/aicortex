@@ -122,12 +122,16 @@ async fn pass<E: Extractor>(worker: &ExtractionWorker<E>, store: &StoreHandle) -
 /// wiki-link edges (017 B-7).
 struct ImportExtractor;
 
+/// The version of the cell's extractor, which an import holds the archive's
+/// edges to (042 D-35).
+pub const EXTRACTOR_VERSION: u32 = 2;
+
 impl Extractor for ImportExtractor {
     fn name(&self) -> &str {
         "pattern-and-wiki-links"
     }
     fn version(&self) -> u32 {
-        2
+        EXTRACTOR_VERSION
     }
     fn extract(
         &self,

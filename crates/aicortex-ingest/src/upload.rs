@@ -157,6 +157,20 @@ impl Staging {
         fs::read(&path).map_err(|_| Error::NotFound(format!("no upload {id}")))
     }
 
+    /// The staged file of `id` in `scope`, open for reading. A reader that has
+    /// it keeps it when the file is deleted meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] as for [`Self::read`].
+    pub fn open(&self, scope: &Scope, id: &UploadId) -> Result<fs::File, Error> {
+        let path = self.path(scope, id);
+        if self.expired(&path) {
+            drop(fs::remove_file(&path));
+        }
+        fs::File::open(&path).map_err(|_| Error::NotFound(format!("no upload {id}")))
+    }
+
     /// Delete `id`; whether a file was there.
     pub fn delete(&self, scope: &Scope, id: &UploadId) -> bool {
         fs::remove_file(self.path(scope, id)).is_ok()

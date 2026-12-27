@@ -166,6 +166,10 @@ impl Cell for Aicortex {
             .with_search(search_surface::search(&rahi_cli::process_env()))
             .with_routes(aicortex_curate::routes::routes(grants().promotion.as_ref()))
             .with_routes(aicortex_ingest::routes::routes(runner))
+            .with_routes(aicortex_ingest::portable::import_route::routes(
+                std::sync::Arc::clone(&staging),
+                graph_service::EXTRACTOR_VERSION,
+            ))
             .with_routes(aicortex_ingest::upload::routes(staging))
             .with_routes(aicortex_api::credentials::routes(credential_key, sources))
             .with_routes(aicortex_ingest::portable::route::routes())

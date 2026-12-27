@@ -38,6 +38,7 @@ use std::io::{Read, Seek};
 use aicortex_gate::{
     Candidate, Gate, KIND_QUARANTINE, KIND_REFUSE, Origin as Channel, Reason, Verdict,
 };
+use aicortex_store::curation_tables::CURATORS;
 use aicortex_store::{
     Authority, CASCADE_TOO_LARGE, ClaimedCapture, Counters, DecisionOutbox, Eraser, ImportPosition,
     ImportRepo, MemoryRepo, ReasonCode, ScopeId, fingerprint,
@@ -133,6 +134,9 @@ notes! {
     /// Names an extractor or a conversation that is not valid. It is kept as
     /// a claim only.
     OriginInvalid => "origin_invalid",
+    /// Names an extractor this cell keeps for its own curators. The memory is
+    /// left out (D-43).
+    ReservedExtractor => "reserved_extractor",
     /// Has no provenance in the archive.
     NoProvenance => "no_provenance",
     /// A second record of the same thing. The first counts.
@@ -278,8 +282,17 @@ pub async fn import<S: Read + Seek + Send>(
         at,
         batch: Batch::default(),
         erasures: None,
+        reserved: BTreeSet::new(),
     };
     if run.at.phase == PHASE_MEMORIES {
+        // Read first, so that such a memory is never stored.
+        for item in archive.records::<ProvenanceRecord, _>(&mut *source, Position::default()) {
+            let (_, record) = item?;
+            let by = record.origin.extractor.as_ref();
+            if by.is_some_and(|by| CURATORS.contains(&by.name.as_str())) {
+                run.reserved.extend(canonical(&record.memory_id));
+            }
+        }
         for item in archive.records::<MemoryRecord, _>(&mut *source, run.resume()) {
             let (position, record) = item?;
             run.memory(position, record).await?;
@@ -322,7 +335,18 @@ pub async fn import<S: Read + Seek + Send>(
         run.enter(PHASE_ENTITIES).await?;
     }
     run.graph(archive, source).await?;
-    let totals = run.repo.totals(store).await?;
+    let mut report = tally(store, &run.repo, digest).await?;
+    report.left_out = left_out(archive);
+    Ok(report)
+}
+
+/// What the store has of an import, without what the archive alone says.
+async fn tally(
+    store: &StoreHandle,
+    repo: &ImportRepo,
+    digest: &str,
+) -> Result<ImportReport, Error> {
+    let totals = repo.totals(store).await?;
     let notes = Note::ALL.iter().filter_map(|note| {
         let (records, occurrences) = *totals.notes.get(note.label())?;
         let noted = Noted {
@@ -331,17 +355,44 @@ pub async fn import<S: Read + Seek + Send>(
         };
         Some((*note, noted))
     });
-    let left_out = LEFT_OUT.into_iter().filter_map(|kind| {
-        let count = *archive.manifest().counts.get(kind.label())?;
-        (count > 0).then_some((kind, count))
-    });
     Ok(ImportReport {
         archive: digest.to_owned(),
         stored: totals.stored,
         merged: totals.merged,
         notes: notes.collect(),
-        left_out: left_out.collect(),
+        left_out: BTreeMap::new(),
     })
+}
+
+/// The import of the archive `digest` into `scope`, as far as it has come, and
+/// whether it is finished. `None` when none was begun. Vectors and typed claims
+/// are not in it: only the archive says how many there were.
+///
+/// # Errors
+///
+/// The store's error.
+pub async fn progress(
+    store: &StoreHandle,
+    scope: &Scope,
+    digest: &str,
+) -> Result<Option<(ImportReport, bool)>, Error> {
+    let repo = ImportRepo::new(scope, digest);
+    let Some(at) = repo.position(store).await? else {
+        return Ok(None);
+    };
+    let report = tally(store, &repo, digest).await?;
+    Ok(Some((report, at.phase == PHASE_DONE)))
+}
+
+/// How many records of each kind an import of `archive` leaves out (D-40).
+#[must_use]
+pub fn left_out(archive: &Verified) -> BTreeMap<Kind, u64> {
+    let counts = &archive.manifest().counts;
+    LEFT_OUT
+        .into_iter()
+        .filter_map(|kind| Some((kind, *counts.get(kind.label())?)))
+        .filter(|(_, count)| *count > 0)
+        .collect()
 }
 
 fn invalid(error: aicortex_types::TypeError) -> ImportError {
@@ -403,6 +454,8 @@ pub(super) struct Run<'a> {
     /// How many memories were erased before the first read this batch rests
     /// on, if it holds only while no other is (D-31).
     pub(super) erasures: Option<u32>,
+    /// The original ids of the memories that name a reserved extractor.
+    reserved: BTreeSet<String>,
 }
 
 impl Run<'_> {
@@ -543,6 +596,10 @@ impl Run<'_> {
             return self.only(at, KIND, &place(at), Note::Duplicate).await;
         }
         let mut item = TxnBuilder::new();
+        if record.status != "erased" && !seen.erased_here && self.reserved.contains(&id) {
+            self.note(&mut item, KIND, &id, Note::ReservedExtractor);
+            return self.stage(at, item, keys).await;
+        }
         if record.history_truncated {
             self.note(&mut item, KIND, &id, Note::HistoryTruncated);
         }
