@@ -639,6 +639,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     expected.push("app.decision_outbox");
     expected.push("app.ingest");
     expected.push("app.credentials");
+    expected.push("app.egress");
     assert_eq!(names, expected, "report:\n{report}");
 
     let failed: Vec<&str> = checks
@@ -657,6 +658,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "app.decision_outbox",
         "app.ingest",
         "app.credentials",
+        "app.egress",
     ] {
         assert!(
             checks.contains(&("SKIP", name)),
@@ -760,6 +762,38 @@ fn b8_nothing_reimplements_the_chassis() -> Outcome {
         .flat_map(|(path, source)| reimplementation_problems(path, source))
         .collect();
     assert!(problems.is_empty(), "B-8 does not hold: {problems:#?}");
+    Ok(())
+}
+
+/// 041 B-7 over an egress site: how many requests it sends, and how many of
+/// them the line before counts.
+fn sent_and_counted(source: &str) -> (usize, usize) {
+    let code: Vec<&str> = source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("//"))
+        .collect();
+    let sends = |line: &str| line.contains(".send()") || line.contains(".execute(");
+    let sent = code.iter().filter(|line| sends(line)).count();
+    let counted = code
+        .iter()
+        .zip(code.iter().skip(1))
+        .filter(|(before, line)| before.contains("egress_status::count_call(") && sends(line))
+        .count();
+    (sent, counted)
+}
+
+#[test]
+fn b7_041_every_request_of_an_egress_site_is_counted() -> Outcome {
+    for site in EGRESS_SITES {
+        let (sent, counted) = sent_and_counted(&read(&workspace_root().join(site))?);
+        assert!(sent > 0, "{site} sends nothing: this test reads it wrongly");
+        assert_eq!(sent, counted, "{site} sends a request that is not counted");
+    }
+    let bare = "let a = client.get(url).send().await;";
+    assert_eq!(sent_and_counted(bare), (1, 0));
+    let counted = format!("crate::egress_status::count_call(host);\n// why\n{bare}\n{bare}");
+    assert_eq!(sent_and_counted(&counted), (2, 1));
     Ok(())
 }
 

@@ -19,9 +19,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use aicortex::Aicortex;
 use aicortex::embedding_fetch::{HttpsFetcher, WeightFetch, needs_provisioning};
 use aicortex::embedding_service;
+use aicortex::{Aicortex, egress_status};
 use aicortex_embed::static_model::EMBEDDINGS_TENSOR;
 use aicortex_embed::{EmbeddingConfig, NoTransport, WeightFetcher, operator};
 use axum::handler::HandlerWithoutStateExt;
@@ -29,7 +29,7 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::IntoResponse;
 use rahi_cli::Cell as _;
 use rahi_kernel::{CapabilityKind, Egress, Governed, Kernel, Manifest};
-use rahi_ledger::{Ledger, LedgerSigner};
+use rahi_ledger::{Ledger, LedgerSigner, Outcome};
 use rahi_store::{EncKey, EncKeys, Store, StoreConfig, StoreHandle, StoreSecrets};
 use rahi_types::{Error, Sub, UnixSeconds};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
@@ -294,6 +294,7 @@ version = "0.1.0"
 /// A migrated single-voter node and a kernel booted against `manifest`.
 struct Booted {
     kernel: Kernel,
+    ledger: Ledger,
     store: Store,
     directory: tempfile::TempDir,
 }
@@ -309,11 +310,12 @@ impl Booted {
         )
         .await
         .expect("the chain opens");
-        let kernel = Kernel::boot(manifest, handle, ledger)
+        let kernel = Kernel::boot(manifest, handle, ledger.clone())
             .await
             .expect("the kernel boots");
         Self {
             kernel,
+            ledger,
             store,
             directory,
         }
@@ -464,6 +466,64 @@ async fn b5_an_ungranted_host_is_denied_before_any_request() {
         .expect_err("the kernel refuses the host");
     assert!(matches!(error, Error::Denied { .. }), "{error:?}");
     assert_eq!(mirror.hits(), 0, "no request reached the mirror");
+    // 041 B-8 and FR-005: the attempt is a Decision that names the host.
+    let refused = async || {
+        let records = cell.ledger.records().await.expect("the chain reads");
+        let mut decisions = records.iter().filter_map(|record| record.decision().ok());
+        decisions.any(|decision| {
+            decision.outcome == Outcome::Deny
+                && decision.actor.as_str() == "aicortex-embedding-fetch"
+                && serde_json::to_string(&decision).is_ok_and(|text| text.contains(HOST))
+        })
+    };
+    eventually("the ledgered refusal", refused).await;
+    cell.shutdown().await;
+}
+
+/// 041 B-7: each request is counted under its host before it is made, also one
+/// that fails, and a refused host has no count.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b7_041_requests_are_counted_by_host() {
+    let mirror = Mirror::start().await;
+    // The mirror has no certificate for this name, so the call fails.
+    let host = "counted.example";
+    let cell = Booted::boot(manifest(&[host])).await;
+    let egress = Governed::new(
+        &cell.kernel,
+        aicortex_embed::EMBEDDING_SERVICE,
+        CapabilityKind::HttpEgress,
+        "*",
+        Egress,
+    )
+    .expect("the manifest declares the embedding service");
+    let actor = Sub::new("counter");
+    let fetcher = HttpsFetcher::for_mirror(mirror.root_pem.as_bytes(), host, mirror.address)
+        .expect("mirror fetcher");
+    let count = |host: &str| egress_status::calls().get(host).copied();
+    assert_eq!(count(host), None);
+    for made in 1..=2 {
+        let permit = egress.permit(&actor, host).await.expect("admitted");
+        let failed = fetcher.fetch(&permit, "/m.safetensors", 1024).await;
+        assert!(failed.is_err(), "no certificate for {host}");
+        assert_eq!(count(host), Some(made));
+    }
+    let refused = "refused.example";
+    assert!(egress.permit(&actor, refused).await.is_err());
+    assert_eq!(count(refused), None);
+
+    // A fetch that succeeds counts too. Other tests of this process may add to
+    // this host, so the bound is from below.
+    let before = count(HOST).unwrap_or_default();
+    let served = Booted::boot(manifest(&[HOST])).await;
+    let config = EmbeddingConfig::from_env(&absent_env(&served.models_dir(), "/tokenizer.json"))
+        .expect("configuration parses");
+    served
+        .fetch(&mirror)
+        .provision(&config)
+        .await
+        .expect("fetched");
+    assert!(count(HOST).unwrap_or_default() >= before + 2);
+    served.shutdown().await;
     cell.shutdown().await;
 }
 
@@ -491,6 +551,11 @@ async fn the_transport_refuses_redirects_and_oversized_bodies() {
         .await
         .expect_err("a redirect is not followed");
     assert!(matches!(moved, Error::Io(_)), "{moved:?}");
+    // 043 B-5: the counted host is the admitted one. The host that a redirect
+    // names is no label on `/metrics`.
+    let calls = egress_status::calls();
+    assert!(calls.contains_key(HOST), "{calls:?}");
+    assert!(!calls.contains_key("elsewhere.example"), "{calls:?}");
 
     let large = fetcher
         .fetch(&permit, "/large", 1024)

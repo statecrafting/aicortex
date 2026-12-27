@@ -11,7 +11,8 @@
 //!   staged memory once a model is activated after boot, that the gauges
 //!   follow the queue, and that both services return `Ok` on shutdown and
 //!   never before it;
-//! - the re-embed route's dry run (spec 049 B-2).
+//! - the re-embed route's dry run (spec 049 B-2);
+//! - the operator's route of spec 014 B-12.
 
 #![allow(
     clippy::expect_used,
@@ -472,7 +473,8 @@ fn the_cell_declares_exactly_its_own_checks() {
             "graph",
             "decision_outbox",
             "ingest",
-            "credentials"
+            "credentials",
+            "egress"
         ]
     );
 }
@@ -1029,8 +1031,12 @@ async fn operator_surface(store: &StoreHandle, env: &BTreeMap<String, String>) -
 }
 
 async fn reembed(origin: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+    post(origin, "embedding/reembed", body).await
+}
+
+async fn post(origin: &str, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
     let response = reqwest::Client::default()
-        .post(format!("{origin}/embedding/reembed"))
+        .post(format!("{origin}/{path}"))
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
@@ -1314,5 +1320,102 @@ async fn spec049_b4_the_configured_provider_passes_on_that_it_is_billed() {
         env.insert(key.to_owned(), value.to_owned());
     }
     assert!(matches!(billing(&env).await, Billing::Remote(Some(_))));
+    fixture.shutdown().await;
+}
+
+/// Spec 014 B-12: the route answers counts alone, changes nothing on a dry
+/// run, and records who asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec014_b12_the_operator_holds_a_scope_to_the_rules_in_force() {
+    const ROUTE: &str = "erasure/reconcile";
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    insert_scope(&store).await;
+    let gone = memory("red green");
+    insert_memory(&store, &gone).await;
+    store
+        .txn(
+            [
+                "UPDATE memory SET status = 'erased'",
+                "INSERT INTO edge (edge_id, scope_id, subject, predicate, object_literal,
+                    confidence, extractor, extractor_version, valid_from, status, created)
+                 SELECT 'edge-1', scope_id, 'someone', 'says', 'red', 1, 'x', 1, 1, 'active', 1
+                 FROM memory",
+                "INSERT INTO entity (entity_id, scope_id, kind, canonical, first_seen, last_seen,
+                    vector)
+                 SELECT 'entity-1', scope_id, 'person', '', 1, 1, x'0000' FROM memory",
+            ]
+            .map(rahi_store::Statement::new)
+            .to_vec(),
+        )
+        .await
+        .expect("the rows commit");
+    let origin = operator_surface(&store, &no_env()).await;
+    let marked = "SELECT COUNT(*) AS count FROM edge WHERE status = 'origin_erased'";
+    let vectors = "SELECT COUNT(*) AS count FROM entity WHERE vector IS NOT NULL";
+    let recorded = "SELECT COUNT(*) AS count FROM decision_outbox
+        WHERE json_extract(decision, '$.payload.authority') = 'operator-1'
+          AND json_extract(decision, '$.payload.reason_code') = 'erasure_reconcile'";
+
+    let dry = serde_json::json!({ "scope_id": SCOPE, "dry_run": true });
+    let (status, said) = post(&origin, ROUTE, dry).await;
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(said["counts"]["edges_marked"], 1);
+    assert_eq!(said["counts"]["entity_vectors"], 0);
+    assert_eq!(
+        (&said["entity_vectors"], &said["remaining"]),
+        (&1.into(), &0.into())
+    );
+    assert_eq!(
+        (&said["dry_run"], &said["scope_id"]),
+        (&true.into(), &SCOPE.into())
+    );
+    assert!(said["decision"].is_null());
+    assert_eq!(count(&store, marked).await, 0, "a dry run changed a row");
+    assert_eq!(count(&store, recorded).await, 0);
+
+    let (status, done) = post(&origin, ROUTE, serde_json::json!({ "scope_id": SCOPE })).await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["counts"], said["counts"]);
+    assert!(done["decision"].is_string(), "{done}");
+    assert_eq!(count(&store, marked).await, 1);
+    assert_eq!(count(&store, vectors).await, 1, "it was not asked for");
+    assert_eq!(count(&store, recorded).await, 1);
+    for private in [gone.id.to_string().as_str(), "red", "edge-1", "entity-1"] {
+        assert!(!format!("{said}{done}").contains(private), "{private}");
+    }
+
+    let asked = serde_json::json!({ "scope_id": SCOPE, "vectors": true });
+    let (status, done) = post(&origin, ROUTE, asked).await;
+    assert_eq!(
+        (status, &done["counts"]["entity_vectors"]),
+        (200, &1.into())
+    );
+    assert_eq!(count(&store, vectors).await, 0);
+
+    // A scope with nothing left, and one that does not exist, look the same.
+    let mut answers = Vec::new();
+    for scope in [SCOPE, "nowhere"] {
+        let (status, mut body) =
+            post(&origin, ROUTE, serde_json::json!({ "scope_id": scope })).await;
+        assert_eq!(status, 200, "{body}");
+        body["scope_id"] = serde_json::Value::Null;
+        answers.push(body);
+    }
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(count(&store, recorded).await, 2);
+    let typo = serde_json::json!({ "scope_id": SCOPE, "dryrun": true });
+    let response = reqwest::Client::default()
+        .post(format!("{origin}/{ROUTE}"))
+        .header("content-type", "application/json")
+        .body(typo.to_string())
+        .send()
+        .await
+        .expect("the route answers");
+    assert_eq!(
+        response.status().as_u16(),
+        422,
+        "a misspelt switch is no run"
+    );
     fixture.shutdown().await;
 }

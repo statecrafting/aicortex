@@ -11,14 +11,17 @@
 pub mod credential_key;
 pub mod curation_service;
 pub mod decision_outbox_service;
+pub mod egress_status;
 mod embedding;
 pub mod embedding_fetch;
 pub mod embedding_preflight;
 pub mod embedding_service;
+mod erasure_operator;
 pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
+pub mod product_metrics;
 pub mod promotion_expiry_service;
 pub mod query_capture_service;
 pub mod search_surface;
@@ -66,7 +69,9 @@ impl Aicortex {
 /// [`Cell::operator_routes`] calls it with the process environment; a test
 /// supplies a map, because the provider configuration is read here (015 D-27).
 pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
-    embedding::mount(Router::new()).with_state(embedding::Embedding::new(state, env))
+    embedding::mount(Router::new())
+        .with_state(embedding::Embedding::new(state.clone(), env))
+        .merge(erasure_operator::mount(Router::new()).with_state(state))
 }
 
 /// The process's grants, kept for a cell composed again in the same process.
@@ -152,6 +157,7 @@ impl Cell for Aicortex {
         let sources = runner.registry().iter();
         let sources = sources.map(|source| source.id().to_string()).collect();
         let env = rahi_cli::process_env();
+        let reach = egress_status::reach(&env, runner.registry());
         let credential_key = credential_key::reader(env.clone());
         let webhooks = aicortex_ingest::webhook::Webhooks::new(rahi_kernel::Secrets::new(
             std::sync::Arc::new(move |name: &str| {
@@ -164,8 +170,13 @@ impl Cell for Aicortex {
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
+            .with_reach(reach)
             .with_routes(aicortex_curate::routes::routes(grants().promotion.as_ref()))
             .with_routes(aicortex_ingest::routes::routes(runner))
+            .with_routes(aicortex_ingest::portable::import_route::routes(
+                std::sync::Arc::clone(&staging),
+                graph_service::EXTRACTOR_VERSION,
+            ))
             .with_routes(aicortex_ingest::upload::routes(staging))
             .with_routes(aicortex_api::credentials::routes(credential_key, sources))
             .with_routes(aicortex_ingest::portable::route::routes())
@@ -185,7 +196,7 @@ impl Cell for Aicortex {
     /// The operator surface, mounted by the chassis behind the operator
     /// role. Spec 015 adds the embedding verbs (activate, re-embed, drop,
     /// status); the provider configuration is read from the process
-    /// environment once, here.
+    /// environment once, here. Spec 014 adds its B-12 route.
     fn operator_routes(state: AppState) -> Router {
         operator_router(state, &rahi_cli::process_env())
     }
@@ -196,7 +207,8 @@ impl Cell for Aicortex {
     /// and the graph check (spec 017 AC-2): entity and edge counts per scope
     /// and the extraction dead-letter count; and the ingest check (spec 030
     /// AC-2): the registered sources, their hosts, and the last run of each
-    /// per scope.
+    /// per scope; and the egress check (spec 041 B-7): the ceiling, the enabled
+    /// features that need a host, and which scopes keep their queries.
     fn preflight_checks() -> Vec<AppCheck> {
         vec![
             embedding_preflight::check(),
@@ -204,6 +216,7 @@ impl Cell for Aicortex {
             decision_outbox_service::check(),
             ingest_preflight::check(),
             credential_key::check(),
+            egress_status::check(),
         ]
     }
 
@@ -215,6 +228,8 @@ impl Cell for Aicortex {
     /// so `serve` refuses to start rather than failing at first use, and so
     /// does an intake policy that names neither choice (spec 030 D-7), and a
     /// scrub pattern that cannot be read (spec 040 D-29).
+    ///
+    /// The counts on `/metrics` come from one more service (spec 043 B-5).
     fn services(state: AppState, shutdown: ServiceShutdown) -> Result<Vec<ManagedService>> {
         claim_grants()?;
         ingest_surface::policy(&rahi_cli::process_env())?;
@@ -231,6 +246,7 @@ impl Cell for Aicortex {
         )?);
         services.extend(working_notes_service::compose(&state, &shutdown)?);
         services.extend(query_capture_service::compose(&state, &shutdown)?);
+        services.extend(product_metrics::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

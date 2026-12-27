@@ -203,6 +203,14 @@ fn preflight_prints_the_ingest_report(data_dir: &Path, ports: Ports) -> Outcome 
                 && line.contains("3 source(s) registered, 0 scope(s) with runs, 0 failed")),
         "report:\n{report}"
     );
+    // Spec 041 B-1 and FR-004: as shipped, no host and nothing that needs one.
+    assert!(
+        report
+            .lines()
+            .any(|line| line.starts_with("PASS app.egress")
+                && line.contains("0 egress host(s), 0 feature(s) that need one")),
+        "report:\n{report}"
+    );
     for needle in ["registered sources: 3", "scopes read: 0"] {
         assert!(report.contains(needle), "{needle} missing:\n{report}");
     }
@@ -253,6 +261,14 @@ fn preflight_and_serve_refuse_an_undeclared_remote(data_dir: &Path, ports: Ports
             .is_some_and(|line| line.starts_with("FAIL app.embedding")
                 && line.contains("embedding.remote.egress")
                 && line.contains("models.example")),
+        "report:\n{report}"
+    );
+    // Spec 041 FR-002: the egress check names the feature and the host too.
+    assert!(
+        report
+            .lines()
+            .any(|line| line.starts_with("FAIL app.egress")
+                && line.contains("remote_embedding on models.example")),
         "report:\n{report}"
     );
 

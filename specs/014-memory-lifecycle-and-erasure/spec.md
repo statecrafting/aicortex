@@ -15,6 +15,9 @@ establishes:
   - "crates/aicortex-store/src/lifecycle.rs"
   - "crates/aicortex-store/src/fingerprint.rs"
   - "crates/aicortex-store/src/erasure.rs"
+  - "crates/aicortex-store/src/reconcile.rs"
+  - "apps/aicortex/src/erasure_operator.rs"
+  - "crates/aicortex-store/tests/reconcile.rs"
   - "crates/aicortex-store/tests/lifecycle.rs"
   - "crates/aicortex-store/tests/erasure.rs"
 extends:
@@ -46,6 +49,10 @@ extends:
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable/import.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-store/src/import_tables.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-store/src/graph_tables.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure reaches every derivative; memory content never enters the ledger" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/erasure.rs", note: "erasure destroys the B-9 digest key of every Decision about the erased memory or scope" }
@@ -148,6 +155,12 @@ prohibition stays 013's.
   FR-007 proves they did. A destroyed key leaves the chained digest an
   opaque value that cannot be confirmed against a guessed body, which is
   what lets an append-only chain and constitution XIII both hold.
+- **B-12 (a scope held to the rules in force; added by D-34).** The operator
+  can ask that a scope be held to the erasure rules in force. The run removes
+  and marks only what an erasure would remove or mark, erases no memory, works
+  in bounded steps under the lease of B-9, can be called again after an
+  interruption, and is recorded by one Decision with counts and no content. A
+  dry run gives the counts and changes nothing.
 - **B-10 (near-duplicates are not handled here).** Semantic deduplication
   requires embeddings and is a curator concern (034). This spec handles
   exact repeats only, and says so rather than half-solving it.
@@ -816,6 +829,40 @@ which are deployment configuration.
   changed after it was read, and leaves a row that was erased meanwhile (012 D-4).
   The Decision of an erasure names the scope (B-7). No code and no requirement
   changes.
+
+- **D-34 (2026-12-27, amendment, the owner's decision of 2026-12-27).** B-12 is
+  added. This change builds it in the store; the operator's route and the names
+  of 017 B-11 follow, and until they do this spec is `in-progress`. The rest is
+  this build's choice:
+  - `Eraser::reconcile` and `Eraser::reconcile_dry_run` take the scope's id. One
+    list of parts gives both the counts of the dry run and the work of the run.
+    A scope that does not exist answers as one with nothing to do.
+  - A transaction covers at most 50 memories, or 50 review items or edges. What
+    was handled is not found again, so there is no cursor and no migration.
+  - The run's receipt is a row of `erasure_receipt` whose target is
+    `reconcile`. It holds the Decision, and each transaction adds its counts to
+    it. A run that stopped goes on under the same Decision, which names the
+    operator who began it. A run that finds nothing writes no Decision.
+  - The Decision is of kind `memory.erase_reconcile`, with the reason code
+    `erasure_reconcile`. It names the scope by its id only.
+  - A live memory derived from the target of a cascading erasure, or a live part
+    of an erased memory, is marked and counted as `remaining`. Its owner erases
+    it by the normal route.
+
+- **D-35 (2026-12-27, the owner's decision of 2026-12-27).** The rest of B-12:
+  the operator's route, the names, and the vectors. `implementation` is
+  `complete` again. The rest is this build's choice:
+  - `POST /operator/erasure/reconcile` takes `scope_id`, `dry_run` and
+    `vectors`. It answers the counts by part, `remaining`, `entity_vectors` and
+    the id of the Decision. It answers no name, no word and no id of a memory.
+  - A name goes as the addition to 017 B-11 says, and an entity that loses the
+    name it is shown under takes another as 017 has it. A scope in which nothing
+    was erased keeps every name.
+  - An entity's vector does not say which memory it came from. So `vectors` is
+    off unless asked for, and then it clears the vector of every entity of the
+    scope; until a mention brings another, those are matched by name alone.
+    `entity_vectors` says in every answer how many that would be, and it is 0 in
+    a scope in which nothing was erased.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

@@ -431,7 +431,7 @@ const INCREMENT_ERASED_SQL: &str = "INSERT INTO scope_counter (scope_id, kind, s
 /// The subquery names the scope too, so a derivative in another scope is not
 /// reached: a cross-scope derivation is not a relationship this system
 /// exposes (012 B-9).
-const MARK_DERIVED_SQL: &str = "UPDATE memory SET origin_erased = 1
+pub(crate) const MARK_DERIVED_SQL: &str = "UPDATE memory SET origin_erased = 1
     WHERE scope_id = ?1 AND origin_erased = 0 AND status <> 'erased' AND id IN (
         SELECT memory_id FROM memory_derivation
         WHERE scope_id = ?1 AND parent_id IN (SELECT value FROM json_each(?2))
@@ -445,7 +445,7 @@ const MARK_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history SET origin_erased = 1
             AND source_memory_id IN (SELECT value FROM json_each(?2))
     )";
 
-const ERASE_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history
+pub(crate) const ERASE_SOURCE_CLAIMS_SQL: &str = "UPDATE claim_history
     SET subject_key = '', slot_key = NULL, claim = NULL, hostile_content = 0,
         origin_erased = 1, erased = 1
     WHERE scope_id = ?1 AND erased = 0 AND claim_id IN (
@@ -479,7 +479,7 @@ const SCRUB_SOURCE_RETRACTIONS_SQL: &str = "UPDATE claim_retraction SET document
 /// makes it a retraction: its target, who made it, its times, and the ids it
 /// was derived from, which resolve to tombstones. A document that is not JSON
 /// is passed over, so one damaged row cannot stop every cascade of its scope.
-const REDACT_CITING_RETRACTIONS_SQL: &str = "UPDATE claim_retraction
+pub(crate) const REDACT_CITING_RETRACTIONS_SQL: &str = "UPDATE claim_retraction
     SET document = json_set(document, '$.reason', '', '$.provenance', json_object(
         'source', json_object('system', ?3),
         'captured_at', json_extract(document, '$.provenance.captured_at'),
@@ -608,11 +608,11 @@ const JOURNAL_READ_SQL: &str = "SELECT COUNT(*) AS batches,
     FROM erasure_journal WHERE scope_id = $1 AND operation = $2";
 
 #[derive(Debug, Deserialize)]
-struct Receipt {
-    decision_id: String,
-    decision: String,
-    ready: i64,
-    delivered: i64,
+pub(crate) struct Receipt {
+    pub(crate) decision_id: String,
+    pub(crate) decision: String,
+    pub(crate) ready: i64,
+    pub(crate) delivered: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -645,7 +645,7 @@ struct IdRow {
 }
 
 #[derive(Debug, Deserialize)]
-struct JournalRow {
+pub(crate) struct JournalRow {
     batches: i64,
     memories: i64,
     derivatives: i64,
@@ -1263,7 +1263,7 @@ impl Eraser {
             .is_some_and(|ready| ready.rows_affected == 1))
     }
 
-    async fn journal(
+    pub(crate) async fn journal(
         &self,
         store: &StoreHandle,
         scope: &ScopeId,
@@ -1280,7 +1280,7 @@ impl Eraser {
             .ok_or_else(|| Error::Integrity("missing erasure totals".into()))
     }
 
-    async fn receipt(
+    pub(crate) async fn receipt(
         &self,
         store: &StoreHandle,
         scope: &ScopeId,
@@ -1296,7 +1296,7 @@ impl Eraser {
         Ok(rows.into_iter().next())
     }
 
-    async fn required_receipt(
+    pub(crate) async fn required_receipt(
         &self,
         store: &StoreHandle,
         scope: &ScopeId,
@@ -1339,7 +1339,7 @@ impl Eraser {
 
     /// Hand the recorded receipt to the outbox and acknowledge it atomically.
     /// Delivery to the chain is retried by the outbox using append_once.
-    async fn deliver(
+    pub(crate) async fn deliver(
         &self,
         store: &StoreHandle,
         scope: &ScopeId,
@@ -1386,7 +1386,7 @@ impl Eraser {
         }
     }
 
-    fn after_commit(&self) -> Result<(), Error> {
+    pub(crate) fn after_commit(&self) -> Result<(), Error> {
         #[cfg(test)]
         if self.fault == Some(Fault::AfterCommit) {
             return Err(Error::Integrity(
@@ -1610,6 +1610,10 @@ fn final_decision(target: &str, receipt: &Receipt, totals: &JournalRow) -> Resul
     }
     let mut value: serde_json::Value =
         serde_json::from_str(&receipt.decision).map_err(json_error)?;
+    // Such a run keeps its counts in the Decision itself (B-12).
+    if target == crate::reconcile::RECONCILE_TARGET {
+        return serde_json::from_value(value).map_err(json_error);
+    }
     let payload = value
         .get_mut("payload")
         .and_then(serde_json::Value::as_object_mut)
@@ -1697,10 +1701,10 @@ fn receipt_insert(scope: &ScopeId, target: &str, decision: &Decision) -> Result<
     ))
 }
 
-fn json_error(error: serde_json::Error) -> Error {
+pub(crate) fn json_error(error: serde_json::Error) -> Error {
     Error::Integrity(error.to_string())
 }
-fn nonnegative(value: i64) -> u64 {
+pub(crate) fn nonnegative(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 

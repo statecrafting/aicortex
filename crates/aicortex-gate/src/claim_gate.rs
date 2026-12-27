@@ -14,7 +14,8 @@
 //!    `SecretDetected`.
 //! 3. Evidence at all: `NoProvenance`.
 //! 4. Every stored source it cites, available: `SourceUnavailable`.
-//! 5. A seed dressed as the owner's word: `PolicyDenied` (B-14).
+//! 5. A seed dressed as the owner's word, or an archive's statement beside
+//!    either: `PolicyDenied` (B-14, B-16).
 //! 6. The score floor: `BelowScoreFloor` (B-6's one use of a score).
 //! 7. The authority the evidence earns under the policy's ceilings, none:
 //!    `AuthorityInsufficient`.
@@ -175,7 +176,7 @@ impl core::fmt::Display for ClaimReason {
 #[must_use]
 pub const fn ceiling_of(kind: EvidenceKind) -> Option<AuthorityLevel> {
     match kind {
-        EvidenceKind::ModelScore => Some(AuthorityLevel::Inferred),
+        EvidenceKind::ModelScore | EvidenceKind::ArchiveStatement => Some(AuthorityLevel::Inferred),
         EvidenceKind::SourceSpan | EvidenceKind::RuleMatch | EvidenceKind::OperatorSeed => {
             Some(AuthorityLevel::Extracted)
         }
@@ -798,18 +799,25 @@ fn sources(subject: &Proposal) -> Judged<ClaimReason> {
     })
 }
 
-/// A seed dressed as the owner's word (B-14).
+/// A seed dressed as the owner's word (B-14), or an archive's statement
+/// beside the owner's word or a seed (B-16).
 fn seed(subject: &Proposal) -> Judged<ClaimReason> {
     let evidence = &subject.proposal.evidence;
     let states_the_owners_word = evidence
         .iter()
         .any(|evidence| evidence.kind() == EvidenceKind::UserStatement);
-    fault_if(
-        !seeds(&subject.proposal).is_empty() && states_the_owners_word,
-        ClaimReason::PolicyDenied {
-            rule: "seed_with_user_statement",
-        },
-    )
+    let seeded = !seeds(&subject.proposal).is_empty();
+    let archived = from_archive(&subject.proposal);
+    let rule = if seeded && states_the_owners_word {
+        "seed_with_user_statement"
+    } else if archived && states_the_owners_word {
+        "archive_with_user_statement"
+    } else if archived && seeded {
+        "archive_with_seed"
+    } else {
+        return Judged::Pass;
+    };
+    Judged::Fault(ClaimReason::PolicyDenied { rule })
 }
 
 /// The score floor (B-6's one use of a score).
@@ -1032,6 +1040,14 @@ fn seeds(proposal: &ClaimProposal) -> Vec<&SeedRef> {
         .collect()
 }
 
+/// Whether an imported archive's word is among the evidence (B-16).
+fn from_archive(proposal: &ClaimProposal) -> bool {
+    proposal
+        .evidence
+        .iter()
+        .any(|evidence| evidence.kind() == EvidenceKind::ArchiveStatement)
+}
+
 /// A user statement the gate honours: made by a human proposer about
 /// themselves. An agent's or someone else's is evidence of nothing (B-5).
 struct Statement<'a> {
@@ -1059,7 +1075,8 @@ fn user_statements(proposal: &ClaimProposal) -> Vec<Statement<'_>> {
 
 /// The authority the evidence earns (B-5): the highest level any honoured
 /// item reaches under the policy's ceilings. A user statement earns
-/// `user_corrected` when the proposal corrects a claim.
+/// `user_corrected` when the proposal corrects a claim. An archive's word caps
+/// the whole proposal: what else is offered came with the same archive (B-16).
 fn earned(
     proposal: &ClaimProposal,
     policy: &AdmissionPolicy,
@@ -1081,6 +1098,13 @@ fn earned(
             Some(level.min(ceiling))
         })
         .max()
+        .map(|level| {
+            if from_archive(proposal) {
+                level.min(AuthorityLevel::Inferred)
+            } else {
+                level
+            }
+        })
 }
 
 /// The first cited stored source that is not available.

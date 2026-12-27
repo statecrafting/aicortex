@@ -388,7 +388,7 @@ isolation (012 B-9).
   100 memories, the longest due first, each in its own transaction. A memory
   that changed since it was read, or is no longer due, is left for the next
   pass.
-- **D-20 (2026-12-24, build; open, for the owner).** What happens when more
+- **D-20 (2026-12-24, build; answered, D-38).** What happens when more
   memories are due than the valve allows. B-11 holds "a run whose plan would
   cross either limit" and does not say how large a plan a worker should make.
   Built as the cautious reading: the plan is everything due, up to 100, and

@@ -6,20 +6,32 @@ kind: "tooling"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
   - "042-portability-and-migration"
 establishes:
   - "docker/Dockerfile"
+  - "docker/Dockerfile.dockerignore"
   - "docker/compose.yml"
+  - "docker/compose.model.yml"
+  - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
-  - "docs/operations.md"
-  - "docs/configuration.md"
+  - { kind: section, file: "docs/operations.md", anchor: "operations" }
+  - "apps/aicortex/src/product_metrics.rs"
+  - "apps/aicortex/tests/metrics.rs"
+  - "crates/aicortex-store/src/deployment_counts.rs"
+  - { kind: section, file: "docs/configuration.md", anchor: "configuration" }
+  - "apps/aicortex/tests/configuration.rs"
+  - "apps/aicortex/tests/packaging.rs"
   - ".github/workflows/image.yml"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: "apps/aicortex/src/egress_status.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
 summary: >
   The chassis already owns the image shape, the volume, the supervision, the
   four verbs, the probes, and the metrics. This spec adds only what is this
@@ -154,6 +166,83 @@ mechanics, and the verbs themselves.
   without them (B-2).
 - **D-4 (2026-12-22, amendment, the owner's decision of 2026-12-22).** B-2 says `serve`
   fetches the weights (015 D-32). It still said `preflight`.
+- **D-5 (2026-12-27, build, the start before 042 completes).** 048 D-2 lets a
+  spec start while a dependency is open, when it uses nothing the dependency has
+  yet to build. Open in 042 are the typed claims of an import (042 D-44) and a
+  migration run on a real instance. This spec uses the export and the import,
+  which are on `main`, and neither of those. It stays `in-progress` until 042
+  completes and its own acceptance holds.
+- **D-6 (2026-12-27, build, the configuration reference).** B-4 and FR-002 speak
+  of the config type, and there is not one type: the product reads its settings
+  in several crates, and the chassis has its own. The test therefore compares the
+  document with what the code reads.
+  - Every quoted `AICORTEX_` name in the sources of the app and its crates has a
+    row, and every such row is read by the sources.
+  - The chassis's settings are named by its public constants, and the fields of
+    its `Config` by a pattern without a rest, so a new field stops the test from
+    compiling. A new setting outside `Config` is not noticed by itself: whoever
+    raises the rahi version compares the list.
+  - The chassis's settings for its own tests are left out.
+  - Each row states a default, what is accepted, when a change takes effect, and
+    the owning spec. Settings are read once at the start, so "while running" is a
+    restart, or the next run of a command.
+  - The document is claimed as a section, whose text is hashed, so a change to it
+    makes this spec's record stale. The claim covers the whole document.
+
+- **D-7 (2026-12-27, build, the image and the compose file).**
+  - *The runtime.* The image stands on rahi's published runtime image, pinned by
+    the digest of its multi-architecture index, instead of a copy of rahi's
+    recipe. The user, the volume, the port, the entry point and rauthy come from
+    there; rahi's build pins rauthy by digest and checks the binary's hash. A
+    test holds the image's version to the rahi version in `Cargo.lock`, so B-8's
+    version bump moves both.
+  - *The name.* The chassis's entry point runs `rahi`, so the binary has that
+    name; `aicortex` is a link to it.
+  - *The variants.* The builder of the variant with weights supplies the model's
+    two files and their digests. The build checks the files and fetches nothing,
+    and this repository names no model (015 section 6). An image says which
+    variant it is in the label `ing.statecraft.aicortex.weights`; `preflight`
+    names the model it uses.
+  - *The port.* Compose publishes 8460, because 8080 and 8443 are often taken.
+  - *FR-001's empty volume.* `preflight` writes nothing, so it cannot pass on a
+    volume nobody has started on: the keys are missing. `docker/smoke.sh` starts
+    the image on an empty volume, waits until it is ready, stops it, and then
+    runs `preflight` on what the start left, with rauthy running alone and
+    registration `off`. It does so without a network, for either variant.
+  - *Known limit.* The bundled identity provider looks up its latest version
+    online shortly after it starts (041 D-9). Without a network the lookup fails
+    and the container works.
+  - *Not yet shown.* FR-001's build of both architectures in CI, and capture and
+    recall on the image (FR-005, AC-2, AC-3).
+
+- **D-9 (2026-12-27, build, the metrics read from the store).** Of B-5's list,
+  this adds memories by status, the review queue's depth by kind, curation runs
+  by state and outbound calls by host. The embedding queue, truncation and the
+  curators' errors were there.
+  - The three counts are the sum of one scoped read per scope within a time
+    budget, every 30 seconds, as 015 D-28 does. Memories come from the maintained
+    counters (012 B-6), so no memory row is read. A read cut short is shown.
+  - The outbound calls are the count that `GET /api/v1/status` shows (041 B-7).
+    The counter takes the kernel's permit and no name, so the `host` label holds
+    only hosts that a setting names and the manifest admits, and never one from a
+    request or a redirect.
+  - `docs/operations.md` lists every metric of the product. A test serves a cell
+    and compares its page with the list, names and types, in both directions.
+  - *Open: "by scope".* `/metrics` asks for no sign-in, and a scope label would
+    say who keeps memories here and how many. Memories are counted by status
+    until the owner has decided on that part of B-5.
+  - *Not yet built:* the capture rate, gate verdicts by reason, and recall
+    latency by channel.
+
+- **D-10 (2026-12-27, build, compose with a model).** AC-2 asks for a recall that
+  finds what was captured, and without an active model recall does not search by
+  the words of a question (018, 016). `docker/compose.model.yml` is an addition
+  to the compose file that builds the variant with weights from a model the
+  person has fetched and checked. It names the model of 040's evaluation, and a
+  test holds its revision and digests to `scripts/eval.sh`, so there is one pin.
+  The default compose file and the image still name no model (D-7).
+  AC-2 is shown only with a model active. Activating one needs an operator's
+  browser session, and that path is untested end to end; the runbook says so.
 
 ## Verification
 

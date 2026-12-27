@@ -9,7 +9,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/erasure_operator.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/embedding.rs",
         "source": "spec-edge"
       },
       {
@@ -77,11 +89,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/decision_ref.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/erasure.rs",
         "source": "spec-edge"
       },
       {
         "path": "crates/aicortex-store/src/fingerprint.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/graph_tables.rs",
         "source": "spec-edge"
       },
       {
@@ -102,6 +122,10 @@
       },
       {
         "path": "crates/aicortex-store/src/migrations.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/reconcile.rs",
         "source": "spec-edge"
       },
       {
@@ -129,6 +153,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/reconcile.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/repo.rs",
         "source": "spec-edge"
       },
@@ -138,6 +166,19 @@
       }
     ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/erasure_operator.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/erasure_operator.rs"
+        }
+      },
       {
         "locations": [
           {
@@ -180,6 +221,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/reconcile.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/reconcile.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/erasure.rs"
           }
         ],
@@ -206,6 +260,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/reconcile.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/reconcile.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "Cargo.toml"
           }
         ],
@@ -219,6 +286,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/cell.rs"
           }
         ],
@@ -227,6 +307,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/embedding.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding.rs"
         }
       },
       {
@@ -440,6 +533,32 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/decision_ref.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/decision_ref.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/graph_tables.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/graph_tables.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/import_tables.rs"
           }
         ],
@@ -611,5 +730,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "eea20f43333aa4568c11c932a9c4074b021f014c5bbc6df44a7b63effe48f393"
+  "shardHash": "ac04b2f9ae1613f61e42fec78b071473f657c11fe789d5fde7a7d854f5bd3864"
 }

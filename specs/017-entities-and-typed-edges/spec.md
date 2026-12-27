@@ -149,7 +149,8 @@ gains an extraction job kind.
   or of the entity that absorbed it, says exactly that, or is a wiki link that
   holds it (031 B-5); only a concept is named by a link. A name that the erased
   memory does not hold stays. A proposal whose range does not say its surface
-  in this way is not stored.
+  in this way is not stored. In a run that holds a scope to the rules in force
+  (014 B-12), a name goes when no remaining memory states it (D-23).
   What stays is the row: its id, kind, times and status, so that an edge, a
   merge or a trace still resolves. An entity whose name goes takes a remaining
   alias as its name: the one that most memories still state, counted to one
@@ -386,6 +387,10 @@ language over the graph, which no consumer needs.
   commit another merge between what was read and what is decided. It shows each
   of the three conditions refused there: the survivor is merged, the absorbed
   one is merged, or it has absorbed another. No requirement changes.
+- **D-23 (2026-12-27, amendment, the owner's decision of 2026-12-27).** The last
+  sentence of B-11 is added. Such a run is not the erasure of one memory, so it
+  asks only whether a remaining memory states the name. It is built with 014
+  D-35, and `implementation` stays `complete`.
 
 ## Status
 

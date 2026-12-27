@@ -33,6 +33,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-gate/tests/differential.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-gate/tests/retraction.rs",
         "source": "spec-edge"
       },
@@ -237,6 +241,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-gate/tests/differential.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-gate/tests/differential.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/claim_repo.rs"
           }
         ],
@@ -382,5 +399,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "d2e39fce64c41dd7200a39cdb10374c491b39ecd38b0776b2876af05448db537"
+  "shardHash": "c842ef88eae8c7366b2522472b1fcab892feb6a5d0f112ff529673c39555288d"
 }
