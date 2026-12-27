@@ -9,11 +9,12 @@
 
 use aicortex_gate::{
     ClaimContext, ClaimReason, Gate, KIND_RETRACTION_ADMIT, KIND_RETRACTION_REFUSE,
-    RetractionRequest, RetractionVerdict, SourceState, TargetFacts, retraction_entry,
+    RetractionRequest, RetractionVerdict, SourceState, TargetFacts, import_approvals,
+    retraction_entry,
 };
 use aicortex_types::{
-    Actor, ActorId, AgentOrigin, AuthorityLevel, ClaimId, ExtractorVersion, MemoryId, Provenance,
-    Scope, SourceRef, SourceSystem, Sourcing,
+    Actor, ActorId, AgentOrigin, AuthorityLevel, ClaimId, Evidence, ExtractorVersion, MediaDigest,
+    MemoryId, Provenance, Scope, SourceRef, SourceSystem, Sourcing,
 };
 use rahi_types::{Sub, UnixSeconds};
 
@@ -47,6 +48,7 @@ fn context(request: &RetractionRequest, sourcing: Sourcing) -> ClaimContext {
                 scope: request.scope.clone(),
                 authority: AuthorityLevel::Extracted,
                 sourcing,
+                import_approvals: Vec::new(),
             },
         )]
         .into(),
@@ -83,6 +85,48 @@ fn b15_the_owner_retracts_what_rests_on_their_word_or_a_seed() {
     }
 }
 
+/// B-15: of the claims that are not the owner's own, only an imported one that
+/// the owner approved. Another's approval does not count.
+#[test]
+fn b15_the_owner_retracts_an_imported_claim_they_approved() {
+    let request = request(Actor::human(id(OWNER)));
+    let retracts = |approvals: &[&str]| {
+        let mut facts = context(&request, Sourcing::Supplier);
+        facts
+            .targets
+            .get_mut(&request.target)
+            .unwrap()
+            .import_approvals = approvals.iter().map(|by| Sub::new(*by)).collect();
+        Gate::default().evaluate_retraction(&request, &facts)
+    };
+    for approvals in [&[OWNER][..], &["sub-other", OWNER]] {
+        assert!(matches!(retracts(approvals), RetractionVerdict::Admit(_)));
+    }
+    for approvals in [&[][..], &["sub-other"]] {
+        assert_eq!(
+            retracts(approvals),
+            RetractionVerdict::Refuse(denied("retraction_of_a_supplier_claim"))
+        );
+    }
+}
+
+/// B-16: an approval is an import's only when an archive stated the claim.
+#[test]
+fn b16_an_approval_counts_only_beside_an_archives_statement() {
+    let review: Evidence = serde_json::from_value(serde_json::json!({
+        "kind": "review_approval", "by": OWNER, "decision": "claims.review-0001"
+    }))
+    .unwrap();
+    let archive = Evidence::ArchiveStatement {
+        archive: MediaDigest::parse(format!("sha256:{}", "ab".repeat(32))).unwrap(),
+        authority: AuthorityLevel::UserAsserted,
+    };
+    assert!(import_approvals(&[]).is_empty());
+    assert!(import_approvals(std::slice::from_ref(&review)).is_empty());
+    assert!(import_approvals(std::slice::from_ref(&archive)).is_empty());
+    assert_eq!(import_approvals(&[archive, review]), [Sub::new(OWNER)]);
+}
+
 #[test]
 fn b15_nobody_else_retracts_anything() {
     let others = [
@@ -102,8 +146,15 @@ fn b15_nobody_else_retracts_anything() {
     for by in others {
         let request = request(by);
         for sourcing in SOURCINGS {
+            // Not even one who approved the import.
+            let mut facts = context(&request, sourcing);
+            facts
+                .targets
+                .get_mut(&request.target)
+                .unwrap()
+                .import_approvals = vec![Sub::new(request.by.id.as_str())];
             assert_eq!(
-                refusal(&request, &context(&request, sourcing)),
+                refusal(&request, &facts),
                 denied("retraction_not_by_the_owner"),
                 "{:?}",
                 request.by

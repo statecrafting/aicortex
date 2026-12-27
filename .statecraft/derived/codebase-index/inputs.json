@@ -90,6 +90,9 @@
     ".github/workflows/govern.yml": {
       "contentHash": "1973123f558c8933d8aab19fc6da225f4634c76b4241dbb83f9bd568cdbc4526"
     },
+    ".github/workflows/image.yml": {
+      "contentHash": "b0c1cd2cdf93268c01a27c0c010ac73d1714204bbcecb781b4fc2b00018bfe97"
+    },
     ".github/workflows/live.yml": {
       "contentHash": "7b638fcc12420d85b7b62bc0db2aa97d1b1f02be55d14899684b32cfbf44f557"
     },
@@ -145,10 +148,10 @@
       "contentHash": "a437ae1bde7a612f0373f45dc99035da3967d3c2a2c5641512aac2cd4ed9e310"
     },
     "clients/capture-core.mjs": {
-      "contentHash": "b9a2ed2d62f8279d3f6922c75e91c45a9b040a06579ff4bfaea9f39e3d16407d"
+      "contentHash": "827031ab354f54df014aed7404773dacad5c9471d302f4629c9469bfe86efca0"
     },
     "clients/matrix.toml": {
-      "contentHash": "74e54fa99e5684bc8e7dcb924161f214ee18cee30cc008d527355b40b993a54e"
+      "contentHash": "be2918d9a2a3bc9cdecca648798d78dd10918e48252ced47118a6cb48ca0a5e7"
     },
     "clients/sign-in.mjs": {
       "contentHash": "7bd5b0be36ed985db6e0140709fd5d08fc84520c206a5b307fe5436c4158e613"
@@ -169,7 +172,7 @@
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
     },
     "docker/compose.model.yml": {
-      "contentHash": "5c42793fd2469252a14e290eee8c656d12e24eafb9720b10133cb460d8ca387d"
+      "contentHash": "d97ae445cacea4ba313ba5e5eaff962a9261b1b74d72f3dcfc690135de7f7acc"
     },
     "docker/compose.yml": {
       "contentHash": "9a8d1959b125dcd54531fb25e657548eb4a39a73edf6143c20aea9acce3b5290"

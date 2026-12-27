@@ -6,12 +6,18 @@
 //! delivery report of spec 025 (units, ranges, counts, and the token counter)
 //! is stored beside it as its own document, so a reader can tell which units
 //! a budget was enforced in (025 B-5, B-13); the delivered text never is.
+//! A trace that is read names no erased memory, also before the pass of
+//! [`aicortex_store::recall_trace_table`] has been there (018 B-6).
 //!
 //! Every statement here names its scope. Nothing here is on the recall path:
 //! a surface calls [`TraceStore::record`] after a query when persistence is
 //! on, which it is not by default.
 
 use aicortex_store::ScopeId;
+use aicortex_store::recall_trace_table::{
+    ERASED_IN_TRACE, LATEST_SCOPE_ERASURE, SCOPE_NOT_ERASED, stage_listing, without_erased,
+};
+use aicortex_types::MemoryId;
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -60,6 +66,8 @@ struct Row {
     expires_at: i64,
     trace: String,
     delivery: Option<String>,
+    /// The erased memories the two documents name, as a JSON list.
+    erased: String,
 }
 
 impl Row {
@@ -73,14 +81,22 @@ impl Row {
             u64::try_from(value)
                 .map_err(|_| Error::Integrity("a stored recall trace has a negative time".into()))
         };
+        let erased: Vec<MemoryId> =
+            serde_json::from_str(&self.erased).map_err(|e| corrupt("list of erased ids", e))?;
+        let read = |text: &str| {
+            serde_json::from_str(text).map(|mut document| {
+                without_erased(&mut document, &erased);
+                document
+            })
+        };
         Ok(StoredTrace {
             recorded_at: seconds(self.recorded_at)?,
             expires_at: seconds(self.expires_at)?,
-            trace: serde_json::from_str(&self.trace).map_err(|e| corrupt("trace", e))?,
+            trace: read(&self.trace).map_err(|e| corrupt("trace", e))?,
             delivery: self
                 .delivery
                 .as_deref()
-                .map(serde_json::from_str)
+                .map(read)
                 .transpose()
                 .map_err(|e| corrupt("delivery report", e))?,
             trace_id: self.trace_id,
@@ -89,13 +105,43 @@ impl Row {
     }
 }
 
+/// How a scope stood when a recall began: the latest erasure of it, if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecallStart(Option<String>);
+
+#[derive(Debug, Deserialize)]
+struct StartRow {
+    latest: Option<String>,
+}
+
 /// The repository of persisted traces.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TraceStore;
 
 impl TraceStore {
+    /// How `scope` stands before a recall whose trace is to be stored. A local
+    /// read: one that is behind only leaves a trace out.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn begin(store: &StoreHandle, scope: &ScopeId) -> Result<RecallStart, Error> {
+        let rows: Vec<StartRow> = store
+            .query(
+                format!("SELECT ?1 AS k, {LATEST_SCOPE_ERASURE} AS latest"),
+                vec![Value::Null, Value::from(scope.as_str())],
+            )
+            .await?;
+        Ok(RecallStart(
+            rows.into_iter().next().and_then(|row| row.latest),
+        ))
+    }
+
     /// Persist `trace` (and the `delivery` report, when the query delivered)
     /// in `scope`, readable for `retention_secs` from `now`, and return its id.
+    ///
+    /// No trace is stored for an erased scope, and the answer is then `None`. The
+    /// scope has to stand as it did at `start`.
     ///
     /// The same transaction removes a bounded batch of the scope's expired
     /// traces and any beyond [`MAX_TRACES_PER_SCOPE`].
@@ -108,11 +154,12 @@ impl TraceStore {
     pub async fn record(
         store: &StoreHandle,
         scope: &ScopeId,
+        start: &RecallStart,
         trace: &RecallTrace,
         delivery: Option<&DeliveryReport>,
         now: UnixSeconds,
         retention_secs: u64,
-    ) -> Result<String, Error> {
+    ) -> Result<Option<String>, Error> {
         if retention_secs == 0 {
             return Err(Error::Validation(
                 "the trace retention window must be at least one second".to_owned(),
@@ -143,10 +190,14 @@ impl TraceStore {
                 Value::from(EXPIRED_PER_RECORD),
             ],
         ));
+        let stored_at = txn.len();
         txn.push(Statement::with_params(
-            "INSERT INTO recall_trace
-             (trace_id, scope_id, query_hash, recorded_at, expires_at, trace, delivery)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            format!(
+                "INSERT INTO recall_trace
+                 (trace_id, scope_id, query_hash, recorded_at, expires_at, trace, delivery)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+                 WHERE {SCOPE_NOT_ERASED} AND {LATEST_SCOPE_ERASURE} IS ?8"
+            ),
             vec![
                 Value::from(trace_id.as_str()),
                 Value::from(scope.as_str()),
@@ -155,8 +206,10 @@ impl TraceStore {
                 Value::Integer(expires),
                 Value::from(document),
                 delivery.map_or(Value::Null, Value::from),
+                start.0.as_deref().map_or(Value::Null, Value::from),
             ],
         ));
+        stage_listing(&mut txn, &trace_id);
         txn.push(Statement::with_params(
             "DELETE FROM recall_trace WHERE scope_id = ?1 AND trace_id IN (
                  SELECT trace_id FROM recall_trace WHERE scope_id = ?1
@@ -166,8 +219,11 @@ impl TraceStore {
                 Value::from(MAX_TRACES_PER_SCOPE),
             ],
         ));
-        store.txn(txn.into_statements()).await?;
-        Ok(trace_id)
+        let results = store.txn(txn.into_statements()).await?;
+        let stored = results
+            .get(stored_at)
+            .is_some_and(|stored| stored.rows_affected == 1);
+        Ok(stored.then_some(trace_id))
     }
 
     /// The unexpired traces of `scope` recorded for `query_hash`, newest
@@ -186,11 +242,15 @@ impl TraceStore {
     ) -> Result<Vec<StoredTrace>, Error> {
         let rows: Vec<Row> = store
             .query(
-                "SELECT trace_id, query_hash, recorded_at, expires_at, trace, delivery
-                 FROM recall_trace
-                 WHERE scope_id = ?1 AND query_hash = ?2 AND expires_at > ?3
-                 ORDER BY recorded_at DESC, trace_id DESC LIMIT ?4"
-                    .to_owned(),
+                // One statement, so that the traces and what is erased are read at
+                // the same moment.
+                format!(
+                    "SELECT trace_id, query_hash, recorded_at, expires_at, trace, delivery,
+                        {ERASED_IN_TRACE} AS erased
+                     FROM recall_trace AS t
+                     WHERE scope_id = ?1 AND query_hash = ?2 AND expires_at > ?3
+                     ORDER BY recorded_at DESC, trace_id DESC LIMIT ?4"
+                ),
                 vec![
                     Value::from(scope.as_str()),
                     Value::from(query_hash),

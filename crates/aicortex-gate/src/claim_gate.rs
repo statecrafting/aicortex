@@ -417,6 +417,30 @@ pub struct TargetFacts {
     pub authority: AuthorityLevel,
     /// Where it came from (B-8).
     pub sourcing: Sourcing,
+    /// Who approved it, when an imported archive stated it (B-16). Empty for
+    /// every other claim, reviewed or not: [`import_approvals`].
+    #[serde(default)]
+    pub import_approvals: Vec<Sub>,
+}
+
+/// Who approved a claim that an imported archive stated (B-15, B-16), from the
+/// evidence it was admitted on. Empty when no archive stated it.
+#[must_use]
+pub fn import_approvals(evidence: &[Evidence]) -> Vec<Sub> {
+    if !evidence.iter().any(is_archive_statement) {
+        return Vec::new();
+    }
+    evidence
+        .iter()
+        .filter_map(|item| match item {
+            Evidence::ReviewApproval { by, .. } => Some(by.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn is_archive_statement(evidence: &Evidence) -> bool {
+    evidence.kind() == EvidenceKind::ArchiveStatement
 }
 
 /// Everything the pure gate needs from the store, read by the caller before
@@ -1042,10 +1066,7 @@ fn seeds(proposal: &ClaimProposal) -> Vec<&SeedRef> {
 
 /// Whether an imported archive's word is among the evidence (B-16).
 fn from_archive(proposal: &ClaimProposal) -> bool {
-    proposal
-        .evidence
-        .iter()
-        .any(|evidence| evidence.kind() == EvidenceKind::ArchiveStatement)
+    proposal.evidence.iter().any(is_archive_statement)
 }
 
 /// A user statement the gate honours: made by a human proposer about

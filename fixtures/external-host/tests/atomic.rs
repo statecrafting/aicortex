@@ -158,6 +158,7 @@ fn admitted_claim(
                         scope: scope(),
                         authority: earlier.authority(),
                         sourcing: earlier.sourcing(),
+                        import_approvals: Vec::new(),
                     },
                 )
             })

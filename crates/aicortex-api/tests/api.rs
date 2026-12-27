@@ -12,16 +12,16 @@ mod common;
 
 use std::time::Duration;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use aicortex_api::Search;
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor};
-use aicortex_recall::FRAMING_STATEMENT;
+use aicortex_recall::{Clock, FRAMING_STATEMENT};
 use aicortex_store::{MemoryRepo, ScopeId, stage_extraction};
 use aicortex_types::{MemoryId, Scope};
 use common::{Who, capture_body};
-use rahi_store::TxnBuilder;
+use rahi_store::{StoreHandle, TxnBuilder};
 use rahi_types::{Sub, UnixSeconds};
 use reqwest::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -1107,6 +1107,65 @@ async fn b6_a_search_persists_a_body_free_trace_when_persistence_is_on() {
         "no text in the report"
     );
     assert!(rows[0].delivery.contains("utf8-bytes-div3"));
+
+    // No trace is stored for an erased scope, whose row names no owner (014
+    // D-24), and the search answers as it did.
+    let unnamed = "UPDATE scope SET owner = '', key = scope_id".to_owned();
+    let store = cell.store.handle();
+    store.execute(unnamed, vec![]).await.unwrap();
+    let (status, after, text) = search(
+        &cell,
+        &alice,
+        json!({ "query": "anything", "token_budget": 2000 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(after["hits"], body["hits"]);
+    assert!(after.get("trace_id").is_none(), "{text}");
+    assert_eq!(cell.rows("recall_trace").await, 1);
+    cell.shutdown().await;
+}
+
+/// The time, and on the first reading of it, once it is given a store, an
+/// erasure of every scope, after which the scopes are written to again.
+#[derive(Default)]
+struct Erasing(Mutex<Option<StoreHandle>>);
+
+impl Clock for Erasing {
+    fn now(&self) -> UnixSeconds {
+        if let Some(store) = self.0.lock().unwrap().take() {
+            let sql = "INSERT INTO erasure_receipt (scope_id, target, decision_id, decision, ready)
+                SELECT scope_id, '', scope_id, '{}', 1 FROM scope";
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(store.execute(sql, vec![]))
+            })
+            .unwrap();
+        }
+        UnixSeconds::new(1_700_000_000)
+    }
+}
+
+/// 018 B-6: a search stores no trace for an erased scope, and the next one, of a
+/// scope that is written to again, does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_search_stores_no_trace_for_an_erased_scope() {
+    let clock = Arc::new(Erasing::default());
+    let config = Search::default()
+        .with_trace_retention(3600)
+        .with_clock(clock.clone());
+    let cell = common::boot_with_search(config).await;
+    let alice = Who::person("sub-alice", ALL);
+    captured(&cell, &alice, INJECTION).await;
+    *clock.0.lock().unwrap() = Some(cell.store.handle());
+    let query = json!({ "query": "anything" });
+    let (status, body, text) = search(&cell, &alice, query.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(clock.0.lock().unwrap().is_none(), "the erasure happened");
+    assert!(body.get("trace_id").is_none(), "{text}");
+    assert_eq!(cell.rows("recall_trace").await, 0);
+    let (_, body, text) = search(&cell, &alice, query).await;
+    assert!(body["trace_id"].is_string(), "{text}");
+    assert_eq!(cell.rows("recall_trace").await, 1);
     cell.shutdown().await;
 }
 

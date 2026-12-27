@@ -131,7 +131,8 @@ prohibition stays 013's.
   timestamps, so that references from other memories resolve to a
   tombstone rather than dangling. It appends one ledger Decision naming
   the scope, the id, the authority, and a count of removed derivatives,
-  and never the content or its hash preimage.
+  and never the content or its hash preimage. A stored recall trace loses the
+  id in a bounded pass afterwards (018 B-6, added by D-36).
 - **B-8 (erasure of derived memories).** Erasing a memory does not
   automatically erase memories derived from it, because a derived summary
   may be independently valuable, but it marks each derivative
@@ -863,6 +864,19 @@ which are deployment configuration.
     scope; until a mention brings another, those are matched by name alone.
     `entity_vectors` says in every answer how many that would be, and it is 0 in
     a scope in which nothing was erased.
+
+- **D-36 (2026-12-27, amendment, the owner's decision of 2026-12-27).** The last
+  sentence of B-7 is added. It is built with 018 D-13, which also has the run of
+  B-12 count such traces and take the ids out, as `recall_traces`.
+  `implementation` stays `complete`.
+- **D-37 (2026-12-27, build).** The run of B-12 holds a scope to D-24 as well.
+  Where an erasure of the scope is finished and nothing was written to the scope
+  since, what D-24 takes the owner's name out of has none after the run, and the
+  counts call it `scope_names`. What the run itself removes, and a recall trace,
+  are no writing. A scope whose later memories were all erased too counts as one
+  that nothing was written to. The receipt of a run names the scope by its id
+  alone (D-34), and an erasure of the scope leaves it so. No requirement changes,
+  and `implementation` stays `complete`.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

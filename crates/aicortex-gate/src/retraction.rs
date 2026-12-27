@@ -9,7 +9,8 @@
 //!
 //! 1. The actor is a person and the owner of the scope.
 //! 2. The claim is an admitted claim of that scope.
-//! 3. The claim rests on the owner's statement or on an operator seed. A
+//! 3. The claim rests on the owner's statement or on an operator seed, or an
+//!    imported archive stated it and the owner approved it. Any other
 //!    supplier's claim is corrected instead (B-8), so its statement stays.
 //! 4. The detectors of 013 over the reason: `SecretDetected`.
 //! 5. Every stored source the retraction cites, available:
@@ -144,15 +145,20 @@ fn target(subject: &Subject) -> Judged<ClaimReason> {
 }
 
 fn sourcing(subject: &Subject) -> Judged<ClaimReason> {
-    match subject
-        .context
-        .targets
-        .get(&subject.request.target)
-        .map(|facts| facts.sourcing)
-    {
-        Some(Sourcing::User | Sourcing::Seed) => Judged::Pass,
-        Some(Sourcing::Supplier) => denied("retraction_of_a_supplier_claim"),
-        None => denied("unknown_target"),
+    let request = &subject.request;
+    let Some(facts) = subject.context.targets.get(&request.target) else {
+        return denied("unknown_target");
+    };
+    match facts.sourcing {
+        Sourcing::User | Sourcing::Seed => Judged::Pass,
+        Sourcing::Supplier => {
+            let own = |by: &Sub| by.as_str() == request.by.id.as_str();
+            if facts.import_approvals.iter().any(own) {
+                Judged::Pass
+            } else {
+                denied("retraction_of_a_supplier_claim")
+            }
+        }
     }
 }
 

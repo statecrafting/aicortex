@@ -45,7 +45,8 @@ const INSERT_SOURCE: &str = "INSERT INTO claim_source
         SELECT id FROM memory WHERE scope_id = ?1 AND id = ?3 AND status <> 'erased'
     ))";
 // `document` is NOT NULL: with no live claim of the admitted sourcing to
-// retract (051 B-15), or when it cites a memory the scope does not hold or has erased, the row has none, and the whole
+// retract (051 B-15), when a supplier's claim is not an imported one that the
+// one who retracts approved, or when it cites a memory the scope does not hold or has erased, the row has none, and the whole
 // transaction fails. Every span has a `source`: `?4` is a serialized
 // `Retraction`, whose `SourceSpan::source` is a `MemoryId`, not an option. A
 // citation without an id would be refused here, which is the safe side.
@@ -54,7 +55,14 @@ const INSERT_RETRACTION: &str = "INSERT INTO claim_retraction
     SELECT ?1, ?2, seq, ?3, CASE WHEN EXISTS (
         SELECT 1 FROM claim_history WHERE scope_id = ?1 AND claim_id = ?2 AND erased = 0
             AND sourcing = ?5
-    ) AND NOT EXISTS (
+    ) AND (?5 <> 'supplier' OR EXISTS (
+        SELECT 1 FROM claim_admission AS a WHERE a.scope_id = ?1 AND a.claim_id = ?2
+            AND EXISTS (SELECT 1 FROM json_each(a.evidence)
+                WHERE json_extract(value, '$.kind') = 'archive_statement')
+            AND EXISTS (SELECT 1 FROM json_each(a.evidence)
+                WHERE json_extract(value, '$.kind') = 'review_approval'
+                AND json_extract(value, '$.by') = json_extract(?4, '$.by.id'))
+    )) AND NOT EXISTS (
         SELECT 1 FROM (
             SELECT value AS id FROM json_each(?4, '$.provenance.derived_from')
             UNION ALL SELECT json_extract(value, '$.source')
@@ -464,7 +472,8 @@ impl ClaimRepo {
 
     /// Stage an admitted retraction in the caller's transaction and return its
     /// Decision (051 B-11, B-15). The transaction fails when the scope holds no
-    /// live claim with the target's id and the sourcing the gate judged, or
+    /// live claim with the target's id and the sourcing the gate judged, when a
+    /// supplier's claim is not an imported one that its owner approved, or
     /// when the retraction cites a memory the scope does not hold or has
     /// erased.
     ///

@@ -12,6 +12,7 @@ mod common;
 use aicortex_recall::{
     Channel, Delivery, DeliveryConfig, DeliveryRequest, Filter, Query, TraceStore,
 };
+use aicortex_store::recall_trace_table::remove_erased;
 use common::{Doc, NOW, add, corpus, n_of, numbers, recall, scope, set_status};
 use rahi_types::UnixSeconds;
 
@@ -290,6 +291,7 @@ async fn b6_a_stored_trace_reads_back_inside_its_window_and_scope_only() {
         &Doc::new(30, &format!("apple note carrying {TOKEN}"), 0),
     )
     .await;
+    let start = TraceStore::begin(&store, &alice_id).await.unwrap();
     let result = recall(&node)
         .recall(&Query::new(alice.clone(), format!("apple {TOKEN}"), 5))
         .await
@@ -309,13 +311,15 @@ async fn b6_a_stored_trace_reads_back_inside_its_window_and_scope_only() {
     let id = TraceStore::record(
         &store,
         &alice_id,
+        &start,
         &result.trace,
         Some(&delivery.report),
         now,
         100,
     )
     .await
-    .unwrap();
+    .unwrap()
+    .expect("the scope is not erased");
 
     let hash = &result.trace.query_hash;
     let read = TraceStore::by_hash(&store, &alice_id, hash, now, 10)
@@ -354,6 +358,7 @@ async fn b6_recording_prunes_expired_traces_and_refuses_an_empty_window() {
     let store = node.handle();
     let (alice, alice_id) = scope("alice");
     corpus(&store, &alice).await;
+    let start = TraceStore::begin(&store, &alice_id).await.unwrap();
     let result = recall(&node)
         .recall(&Query::new(alice, "apple", 3))
         .await
@@ -376,6 +381,7 @@ async fn b6_recording_prunes_expired_traces_and_refuses_an_empty_window() {
     TraceStore::record(
         &store,
         &alice_id,
+        &start,
         &result.trace,
         None,
         UnixSeconds::new(NOW),
@@ -387,6 +393,7 @@ async fn b6_recording_prunes_expired_traces_and_refuses_an_empty_window() {
     TraceStore::record(
         &store,
         &alice_id,
+        &start,
         &result.trace,
         None,
         UnixSeconds::new(NOW + 1_000),
@@ -399,6 +406,7 @@ async fn b6_recording_prunes_expired_traces_and_refuses_an_empty_window() {
     let refused = TraceStore::record(
         &store,
         &alice_id,
+        &start,
         &result.trace,
         None,
         UnixSeconds::new(NOW),
@@ -411,4 +419,180 @@ async fn b6_recording_prunes_expired_traces_and_refuses_an_empty_window() {
         "{refused}"
     );
     node.shutdown().await;
+}
+
+/// 018 B-6: a trace names no erased memory. A read leaves the id out as soon as
+/// the memory is erased, and the pass takes it out of the stored trace, with
+/// everything else as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_trace_names_no_erased_memory() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (alice, alice_id) = scope("alice");
+    corpus(&store, &alice).await;
+    let start = TraceStore::begin(&store, &alice_id).await.unwrap();
+    let result = recall(&node)
+        .recall(&Query::new(alice.clone(), "apple", 5))
+        .await
+        .unwrap();
+    let delivery = Delivery::new(store.clone(), DeliveryConfig::default())
+        .deliver(
+            &alice,
+            &result,
+            &DeliveryRequest::parse(Some("chunk"), None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .expect("the request asked for delivery");
+    let now = UnixSeconds::new(NOW);
+    let record = || async {
+        let report = Some(&delivery.report);
+        TraceStore::record(&store, &alice_id, &start, &result.trace, report, now, 100)
+            .await
+            .unwrap()
+            .expect("the scope is not erased")
+    };
+    let read = || async {
+        TraceStore::by_hash(&store, &alice_id, &result.trace.query_hash, now, 10)
+            .await
+            .unwrap()
+    };
+    let stored = || async {
+        let rows: Vec<Held> = store
+            .query_consistent(
+                "SELECT trace || delivery AS held, listed FROM recall_trace".to_owned(),
+                vec![],
+            )
+            .await
+            .unwrap();
+        rows
+    };
+    // One as this build stores it, and one as an older binary did.
+    record().await;
+    let older = record().await;
+    for sql in [
+        "UPDATE recall_trace SET listed = 0 WHERE trace_id = ?1",
+        "DELETE FROM recall_trace_memory WHERE trace_id = ?1",
+    ] {
+        let params = vec![rahi_store::Value::from(older.as_str())];
+        store.execute(sql, params).await.unwrap();
+    }
+    let whole = read().await;
+    let pass = remove_erased(&store).await.unwrap();
+    assert_eq!((pass.listed, pass.cleared), (1, 0));
+    assert_eq!(read().await, whole, "nothing is erased");
+
+    let gone: Vec<String> = result.memories[..2]
+        .iter()
+        .map(|memory| memory.memory_id.to_string())
+        .collect();
+    let kept = result.memories[2].memory_id.to_string();
+    for memory in &result.memories[..2] {
+        set_status(&store, &alice_id, memory.memory_id, "erased").await;
+    }
+    // Recorded after the erasure.
+    record().await;
+    let before = read().await;
+    assert_eq!(before.len(), 3);
+    for trace in &before {
+        let text = serde_json::to_string(trace).unwrap();
+        assert!(!gone.iter().any(|id| text.contains(id)), "{text}");
+        assert!(text.contains(&kept));
+        let fused = trace.trace["fused"].as_array().unwrap();
+        assert_eq!(fused.len(), result.trace.fused.len(), "its place stays");
+        assert_eq!(fused[0]["memory_id"], "erased");
+        assert_eq!(fused[0]["score"], result.trace.fused[0].score);
+        let priors = trace.trace["priors"].as_object().unwrap();
+        assert_eq!(priors.len(), result.trace.priors.len() - 2);
+        let results = trace.delivery.as_ref().unwrap()["results"].clone();
+        assert_eq!(results[0]["memory_id"], "erased");
+    }
+    let raw = stored().await;
+    assert!(raw.iter().all(|row| row.held.contains(&gone[0])));
+
+    let pass = remove_erased(&store).await.unwrap();
+    assert_eq!((pass.listed, pass.cleared), (0, 3));
+    for row in stored().await {
+        assert!(!gone.iter().any(|id| row.held.contains(id)), "{}", row.held);
+        assert!(row.held.contains(&kept) && row.listed == 1);
+    }
+    assert_eq!(read().await, before, "a read answers what it answered");
+    let again = remove_erased(&store).await.unwrap();
+    assert_eq!((again.listed, again.cleared), (0, 0));
+
+    // The list goes with its trace.
+    let sql = "DELETE FROM recall_trace";
+    store.execute(sql, vec![]).await.unwrap();
+    let left = store
+        .query_consistent::<Held>(
+            "SELECT trace_id AS held, 0 AS listed FROM recall_trace_memory".to_owned(),
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert!(left.is_empty());
+    node.shutdown().await;
+}
+
+/// 018 B-6: no trace is stored for an erased scope.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_no_trace_is_stored_for_an_erased_scope() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (alice, alice_id) = scope("alice");
+    corpus(&store, &alice).await;
+    let result = recall(&node)
+        .recall(&Query::new(alice, "apple", 3))
+        .await
+        .unwrap();
+    let now = UnixSeconds::new(NOW);
+    let begin = || async { TraceStore::begin(&store, &alice_id).await.unwrap() };
+    let record = |start| {
+        let (store, alice_id, trace) = (&store, &alice_id, &result.trace);
+        async move {
+            TraceStore::record(store, alice_id, &start, trace, None, now, 100)
+                .await
+                .unwrap()
+        }
+    };
+    // What a scope erasure leaves of the scope (014 D-24).
+    let erase = |decision: &'static str, ready: i64| {
+        let (store, id) = (&store, rahi_store::Value::from(alice_id.as_str()));
+        async move {
+            let sql = "INSERT OR REPLACE INTO erasure_receipt
+                (scope_id, target, decision_id, decision, ready) VALUES (?1, '', ?2, '{}', ?3)";
+            let with = vec![id.clone(), decision.into(), ready.into()];
+            store.execute(sql, with).await.unwrap();
+            if ready == 1 {
+                let sql = "UPDATE scope SET owner = '' WHERE scope_id = ?1";
+                store.execute(sql, vec![id]).await.unwrap();
+            }
+        }
+    };
+    let before = begin().await;
+    assert!(record(before.clone()).await.is_some());
+    erase("first", 0).await;
+    let during = begin().await;
+    erase("first", 1).await;
+    for start in [before.clone(), during.clone(), begin().await] {
+        assert!(record(start).await.is_none(), "the scope is erased");
+    }
+    // The first write after it brings the name back.
+    let named = "UPDATE scope SET owner = 'alice'";
+    store.execute(named, vec![]).await.unwrap();
+    for start in [before, during] {
+        assert!(record(start).await.is_none(), "the scope was erased");
+    }
+    let after = begin().await;
+    assert!(record(after.clone()).await.is_some());
+    erase("second", 1).await;
+    store.execute(named, vec![]).await.unwrap();
+    assert!(record(after).await.is_none(), "a later erasure");
+    node.shutdown().await;
+}
+
+#[derive(serde::Deserialize)]
+struct Held {
+    held: String,
+    listed: i64,
 }

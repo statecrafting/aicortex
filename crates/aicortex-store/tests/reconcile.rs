@@ -9,7 +9,7 @@ use aicortex_store::{
     Authority, DERIVATIVES, Eraser, Erasure, KIND_RECONCILE, Lifecycle, ReasonCode, Reconciled,
     ScopeId,
 };
-use aicortex_types::{Memory, MemoryId, Scope};
+use aicortex_types::{Memory, MemoryId, ProjectKey, Scope};
 use rahi_store::{Statement, TxnBuilder, Value};
 use rahi_types::UnixSeconds;
 
@@ -168,6 +168,29 @@ async fn seed(node: &common::Node, name: &str) -> Seeded {
         ];
         put(node, "claim_admission", &row).await;
     }
+    // Traces: one that an older binary stored, one of those that names a memory
+    // in its delivery report alone, one that is listed, and one that names the
+    // live memory alone.
+    for (tag, listed, ids, sent) in [
+        ("old", "0", vec![&one_id, &top_id], vec![&one_id]),
+        ("sent", "0", vec![], vec![&top_id]),
+        ("new", "1", vec![&one_id], vec![&one_id]),
+        ("live", "1", vec![&live_id], vec![&live_id]),
+    ] {
+        let trace = format!("trace-{tag}-{s}");
+        let row = [
+            ("scope_id", s),
+            ("trace_id", &trace),
+            ("trace", &trace_of(&ids)),
+            ("delivery", &trace_of(&sent)),
+            ("listed", listed),
+        ];
+        put(node, "recall_trace", &row).await;
+        for id in ids.iter().filter(|_| listed == "1") {
+            let row = [("scope_id", s), ("trace_id", &trace), ("memory_id", id)];
+            put(node, "recall_trace_memory", &row).await;
+        }
+    }
     // Both postings are counted in the text index.
     node.handle()
         .txn(vec![Statement::with_params(
@@ -292,6 +315,16 @@ async fn seed(node: &common::Node, name: &str) -> Seeded {
     }
 }
 
+/// A document that names `ids` where a recall trace does.
+fn trace_of(ids: &[&String]) -> String {
+    let fused: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({ "memory_id": id, "score": 0.5 }))
+        .collect();
+    let priors: BTreeMap<_, _> = ids.iter().map(|id| (id.as_str(), 1.0)).collect();
+    serde_json::json!({ "fused": fused, "priors": priors }).to_string()
+}
+
 /// What the seed holds for a run to change.
 fn expected() -> BTreeMap<&'static str, u64> {
     BTreeMap::from([
@@ -309,7 +342,9 @@ fn expected() -> BTreeMap<&'static str, u64> {
         ("names", 0),
         ("pass_markers", 1),
         ("proposals", 1),
+        ("recall_traces", 3),
         ("review_reasons", 2),
+        ("scope_names", 0),
         ("source_mappings", 1),
     ])
 }
@@ -417,6 +452,13 @@ async fn b12_a_run_does_what_the_dry_run_counted_and_a_second_finds_nothing() {
     );
     assert_eq!(count(&node, &by_cascade).await, 0);
 
+    for gone in [&one, &seeded.top.to_string()] {
+        let named = format!(
+            "SELECT COUNT(*) AS count FROM recall_trace WHERE scope_id = '{scope_id}'
+                AND instr(trace || delivery, '{gone}') > 0"
+        );
+        assert_eq!(count(&node, &named).await, 0);
+    }
     let sources = format!("SELECT COUNT(*) AS count FROM review_source WHERE memory_id = '{one}'");
     assert_eq!(count(&node, &sources).await, 0);
     let indexed = format!(
@@ -665,5 +707,132 @@ async fn b12_names_and_vectors() {
     let left = "SELECT COUNT(*) AS count FROM entity WHERE COALESCE(vector, vector_model,
         vector_revision, vector_dims, vector_normalized) IS NOT NULL";
     assert_eq!(count(&node, left).await, 0);
+    node.shutdown().await;
+}
+
+/// D-24 and D-37: a run takes the owner's name out of a scope whose erasure is
+/// finished and that nothing was written to since, and out of no other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b12_an_erased_and_empty_scope_keeps_no_name() {
+    let node = common::node().await;
+    let store = node.handle();
+    let owner = common::sub("quillfeather");
+    let project = ProjectKey::new("ambergris-almanac").unwrap();
+    let scope = Scope::project(owner.clone(), project);
+    let scope_id = ScopeId::of(&scope);
+    let s = scope_id.as_str();
+    let one = capture(&node, &scope, &format!("{WORDS}, one")).await;
+    let two = capture(&node, &scope, &format!("{WORDS}, two")).await;
+    let (one_id, two_id) = (one.to_string(), two.to_string());
+    erase(&node, &scope, one, false).await;
+    let exec = async |sql: &str| {
+        store
+            .execute(sql.to_owned(), vec![Value::from(s)])
+            .await
+            .unwrap();
+    };
+    // Every row as it is while the scope is in use.
+    let name_all = async || {
+        let kept = serde_json::to_string(&scope).unwrap();
+        for sql in [
+            "UPDATE scope SET owner = 'quillfeather', key = 'ambergris-almanac'
+                WHERE scope_id = ?1"
+                .to_owned(),
+            format!(
+                "UPDATE memory SET record = json_set(record, '$.scope', json('{kept}'))
+                    WHERE scope_id = ?1"
+            ),
+            "UPDATE erasure_receipt SET delivered = 1, decision = json_set(decision,
+                '$.payload.scope', 'quillfeather/project/ambergris-almanac')
+                WHERE scope_id = ?1 AND target NOT IN ('', 'reconcile')"
+                .to_owned(),
+        ] {
+            exec(&sql).await;
+        }
+        for (row_id, id) in [("901", &one_id), ("902", &two_id)] {
+            let row = [
+                ("id", row_id),
+                ("kind", "memory"),
+                ("name", id),
+                ("tenant", "quillfeather"),
+            ];
+            put(&node, "outbox", &row).await;
+        }
+        let row = [
+            ("scope_id", s),
+            ("memory_id", &one_id),
+            ("promoted_by", "quillfeather"),
+        ];
+        put(&node, "promotion", &row).await;
+    };
+    exec("DELETE FROM outbox WHERE ?1 <> ''").await;
+    name_all().await;
+    exec("DELETE FROM outbox WHERE ?1 <> ''").await;
+    exec("DELETE FROM promotion WHERE scope_id = ?1").await;
+    let names = |said: &Reconciled| said.counts.get("scope_names").copied();
+    assert_eq!(names(&dry(&node, &scope).await), Some(0), "one lives");
+
+    let all = async || {
+        let by = Authority::of(owner.clone()).because("subject_request");
+        Eraser::new()
+            .erase_scope(&store, &node.ledger, &scope, &by, 100, NOW)
+            .await
+            .unwrap()
+    };
+    let erased = all().await;
+    let clean = snapshot(&node, &scope).await;
+    let said = dry(&node, &scope).await;
+    assert!(said.is_clean(), "an erasure leaves nothing: {said:?}");
+
+    // Written to since: nothing of it changes.
+    name_all().await;
+    let setting = "INSERT INTO query_capture_setting
+        (scope_id, enabled, retention_days, updated_by, updated) VALUES (?1, 0, 1, 'x', 1)";
+    exec(setting).await;
+    let before = snapshot(&node, &scope).await;
+    assert_eq!(names(&dry(&node, &scope).await), Some(0));
+    run(&node, &scope).await.unwrap();
+    assert_eq!(snapshot(&node, &scope).await, before);
+    exec("DELETE FROM query_capture_setting WHERE scope_id = ?1").await;
+    // Nor while the erasure is not finished.
+    exec("UPDATE erasure_receipt SET ready = 0 WHERE scope_id = ?1 AND target = ''").await;
+    assert_eq!(names(&dry(&node, &scope).await), Some(0));
+    exec("UPDATE erasure_receipt SET ready = 1 WHERE scope_id = ?1 AND target = ''").await;
+
+    // What a run removes itself, and a trace, are no writing to the scope.
+    let digest = [
+        ("scope_id", s),
+        ("memory_id", &one_id),
+        ("key_id", "key-one"),
+    ];
+    put(&node, "decision_key", &digest).await;
+    for table in ["ingest_item", "embedding_pass_marker"] {
+        put(&node, table, &[("scope_id", s), ("memory_id", &one_id)]).await;
+    }
+    let trace = [("scope_id", s), ("trace_id", "trace-a"), ("trace", "{}")];
+    put(&node, "recall_trace", &trace).await;
+    let said = dry(&node, &scope).await;
+    // Two tombstones, a receipt, two notices, a promotion and the row.
+    assert_eq!(names(&said), Some(7));
+    let done = run(&node, &scope).await.unwrap();
+    assert_eq!(done.counts, said.counts);
+    assert!(dry(&node, &scope).await.is_clean());
+    exec("DELETE FROM recall_trace WHERE scope_id = ?1").await;
+    let after = snapshot(&node, &scope).await;
+    for table in ["scope", "memory", "promotion"] {
+        assert_eq!(after.get(table), clean.get(table), "{table}");
+    }
+    let notices = "SELECT COUNT(*) AS count FROM outbox WHERE kind = 'memory'";
+    assert_eq!(count(&node, notices).await, 0);
+    let named = "SELECT COUNT(*) AS count FROM erasure_receipt
+        WHERE instr(decision, 'ambergris-almanac') > 0
+            OR (target = 'reconcile' AND instr(decision, 'quillfeather') > 0)";
+    assert_eq!(count(&node, named).await, 0);
+
+    // The run's own receipt names the scope by its id, also after another
+    // erasure of it.
+    capture(&node, &scope, &format!("{WORDS}, later")).await;
+    assert_ne!(all().await.decision, erased.decision);
+    assert_eq!(count(&node, named).await, 0);
     node.shutdown().await;
 }

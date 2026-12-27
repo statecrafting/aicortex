@@ -35,8 +35,13 @@ It never sends runtime state: work in progress, tool output, local file
 system paths, connection or server settings, credentials, or which plugins,
 servers, hooks, or skills are active. The hook decides by the structure the
 client exposes (event type, tool name, message role) and never asks a model;
-the write gate stays the backstop for credentials. A failed request is
-silent to you and recorded in `~/.aicortex/hook.log`.
+the write gate stays the backstop for credentials. A line without a
+label at its start is never sent.
+
+The hook never disturbs the client, so it shows you nothing. Each run adds one
+line to `~/.aicortex/hook.log`: how many items were sent and what became of them,
+that there was nothing to send, or what failed. The text of a memory is not in
+it. No new line means the hook did not run.
 
 ## Turn automatic capture off
 

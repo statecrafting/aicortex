@@ -67,6 +67,9 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "053-host-library-mode", unit: { kind: crate, id: "aicortex-external-host-fixture" }, nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_outbox.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: section, file: "docs/operations.md", anchor: "operations" }, nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "docker/compose.model.yml", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-embed/src/worker.rs", note: "a memory is never left unembedded and unreported; constitution XI" }
 summary: >
@@ -158,6 +161,13 @@ which gains its first egress entry only when a remote provider is enabled.
   when the provider says so, stored as a BLOB through rahi's binary values
   (`rahi://016`), with `dims` recorded beside it. Storage never guesses the
   layout from the byte length.
+- **B-11 (the first activation; added 2026-12-27, D-45).** Where a store has
+  never had a model revision and holds no vector, `serve` activates the
+  configured local model itself once its files match their pins. It does so also
+  when memories were stored before, and logs how many wait for a re-embedding
+  pass. A Decision, `embedding.first_activation`, commits with it. Once any
+  revision exists, active or not, `serve` activates nothing; a change of model
+  stays an operator's act. A remote model is never activated this way.
 
 ## 4. Functional requirements
 
@@ -178,6 +188,9 @@ which gains its first egress entry only when a remote provider is enabled.
   under revision 1, asserted by a fixture holding both.
 - **FR-007.** Chunking a 40 KiB body produces chunks whose ranges cover the
   body with the configured overlap and reassemble to the original.
+- **FR-008 (added 2026-12-27, D-45).** Two nodes that start together on an empty
+  store activate one revision and record one Decision, whether they name the same
+  model or not.
 
 ## 5. Acceptance criteria
 
@@ -603,14 +616,33 @@ fetch at `serve` boot (D-32).
   020 FR-009.
 
 Requirement status: B-2, B-3, B-5, AC-1, AC-2, and FR-001 to FR-007 are
-satisfied and tested. One limit is known: work staged under a replaced
+satisfied and tested, and since 2026-12-27 B-11 and FR-008 (D-45). One limit is known: work staged under a replaced
 revision is not drained by the process that replaced it (D-29), and stays
 visible as pending.
 
 Every memory write, standalone capture and host insert alike, stages embedding
-work whenever a model is active (D-21). A fresh deployment captures without
-jobs until an operator activates a model and runs the re-embedding pass for
-each scope, which covers memories written while no model was active.
+work whenever a model is active (D-21). Until a
+model is active a deployment captures without jobs, and the re-embedding pass
+for each scope covers the memories written before. A local model becomes active
+at the first `serve` (B-11); a remote one when an operator activates it.
+
+- **D-45 (2026-12-27, amendment, the owner's decision of 2026-12-27, B-11 and
+  FR-008).** Until now every activation was an operator's act (D-21, D-24,
+  D-29). An operator's rule protects vectors that exist; an empty store has none,
+  and a first run could not search by meaning before someone signed in as an
+  operator and sent a request by hand.
+  - *The condition is in the write.* The row and the Decision are one
+    transaction, and the insert itself asks that no revision and no vector exist.
+    The second of two nodes changes nothing, reads the registry and goes on as
+    after any restart. A vector refers to its revision, so the second half of the
+    condition follows from the first; it is stated all the same.
+  - *Where.* The embedding worker does it at its start, after the fetch of absent
+    files (D-32), and tries again while the store or a file fails.
+  - *What the Decision holds.* The model's name, revision, width, normalization
+    and the digests of both files. Its actor is `aicortex-serve`, no person.
+  - *Memories stored before* get no vector by this. They need the operator's
+    re-embedding pass (B-9), as after D-21's first activation. Recall by words
+    and by meaning covers what is stored from then on.
 
 ## Verification
 

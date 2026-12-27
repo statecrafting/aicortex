@@ -1,0 +1,52 @@
+# The image on both architectures (spec 043 FR-001): built from the commit,
+# then started on an empty volume and checked by `preflight`, with no network.
+#
+# It publishes nothing: it signs in to no registry, holds no write permission,
+# and the images stay on the runner. Advisory: branch protection requires none
+# of its checks. A pull request runs it when it touches the recipe or what the
+# recipe pins; the weekly run finds a source change that broke the build.
+
+name: image
+
+on:
+  pull_request:
+    paths:
+      - "docker/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/image.yml"
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build -f docker/Dockerfile -t aicortex:ci .
+      - name: The architecture is this runner's
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: test "$(docker image inspect --format '{{.Architecture}}' aicortex:ci)" = "$ARCH"
+      - name: Start on an empty volume, stop, preflight
+        run: docker/smoke.sh aicortex:ci smoke none

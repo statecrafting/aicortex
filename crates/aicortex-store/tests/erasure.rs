@@ -2094,6 +2094,11 @@ const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
         "'d', '{memory}', $1",
     ),
     (
+        "recall_trace_memory",
+        "memory_id, trace_id, scope_id",
+        "'{memory}', 't', $1",
+    ),
+    (
         "query_capture_result",
         "capture_id, memory_id, rank, score, scope_id",
         "'q', '{memory}', 1, 0.5, $1",
