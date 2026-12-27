@@ -90,6 +90,9 @@
     ".github/workflows/govern.yml": {
       "contentHash": "1973123f558c8933d8aab19fc6da225f4634c76b4241dbb83f9bd568cdbc4526"
     },
+    ".github/workflows/image.yml": {
+      "contentHash": "b0c1cd2cdf93268c01a27c0c010ac73d1714204bbcecb781b4fc2b00018bfe97"
+    },
     ".github/workflows/live.yml": {
       "contentHash": "7b638fcc12420d85b7b62bc0db2aa97d1b1f02be55d14899684b32cfbf44f557"
     },
