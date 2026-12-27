@@ -72,7 +72,7 @@ quarantine.
 | `aicortex_embedding_held` | gauge | none | work of a re-embedding pass that waits at its cost cap |
 | `aicortex_embedding_dead_letters` | gauge | none | embedding work that used up its attempts |
 | `aicortex_embedding_partial` | gauge | none | 1 when the last read of the four above ran out of time, so they are a lower bound |
-| `aicortex_gate_verdicts_total` | counter | `verdict`, `reason` | what the write gate decided about offered memories; a reason is absent until the first one |
+| `aicortex_gate_verdicts_total` | counter | `verdict`, `reason` | what the write gate decided about offered memories; an admitted one has the reason `none`, and any other pair is absent until the first one |
 | `aicortex_recall_channel_seconds` | histogram | `channel` | how long each channel of a recall took; a channel that was skipped is not counted |
 | `aicortex_recall_truncated_total` | counter | none | recalls that a channel's time budget cut short |
 | `aicortex_query_capture_total` | counter | `outcome` | queries offered by scopes that keep them; absent until the first one |
