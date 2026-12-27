@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 
 use aicortex_api::Search;
 use aicortex_graph::{ExtractionConfig, ExtractionWorker, PatternExtractor};
-use aicortex_recall::{Clock, FRAMING_STATEMENT};
+use aicortex_recall::{Clock, FRAMING_STATEMENT, FixedClock, SystemClock};
 use aicortex_store::{MemoryRepo, ScopeId, stage_extraction};
 use aicortex_types::{MemoryId, Scope};
 use common::{Who, capture_body};
@@ -1069,7 +1069,13 @@ async fn fr011_a_request_cannot_name_the_turn_unit() {
 /// by its query hash, with no body, and names the counter when it delivered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b6_a_search_persists_a_body_free_trace_when_persistence_is_on() {
-    let cell = common::boot_with_search(Search::default().with_trace_retention(3600)).await;
+    // The score of a hit falls with every second, and two searches are compared
+    // below. The minute keeps the clock from being behind the capture.
+    let clock = FixedClock(UnixSeconds::new(SystemClock.now().get() + 60));
+    let config = Search::default()
+        .with_trace_retention(3600)
+        .with_clock(Arc::new(clock));
+    let cell = common::boot_with_search(config).await;
     let alice = Who::person("sub-alice", ALL);
     captured(&cell, &alice, INJECTION).await;
 
