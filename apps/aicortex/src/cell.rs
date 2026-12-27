@@ -20,6 +20,7 @@ pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
 pub mod promotion_expiry_service;
+pub mod query_capture_service;
 pub mod search_surface;
 pub mod working_notes_service;
 
@@ -212,10 +213,12 @@ impl Cell for Aicortex {
     /// Decision outbox (spec 024 B-7) and promotion expiry (spec 023 B-7). A
     /// malformed or un-admitted provider configuration fails the composition,
     /// so `serve` refuses to start rather than failing at first use, and so
-    /// does an intake policy that names neither choice (spec 030 D-7).
+    /// does an intake policy that names neither choice (spec 030 D-7), and a
+    /// scrub pattern that cannot be read (spec 040 D-29).
     fn services(state: AppState, shutdown: ServiceShutdown) -> Result<Vec<ManagedService>> {
         claim_grants()?;
         ingest_surface::policy(&rahi_cli::process_env())?;
+        search_surface::scrub_patterns(&rahi_cli::process_env())?;
         let mut services = embedding_service::compose(&state, &shutdown, &rahi_cli::process_env())?;
         services.extend(curation_service::compose(&state, &shutdown, events())?);
         services.extend(graph_service::compose(&state, &shutdown)?);
@@ -227,6 +230,7 @@ impl Cell for Aicortex {
             rahi_cli::process_env(),
         )?);
         services.extend(working_notes_service::compose(&state, &shutdown)?);
+        services.extend(query_capture_service::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

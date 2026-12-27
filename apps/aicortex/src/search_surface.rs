@@ -1,9 +1,10 @@
 //! What the cell hands `POST /search` (spec 018 B-2, B-9, 020 D-19).
 //!
-//! The API crate links no model and no metrics registry, so the two things a
-//! search needs from the process are supplied here: a query embedder built
-//! from the same embedding configuration the worker reads, and a counter of
-//! truncated result sets on the chassis's metrics registry.
+//! The API crate links no model and no metrics registry, so what a search needs
+//! from the process is supplied here: a query embedder built from the same
+//! embedding configuration the worker reads, a counter of truncated result sets
+//! on the chassis's metrics registry, and what the deployment adds to the
+//! capture of queries (040 B-11).
 //!
 //! A deployment with no provider, or with a remote one (this build links no
 //! remote transport, 015 D-27), searches without the vector channel and the
@@ -17,15 +18,27 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use aicortex_api::{QueryEmbedder, Search};
+use aicortex_api::{CaptureOutcome, QueryCapture, QueryEmbedder, Search};
 use aicortex_embed::{
     ConfiguredProvider, EmbeddingConfig, EmbeddingProvider, ModelId, NoTransport, Vector,
 };
-use prometheus::{IntCounter, Registry};
+use aicortex_store::ScrubPattern;
+use prometheus::{IntCounter, IntCounterVec, Opts, Registry};
 use rahi_types::{EnvReader, Error, Sub};
 
 /// The counter of result sets a channel's budget cut short (018 B-9).
 pub const TRUNCATED_TOTAL: &str = "aicortex_recall_truncated_total";
+
+/// The counter of queries offered by scopes that keep them (040 B-11), by
+/// outcome: `kept`, `credential` or `failed`.
+pub const CAPTURED_TOTAL: &str = "aicortex_query_capture_total";
+
+/// The variable that names the deployment's own scrub patterns, separated by
+/// semicolons (040 D-29).
+pub const SCRUB_PATTERNS: &str = "AICORTEX_QUERY_SCRUB_PATTERNS";
+
+/// The most patterns a deployment adds. Each is tried at every place of a query.
+const MAX_SCRUB_PATTERNS: usize = 64;
 
 /// The subject recorded against provider boot.
 const ACTOR: &str = "aicortex-search";
@@ -126,6 +139,66 @@ fn truncated(registry: Option<&Registry>) -> IntCounter {
         .clone()
 }
 
+/// The deployment's own scrub patterns (040 B-11).
+///
+/// # Errors
+///
+/// [`Error::Config`] when there are more than 64, or one cannot be read. It
+/// names the place of the pattern and does not repeat it.
+pub fn scrub_patterns(env: &dyn EnvReader) -> Result<Vec<ScrubPattern>, Error> {
+    let Some(value) = env.get(SCRUB_PATTERNS) else {
+        return Ok(Vec::new());
+    };
+    let patterns: Vec<&str> = value.split(';').filter(|part| !part.is_empty()).collect();
+    if patterns.len() > MAX_SCRUB_PATTERNS {
+        return Err(Error::Config(format!(
+            "{SCRUB_PATTERNS} names at most {MAX_SCRUB_PATTERNS} patterns"
+        )));
+    }
+    let read = |(at, pattern): (usize, &&str)| {
+        ScrubPattern::parse(pattern).map_err(|error| {
+            Error::Config(format!("{SCRUB_PATTERNS}, pattern {}: {error}", at + 1))
+        })
+    };
+    patterns.iter().enumerate().map(read).collect()
+}
+
+/// The capture counter, created and registered once per process.
+fn captured(registry: Option<&Registry>) -> IntCounterVec {
+    static COUNTER: OnceLock<IntCounterVec> = OnceLock::new();
+    COUNTER
+        .get_or_init(|| {
+            let counter = IntCounterVec::new(
+                Opts::new(
+                    CAPTURED_TOTAL,
+                    "Queries offered by scopes that keep them, by outcome",
+                ),
+                &["outcome"],
+            )
+            .unwrap_or_else(|_| unreachable!("the metric name and help are valid"));
+            if let Some(registry) = registry {
+                let _ = registry.register(Box::new(counter.clone()));
+            }
+            counter
+        })
+        .clone()
+}
+
+/// How this process captures queries. `serve` refuses to start on patterns that
+/// cannot be read, so the empty list here never keeps a query of a deployment
+/// that has some.
+fn capture(env: &dyn EnvReader, registry: Option<&Registry>) -> QueryCapture {
+    let counter = captured(registry);
+    QueryCapture::new(scrub_patterns(env).unwrap_or_default()).with_hook(Arc::new(move |outcome| {
+        let outcome = match outcome {
+            CaptureOutcome::Kept => "kept",
+            CaptureOutcome::Credential => "credential",
+            CaptureOutcome::Failed => "failed",
+        };
+        counter.with_label_values(&[outcome]).inc();
+    }))
+}
+
 /// The `POST /search` configuration for this process.
 ///
 /// A malformed embedding configuration is not repeated here: `serve` refuses
@@ -133,10 +206,43 @@ fn truncated(registry: Option<&Registry>) -> IntCounter {
 #[must_use]
 pub fn search(env: &dyn EnvReader) -> Search {
     let obs = rahi_edge::obs::current();
-    let counter = truncated(obs.as_ref().map(|obs| obs.metrics().registry()));
-    let search = Search::default().with_truncation_hook(Arc::new(move || counter.inc()));
+    let registry = obs.as_ref().map(|obs| obs.metrics().registry());
+    let counter = truncated(registry);
+    let search = Search::default()
+        .with_truncation_hook(Arc::new(move || counter.inc()))
+        .with_query_capture(capture(env, registry));
     match EmbeddingConfig::from_env(env).ok().and_then(embedder) {
         Some(embedder) => search.with_embedder(embedder),
         None => search,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn patterns(value: &str) -> Result<Vec<ScrubPattern>, Error> {
+        scrub_patterns(&BTreeMap::from([(SCRUB_PATTERNS, value)]))
+    }
+
+    /// 040 B-11, D-29: the deployment's patterns are read in order, and one that
+    /// cannot be read is named by its place and not repeated.
+    #[test]
+    fn a_deployments_scrub_patterns_are_read_or_refused() {
+        assert_eq!(scrub_patterns(&BTreeMap::<&str, &str>::new()).unwrap(), []);
+        assert_eq!(patterns("").unwrap(), []);
+        let read = ["BK-#+", "@@####"].map(|p| ScrubPattern::parse(p).unwrap());
+        assert_eq!(patterns("BK-#+;@@####;").unwrap(), read);
+        let refused = patterns("BK-#+;internal+").unwrap_err();
+        assert!(matches!(refused, Error::Config(_)), "{refused:?}");
+        let said = refused.to_string();
+        assert!(said.contains("pattern 2"), "{said}");
+        assert!(!said.contains("internal"), "{said}");
+        let many = vec!["#"; MAX_SCRUB_PATTERNS + 1].join(";");
+        assert!(matches!(patterns(&many), Err(Error::Config(_))));
+        assert_eq!(patterns(&many[2..]).unwrap().len(), MAX_SCRUB_PATTERNS);
     }
 }
