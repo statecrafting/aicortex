@@ -29,7 +29,7 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::IntoResponse;
 use rahi_cli::Cell as _;
 use rahi_kernel::{CapabilityKind, Egress, Governed, Kernel, Manifest};
-use rahi_ledger::{Ledger, LedgerSigner};
+use rahi_ledger::{Ledger, LedgerSigner, Outcome};
 use rahi_store::{EncKey, EncKeys, Store, StoreConfig, StoreHandle, StoreSecrets};
 use rahi_types::{Error, Sub, UnixSeconds};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
@@ -294,6 +294,7 @@ version = "0.1.0"
 /// A migrated single-voter node and a kernel booted against `manifest`.
 struct Booted {
     kernel: Kernel,
+    ledger: Ledger,
     store: Store,
     directory: tempfile::TempDir,
 }
@@ -309,11 +310,12 @@ impl Booted {
         )
         .await
         .expect("the chain opens");
-        let kernel = Kernel::boot(manifest, handle, ledger)
+        let kernel = Kernel::boot(manifest, handle, ledger.clone())
             .await
             .expect("the kernel boots");
         Self {
             kernel,
+            ledger,
             store,
             directory,
         }
@@ -464,6 +466,19 @@ async fn b5_an_ungranted_host_is_denied_before_any_request() {
         .expect_err("the kernel refuses the host");
     assert!(matches!(error, Error::Denied { .. }), "{error:?}");
     assert_eq!(mirror.hits(), 0, "no request reached the mirror");
+    // 041 B-8 and FR-005: the attempt is a Decision that names the host.
+    let refused = async || {
+        let records = cell.ledger.records().await.expect("the chain reads");
+        let mut decisions = records
+            .iter()
+            .map(|record| record.decision().expect("it reads"));
+        decisions.any(|decision| {
+            decision.outcome == Outcome::Deny
+                && decision.actor.as_str() == "aicortex-embedding-fetch"
+                && serde_json::to_string(&decision).is_ok_and(|text| text.contains(HOST))
+        })
+    };
+    eventually("the ledgered refusal", refused).await;
     cell.shutdown().await;
 }
 
