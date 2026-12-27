@@ -368,8 +368,8 @@ expansion, likewise.
   - **The pass runs after each round of the curation schedule,** every five
     minutes when there is nothing to do, on one node at a time, whether or not
     curation is on. A transaction covers 20 traces: the largest trace is about
-    280 KB, and 50 of them took more than a second. The counter is
-    `aicortex_recall_trace_cleared_total`.
+    280 KB, and 50 of them took more than a second. The counter
+    `aicortex_recall_trace_cleared_total` counts the traces changed or removed.
   - **No trace is stored for an erased scope.** The search answers as before,
     without a `trace_id`, and the pass removes such a trace where it finds one. A
     scope that is written to again is no longer an erased one (014 D-24).

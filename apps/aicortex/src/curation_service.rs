@@ -8,7 +8,7 @@ use std::{future::Future, sync::OnceLock, time::Duration};
 use aicortex_api::Events;
 use aicortex_curate::schedule::{Round, Scheduler};
 use aicortex_embed::unix_now;
-use aicortex_store::recall_trace_table;
+use aicortex_store::recall_trace_table::{self, TracePass};
 use prometheus::{IntCounter, Registry};
 use rahi_cli::{ManagedService, ServiceShutdown};
 use rahi_edge::AppState;
@@ -44,7 +44,7 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
         )?;
         let traces = counter(
             "aicortex_recall_trace_cleared_total",
-            "Stored recall traces that lost the id of an erased memory",
+            "Stored recall traces that lost the id of an erased memory, or were removed",
         )?;
         METRICS.get_or_init(|| Metrics {
             runs,
@@ -90,11 +90,16 @@ const fn delay(round: &Round) -> u64 {
     }
 }
 
+/// Count the stored traces a pass changed or removed; one it only listed is not.
+fn count(metrics: &Metrics, pass: &TracePass) {
+    metrics.traces.inc_by(pass.cleared + pass.removed);
+}
+
 /// Pass over the stored recall traces until nothing is left to do.
 async fn clear_traces(store: &StoreHandle, metrics: &Metrics) -> Result<()> {
     loop {
         let pass = recall_trace_table::remove_erased(store).await?;
-        metrics.traces.inc_by(pass.cleared);
+        count(metrics, &pass);
         if !pass.is_full() {
             return Ok(());
         }
@@ -157,6 +162,20 @@ mod tests {
         assert_eq!(delay(&round(true, 0)), 1);
         assert_eq!(delay(&round(true, 1)), IDLE_SECS);
         assert_eq!(delay(&round(false, 0)), IDLE_SECS);
+    }
+
+    #[test]
+    fn a_trace_that_was_changed_or_removed_is_counted() -> Result<()> {
+        let metrics = metrics(None)?;
+        let before = metrics.traces.get();
+        let pass = TracePass {
+            removed: 2,
+            listed: 7,
+            cleared: 3,
+        };
+        count(&metrics, &pass);
+        assert_eq!(metrics.traces.get() - before, 5);
+        Ok(())
     }
 
     #[test]

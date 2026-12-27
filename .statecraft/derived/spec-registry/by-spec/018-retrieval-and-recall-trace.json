@@ -278,14 +278,14 @@
     "kind": "kernel",
     "risk": "critical",
     "sectionDigests": {
-      "018-recall": "b57757d8e78bbb9a8092e587cc95edbff4ccf2b67a50be2e9e6970ca3a701b52",
+      "018-recall": "0cfd147a6c7d2da74a71a93ca4600b9b18b42a327a18b1caa3f0659e4a742cf7",
       "1-purpose": "12eb79601c5277b1eaed13d354120dc5bc73aa78045db6e5227c103c01473fa1",
       "2-territory": "4445ce5a0d5cad27112cd1567995258302a3accfb185d41e791bcf981caf169c",
       "3-behavior": "5fdcc257794912eacc3fd8bd5e964ab521c12f205840df3d7a69f68ef97edc88",
       "4-functional-requirements": "26dc1fca38a83c58188e946870d13ca8171164bf517a2d1809217a5cdcd3e9bf",
       "5-acceptance-criteria": "6d2451f9006344a6d21753ae7f94a442cd27a120743b99c615b21c5ec72e7240",
       "6-out-of-scope": "5a532b1ce244419b5b6f0278a72981af0774f61c5eb2c1f1fa7ce29fb967b204",
-      "7-resolved-decisions": "1864c2151ce00a7c6627c6ef29fd5e93f5de795f9d5af4331e2567063fe0bdf0",
+      "7-resolved-decisions": "79c71716f1c5b6112be5b145a6c9e2658375146fc48f13027272d384645d47e5",
       "status": "c830535b263e0d78f75e49ee6ce2022a94a1150796af5e61b97afb4b5714c6cc",
       "verification": "b98d91f345350958f9006b4ae6e935b68063418d7b9a070d8527d8c7d64c3e0d"
     },
@@ -306,6 +306,6 @@
     "summary": "One query, four candidate channels (vector, text, recency, graph), one fused order, and a trace that explains it. Fusion is reciprocal rank with declared weights and an importance prior, chosen because it needs no score calibration between channels that do not share a scale. Every result set carries the query, the per-channel candidates and scores, the fusion arithmetic, and the reason each returned memory made the cut. A ranking that cannot be explained is not shippable, and an evaluation corpus (040) is the only way a weight changes.\n",
     "title": "Recall: four channels fused into one order, every result explainable, scope in the SQL"
   },
-  "shardHash": "018a97e3537aeac84478a7bd98b84a42a97a79f69a95d21fa1aa7df53a9580ac",
+  "shardHash": "eb0a10604b90f8ba244741cbf78fc4c1adbb5676f6e72617cb9e5154e159595b",
   "specVersion": "1.11.0"
 }
