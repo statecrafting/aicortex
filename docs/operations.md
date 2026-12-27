@@ -86,7 +86,7 @@ An administrator adds a person in the administration of step 4 above, under the
 users. The person then opens `http://localhost:8460/auth/v1/account` and signs in.
 
 Nothing is set up in aicortex: a person's memories belong to their account from
-the first one on, and nobody else reads them.
+the first one on, and no other account reads them.
 
 To remove a person, first let them delete their memories with a client, one by
 one: no command erases a whole scope yet, and deleting the account leaves the
