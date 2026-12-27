@@ -1,0 +1,24 @@
+# With the embedding model that recall is measured with (spec 040), so that a
+# question finds memories by their meaning and their words:
+#
+#   make eval-model
+#   docker compose -f docker/compose.yml -f docker/compose.model.yml up --build
+#
+# The first command fetches the model once and checks it. The build checks it
+# again and fetches nothing. docs/operations.md has the check by hand, and the
+# step that is still needed: an operator activates the model.
+
+services:
+  aicortex:
+    image: aicortex:dev-model
+    build:
+      additional_contexts:
+        model: ${AICORTEX_MODEL_DIR:-${HOME}/.cache/aicortex/models/potion-base-8M/bf8b056651a2c21b8d2565580b8569da283cab23}
+      args:
+        WEIGHTS: embedded
+        MODEL: potion-base-8M@bf8b056651a2c21b8d2565580b8569da283cab23
+        MODEL_DIMS: "256"
+        WEIGHTS_URL: https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23/model.safetensors
+        WEIGHTS_SHA256: f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2
+        VOCABULARY_URL: https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23/tokenizer.json
+        VOCABULARY_SHA256: e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50

@@ -7,6 +7,7 @@
 #
 # This image has no embedding model. It keeps what you capture, but until a
 # model is active, recall does not search by the words of a question.
+# compose.model.yml beside this file builds the image with one.
 name: aicortex
 
 services:

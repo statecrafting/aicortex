@@ -163,13 +163,16 @@
       "contentHash": "a601c159f26aa3b23c2643fbf67ad7716a90e49abd2dca858c0349089669538d"
     },
     "docker/Dockerfile": {
-      "contentHash": "5f6f682c84d8cdb21ee51ac6f385e35385cbe0acfb52f9e00d7a78c7bdcc9414"
+      "contentHash": "2b7cbaaf73456e7466eb60c4d2376bceaa43ebc5b00f5d4600ecb4464c9b8527"
     },
     "docker/Dockerfile.dockerignore": {
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
     },
+    "docker/compose.model.yml": {
+      "contentHash": "5c42793fd2469252a14e290eee8c656d12e24eafb9720b10133cb460d8ca387d"
+    },
     "docker/compose.yml": {
-      "contentHash": "72e0f4f940a775f5fc846bb1e9360830159b6f833f7d9545886abddd8e812dc7"
+      "contentHash": "9a8d1959b125dcd54531fb25e657548eb4a39a73edf6143c20aea9acce3b5290"
     },
     "docker/smoke.sh": {
       "contentHash": "e294de74a2c25b90112f9c89f091ed80eefe33caa1aa4e2eb4773aaf406d0bd2"

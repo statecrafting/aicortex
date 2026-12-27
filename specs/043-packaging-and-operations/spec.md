@@ -15,6 +15,7 @@ establishes:
   - "docker/Dockerfile"
   - "docker/Dockerfile.dockerignore"
   - "docker/compose.yml"
+  - "docker/compose.model.yml"
   - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
   - { kind: section, file: "docs/operations.md", anchor: "operations" }
@@ -232,6 +233,16 @@ mechanics, and the verbs themselves.
     until the owner has decided on that part of B-5.
   - *Not yet built:* the capture rate, gate verdicts by reason, and recall
     latency by channel.
+
+- **D-10 (2026-12-27, build, compose with a model).** AC-2 asks for a recall that
+  finds what was captured, and without an active model recall does not search by
+  the words of a question (018, 016). `docker/compose.model.yml` is an addition
+  to the compose file that builds the variant with weights from a model the
+  person has fetched and checked. It names the model of 040's evaluation, and a
+  test holds its revision and digests to `scripts/eval.sh`, so there is one pin.
+  The default compose file and the image still name no model (D-7).
+  AC-2 is shown only with a model active. Activating one needs an operator's
+  browser session, and that path is untested end to end; the runbook says so.
 
 ## Verification
 

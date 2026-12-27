@@ -13,7 +13,7 @@
 #     --build-arg WEIGHTS=embedded --build-context model=/path/to/the/model \
 #     --build-arg MODEL=<name> --build-arg MODEL_DIMS=<width> \
 #     --build-arg WEIGHTS_URL=<https address> --build-arg WEIGHTS_SHA256=<digest> \
-#     --build-arg TOKENIZER_URL=<https address> --build-arg TOKENIZER_SHA256=<digest> .
+#     --build-arg VOCABULARY_URL=<https address> --build-arg VOCABULARY_SHA256=<digest> .
 
 # Everything structural is the chassis's: the user, the volume, the port, the
 # entry point, and rauthy, which its build pins by digest and checks by hash.
@@ -64,17 +64,18 @@ ARG MODEL_NORMALIZED=true
 ARG WEIGHTS_FILE=model.safetensors
 ARG WEIGHTS_URL
 ARG WEIGHTS_SHA256
-ARG TOKENIZER_FILE=tokenizer.json
-ARG TOKENIZER_URL
-ARG TOKENIZER_SHA256
+# The tokenizer, which is the model's vocabulary.
+ARG VOCABULARY_FILE=tokenizer.json
+ARG VOCABULARY_URL
+ARG VOCABULARY_SHA256
 USER root
-COPY --from=model ${WEIGHTS_FILE} ${TOKENIZER_FILE} /usr/local/share/aicortex/models/
+COPY --from=model ${WEIGHTS_FILE} ${VOCABULARY_FILE} /usr/local/share/aicortex/models/
 RUN set -eu; \
-    : "${MODEL:?}" "${MODEL_DIMS:?}" "${WEIGHTS_URL:?}" "${TOKENIZER_URL:?}"; \
+    : "${MODEL:?}" "${MODEL_DIMS:?}" "${WEIGHTS_URL:?}" "${VOCABULARY_URL:?}"; \
     cd /usr/local/share/aicortex/models; \
-    chmod 0755 . && chmod 0444 "${WEIGHTS_FILE}" "${TOKENIZER_FILE}"; \
+    chmod 0755 . && chmod 0444 "${WEIGHTS_FILE}" "${VOCABULARY_FILE}"; \
     echo "${WEIGHTS_SHA256:?}  ${WEIGHTS_FILE}" | sha256sum -c -; \
-    echo "${TOKENIZER_SHA256:?}  ${TOKENIZER_FILE}" | sha256sum -c -
+    echo "${VOCABULARY_SHA256:?}  ${VOCABULARY_FILE}" | sha256sum -c -
 USER rahi
 ENV AICORTEX_EMBED_PROVIDER=local \
     AICORTEX_EMBED_MODELS_DIR=/usr/local/share/aicortex/models \
@@ -84,9 +85,9 @@ ENV AICORTEX_EMBED_PROVIDER=local \
     AICORTEX_EMBED_WEIGHTS_FILE=${WEIGHTS_FILE} \
     AICORTEX_EMBED_WEIGHTS_URL=${WEIGHTS_URL} \
     AICORTEX_EMBED_WEIGHTS_SHA256=${WEIGHTS_SHA256} \
-    AICORTEX_EMBED_TOKENIZER_FILE=${TOKENIZER_FILE} \
-    AICORTEX_EMBED_TOKENIZER_URL=${TOKENIZER_URL} \
-    AICORTEX_EMBED_TOKENIZER_SHA256=${TOKENIZER_SHA256}
+    AICORTEX_EMBED_TOKENIZER_FILE=${VOCABULARY_FILE} \
+    AICORTEX_EMBED_TOKENIZER_URL=${VOCABULARY_URL} \
+    AICORTEX_EMBED_TOKENIZER_SHA256=${VOCABULARY_SHA256}
 LABEL ing.statecraft.aicortex.weights="embedded" \
       ing.statecraft.aicortex.model="${MODEL}"
 
