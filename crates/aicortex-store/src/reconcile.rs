@@ -8,15 +8,18 @@
 
 use std::collections::BTreeMap;
 
-use aicortex_types::MemoryId;
+use aicortex_types::{MemoryId, ProjectKey, Scope, ScopeKind, ShareKey, WorkKey};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 use crate::curation_tables::ATOMIZER;
 use crate::decision_ref::validate_decision;
-use crate::erasure::{Authority, Eraser, Receipt, erasure_lease_key, json_error, nonnegative};
+use crate::erasure::{
+    Authority, Eraser, Receipt, SCOPE_HAS_WORK_SQL, blank, erasure_lease_key, json_error,
+    nonnegative,
+};
 use crate::graph_tables;
 use crate::recall_trace_table as traces;
 use crate::scope_repo::ScopeId;
@@ -135,9 +138,121 @@ fn not_of_a_cascade(claim: &str) -> String {
     )
 }
 
+/// Whether the scope still has its owner's name although an erasure of it is
+/// finished and nothing was written to it since (D-24, D-37).
+///
+/// What a run removes itself does not count as written, or the dry run would
+/// not foresee the names. Nor does a recall trace, which a search leaves.
+fn named_but_empty() -> String {
+    let mut work = SCOPE_HAS_WORK_SQL.replace(
+        "UNION ALL SELECT scope_id FROM recall_trace WHERE scope_id = ?1",
+        "",
+    );
+    for table in ["decision_key", "ingest_item", "embedding_pass_marker"] {
+        let all = format!("FROM {table} WHERE scope_id = ?1");
+        let others = format!(
+            "{all} AND memory_id NOT IN (SELECT id FROM memory
+                WHERE scope_id = ?1 AND status = 'erased')"
+        );
+        work = work.replace(&all, &others);
+    }
+    format!(
+        "EXISTS (SELECT 1 FROM scope WHERE scope_id = ?1 AND owner <> '')
+         AND EXISTS (SELECT 1 FROM erasure_receipt
+            WHERE scope_id = ?1 AND target = '' AND ready = 1)
+         AND NOT EXISTS ({work})"
+    )
+}
+
+/// The scope of [`blank`], as JSON, for the kind the row of the scope has.
+fn blank_scope() -> Result<String, Error> {
+    let kinds = [
+        ScopeKind::Personal,
+        ScopeKind::Project {
+            project: ProjectKey::new("x")?,
+        },
+        ScopeKind::Shared {
+            share: ShareKey::new("x")?,
+        },
+        ScopeKind::Working {
+            work: WorkKey::new("x")?,
+        },
+    ];
+    let mut cases = String::new();
+    for kind in kinds {
+        let label = kind.label();
+        let owner = Sub::new("x");
+        let blank = serde_json::to_string(&blank(&Scope { owner, kind })?).map_err(json_error)?;
+        cases.push_str(&format!(" WHEN '{label}' THEN '{blank}'"));
+    }
+    Ok(format!(
+        "json(CASE (SELECT kind FROM scope WHERE scope_id = ?1){cases} END)"
+    ))
+}
+
+/// What names the owner of an erased scope (D-24). The row of the scope is the
+/// last, because the others are found while it has the name.
+fn scope_names() -> Result<Vec<Part>, Error> {
+    let empty = named_but_empty();
+    let blank = blank_scope()?;
+    let part = |rows: String, write: String| Part {
+        name: "scope_names",
+        postings: false,
+        rows: format!("{rows} AND {empty}"),
+        write: vec![format!("{write} AND {empty}")],
+    };
+    let tombstone = format!(
+        "status = 'erased' AND CASE WHEN json_valid(record)
+            THEN json_extract(record, '$.scope') IS NOT {blank} ELSE 1 END"
+    );
+    let unnamed = "(SELECT owner || '/' || kind FROM scope WHERE scope_id = ?1)";
+    let receipt = format!(
+        "target NOT IN ('', '{RECONCILE_TARGET}') AND delivered = 1
+         AND CASE WHEN json_valid(decision)
+            THEN json_extract(decision, '$.payload.scope') IS NOT {unnamed} ELSE 1 END"
+    );
+    let notice = "kind = 'memory' AND name IN (SELECT id FROM memory WHERE scope_id = ?1)";
+    let listed = "IN (SELECT value FROM json_each(?2))";
+    Ok(vec![
+        part(
+            format!("SELECT id AS k, id FROM memory WHERE scope_id = ?1 AND {tombstone}"),
+            format!(
+                "UPDATE memory SET record = json_set(
+                    CASE WHEN json_valid(record) THEN record ELSE '{{}}' END, '$.scope', {blank})
+                 WHERE scope_id = ?1 AND id {listed} AND {tombstone}"
+            ),
+        ),
+        part(
+            format!(
+                "SELECT target AS k, target AS id FROM erasure_receipt WHERE scope_id = ?1 AND {receipt}"
+            ),
+            format!(
+                "UPDATE erasure_receipt SET decision = CASE WHEN json_valid(decision)
+                    THEN json_set(decision, '$.payload.scope', {unnamed}) ELSE '{{}}' END
+                 WHERE scope_id = ?1 AND target {listed} AND {receipt}"
+            ),
+        ),
+        part(
+            format!("SELECT outbox.id AS k, name AS id FROM outbox WHERE {notice}"),
+            format!("DELETE FROM outbox WHERE name {listed} AND {notice}"),
+        ),
+        part(
+            "SELECT memory_id AS k, memory_id AS id FROM promotion WHERE scope_id = ?1".to_owned(),
+            format!("DELETE FROM promotion WHERE scope_id = ?1 AND memory_id {listed}"),
+        ),
+        part(
+            "SELECT scope_id AS k, scope_id AS id FROM scope WHERE scope_id = ?1".to_owned(),
+            format!(
+                "UPDATE scope SET owner = '', key = scope_id
+                 WHERE scope_id = ?1 AND scope_id {listed}"
+            ),
+        ),
+    ])
+}
+
 /// Every part, in the order a run takes them. A part that finds its rows
 /// through another table precedes the part that empties that table.
-fn parts(eraser: &Eraser) -> Vec<Part> {
+fn parts(eraser: &Eraser) -> Result<Vec<Part>, Error> {
     const CASCADED: &str = "SELECT id FROM cascaded";
     const GONE: &str = "SELECT id FROM memory WHERE scope_id = ?1 AND status = 'erased'";
     let mut parts = vec![
@@ -406,7 +521,8 @@ fn parts(eraser: &Eraser) -> Vec<Part> {
                 .to_owned(),
         ],
     });
-    parts
+    parts.extend(scope_names()?);
+    Ok(parts)
 }
 
 const ENTITY_VECTORS: &str = "entity_vectors";
@@ -492,7 +608,7 @@ impl Eraser {
         let scope = &ScopeId::stored(scope_id);
         let mut counts = BTreeMap::new();
         let mut entity_vectors = 0;
-        for part in parts(self) {
+        for part in parts(self)? {
             let sql = format!(
                 "{ERASURES} SELECT COUNT(DISTINCT k) AS count FROM ({})",
                 part.rows
@@ -540,7 +656,7 @@ impl Eraser {
             .required_receipt(store, scope, RECONCILE_TARGET)
             .await?;
         if begun.ready == 0 {
-            for part in parts(self) {
+            for part in parts(self)? {
                 if part.name == ENTITY_VECTORS && !vectors {
                     continue;
                 }
@@ -716,7 +832,7 @@ fn begin(
 /// The counts in a run's receipt.
 fn counted(eraser: &Eraser, receipt: &Receipt) -> Result<BTreeMap<&'static str, u64>, Error> {
     let value: serde_json::Value = serde_json::from_str(&receipt.decision).map_err(json_error)?;
-    parts(eraser)
+    parts(eraser)?
         .into_iter()
         .map(|part| {
             value
