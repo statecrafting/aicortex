@@ -115,14 +115,14 @@
     "kind": "tooling",
     "risk": "high",
     "sectionDigests": {
-      "043-packaging-and-operations": "039f22f088fb439b53fe3ecbdb46b784bb498d629432faeb5c4a98cc9b62da93",
+      "043-packaging-and-operations": "1c5be5a332d127478397e4a52d6403d5848bc3eac4865fe4e8240e6bcd371050",
       "1-purpose": "a8f6a8a3ead4d42c4154ac3e44764e8520c5708f588615f974ea2cdbd5929f0b",
       "2-territory": "bd17f2a9bd7361fe050d7ed82ee9c02bbded91c38c604b7ae28486bb116cf4bd",
       "3-behavior": "f6ea71eff27f9f5622f50d409773e5bc2eb2d20870027caac8eecd28cbb63704",
       "4-functional-requirements": "2a6ddf725fb6f2c16fea2c8bb3e9c6c4b9cd0584f5b8149bb3c07ecf0619fde5",
       "5-acceptance-criteria": "3fdfc90b51db837c85d24cddcd184fde0ce52f824115b87f7a805a19a44d8ce5",
       "6-out-of-scope": "6e65fd5a7e9c2840e5e8fc727d588e9c9b5f5b1578d31eb95d4accaecc57739f",
-      "7-resolved-decisions": "96acd5c6708b31dc4a8b4df0b42fdd4f3c572c0cd25b1ab7a143a455e73032d6",
+      "7-resolved-decisions": "cc0c9fe67550ee60266bdbf80ef435140284e3638145350c7eecf01b5cc2e785",
       "verification": "abec3552a1601b8f46273d1d8bf6fc9b9ee4c6d62083f6c4bf6c5e2acd8de3af"
     },
     "sectionHeadings": [
@@ -141,6 +141,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "b57580deac7b36071ab343e9519b3567c3458408010cc27cedf0d2d5bc4f0db1",
+  "shardHash": "74f11bcb3cb561b64f1bfd1cdee51ff21a084d3075f42b7b3d3338a509c62d84",
   "specVersion": "1.11.0"
 }
