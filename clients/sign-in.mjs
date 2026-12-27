@@ -95,7 +95,7 @@ async function signOut(client) {
     });
     ended = answer.ok || answer.status === 401;
   } catch {
-    // Not reached, or redirected.
+    // The request failed: a network error, a timeout or a redirect.
   }
   console.log(ended ? "Signed out." : "Signed out. The last access token stays valid until it expires.");
 }
