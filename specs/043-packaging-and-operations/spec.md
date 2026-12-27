@@ -214,6 +214,13 @@ mechanics, and the verbs themselves.
   - *Not yet shown.* FR-001's build of both architectures in CI, and capture and
     recall on the image (FR-005, AC-2, AC-3).
 
+- **D-8 (2026-12-27, build, the image workflow).** `image.yml` builds the
+  default image on an amd64 and an arm64 runner, not under emulation, and runs
+  `docker/smoke.sh` on each. It publishes nothing and has no permission to.
+  A pull request runs it when it touches `docker/`, the lockfile, the toolchain
+  pin or the workflow; a weekly run covers the rest, since a release build on two
+  machines for every source change costs more than it finds. The variant with
+  weights is not built here, because CI would have to fetch a model.
 - **D-9 (2026-12-27, build, the metrics read from the store).** Of B-5's list,
   this adds memories by status, the review queue's depth by kind, curation runs
   by state and outbound calls by host. The embedding queue, truncation and the

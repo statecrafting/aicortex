@@ -6,11 +6,6 @@
         "code": "W-001",
         "message": "spec '043-packaging-and-operations' file unit 'apps/aicortex/src/operator.rs' does not exist",
         "path": "apps/aicortex/src/operator.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '043-packaging-and-operations' file unit '.github/workflows/image.yml' does not exist",
-        "path": ".github/workflows/image.yml"
       }
     ]
   },
@@ -19,6 +14,10 @@
       "042-portability-and-migration"
     ],
     "implementingPaths": [
+      {
+        "path": ".github/workflows/image.yml",
+        "source": "spec-edge"
+      },
       {
         "path": "apps/aicortex/src/cell.rs",
         "source": "spec-edge"
@@ -86,7 +85,11 @@
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": ".github/workflows/image.yml"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -326,5 +329,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "2af178e3329d320bf9dd842ba918a2c7004e0b43c32cdd87ef955abbc7acfcfa"
+  "shardHash": "e53c47e209def755829e7cef898b7236c7219aba20b9fbfb061f0bd7a2487568"
 }
