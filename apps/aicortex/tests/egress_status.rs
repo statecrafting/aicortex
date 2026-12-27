@@ -177,8 +177,8 @@ fn b3_features_that_need_a_host_are_off_by_default() {
 }
 
 /// FR-002 and FR-004: the report is the manifest's ceiling and the enabled
-/// features. A feature outside the ceiling fails by name; a backup, which
-/// another command uploads, warns. B-11: every scope with its state and rows.
+/// features. A feature outside the ceiling fails by name, and so does the storage
+/// of a backup, which another command uploads (D-10). B-11: every scope with its state and rows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn fr004_the_report_is_the_ceiling_the_features_and_the_capture_state() {
     let fixture = Fixture::migrated().await;
@@ -205,9 +205,13 @@ async fn fr004_the_report_is_the_ceiling_the_features_and_the_capture_state() {
     assert!(refused.detail.starts_with(named), "{refused:?}");
 
     let backup = [feature(BACKUP_FEATURE, "s3.example")];
-    let warned = verdict(&shipped(), &backup, &store, now, second).await;
-    assert_eq!(warned.outcome, AppOutcome::Warn, "{warned:?}");
-    assert!(warned.detail.contains("backup_upload on s3.example"));
+    let refused = verdict(&shipped(), &backup, &store, now, second).await;
+    assert_eq!(refused.outcome, AppOutcome::Fail, "{refused:?}");
+    let named = "outside the egress ceiling: backup_upload on s3.example;";
+    assert!(refused.detail.starts_with(named), "{refused:?}");
+    let declared = granting("s3.example");
+    let passed = verdict(&declared, &backup, &store, now, second).await;
+    assert_eq!(passed.outcome, AppOutcome::Pass, "{passed:?}");
 
     // More scopes than one read returns, every third with capture off again,
     // each with one row that lives and one that has expired.

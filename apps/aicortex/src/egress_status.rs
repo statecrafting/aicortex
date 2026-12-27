@@ -34,8 +34,8 @@ const READ_BUDGET: Duration = Duration::from_secs(3);
 const SCOPE_PAGE: u32 = 200;
 
 /// The object storage of `aicortex backup` (041 B-5). That command uploads, and
-/// the running instance does not, so the check warns of a host outside the
-/// ceiling where every other feature fails.
+/// the running instance does not, so this check is where a host outside the
+/// ceiling is found (041 D-10).
 pub const BACKUP_FEATURE: &str = "backup_upload";
 
 /// The chassis's variable that names that storage.
@@ -179,18 +179,13 @@ pub async fn verdict(
     if ceiling.is_empty() {
         report.push("ceiling: no egress host; every outbound call is denied".to_owned());
     }
-    let (mut outside, mut backup) = (Vec::new(), Vec::new());
+    let mut outside = Vec::new();
     for feature in &features {
         for host in &feature.hosts {
             let place = if host.in_ceiling { "in" } else { "outside" };
             let line = format!("{} on {}", feature.name, host.host);
             report.push(format!("feature: {line}, {place} the ceiling"));
-            if host.in_ceiling {
-                continue;
-            }
-            if feature.name == BACKUP_FEATURE {
-                backup.push(line);
-            } else {
+            if !host.in_ceiling {
                 outside.push(line);
             }
         }
@@ -240,18 +235,13 @@ pub async fn verdict(
         ceiling.len(),
         features.len()
     );
-    let verdict = if !outside.is_empty() {
+    let verdict = if outside.is_empty() {
+        AppVerdict::pass(summary)
+    } else {
         AppVerdict::fail(format!(
             "outside the egress ceiling: {}; {summary}",
             outside.join(", ")
         ))
-    } else if !backup.is_empty() {
-        AppVerdict::warn(format!(
-            "outside the egress ceiling: {}; {summary}",
-            backup.join(", ")
-        ))
-    } else {
-        AppVerdict::pass(summary)
     };
     verdict.with_report(report)
 }
