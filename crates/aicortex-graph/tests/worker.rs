@@ -267,3 +267,36 @@ async fn d14_a_new_name_met_twice_at_once_is_one_entity() {
     }
     node.shutdown().await;
 }
+
+/// Spec 043 D-14: work given up and put back has its attempts again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec043_requeued_dead_work_has_its_attempts_again() {
+    let node = common::migrated().await;
+    let store = node.handle();
+    let (scope, scope_id) = common::scope("alice");
+    let bad = common::add_corrupt_memory(&store, &scope).await;
+    let mut twice = ExtractionConfig::standard();
+    twice.retry.max_attempts = 2;
+    let first = common::extract_with(&store, &scope_id, bad, PatternExtractor, twice).await;
+    assert_eq!((first.failed, first.dead), (1, 0));
+    let worker = ExtractionWorker::new(PatternExtractor, twice, "graph-test-worker").unwrap();
+    let mut now = 1_700_001_000;
+    let mut drain = async || {
+        now += 1000;
+        let report = worker.drain(&store, UnixSeconds::new(now)).await.unwrap();
+        (report.failed, report.dead)
+    };
+    assert_eq!(drain().await, (0, 1));
+    let version = PatternExtractor.version();
+    let at = UnixSeconds::new(1_700_000_500);
+    let requeued =
+        aicortex_store::requeue_dead_letters(&store, scope_id.as_str(), version, None, at).await;
+    assert_eq!(requeued.unwrap(), 1);
+    assert_eq!(
+        drain().await,
+        (1, 0),
+        "it is tried, and not given up unread"
+    );
+    assert_eq!(drain().await, (0, 1), "and no more often than before");
+    node.shutdown().await;
+}

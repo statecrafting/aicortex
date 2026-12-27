@@ -9,9 +9,9 @@ use aicortex_index::tokenize::TokenizerConfig;
 use aicortex_store::text_postings;
 use aicortex_store::{
     Admission, BatchDebit, CAP_REACHED, EmbeddingSpendRepo, MAX_SPEND_MICROS, NOT_AUTHORIZED,
-    ReadStore, embedding_memory, embedding_queue_counts, is_pass_work, memories_missing_embedding,
-    stage_live_memory_guard, stage_pass_marker, stage_pass_marker_removal,
-    stage_quarantined_memory_guard,
+    ReadStore, attempts_given_up, embedding_memory, embedding_queue_counts, is_pass_work,
+    memories_missing_embedding, stage_live_memory_guard, stage_pass_marker,
+    stage_pass_marker_removal, stage_quarantined_memory_guard,
 };
 use aicortex_types::{Memory, MemoryId, Status};
 use rahi_store::{
@@ -1038,13 +1038,15 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
     /// The retry policy of one item, whose ceiling leaves out the attempts that
     /// say nothing of the provider: those ended by a deactivated model or a
     /// quarantine, and for work of a pass those made before it was last held or
-    /// before its cap was last raised (049 D-17). While a pass runs, the time
+    /// before its cap was last raised (049 D-17), and those before an operator put
+    /// the item back (043 D-14). While a pass runs, the time
     /// its authorization changed last is that of the raise.
     async fn provider_retry_policy(
         &self,
         store: &StoreHandle,
         claim: &Claim,
     ) -> Result<RetryPolicy, Error> {
+        let given_up = attempts_given_up(store, &claim.key).await?;
         let rows: Vec<AttemptCountRow> = store
             .query_consistent(
                 "WITH made AS (
@@ -1053,6 +1055,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                      AND processor_revision = ?4)
                  SELECT COUNT(DISTINCT attempt) AS count FROM made
                  WHERE error_class IN ('model_deactivated', 'quarantined')
+                    OR attempt <= ?7
                     OR attempt <= (
                       SELECT MAX(attempt) FROM made
                       WHERE error_class IN ('cap_reached', 'not_authorized'))
@@ -1070,6 +1073,7 @@ impl<P: EmbeddingProvider> EmbeddingWorker<P> {
                     Value::from(claim.key.processor_revision.as_str()),
                     Value::from(claim.key.receipt.tenant.as_str()),
                     Value::from(claim.key.receipt.key.as_str()),
+                    Value::Integer(i64::from(given_up)),
                 ],
             )
             .await?;

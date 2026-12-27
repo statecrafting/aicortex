@@ -21,6 +21,7 @@ pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
+mod operator;
 pub mod product_metrics;
 pub mod promotion_expiry_service;
 pub mod query_capture_service;
@@ -71,7 +72,7 @@ impl Aicortex {
 pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
     embedding::mount(Router::new())
         .with_state(embedding::Embedding::new(state.clone(), env))
-        .merge(erasure_operator::mount(Router::new()).with_state(state))
+        .merge(operator::mount(erasure_operator::mount(Router::new())).with_state(state))
 }
 
 /// The process's grants, kept for a cell composed again in the same process.

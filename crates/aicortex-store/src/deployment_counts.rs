@@ -73,6 +73,16 @@ impl DeploymentCounts {
         }
     }
 
+    /// The counts of one scope.
+    pub(crate) async fn of_scope(store: &impl ReadStore, scope_id: &str) -> Result<Self, Error> {
+        let mut counts = Self {
+            complete: true,
+            ..Self::default()
+        };
+        counts.add(store, scope_id).await?;
+        Ok(counts)
+    }
+
     async fn add(&mut self, store: &impl ReadStore, scope_id: &str) -> Result<(), Error> {
         let rows: Vec<Row> = store.query(COUNTS_SQL, vec![Value::from(scope_id)]).await?;
         for row in rows {

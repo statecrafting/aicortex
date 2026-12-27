@@ -171,6 +171,12 @@ async fn fr004_a_served_cell_shows_every_documented_metric_and_no_other() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
 
+    // An operator's route answers nobody who has not signed in (FR-003).
+    for path in ["operator/scopes", "operator/dead-letters?scope_id=one"] {
+        let route = format!("{}/{path}", env.get("RAHI_PUBLIC_URL").unwrap());
+        assert_eq!(reqwest::get(&route).await.unwrap().status(), 401, "{path}");
+    }
+
     let mut expected = documented();
     for name in ON_FIRST_USE {
         assert!(expected.remove(name).is_some(), "{name} is not documented");

@@ -644,6 +644,10 @@ at the first `serve` (B-11); a remote one when an operator activates it.
     re-embedding pass (B-9), as after D-21's first activation. Recall by words
     and by meaning covers what is stored from then on.
 
+- **D-46 (2026-12-27, build, work that an operator puts back).** The ceiling of
+  D-19 also excludes the attempts made before given up work was last put back, so
+  such work has its configured attempts again (043 D-14). No requirement changes.
+
 ## Verification
 
 ```verify:cli

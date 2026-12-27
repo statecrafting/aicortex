@@ -368,7 +368,7 @@
     "kind": "kernel",
     "risk": "critical",
     "sectionDigests": {
-      "015-embeddings": "9d9ea0568a1c1e75b5b44f6f3ed20d1c0d626c3ab1489ffcd656268c4dec64f4",
+      "015-embeddings": "094c19702a17f47c8a79634ce6f295d0f958e4b1ba9b4e7dacd950c83980681a",
       "1-purpose": "989657e0577a8e2d9da98f01af2692c9052a15b3be44b37bd4856fe66c05b645",
       "2-territory": "1f87b980d6cb3e4841b5f8402b64554de408c3bda323993bf277f75f08746b6d",
       "3-behavior": "4fad323fe182880292211851b3eb61c854934511a2e3e5b144a47778bb20fe64",
@@ -376,7 +376,7 @@
       "5-acceptance-criteria": "c1dad44487d828931a2bf2fab0ade9d09db19bca2bfa9cc079e33bbc7eaa940f",
       "6-out-of-scope": "f984716657ec4f21f2549f82f68c8506bec498f2a29466a21d3fd2fc2bf59951",
       "7-resolved-decisions": "27e53cad668649935b007c56bb0bbee53af828bf502adc6ba2624f9d285a59d4",
-      "status-2026-10-10-complete": "2438f9ed1317fedc2911cb4fc84eeb6e1c402bb4222d0e9efb8b6cc2005076f7",
+      "status-2026-10-10-complete": "0a1071558360cd646dda0043c991bab329aef948a6f26de33e4d96fc4ce82e72",
       "verification": "d13e8e154c64b8045af7ffe2202279f83a8a1826a6974cf52beaf06e10ac2c9e"
     },
     "sectionHeadings": [
@@ -396,6 +396,6 @@
     "summary": "The predecessor captured a memory in two non-atomic calls: insert the row, then update the embedding. A failure between them produced a memory that search could never reach and nothing ever retried. This spec makes the second half a durable job: capture stages outbox work in the same transaction as the row, a worker drains it idempotently with backoff and a dead letter state that preflight reports, and every stored vector names the model, dimension, and normalization it was produced under so a model change is a migration rather than a silent reinterpretation.\n",
     "title": "Embeddings: a local default, a governed provider trait, an outbox worker that cannot lose a memory"
   },
-  "shardHash": "cd32c12f4cdc4f7656e6c7932e93c203ed4e7bcc8e2bce8f9fb5e6b06dc46126",
+  "shardHash": "05b7699b43024809fed1e733980bc530382f307cabacc87a0559d340280cce54",
   "specVersion": "1.11.0"
 }
