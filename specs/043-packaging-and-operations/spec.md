@@ -282,6 +282,26 @@ mechanics, and the verbs themselves.
     no time, or a missing model would look like a fast one. The times are beside
     the trace and not in it: two equal queries have equal traces (018).
 
+- **D-13 (2026-12-27, build, the runbook).** `docs/operations.md` has the entries
+  of B-7 that a command can answer today, and the choice of B-9: first boot with
+  the administrator's passkey, registration, adding a user, connecting a client,
+  calling an operator route, changing the model, backup, restore, upgrade and the
+  privacy state.
+  - *Not yet there:* draining dead letters and undoing a curation run, which come
+    with their operator routes (B-3). Staging a memory again does not start its
+    dead work again, so a re-embedding pass is no way to drain.
+  - *Run on the image,* on an empty volume: the first start and what it prints,
+    readiness, the second start with `applied: none`, and `preflight` with the
+    instance stopped. There the check of rauthy fails, because rauthy is stopped
+    too, and the runbook says so.
+  - *Not run for this entry:* what needs a sign-in, and the backup and the restore.
+    What those two print is taken from the source of the chassis.
+  - *Backups.* The runbook judges a scheduled backup by a recent archive in the
+    bucket, not by the status of its job. The host of the storage must be declared
+    in the manifest (041 D-10), and `docs/configuration.md` says so.
+  - A test holds every `aicortex` command of the runbook to the chassis's parser,
+    and the registration section to B-9.
+
 ## Verification
 
 ```verify:cli

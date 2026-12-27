@@ -3,6 +3,122 @@
 What an operator of an aicortex instance watches and does. The settings are in
 [configuration.md](configuration.md).
 
+The commands are for the compose file in `docker/`, run from the root of this
+repository. In another deployment the part after the service's name is the same.
+What a command prints is shown below it; `...` stands for what differs.
+
+## First boot
+
+1. Start the instance:
+
+   ```sh
+   docker compose -f docker/compose.yml up --build --detach
+   ```
+
+2. Read the administrator's sign-in. It is printed once, in this log:
+
+   ```sh
+   docker compose -f docker/compose.yml logs --no-log-prefix aicortex | grep -A 5 'first-boot:'
+   ```
+
+   ```text
+   first-boot: keys generated
+   rauthy admin:      admin@localhost
+   rauthy password:   ...
+   rauthy api token:  ...
+   These are printed once. The password is rauthy's bootstrap password; change it at first login.
+   ```
+
+   Store all three in a password manager. Do not paste them into a chat or a
+   ticket. Every instance has its own, and a password manager may offer the one
+   of another instance on the same host name.
+
+3. Check that it is ready:
+
+   ```sh
+   curl http://localhost:8460/readyz
+   ```
+
+   ```text
+   {"ledger":"verified","status":"ready","store":"up"}
+   ```
+
+4. Give the administrator a passkey. The identity provider, rauthy, lets nobody
+   administer it with a password alone. Sign in at
+   `http://localhost:8460/auth/v1/account`, change the password, and register a
+   passkey there. Sign out and in again with it, then open
+   `http://localhost:8460/auth/v1/admin`. Without the passkey the administration
+   answers:
+
+   ```text
+   "error":"MfaRequired","message":"Rauthy admin access only allowed with MFA active"
+   ```
+
+   Register a second passkey and keep it elsewhere: it is the way back in when
+   the first is lost.
+
+5. Make an operator. In the administration, create the role `aicortex_operator`
+   and give it to the person who operates the instance. The role is read at
+   sign-in, so that person signs in again.
+
+## Who may register a client
+
+`RAHI_IDP_REGISTRATION` decides it, and each deployment states its value.
+
+- `open`, which the compose file sets, lets anyone who can reach the instance
+  register a client. It lets nobody sign in as a person. Connecting a client is
+  then a URL and a sign-in. An address may register one client an hour; the next
+  is refused with status 429 until the hour is over.
+- `token`, the default of the image, refuses a client that does not bring the
+  instance's registration token. A URL alone then connects nothing.
+
+The compose file publishes its port on this machine only. Before you publish it
+further, choose again: with `open`, everyone who reaches the port may register a
+client. To print the token that `token` asks for, which is a secret:
+
+```sh
+docker compose -f docker/compose.yml exec aicortex aicortex idp registration-token
+```
+
+## Adding a user
+
+An administrator adds a person in the administration of step 4 above, under the
+users. The person then opens `http://localhost:8460/auth/v1/account` and signs in.
+
+Nothing is set up in aicortex: a person's memories belong to their account from
+the first one on, and nobody else reads them.
+
+To remove a person, first let them delete their memories with a client, one by
+one: no command erases a whole scope yet, and deleting the account leaves the
+memories in the store. Then show the account, and delete it with `--yes`:
+
+```sh
+docker compose -f docker/compose.yml exec aicortex aicortex idp delete-user <id>
+```
+
+```text
+user <id> person@example.com
+error: validation: <id> is not deleted: pass --yes to delete it
+```
+
+## Connecting a client
+
+A client needs the address `http://localhost:8460/mcp` and a sign-in. For Codex,
+add this to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.aicortex]
+url = "http://localhost:8460/mcp"
+```
+
+```sh
+codex mcp login aicortex
+```
+
+The browser opens for the sign-in. After it, Codex lists seven tools of
+`aicortex`. The guides for the other clients are in `clients/`, and
+`clients/matrix.toml` says which client was verified, at which version.
+
 ## Starting with an embedding model
 
 Without an active embedding model an instance keeps what you capture, but recall
@@ -46,10 +162,233 @@ image with the model that recall is measured with (spec 040).
    ```
 
    Memories stored before have no vectors yet. An operator starts the pass that
-   makes them: `POST /operator/embedding/reembed`, from a signed-in browser
-   session that has the role `aicortex_operator`. A client's token carries no
-   role, so no client can do it. **That path is untested end to end.** A later
-   change of model is an operator's act too, `POST /operator/embedding/activate`.
+   makes them: see "Changing the embedding model", from step 3.
+
+## Calling an operator route
+
+The routes under `/operator` need a browser session of a person with the role
+`aicortex_operator`. A client's token carries no role, so no client can call them.
+
+1. Sign in at `http://localhost:8460/session/login`.
+2. The page that follows is empty or says 404: the instance has no pages of its
+   own. Open the browser's console there and paste this:
+
+   ```js
+   const operator = async (method, path, body) => {
+     const token = document.cookie.match(/(?:^|; )(?:__Host-)?csrf=([^;]+)/)[1];
+     const headers = { "x-csrf-token": token };
+     if (body) headers["content-type"] = "application/json";
+     const answer = await fetch("/operator" + path, { method, headers, body: body && JSON.stringify(body) });
+     return [answer.status, await answer.json()];
+   };
+   ```
+
+3. Call a route with it. `<scope id>` is the `scope_id` of a scope, which its
+   owner finds in `GET /api/v1/status`:
+
+   ```js
+   await operator("GET", "/embedding/status?scope_id=<scope id>")
+   ```
+
+   Status 401 means that nobody is signed in. Status 403 with `"error":"denied"`
+   means that the role is missing, or was given after the sign-in.
+
+## Changing the embedding model
+
+Vectors of two models are never compared, so a new model needs a pass over what
+is stored. Until the pass has covered a scope, recall there finds less.
+
+1. Take a backup.
+2. Set the new model's `AICORTEX_EMBED_` settings
+   ([configuration.md](configuration.md)), or build the image with it, and start
+   the instance again. The old model stays active.
+3. Make the configured model the active one. This also answers for a model that
+   is active already, with `"changed": false`:
+
+   ```js
+   await operator("POST", "/embedding/activate")
+   ```
+
+   ```text
+   [200, {"changed": true, "model_id": "...", "revision": 2}]
+   ```
+
+4. See what the pass will do in a scope, and what it costs. A local model costs
+   nothing:
+
+   ```js
+   await operator("POST", "/embedding/reembed", { scope_id: "<scope id>", dry_run: true })
+   ```
+
+   ```text
+   [200, {"dry_run": true, "memories": ..., "chunks_to_embed": ..., "pricing": "local", ...}]
+   ```
+
+5. Start it, scope by scope. One call takes 100 memories. While the answer says
+   `"more": true`, call again with its `cursor`:
+
+   ```js
+   await operator("POST", "/embedding/reembed", { scope_id: "<scope id>" })
+   ```
+
+   ```text
+   [200, {"cursor": "...", "more": true, "staged": 100}]
+   ```
+
+6. Wait until `embedded` is `total` for the new revision:
+
+   ```js
+   await operator("GET", "/embedding/status?scope_id=<scope id>")
+   ```
+
+   ```text
+   [200, {"coverage": [{"embedded": ..., "revision": 2, "total": ...}], ...}]
+   ```
+
+7. Remove the vectors of the old one. This is refused while the coverage is not
+   full:
+
+   ```js
+   await operator("POST", "/embedding/drop", { scope_id: "<scope id>", revision: 1 })
+   ```
+
+   ```text
+   [200, {"dropped": 1}]
+   ```
+
+## Backup
+
+One archive holds the memories, the accounts and the keys. It is encrypted.
+
+1. Take it, while the instance runs. It may wait a minute or two when another
+   backup was just taken:
+
+   ```sh
+   docker compose -f docker/compose.yml exec aicortex aicortex backup
+   ```
+
+   ```text
+   backup: rahi-backup-<time>.tar.age (... bytes, ... parts) at /data/backups/rahi-backup-<time>.tar.age
+   ```
+
+2. Copy it off the volume, because a lost volume takes its backups with it:
+
+   ```sh
+   docker compose -f docker/compose.yml cp aicortex:/data/backups/rahi-backup-<time>.tar.age .
+   ```
+
+3. Once per instance, copy the key that opens its archives. **Without this file
+   no archive can be opened.** Keep it apart from the archives, as you would keep
+   a password:
+
+   ```sh
+   docker compose -f docker/compose.yml cp aicortex:/data/keys/backup.key .
+   ```
+
+To send the archive to object storage, declare the storage's host, set the
+settings under "Backup to object storage" in [configuration.md](configuration.md),
+and name the bucket:
+
+```sh
+docker compose -f docker/compose.yml exec aicortex aicortex backup --to s3://bucket/aicortex
+```
+
+Judge a scheduled backup by a recent archive in the bucket, not by the status of
+the job that takes it. List the bucket and read the time in the newest name. Try
+a restore from time to time.
+
+## Restore
+
+A restore goes onto a new, empty volume. The old one stays as it is until you
+remove it.
+
+1. Put the archive and `backup.key` into a directory `restore` here. On Linux the
+   container's user, 10001, must be able to read both.
+2. Stop the instance. This keeps its volume:
+
+   ```sh
+   docker compose -f docker/compose.yml down
+   ```
+
+3. Restore under another project name, which gives it a volume of its own. Use
+   the version of aicortex that wrote the archive:
+
+   ```sh
+   docker compose -p aicortex-restored -f docker/compose.yml run --rm \
+     --volume "$PWD/restore:/restore:ro" --entrypoint aicortex aicortex \
+     restore /restore/rahi-backup-<time>.tar.age --key /restore/backup.key
+   ```
+
+   ```text
+   restore: applied rahi-backup-<time>.tar.age (... parts); rauthy's snapshot is at ...; marker written to ...
+   restore: schema compatibility was established from ...
+   ```
+
+4. Start it, with the same `RAHI_PUBLIC_URL` as before:
+
+   ```sh
+   docker compose -p aicortex-restored -f docker/compose.yml up --detach
+   ```
+
+   `curl http://localhost:8460/readyz` answers with `"status":"ready"`. People
+   sign in with the accounts they had. A client may have to sign in again.
+
+5. Delete the copy of `backup.key` in `restore`.
+
+What was erased after the backup was taken is back after the restore. Erase it
+again.
+
+## Upgrade
+
+1. Take a backup and copy it off the volume. **There is no way back to the
+   version before except that backup.**
+2. Get the new version of this repository, and start it. The start applies the
+   migrations:
+
+   ```sh
+   docker compose -f docker/compose.yml up --build --detach
+   docker compose -f docker/compose.yml logs --no-log-prefix aicortex | grep '^migrate:'
+   ```
+
+   ```text
+   migrate: sets now at app ..., rahi.coordination ..., rahi.receipts ...; applied: ...
+   ```
+
+   The last line is that of this start. `applied: none` means that the version
+   brought no migration.
+3. `curl http://localhost:8460/readyz` answers with `"status":"ready"`.
+
+## Reading the privacy state
+
+What the instance may reach is built into it. Any person sees it, with the calls
+made since the start and whether their own queries are kept, in
+`GET /api/v1/status`, with a client's token.
+
+An operator reads it for all scopes with the instance stopped:
+
+```sh
+docker compose -f docker/compose.yml stop
+docker compose -f docker/compose.yml run --rm --entrypoint aicortex aicortex preflight
+docker compose -f docker/compose.yml start
+```
+
+```text
+FAIL rauthy: upstream: rauthy does not answer at ...
+...
+PASS app.egress: 0 egress host(s), 0 feature(s) that need one, query capture on in 0 scope(s), 0 held
+  | ceiling: no egress host; every outbound call is denied
+  | feature: none that needs a host
+  | outbound calls: the running instance counts them (GET /api/v1/status)
+  | query capture is off in every other scope
+preflight: failed
+error: validation: preflight failed
+```
+
+The line about rauthy, and the last two, are expected here: rauthy is stopped
+too. Every other line should say `PASS`; a `WARN` says what to look at.
+
+`app.egress` says `FAIL` when a setting names a host that the instance may not
+reach.
 
 ## Metrics
 

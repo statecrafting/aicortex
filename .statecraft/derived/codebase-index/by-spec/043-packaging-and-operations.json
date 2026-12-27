@@ -340,7 +340,7 @@
           {
             "file": "docs/configuration.md",
             "span": {
-              "endLine": 170,
+              "endLine": 173,
               "startLine": 1
             }
           }
@@ -358,7 +358,7 @@
           {
             "file": "docs/operations.md",
             "span": {
-              "endLine": 100,
+              "endLine": 439,
               "startLine": 1
             }
           }
@@ -584,5 +584,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "0e6f00ef46a24eccabe087505731ac73e9cfac0c9c5e94a6c64253db14a9aa52"
+  "shardHash": "4eb139b52c906eae4ea621d52a6f8692402d586e2358ecffa4588e9502c0bf5e"
 }

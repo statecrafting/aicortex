@@ -1,5 +1,5 @@
 //! The files under `docker/` against what the spec and the lockfile say
-//! (spec 043 B-1, B-2, B-9, FR-006).
+//! (spec 043 B-1, B-2, B-7, B-9, FR-006).
 
 #![allow(
     clippy::unwrap_used,
@@ -205,5 +205,58 @@ fn d10_the_compose_model_is_the_evaluated_one() {
     // It adds to the compose file and loosens nothing there.
     for key in ["ports", "environment", "network_mode"] {
         assert!(!set.iter().any(|line| line.starts_with(key)), "{key}");
+    }
+}
+
+/// The words of every command of the runbook that runs `aicortex` in the
+/// container, from the verb on; a line that ends in a backslash
+/// goes on in the next, and a placeholder loses its brackets.
+fn runbook_commands() -> Vec<Vec<String>> {
+    OPERATIONS
+        .replace("\\\n", " ")
+        .replace(['<', '>'], "")
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("docker compose "))
+        .filter_map(|line| {
+            let words: Vec<_> = line.split_whitespace().map(str::to_owned).collect();
+            // `exec aicortex aicortex VERB`, or `--entrypoint aicortex aicortex VERB`.
+            let service = words
+                .windows(2)
+                .position(|pair| pair == ["aicortex", "aicortex"])?;
+            Some(words[service + 2..].to_vec())
+        })
+        .collect()
+}
+
+/// B-7: each command of the runbook is one that the chassis has.
+#[test]
+fn b7_every_command_of_the_runbook_exists() {
+    let commands = runbook_commands();
+    for verb in ["backup", "restore", "preflight", "idp"] {
+        assert!(commands.iter().any(|words| words[0] == verb), "{verb}");
+    }
+    for words in commands {
+        if let Err(error) = rahi_cli::verbs::parse(&words) {
+            panic!("{words:?}: {error}");
+        }
+    }
+}
+
+/// B-9: the runbook states the choice, its limit and the default.
+#[test]
+fn b9_the_runbook_states_the_registration_choice() {
+    let (_, rest) = OPERATIONS
+        .split_once("\n## Who may register a client\n")
+        .unwrap();
+    let section = rest.split("\n## ").next().unwrap();
+    for part in [
+        "`RAHI_IDP_REGISTRATION`",
+        "- `open`, which the compose file sets",
+        "- `token`, the default of the image",
+        "one client an hour",
+        "429",
+    ] {
+        assert!(section.contains(part), "{part}");
     }
 }
