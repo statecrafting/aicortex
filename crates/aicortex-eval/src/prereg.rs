@@ -417,6 +417,23 @@ fn git(root: &Path, arguments: &[&str]) -> Result<String, Error> {
         .map_err(|_| Error::Integrity("git answered with text that is not UTF-8".to_owned()))
 }
 
+/// The commit that is checked out, with `-dirty` when a tracked file differs
+/// from it.
+///
+/// # Errors
+///
+/// [`Error::Io`] when `git` cannot answer.
+pub fn checked_out(root: &Path) -> Result<String, Error> {
+    let asked = [
+        "describe",
+        "--always",
+        "--dirty",
+        "--abbrev=40",
+        "--exclude=*",
+    ];
+    git(root, &asked).map(|commit| commit.trim().to_owned())
+}
+
 /// The preregistrations at `commit`, as text by file name.
 fn files_at(root: &Path, commit: &str) -> Result<BTreeMap<String, String>, Error> {
     let directory = format!("./{DIRECTORY}/");

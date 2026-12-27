@@ -118,3 +118,19 @@ on. A sealed set can confirm it, once (040 B-10). There is no such set yet.
 
 The exit code is 0 for a pass, 1 for a fail or an inconclusive result, and 3 when
 the run was refused or nothing was measured.
+
+## A public benchmark
+
+`aicortex-eval external --suite longmemeval --data <file>` measures recall on a file
+of LongMemEval (040 B-9), so that a figure can be put beside published ones. You
+fetch the file yourself: `external/longmemeval/suite.toml` names its source, its
+licence and the digests that are accepted. The report goes to
+`target/eval/external-longmemeval.toml`. **Nobody has run it on LongMemEval yet.**
+
+It scores which sessions are found. No model answers a question or judges an answer.
+Its nDCG is computed as everywhere here, and LongMemEval computes its own
+differently, so compare only the recall figures. The result is no part of `check`
+and never becomes a baseline.
+
+`external/miniature/` is three questions written by hand to test the reader. Its
+figures mean nothing.

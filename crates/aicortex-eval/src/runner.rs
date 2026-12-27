@@ -31,7 +31,7 @@ use aicortex_recall::delivery::{Delivery, DeliveryConfig, DeliveryError, Deliver
 use aicortex_recall::{Channel, ChannelSet, FixedClock, Query, Recall, RecallConfig, RecallResult};
 use aicortex_store::{Captured, Lifecycle, ScopeId};
 use aicortex_types::{
-    Actor, ActorId, AicortexTime, Importance, MemoryBody, MemoryParts, Provenance, Scope,
+    Actor, ActorId, AicortexTime, Importance, MemoryBody, MemoryId, MemoryParts, Provenance, Scope,
     SourceRef, SourceSystem, TrustClass,
 };
 use rahi_store::{
@@ -319,16 +319,8 @@ async fn measure<P: EmbeddingProvider>(
         let mut request = Query::new(scope.clone(), query.text.clone(), profile.k);
         request.budget = profile.channel_budget;
         let started = Instant::now();
-        let result = recall.recall(&request).await?;
+        let result = ask(&recall, &request, id).await?;
         fused.push(started.elapsed());
-        if let Some((channel, reason)) = result.trace.per_channel.iter().find_map(|trace| {
-            let reason = trace.skipped.as_deref()?;
-            Some((trace.channel.label(), reason))
-        }) {
-            return Err(Error::Integrity(format!(
-                "query {id}: the {channel} channel did not run: {reason}"
-            )));
-        }
         let evidence = deliver(&delivery, &scope, &result, &query.judgment.grades).await?;
         let returned: Vec<_> = result.memories.iter().map(|m| m.memory_id).collect();
         queries.insert(
@@ -364,6 +356,26 @@ async fn measure<P: EmbeddingProvider>(
     })
 }
 
+/// Recall `request`. A channel that did not run is an error, because the result
+/// would measure less than recall does.
+pub(crate) async fn ask<P: EmbeddingProvider>(
+    recall: &Recall<Shared<P>, FixedClock>,
+    request: &Query,
+    id: &str,
+) -> Result<RecallResult, Error> {
+    let result = recall.recall(request).await?;
+    let skipped = result.trace.per_channel.iter().find_map(|trace| {
+        let reason = trace.skipped.as_deref()?;
+        Some((trace.channel.label(), reason))
+    });
+    if let Some((channel, reason)) = skipped {
+        return Err(Error::Integrity(format!(
+            "query {id}: the {channel} channel did not run: {reason}"
+        )));
+    }
+    Ok(result)
+}
+
 /// Deliver one result in every unit, and count what each costs and holds.
 async fn deliver(
     delivery: &Delivery,
@@ -397,39 +409,69 @@ async fn import(store: &StoreHandle, scope: &Scope, corpus: &Corpus) -> Result<(
     memories.sort_by_key(|memory| (memory.created, memory.id));
     for memory in memories {
         let id = memory.id;
-        let candidate = Candidate::new(parts(scope, memory)?, Origin::Authenticated);
-        let verdict = gate.evaluate(&candidate);
-        let admitted = match (verdict.admitted(), verdict.reason()) {
-            (Some(admitted), None) => admitted,
-            (_, reason) => {
+        match capture(store, &gate, &lifecycle, scope, memory).await? {
+            Stored::New => {}
+            Stored::Merged(other) => {
                 return Err(Error::Validation(format!(
-                    "the gate does not admit memory {id}: {}",
-                    reason.map_or("no reason", |reason| reason.code())
+                    "capture merged memory {id} into {other}: the two have the same content"
                 )));
             }
-        };
-        let work = Envelope::new(
-            "memory",
-            Some(scope.owner.as_str().to_owned()),
-            id.to_string(),
-            Revision::new(1),
-        );
-        let mut txn = TxnBuilder::new();
-        let captured = lifecycle.capture(store, &mut txn, admitted, &work).await?;
-        if captured != Captured::Inserted(id) {
-            return Err(Error::Validation(format!(
-                "capture merged memory {id} into {}: the two have the same content",
-                captured.id()
-            )));
+            Stored::NotAdmitted(reason) => {
+                return Err(Error::Validation(format!(
+                    "the gate does not admit memory {id}: {reason}"
+                )));
+            }
         }
-        if let Some(old) = memory.supersedes {
-            lifecycle
-                .supersede(store, &mut txn, scope, old, id, memory.created)
-                .await?;
-        }
-        store.txn(txn.into_statements()).await?;
     }
     Ok(())
+}
+
+/// What the capture path made of one memory.
+pub(crate) enum Stored {
+    /// It is there under its own id.
+    New,
+    /// Its content already was, under this id.
+    Merged(MemoryId),
+    /// The gate refused it, for the reason with this code.
+    NotAdmitted(&'static str),
+}
+
+/// Take one memory through the gate and the capture transaction.
+pub(crate) async fn capture(
+    store: &StoreHandle,
+    gate: &Gate,
+    lifecycle: &Lifecycle,
+    scope: &Scope,
+    memory: &CorpusMemory,
+) -> Result<Stored, Error> {
+    let id = memory.id;
+    let candidate = Candidate::new(parts(scope, memory)?, Origin::Authenticated);
+    let verdict = gate.evaluate(&candidate);
+    let admitted = match (verdict.admitted(), verdict.reason()) {
+        (Some(admitted), None) => admitted,
+        (_, reason) => {
+            let code = reason.map_or("no reason", |reason| reason.code());
+            return Ok(Stored::NotAdmitted(code));
+        }
+    };
+    let work = Envelope::new(
+        "memory",
+        Some(scope.owner.as_str().to_owned()),
+        id.to_string(),
+        Revision::new(1),
+    );
+    let mut txn = TxnBuilder::new();
+    let captured = lifecycle.capture(store, &mut txn, admitted, &work).await?;
+    if captured != Captured::Inserted(id) {
+        return Ok(Stored::Merged(captured.id()));
+    }
+    if let Some(old) = memory.supersedes {
+        lifecycle
+            .supersede(store, &mut txn, scope, old, id, memory.created)
+            .await?;
+    }
+    store.txn(txn.into_statements()).await?;
+    Ok(Stored::New)
 }
 
 fn parts(scope: &Scope, memory: &CorpusMemory) -> Result<MemoryParts, Error> {
