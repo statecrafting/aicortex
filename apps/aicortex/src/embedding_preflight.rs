@@ -21,7 +21,7 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
-use aicortex_embed::{EmbeddingConfig, EmbeddingPreflight, ModelId, unix_now};
+use aicortex_embed::{EmbeddingConfig, EmbeddingPreflight, ModelId, WeightArtifact, unix_now};
 use aicortex_store::{EmbeddingSpendRepo, ReadStore};
 use rahi_cli::{AppCheck, AppVerdict, PreflightContext, StoreView};
 use rahi_kernel::Manifest;
@@ -102,7 +102,8 @@ pub async fn verdict<E: EnvReader + Sync>(
     }
     let mut report = vec![format!("provider: {}", describe(&config))];
     let absent = absent_artifacts(&config);
-    for path in &absent {
+    for artifact in &absent {
+        let path = artifact.path.display();
         report.push(format!(
             "artifact absent: {path} (supply it; `serve` fetches it only when the ceiling grants its host)"
         ));
@@ -203,14 +204,13 @@ fn describe(config: &EmbeddingConfig) -> String {
     }
 }
 
-/// Artifact paths of a local configuration that do not exist on disk.
-fn absent_artifacts(config: &EmbeddingConfig) -> Vec<String> {
+/// Artifacts of a local configuration that do not exist on disk.
+pub(crate) fn absent_artifacts(config: &EmbeddingConfig) -> Vec<&WeightArtifact> {
     let EmbeddingConfig::Local(local) = config else {
         return Vec::new();
     };
     [&local.weights, &local.tokenizer]
         .into_iter()
         .filter(|artifact| !Path::new(&artifact.path).exists())
-        .map(|artifact| artifact.path.display().to_string())
         .collect()
 }

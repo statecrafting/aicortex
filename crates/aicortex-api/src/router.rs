@@ -25,7 +25,10 @@ use crate::error::ApiError;
 use crate::events::Events;
 use crate::scopes::{ApiScope, scoped};
 use crate::search::Search;
-use crate::{agents, capture, claims, clients, entities, events, memories, query_capture, search};
+use crate::status::Reach;
+use crate::{
+    agents, capture, claims, clients, entities, events, memories, query_capture, search, status,
+};
 
 /// Where the router is mounted (B-1, B-10).
 pub const API_PREFIX: &str = "/api/v1";
@@ -104,6 +107,8 @@ pub struct Api {
     pub limits: Limits,
     /// What `POST /search` is configured with (018, 025).
     pub search: Search,
+    /// What `GET /status` says of the app that composed this (041 B-7).
+    pub reach: Reach,
     supplied: Arc<Vec<ApiRoute>>,
     cursor: Arc<OnceCell<CursorKey>>,
     signed_webhooks: Option<(MethodRouter<Api>, MethodRouter<Api>)>,
@@ -163,6 +168,7 @@ impl Api {
             events: Events::new(),
             limits: Limits::default(),
             search: Search::default(),
+            reach: Reach::default(),
             supplied: Arc::new(Vec::new()),
             cursor: Arc::new(OnceCell::new()),
             signed_webhooks: None,
@@ -190,6 +196,14 @@ impl Api {
     #[must_use]
     pub fn with_search(mut self, search: Search) -> Self {
         self.search = search;
+        self
+    }
+
+    /// The same, with the optional features of the app and what counts its
+    /// outbound calls, for `GET /status`.
+    #[must_use]
+    pub fn with_reach(mut self, reach: Reach) -> Self {
+        self.reach = reach;
         self
     }
 
@@ -353,6 +367,10 @@ pub fn router_with(api: Api) -> Router {
         .route(
             "/stats",
             scoped(ApiScope::MemoryRead, k, get(memories::stats)),
+        )
+        .route(
+            "/status",
+            scoped(ApiScope::MemoryRead, k, get(status::show)),
         )
         .route(
             "/clients/{name}",

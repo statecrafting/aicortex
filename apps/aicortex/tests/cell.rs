@@ -639,6 +639,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     expected.push("app.decision_outbox");
     expected.push("app.ingest");
     expected.push("app.credentials");
+    expected.push("app.egress");
     assert_eq!(names, expected, "report:\n{report}");
 
     let failed: Vec<&str> = checks
@@ -657,6 +658,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "app.decision_outbox",
         "app.ingest",
         "app.credentials",
+        "app.egress",
     ] {
         assert!(
             checks.contains(&("SKIP", name)),

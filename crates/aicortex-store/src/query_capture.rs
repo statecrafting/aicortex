@@ -19,8 +19,8 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
-use crate::ScopeId;
 use crate::query_scrub::{ScrubPattern, scrub};
+use crate::{ReadStore, ScopeId};
 
 /// The schema version of the capture tables.
 pub const VERSION: u32 = crate::working_repo::VERSION + 1;
@@ -108,6 +108,62 @@ pub struct CapturedResult {
     /// Its fused score.
     pub score: f64,
 }
+
+/// Whether a scope keeps its queries, and how many it holds (041 B-11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureState {
+    /// The scope's stored id.
+    pub scope_id: String,
+    /// The scope's kind and key, once something was written to it.
+    pub named: Option<(String, String)>,
+    /// Whether queries of the scope are kept.
+    pub enabled: bool,
+    /// How many are held.
+    pub held: u64,
+}
+
+#[derive(Deserialize)]
+struct StateRow {
+    scope_id: String,
+    kind: Option<String>,
+    key: Option<String>,
+    enabled: i64,
+    held: u64,
+}
+
+impl From<StateRow> for CaptureState {
+    fn from(row: StateRow) -> Self {
+        Self {
+            scope_id: row.scope_id,
+            named: row.kind.zip(row.key),
+            enabled: row.enabled != 0,
+            held: row.held,
+        }
+    }
+}
+
+/// The scopes that `?1` owns, those alone. Only an owner decides on capture, so
+/// a setting that `?1` made is of a scope that `?1` owns, also when nothing was
+/// written to the scope yet. No query of a working scope is kept.
+const STATES_OF_OWNER_SQL: &str = "WITH mine AS (
+        SELECT scope_id FROM scope WHERE owner = ?1 AND kind <> 'working'
+        UNION SELECT scope_id FROM query_capture_setting WHERE updated_by = ?1)
+    SELECT mine.scope_id AS scope_id, s.kind AS kind, s.key AS key,
+        COALESCE(q.enabled, 0) AS enabled,
+        (SELECT COUNT(*) FROM query_capture c
+            WHERE c.scope_id = mine.scope_id AND c.expires > ?2) AS held
+    FROM mine
+    LEFT JOIN scope s ON s.scope_id = mine.scope_id AND s.owner = ?1
+    LEFT JOIN query_capture_setting q ON q.scope_id = mine.scope_id
+    ORDER BY mine.scope_id LIMIT ?3";
+
+/// The scopes whose owner decided on capture, after the id `?1`. Every other
+/// scope keeps no query.
+const STATES_AFTER_SQL: &str = "SELECT q.scope_id AS scope_id, NULL AS kind, NULL AS key,
+        q.enabled AS enabled,
+        (SELECT COUNT(*) FROM query_capture c
+            WHERE c.scope_id = q.scope_id AND c.expires > ?2) AS held
+    FROM query_capture_setting q WHERE q.scope_id > ?1 ORDER BY q.scope_id LIMIT ?3";
 
 /// What became of a query that was offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,6 +509,47 @@ impl QueryCaptureRepo {
             )
             .await?;
         Ok(rows.first().map_or(0, |row| row.count))
+    }
+
+    /// The state of every scope that `owner` owns, by scope id, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn states_of_owner(
+        store: &StoreHandle,
+        owner: &Sub,
+        now: UnixSeconds,
+        limit: u32,
+    ) -> Result<Vec<CaptureState>, Error> {
+        let values = vec![
+            Value::from(owner.as_str()),
+            Value::Integer(seconds(now)?),
+            Value::from(limit),
+        ];
+        let rows: Vec<StateRow> = store.query_consistent(STATES_OF_OWNER_SQL, values).await?;
+        Ok(rows.into_iter().map(CaptureState::from).collect())
+    }
+
+    /// The state of the scopes with an id after `after` whose owner decided on
+    /// capture, at most `limit`, for a report on the whole deployment.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn states_after(
+        store: &impl ReadStore,
+        after: &str,
+        now: UnixSeconds,
+        limit: u32,
+    ) -> Result<Vec<CaptureState>, Error> {
+        let values = vec![
+            Value::from(after),
+            Value::Integer(seconds(now)?),
+            Value::from(limit),
+        ];
+        let rows: Vec<StateRow> = store.query(STATES_AFTER_SQL, values).await?;
+        Ok(rows.into_iter().map(CaptureState::from).collect())
     }
 
     /// Remove every row of the scope and say how many went (041 B-11). The

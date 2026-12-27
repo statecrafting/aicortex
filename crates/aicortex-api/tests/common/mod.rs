@@ -184,6 +184,7 @@ pub async fn boot_with(limits: aicortex_api::Limits) -> Cell {
         None,
         None,
         aicortex_api::Search::default(),
+        aicortex_api::Reach::default(),
         Vec::new(),
     )
     .await
@@ -197,6 +198,7 @@ pub async fn boot_routed(routes: Vec<aicortex_api::ApiRoute>) -> Cell {
         None,
         None,
         aicortex_api::Search::default(),
+        aicortex_api::Reach::default(),
         routes,
     )
     .await
@@ -204,11 +206,17 @@ pub async fn boot_routed(routes: Vec<aicortex_api::ApiRoute>) -> Cell {
 
 /// Boot the cell with `search` configured for `POST /search` (spec 018, 025).
 pub async fn boot_with_search(search: aicortex_api::Search) -> Cell {
+    boot_reaching(search, aicortex_api::Reach::default()).await
+}
+
+/// The same, with what the app says of its own reach (spec 041 B-7).
+pub async fn boot_reaching(search: aicortex_api::Search, reach: aicortex_api::Reach) -> Cell {
     boot_inner(
         aicortex_api::Limits::default(),
         None,
         None,
         search,
+        reach,
         Vec::new(),
     )
     .await
@@ -244,6 +252,7 @@ pub async fn boot_mounting_routed(
         live,
         Some(mount),
         aicortex_api::Search::default(),
+        aicortex_api::Reach::default(),
         routes,
     )
     .await
@@ -259,6 +268,7 @@ pub async fn boot_live(live: &live::LiveEnv) -> Cell {
         Some(live),
         None,
         aicortex_api::Search::default(),
+        aicortex_api::Reach::default(),
         Vec::new(),
     )
     .await
@@ -269,6 +279,7 @@ async fn boot_inner(
     live: Option<&live::LiveEnv>,
     mount: Option<Mount>,
     search: aicortex_api::Search,
+    reach: aicortex_api::Reach,
     routes: Vec<aicortex_api::ApiRoute>,
 ) -> Cell {
     let (store, dir) = open_store().await;
@@ -386,6 +397,7 @@ async fn boot_inner(
         .with_events(events.clone())
         .with_limits(limits)
         .with_search(search)
+        .with_reach(reach)
         .with_routes(routes);
     let api = aicortex_api::router_with(surface.clone());
     let (api, bearer) = match mount {

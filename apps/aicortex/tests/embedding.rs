@@ -472,7 +472,8 @@ fn the_cell_declares_exactly_its_own_checks() {
             "graph",
             "decision_outbox",
             "ingest",
-            "credentials"
+            "credentials",
+            "egress"
         ]
     );
 }
