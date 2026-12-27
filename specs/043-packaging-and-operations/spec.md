@@ -363,6 +363,9 @@ mechanics, and the verbs themselves.
 - **D-16 (2026-12-27, build, the export).** The last of B-3's routes.
   - `POST /operator/scopes/{id}/export` is the handler of 042 B-9, for the
     operator's own scopes. An archive holds no captured query (042).
+    That it serves no other scope is this build's reading of 042, whose export is
+    the owner's alone, and of B-3, which adds no new behavior; it is not a separate
+    decision of the owner.
   - `POST /operator/query-capture/export` is the export that 041 B-11 asks for,
     under the owner's decision of 2026-12-27: only from scopes that the operator
     owns. It answers one JSON object to a line, as a file for the browser to save;
