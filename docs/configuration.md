@@ -135,6 +135,9 @@ One node needs none of these.
 `aicortex backup --to s3://bucket/prefix` reads these. A backup to a directory
 needs none.
 
+The storage's host must be declared: `aicortex preflight` fails while it is not.
+Declare it under `egress` in `apps/aicortex/manifest.toml` and build again.
+
 | Setting | Default | Accepts | While running | Owner |
 |---|---|---|---|---|
 | `RAHI_BACKUP_S3_ENDPOINT` | none; required for `s3://` | the address of the object storage | next command | rahi://032 |
