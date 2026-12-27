@@ -18,6 +18,8 @@ establishes:
   - "docker/compose.model.yml"
   - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
+  - "apps/aicortex/tests/operator.rs"
+  - "crates/aicortex-store/src/operator_reads.rs"
   - { kind: section, file: "docs/operations.md", anchor: "operations" }
   - "apps/aicortex/src/product_metrics.rs"
   - "apps/aicortex/tests/metrics.rs"
@@ -33,6 +35,10 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "041-privacy-and-egress-boundary", unit: "apps/aicortex/src/egress_status.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/src/worker.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/tests/worker.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/src/worker.rs", nature: additive }
+  - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/tests/worker.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/recall.rs", nature: additive }
@@ -309,6 +315,28 @@ mechanics, and the verbs themselves.
     in the manifest (041 D-10), and `docs/configuration.md` says so.
   - A test holds every `aicortex` command of the runbook to the chassis's parser,
     and the registration section to B-9.
+
+- **D-14 (2026-12-27, build, the scope listing and the dead letters).** Two of
+  B-3's routes, and the runbook's entry for draining (B-7).
+  - `GET /operator/scopes` lists the scopes with memories by status, open reviews
+    by kind, curation runs by state and dead letters (B-5, D-12). A scope is shown
+    by its id, its owner's subject and its kind. Its name is left out, because a
+    person chose it. The counts are those that `/metrics` sums.
+  - `GET /operator/dead-letters` lists the dead work of one scope with the class
+    of the last error. The work has an id of its own, so no memory is named. What
+    is listed is what the metrics count: work of a memory in quarantine and of a
+    replaced model whose memory has a newer vector are left out.
+  - `POST /operator/dead-letters/requeue` puts back one piece, or up to 200 of a
+    scope. Work of a model or an extractor that is not in use stays, because no
+    worker would take it.
+  - *Attempts.* The chassis goes on counting the attempts of work that was put
+    back, and both workers gave up an attempt past their limit without trying it.
+    They now count from the last time that given up work was put back. Work put
+    back after a quarantine or a change of model counts as before (015 D-15).
+  - No Decision is written: nothing a person stored changes, and the work is what
+    the instance would have done.
+  - *Not yet built:* running and undoing a curation run, source runs, and the
+    export.
 
 ## Verification
 

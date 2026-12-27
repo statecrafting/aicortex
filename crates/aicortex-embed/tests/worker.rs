@@ -3380,3 +3380,48 @@ mod operator_flow {
         fixture.shutdown().await;
     }
 }
+
+/// Spec 043 D-14: work given up and put back has its attempts again, and no
+/// more than those.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spec043_requeued_dead_work_has_its_attempts_again() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let model = test_model(true);
+    activate(&store, &model).await;
+    let memory = test_memory("alice", "The provider was away for a while.", 2);
+    insert_memory(&store, "scope-a", &memory).await;
+    let mut txn = TxnBuilder::new();
+    stage_embedding(&mut txn, "scope-a", memory.id, &model, UnixSeconds::new(2))
+        .expect("work stages");
+    store
+        .txn(txn.into_statements())
+        .await
+        .expect("work commits");
+
+    let mut now = 10;
+    let mut drain = async |fail: bool| {
+        now += 1000;
+        worker(TestProvider { fail }, "requeue-worker", 2)
+            .drain(&store, UnixSeconds::new(now))
+            .await
+            .expect("the drain runs")
+    };
+    let requeue = async || {
+        aicortex_store::requeue_dead_letters(&store, "scope-a", 1, None, UnixSeconds::new(3))
+            .await
+            .expect("the work goes back")
+    };
+    for _ in 0..2 {
+        let first = drain(true).await;
+        assert_eq!((first.failed, first.dead), (1, 0));
+        let second = drain(true).await;
+        assert_eq!((second.failed, second.dead), (0, 1));
+        assert_eq!(drain(true).await.claimed, 0);
+        assert_eq!(requeue().await, 1);
+    }
+    let done = drain(false).await;
+    assert_eq!((done.completed, done.dead), (1, 0));
+    assert_eq!(requeue().await, 0);
+    fixture.shutdown().await;
+}

@@ -19,8 +19,8 @@ use aicortex_store::graph_tables::{
     HeldName, held_names, stage_forget_names, stage_held_canonical, stage_held_name,
 };
 use aicortex_store::{
-    EMBEDDING_NAMESPACE, embedding_memory, extraction_processor, scope_keys_after,
-    stage_extraction, stage_live_memory_guard,
+    EMBEDDING_NAMESPACE, attempts_given_up, embedding_memory, extraction_processor,
+    scope_keys_after, stage_extraction, stage_live_memory_guard,
 };
 use aicortex_types::{MemoryId, Status};
 use rahi_store::{
@@ -222,8 +222,12 @@ impl<E: Extractor> ExtractionWorker<E> {
             .await?;
             let Some(claim) = claims.pop() else { break };
             report.claimed = report.claimed.saturating_add(1);
-            if claim.attempt > self.config.retry.max_attempts {
-                self.fail(store, &claim, "claim_expired", true, at).await?;
+            // What an operator put back starts to count again (043 D-14).
+            let given_up = attempts_given_up(store, &claim.key).await?;
+            let ceiling = self.config.retry.max_attempts.saturating_add(given_up);
+            if claim.attempt > ceiling {
+                self.fail(store, &claim, "claim_expired", claim.attempt, at)
+                    .await?;
                 report.dead = report.dead.saturating_add(1);
                 continue;
             }
@@ -243,14 +247,20 @@ impl<E: Extractor> ExtractionWorker<E> {
                     report.dropped_mentions = report.dropped_mentions.saturating_add(dropped);
                 }
                 Ok(Outcome::Quarantined) => {
-                    self.fail(store, &claim, "quarantined", true, elapsed(now, started))
-                        .await?;
+                    self.fail(
+                        store,
+                        &claim,
+                        "quarantined",
+                        claim.attempt,
+                        elapsed(now, started),
+                    )
+                    .await?;
                     report.quarantined = report.quarantined.saturating_add(1);
                 }
                 Err(Error::Conflict(_)) => {}
                 Err(error) => {
-                    let dead = claim.attempt >= self.config.retry.max_attempts;
-                    self.fail(store, &claim, error.kind(), false, elapsed(now, started))
+                    let dead = claim.attempt >= ceiling;
+                    self.fail(store, &claim, error.kind(), ceiling, elapsed(now, started))
                         .await?;
                     if dead {
                         report.dead = report.dead.saturating_add(1);
@@ -268,16 +278,12 @@ impl<E: Extractor> ExtractionWorker<E> {
         store: &StoreHandle,
         claim: &Claim,
         class: &str,
-        terminal: bool,
+        max_attempts: u32,
         now: UnixSeconds,
     ) -> Result<(), Error> {
-        let policy = if terminal {
-            RetryPolicy {
-                max_attempts: claim.attempt,
-                ..self.config.retry
-            }
-        } else {
-            self.config.retry
+        let policy = RetryPolicy {
+            max_attempts,
+            ..self.config.retry
         };
         let mut txn = TxnBuilder::new();
         Work::fail(

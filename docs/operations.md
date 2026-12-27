@@ -183,8 +183,8 @@ The routes under `/operator` need a browser session of a person with the role
    };
    ```
 
-3. Call a route with it. `<scope id>` is the `scope_id` of a scope, which its
-   owner finds in `GET /api/v1/status`:
+3. Call a route with it. `<scope id>` is the `scope_id` of a scope, from
+   [the list of scopes](#seeing-the-scopes):
 
    ```js
    await operator("GET", "/embedding/status?scope_id=<scope id>")
@@ -192,6 +192,62 @@ The routes under `/operator` need a browser session of a person with the role
 
    Status 401 means that nobody is signed in. Status 403 with `"error":"denied"`
    means that the role is missing, or was given after the sign-in.
+
+## Seeing the scopes
+
+```js
+await operator("GET", "/scopes")
+```
+
+```text
+[200, {"next": null, "scopes": [{"scope_id": "...", "owner": "...", "kind": "personal", "created": 1798000000,
+  "memories": {"active": 12}, "reviews": {"quarantine": 1}, "runs": {},
+  "dead_letters": {"embedding": 0, "extraction": 0}}]}]
+```
+
+`owner` is the id of the person at `/auth/v1/admin`; an erased scope shows none.
+The name of a project or a share is not shown. An answer has 50 scopes, or as many
+as `?limit=` says, up to 200. If `next` is not null, ask again with
+`?after=<next>`.
+
+## Draining dead letters
+
+A dead letter is embedding or extraction work that used up its attempts. The
+memory is kept, but the vector search or the graph does not find it.
+
+1. Find the scopes that have some: `dead_letters` in
+   [the list of scopes](#seeing-the-scopes).
+2. See why the work failed:
+
+   ```js
+   await operator("GET", "/dead-letters?scope_id=<scope id>")
+   ```
+
+   ```text
+   [200, {"dead_letters": [{"id": "...", "processor": "embed.r1", "processor_revision": "...",
+     "attempts": 5, "error_class": "provider_error", "created": 1798000000, "can_requeue": true}],
+     "next": null, "scope_id": "..."}]
+   ```
+
+3. Remove the cause first, for instance a provider that does not answer. Work
+   that was put back has all its attempts again; `attempts` goes on counting.
+4. Put the work back in its queue. One call takes up to 200 pieces; with an `id`
+   from the list it takes that one:
+
+   ```js
+   await operator("POST", "/dead-letters/requeue", { scope_id: "<scope id>" })
+   ```
+
+   ```text
+   [200, {"dead_letters": {"embedding": 0, "extraction": 0}, "limit": 200, "requeued": 1, "scope_id": "..."}]
+   ```
+
+5. Look again later. Work that used up its new attempts is back in the list.
+
+Work with `"can_requeue": false` belongs to a model or an extractor that is no
+longer in use, and stays. For a model, start a pass with the active one
+([step 5](#changing-the-embedding-model)); the work leaves the list when its
+memory has a vector of that model.
 
 ## Changing the embedding model
 
