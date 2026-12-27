@@ -30,8 +30,10 @@ use std::time::{Duration, Instant};
 
 use aicortex::Aicortex;
 use aicortex_embed::{EmbeddingConfig, NoTransport, operator};
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::Json;
+use axum::handler::HandlerWithoutStateExt;
+use axum::http::{StatusCode, Uri};
+use axum::response::IntoResponse;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use rahi_cli::Booted;
@@ -284,13 +286,15 @@ impl Issuer {
             "end_session_endpoint": at("oidc/logout"),
             "jwks_uri": at("oidc/certs"),
         });
-        let router = Router::new()
-            .route(rahi_idp::DISCOVERY_PATH, get(async move || Json(document)))
-            .route("/auth/v1/oidc/certs", get(async move || Json(keys)))
-            .route("/auth/v1/health", get(async || "ok"));
+        let answer = async move |uri: Uri| match uri.path() {
+            rahi_idp::DISCOVERY_PATH => Json(document).into_response(),
+            "/auth/v1/oidc/certs" => Json(keys).into_response(),
+            "/auth/v1/health" => "ok".into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        tokio::spawn(async move { axum::serve(listener, router).await });
+        tokio::spawn(async move { axum::serve(listener, answer.into_make_service()).await });
         Self {
             pair,
             address,
