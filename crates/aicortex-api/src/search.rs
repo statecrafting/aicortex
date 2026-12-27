@@ -40,6 +40,7 @@ use rahi_types::{Error, UnixSeconds};
 use crate::dto::{FilterIn, ScopeRef, SearchHit, SearchRequest, SearchResponse};
 use crate::error::{ApiError, ApiResult};
 use crate::pointers::{self, PointerConfig};
+use crate::query_capture::QueryCapture;
 use crate::router::{Api, Caller};
 
 /// Results returned when the request names no `k`.
@@ -141,7 +142,8 @@ impl Clock for SharedClock {
 ///
 /// The default has no query embedder (the vector channel is skipped and the
 /// trace says so), the wall clock, the shipped recall and delivery settings,
-/// persistence off (018 B-6), and no truncation hook.
+/// persistence off (018 B-6), no truncation hook, and query capture with no
+/// patterns of the deployment's own, in the scopes that turned it on.
 #[derive(Clone)]
 pub struct Search {
     embedder: Option<Arc<dyn QueryEmbedder>>,
@@ -151,6 +153,7 @@ pub struct Search {
     pointers: PointerConfig,
     trace_retention_secs: Option<u64>,
     on_truncated: Option<Arc<dyn Fn() + Send + Sync>>,
+    capture: QueryCapture,
 }
 
 impl Default for Search {
@@ -163,6 +166,7 @@ impl Default for Search {
             pointers: PointerConfig::default(),
             trace_retention_secs: None,
             on_truncated: None,
+            capture: QueryCapture::default(),
         }
     }
 }
@@ -227,6 +231,14 @@ impl Search {
     #[must_use]
     pub fn with_truncation_hook(mut self, hook: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.on_truncated = Some(hook);
+        self
+    }
+
+    /// The same, keeping queries as `capture` says, in the scopes whose owner
+    /// turned that on (040 B-11).
+    #[must_use]
+    pub fn with_query_capture(mut self, capture: QueryCapture) -> Self {
+        self.capture = capture;
         self
     }
 }
@@ -462,6 +474,18 @@ pub async fn search(
         ),
         None => None,
     };
+    // Last, so that what is kept is a search that was answered (040 B-11).
+    config
+        .capture
+        .observe(
+            store,
+            &scope,
+            &request.query,
+            &query.filter,
+            &result,
+            config.clock.now(),
+        )
+        .await;
     let hits = result
         .memories
         .iter()

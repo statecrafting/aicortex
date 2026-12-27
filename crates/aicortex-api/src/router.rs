@@ -14,7 +14,7 @@ use aicortex_store::CursorKey;
 use axum::Router;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::routing::{MethodRouter, delete, get, patch, post};
+use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use rahi_edge::{AppState, StreamRoutes};
 use rahi_idp::{Bearer, BearerRoutes};
 use rahi_types::{Error, Principal, Sub};
@@ -25,7 +25,7 @@ use crate::error::ApiError;
 use crate::events::Events;
 use crate::scopes::{ApiScope, scoped};
 use crate::search::Search;
-use crate::{agents, capture, claims, clients, entities, events, memories, search};
+use crate::{agents, capture, claims, clients, entities, events, memories, query_capture, search};
 
 /// Where the router is mounted (B-1, B-10).
 pub const API_PREFIX: &str = "/api/v1";
@@ -42,6 +42,9 @@ pub const DEMOTE_PREFIX: &str = "/api/v1/demote";
 
 /// The curation subtree, a person's token only (034 B-8).
 pub const CURATION_PREFIX: &str = "/api/v1/curation";
+
+/// Whether a scope's queries are kept, a person's token only (040 B-11).
+pub const QUERY_CAPTURE_PREFIX: &str = "/api/v1/query-capture";
 
 /// The default ceiling on candidates per capture (B-9).
 pub const DEFAULT_MAX_BATCH: usize = 100;
@@ -67,6 +70,7 @@ pub fn bearer_routes() -> BearerRoutes {
         .route(REVIEW_PREFIX)
         .route(DEMOTE_PREFIX)
         .route(CURATION_PREFIX)
+        .route(QUERY_CAPTURE_PREFIX)
 }
 
 /// The tunable limits of this surface.
@@ -370,6 +374,20 @@ pub fn router_with(api: Api) -> Router {
         .route(
             "/agents",
             scoped(ApiScope::CoordinationRead, k, get(agents::agents)),
+        )
+        .route(
+            "/query-capture",
+            scoped(ApiScope::MemoryRead, k, get(query_capture::show))
+                .merge(scoped(
+                    ApiScope::MemoryAdmin,
+                    k,
+                    put(query_capture::configure),
+                ))
+                .merge(scoped(
+                    ApiScope::MemoryDelete,
+                    k,
+                    delete(query_capture::clear),
+                )),
         )
         .stream_route(
             "/events",

@@ -42,6 +42,10 @@ establishes:
   - "crates/aicortex-store/src/query_capture.rs"
   - "crates/aicortex-store/src/query_scrub.rs"
   - "crates/aicortex-store/tests/query_capture.rs"
+  - "crates/aicortex-api/src/query_capture.rs"
+  - "crates/aicortex-api/tests/query_capture.rs"
+  - "apps/aicortex/src/query_capture_service.rs"
+  - "apps/aicortex/tests/query_capture.rs"
   - "eval/external/"
   - "eval/prereg/"
   - "scripts/eval.sh"
@@ -56,6 +60,10 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "018-retrieval-and-recall-trace", unit: "apps/aicortex/src/search_surface.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
 amends:
   - "010-chassis-adoption-and-workspace"
 amends_sections:
@@ -610,6 +618,27 @@ contradiction the probe finds, which is review (023) or curation (034).
     running when capture is turned off, or the scope erased, leaves no row.
   - **A working scope cannot turn capture on,** which D-13 left open. No search
     reads one (035 B-6).
+- **D-29 (2026-12-26, build, who turns capture on and what a search does, B-11).**
+  The second part of B-11. What is left of it is the operator's export (041 B-11).
+  - **The owner decides through `/query-capture`,** which names a scope as
+    `/memories` does. `GET` (`memory.read`) answers whether capture is on, for how
+    many days a row is kept, and how many are held. `PUT` (`memory.admin`) changes
+    the first two. `DELETE` (`memory.delete`) removes every row and leaves the
+    setting. No route shows a captured query.
+  - **Only a person,** and only for a scope of their own. The chassis refuses a
+    client credentials token on the path, and the handler refuses it again. A
+    scope of somebody else is answered as one that does not exist.
+  - **A search offers its query last,** when it has its answer. The capture is
+    given one second. What fails or takes longer is counted, and the search is
+    answered as it would have been. The MCP search tool sends its call to the same
+    route, so its queries are captured too.
+  - **The counter** is `aicortex_query_capture_total`, by outcome: `kept`,
+    `credential` or `failed`. A search in a scope with capture off counts nothing.
+  - **A deployment's own patterns** (D-28) are in `AICORTEX_QUERY_SCRUB_PATTERNS`,
+    separated by semicolons, 64 at most. `serve` does not start when one cannot be
+    read. It names the pattern by its place and does not repeat it.
+  - **Rows whose window ended are removed** by a service of the cell, once a
+    minute and at most 500 at a time. No read shows them before that.
 
 ## Verification
 
