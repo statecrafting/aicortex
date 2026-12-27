@@ -765,6 +765,38 @@ fn b8_nothing_reimplements_the_chassis() -> Outcome {
     Ok(())
 }
 
+/// 041 B-7 over an egress site: how many requests it sends, and how many of
+/// them the line before counts.
+fn sent_and_counted(source: &str) -> (usize, usize) {
+    let code: Vec<&str> = source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("//"))
+        .collect();
+    let sends = |line: &str| line.contains(".send()") || line.contains(".execute(");
+    let sent = code.iter().filter(|line| sends(line)).count();
+    let counted = code
+        .iter()
+        .zip(code.iter().skip(1))
+        .filter(|(before, line)| before.contains("egress_status::count_call(") && sends(line))
+        .count();
+    (sent, counted)
+}
+
+#[test]
+fn b7_041_every_request_of_an_egress_site_is_counted() -> Outcome {
+    for site in EGRESS_SITES {
+        let (sent, counted) = sent_and_counted(&read(&workspace_root().join(site))?);
+        assert!(sent > 0, "{site} sends nothing: this test reads it wrongly");
+        assert_eq!(sent, counted, "{site} sends a request that is not counted");
+    }
+    let bare = "let a = client.get(url).send().await;";
+    assert_eq!(sent_and_counted(bare), (1, 0));
+    let counted = format!("crate::egress_status::count_call(host);\n// why\n{bare}\n{bare}");
+    assert_eq!(sent_and_counted(&counted), (2, 1));
+    Ok(())
+}
+
 #[test]
 fn fr004_the_grep_refuses_a_stray_router_the_store_and_a_raw_client() {
     let router = format!("fn stray() {{ let _ = axum::{ROUTER_NEW}); }}");

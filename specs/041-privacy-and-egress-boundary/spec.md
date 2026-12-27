@@ -214,7 +214,9 @@ which the product does not perform.
     not; the ledger holds the refusal (B-8). It is per node and starts at zero
     with the process, so `preflight`, another process, points at the route
     instead of printing a figure. Calls the chassis makes to its identity
-    provider are not in it.
+    provider are not in it. A remote embedding provider has no figure either:
+    this build links no transport for one, so its calls fail before the network.
+    `tests/cell.rs` holds every request of an egress site to the count.
   - *Capture.* The route lists the scopes the caller owns, at most 500, and
     says whether that is all of them. A scope decided on before anything was
     written to it has no name yet and is listed by its id. Working scopes are

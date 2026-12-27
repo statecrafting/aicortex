@@ -44,6 +44,11 @@ pub const BACKUP_ENDPOINT_ENV: &str = "RAHI_BACKUP_S3_ENDPOINT";
 static CALLS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 /// Count one call to `host`, before it is made: one that fails has still left.
+///
+/// Every request of this product is sent from a file that `tests/cell.rs` names
+/// as an egress site, and that test holds each of them to this count. No remote
+/// embedding call is among them: this build links no transport for one, so such
+/// a call fails before it reaches a socket (015 B-6).
 pub(crate) fn count_call(host: &str) {
     let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
     let count = calls.entry(host.to_owned()).or_default();
