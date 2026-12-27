@@ -27,11 +27,127 @@
       "040-retrieval-evaluation"
     ],
     "domain": "ops",
+    "establishes": [
+      {
+        "kind": "file",
+        "path": "apps/aicortex/src/egress_status.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/egress_status.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-api/src/status.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-api/tests/status.rs"
+      }
+    ],
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_fetch.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_preflight.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_fetch.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_process.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/router.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "020-http-api-and-scopes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/common/mod.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/query_capture.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/query_capture.rs"
+        }
+      }
+    ],
     "extraFrontmatter": {
       "wave": 4
     },
     "id": "041-privacy-and-egress-boundary",
-    "implementation": "pending",
+    "implementation": "in-progress",
     "kind": "constraint",
     "references": [
       {
@@ -44,14 +160,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "041-the-privacy-boundary": "7ce24fdd7ec98ec0b74fddeaf0ac1dddecc93964aa3ef1220de1143fef4a4a6a",
+      "041-the-privacy-boundary": "36b83a1d08f12045e896ba795e3ab016e2c3491c5071c1f08e6976650330023c",
       "1-purpose": "42ccb8dc4065d358cccbc4cb3abddb555fa4e633e555f480a4a22da313deadf0",
       "2-territory": "1ae10cb344a48e40b4d7811d67b27cd0e7cfc292d411e391c1dee087292b3844",
       "3-behavior": "e2b08e8d7190ee27421a46903d851863fb6c083ce034ab35337e9b60e05a7395",
       "4-functional-requirements": "1193bcd90a18d2655c12dcb7a8ccaa71ce8fa5522849342c93ba1e6d5d3d1020",
       "5-acceptance-criteria": "2b1ecde504ee8a4d4f0615dec0bb2461eca737fcdf8201b43bc2b8dcc020d7a5",
       "6-out-of-scope": "6b1a4916703b43fe2ab5b01a4516608673ccc7573c0ffae3e2deafef853cd7a6",
-      "7-resolved-decisions": "198a2a7156d51d2188e93f6c5d5f51a3feaad716bb6947d761a3f76d2248a3e4",
+      "7-resolved-decisions": "d8422679e7e1f9c698da1b6a5b9aaaace109847a137917e4f84fe9b1ec839cca",
       "verification": "cb0205e15dd70e1f58d16dfda3d4424e7e5904c9453156996c9ef72168d0dae9"
     },
     "sectionHeadings": [
@@ -70,6 +186,6 @@
     "summary": "The product's claim is that the user's memory stays theirs. This spec turns that from a sentence in a README into a checkable property. In the default configuration the manifest declares no egress host at all, so the process can make no outbound call and a test proves it. Every feature that would need one names it, justifies it, and is off by default. Telemetry does not exist. Backups go where the operator configured and nowhere else. The boundary is stated once here and inherited by every spec that could cross it.\n",
     "title": "The privacy boundary: what leaves the container, proved by the manifest rather than promised"
   },
-  "shardHash": "0197202494b530db0264d5f2e39b2341197ed415b1c142dd98852d3a67cffb46",
+  "shardHash": "b1a78377f991adc023efea1cbde1280ccc4156cd8b7af2ede6668a4926d8a687",
   "specVersion": "1.11.0"
 }

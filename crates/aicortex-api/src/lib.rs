@@ -47,6 +47,7 @@ pub mod query_capture;
 pub mod router;
 pub mod scopes;
 pub mod search;
+pub mod status;
 
 pub use error::{ApiError, ApiResult, Problem};
 pub use events::{ApiEvent, Events};
@@ -57,3 +58,4 @@ pub use router::{
 };
 pub use scopes::ApiScope;
 pub use search::{QueryEmbedder, Search};
+pub use status::{Feature, Reach};

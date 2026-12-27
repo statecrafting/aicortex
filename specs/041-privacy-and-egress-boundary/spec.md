@@ -6,11 +6,29 @@ kind: "constraint"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
   - "040-retrieval-evaluation"
+establishes:
+  - "apps/aicortex/src/egress_status.rs"
+  - "apps/aicortex/tests/egress_status.rs"
+  - "crates/aicortex-api/src/status.rs"
+  - "crates/aicortex-api/tests/status.rs"
+extends:
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_preflight.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_process.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/mod.rs", nature: additive }
+  - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-store/src/query_capture.rs", nature: additive }
+  - { spec: "040-retrieval-evaluation", unit: "crates/aicortex-store/tests/query_capture.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "apps/aicortex/manifest.toml", note: "the egress ceiling is the whole privacy claim; additions are reviewable" }
   - { flavor: invariant-freeze, unit: "crates/aicortex-embed/src/remote.rs", note: "no content leaves except through a declared, governed host" }
@@ -180,6 +198,30 @@ which the product does not perform.
 - **D-6 (2026-12-22, amendment, the owner's decision of 2026-12-22).** This spec owns
   `/api/v1/status`. B-7 and B-11 require it and no spec had it. It is under
   `memory.read` and shows capture state for the caller's scopes only.
+- **D-7 (2026-12-27, implementation, B-7 and the reports of B-11).**
+  `GET /api/v1/status` and the preflight check `app.egress` read the ceiling
+  from the manifest the kernel holds: every declared host with the services
+  that were granted it.
+  - *Features.* Each enabled feature that needs a host is listed with it: the
+    remote embedding provider, the weights fetch while a file is absent, a
+    source adapter that declares hosts, and the object storage of a backup. A
+    feature outside the ceiling fails the check by name, beside the owning
+    spec's own check. The backup warns instead: `aicortex backup` uploads, the
+    running instance does not, and its upload does not pass this product's
+    governed facade. The check reports it; nothing enforces it yet.
+  - *Calls.* The count is kept where the product's one HTTP client sends,
+    before the request, so a call that fails is counted and a refused one is
+    not; the ledger holds the refusal (B-8). It is per node and starts at zero
+    with the process, so `preflight`, another process, points at the route
+    instead of printing a figure. Calls the chassis makes to its identity
+    provider are not in it. A remote embedding provider has no figure either:
+    this build links no transport for one, so its calls fail before the network.
+    `tests/cell.rs` holds every request of an egress site to the count.
+  - *Capture.* The route lists the scopes the caller owns, at most 500, and
+    says whether that is all of them. A scope decided on before anything was
+    written to it has no name yet and is listed by its id. Working scopes are
+    left out, since no query of one is kept. The check lists every scope whose
+    owner decided, by id, and says that every other one keeps none.
 
 ## Verification
 

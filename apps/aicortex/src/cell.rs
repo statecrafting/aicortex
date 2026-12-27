@@ -11,6 +11,7 @@
 pub mod credential_key;
 pub mod curation_service;
 pub mod decision_outbox_service;
+pub mod egress_status;
 mod embedding;
 pub mod embedding_fetch;
 pub mod embedding_preflight;
@@ -152,6 +153,7 @@ impl Cell for Aicortex {
         let sources = runner.registry().iter();
         let sources = sources.map(|source| source.id().to_string()).collect();
         let env = rahi_cli::process_env();
+        let reach = egress_status::reach(&env, runner.registry());
         let credential_key = credential_key::reader(env.clone());
         let webhooks = aicortex_ingest::webhook::Webhooks::new(rahi_kernel::Secrets::new(
             std::sync::Arc::new(move |name: &str| {
@@ -164,6 +166,7 @@ impl Cell for Aicortex {
         let api = Api::new(state)
             .with_events(events())
             .with_search(search_surface::search(&rahi_cli::process_env()))
+            .with_reach(reach)
             .with_routes(aicortex_curate::routes::routes(grants().promotion.as_ref()))
             .with_routes(aicortex_ingest::routes::routes(runner))
             .with_routes(aicortex_ingest::portable::import_route::routes(
@@ -200,7 +203,8 @@ impl Cell for Aicortex {
     /// and the graph check (spec 017 AC-2): entity and edge counts per scope
     /// and the extraction dead-letter count; and the ingest check (spec 030
     /// AC-2): the registered sources, their hosts, and the last run of each
-    /// per scope.
+    /// per scope; and the egress check (spec 041 B-7): the ceiling, the enabled
+    /// features that need a host, and which scopes keep their queries.
     fn preflight_checks() -> Vec<AppCheck> {
         vec![
             embedding_preflight::check(),
@@ -208,6 +212,7 @@ impl Cell for Aicortex {
             decision_outbox_service::check(),
             ingest_preflight::check(),
             credential_key::check(),
+            egress_status::check(),
         ]
     }
 

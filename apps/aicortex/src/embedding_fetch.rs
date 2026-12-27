@@ -90,6 +90,7 @@ impl WeightFetcher for HttpsFetcher {
         // Errors name the origin only and drop reqwest's copy of the URL: a
         // path or query can carry a token, and the worker logs these.
         let origin = format!("https://{}", permit.host());
+        crate::egress_status::count_call(permit.host());
         let mut response = self.client.get(&url).send().await.map_err(|error| {
             Error::Io(format!("cannot fetch {origin}: {}", error.without_url()))
         })?;
