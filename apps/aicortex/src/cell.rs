@@ -192,7 +192,7 @@ impl Cell for Aicortex {
     /// The operator surface, mounted by the chassis behind the operator
     /// role. Spec 015 adds the embedding verbs (activate, re-embed, drop,
     /// status); the provider configuration is read from the process
-    /// environment once, here. Spec 014 adds the one of its B-12.
+    /// environment once, here. Spec 014 adds its B-12 route.
     fn operator_routes(state: AppState) -> Router {
         operator_router(state, &rahi_cli::process_env())
     }
