@@ -187,10 +187,19 @@
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
     "eval/README.md": {
-      "contentHash": "aa2725b3bdc47a0d1e0addf842c8272bab0bc72ce73ed881cd3fbac1a23a7285"
+      "contentHash": "a770d8c054c011ffa880c47b9cc862ae1a4a06920be8ebbeabca544bef5237bf"
     },
     "eval/baselines/default.toml": {
       "contentHash": "ee9c7f65e7204c688c4b7334b25cd92f748845d661114a94ce6ac94c38b8502a"
+    },
+    "eval/external/longmemeval/suite.toml": {
+      "contentHash": "c40f37d97eed30e9f37c19c479b9978df5b3f5e4e081af7f4765415f9d5806bb"
+    },
+    "eval/external/miniature/data.json": {
+      "contentHash": "311b91a501ac3e87f0ae0722efd69c90035aa291107264a39cdd0d52f373d6bc"
+    },
+    "eval/external/miniature/suite.toml": {
+      "contentHash": "36bb7c68e43b09904bfd62fe6d076c36f3b44578ac803f1a7ef1fb7d0667d4c1"
     },
     "eval/golden/team/judgments.toml": {
       "contentHash": "c856f17b632408cb6d48a07d74e7bc66a1e08daac5c08488e2d1b7974f33ea57"

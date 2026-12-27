@@ -1,0 +1,14 @@
+# FR-006's fixture (spec 040): three questions written by hand for this
+# repository in LongMemEval's file layout. No entry of LongMemEval is in it, and
+# its figures say nothing about recall.
+format = 1
+name = "miniature"
+layout = "longmemeval"
+version = "1"
+source = "eval/external/miniature/data.json"
+licence = "Apache-2.0"
+licence_read_on = 2026-12-27
+
+[[file]]
+name = "data.json"
+sha256 = "117873fafab3b62c04ca884efe940681731e78d21f9602c5ccc9b11ad05a80ca"

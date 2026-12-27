@@ -1,0 +1,139 @@
+[
+ {
+  "question_id": "mini-1",
+  "question_type": "single-session-user",
+  "question": "Where do I keep the tea?",
+  "answer": "Above the kettle",
+  "question_date": "2026/03/10 (Tue) 09:00",
+  "haystack_session_ids": [
+   "tea",
+   "rain"
+  ],
+  "haystack_dates": [
+   "2026/03/01 (Sun) 08:15",
+   "2026/03/02 (Mon) 18:40"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "I moved the tea tins to the shelf above the kettle.",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Noted: the tea is above the kettle now."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "It rained on the allotment all morning."
+    },
+    {
+     "role": "assistant",
+     "content": "The beans will like that."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "tea"
+  ]
+ },
+ {
+  "question_id": "mini-2",
+  "question_type": "multi-session",
+  "question": "What was done to my bicycle?",
+  "answer": "A new chain and a brass bell",
+  "question_date": "2026/03/11 (Wed) 09:00",
+  "haystack_session_ids": [
+   "rain",
+   "chain",
+   "bell",
+   "rain-again"
+  ],
+  "haystack_dates": [
+   "2026/03/02 (Mon) 18:40",
+   "2026/03/03 (Tue) 10:00",
+   "2026/03/04 (Wed) 10:00",
+   "2026/03/05 (Thu) 10:00"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "It rained on the allotment all morning."
+    },
+    {
+     "role": "assistant",
+     "content": "The beans will like that."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "My bicycle got a new chain in Faro.",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "A new chain should run quietly."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "I also put a brass bell on the bicycle.",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Brass has a clear sound."
+    }
+   ],
+   [
+    {
+     "role": "user",
+     "content": "It rained on the allotment all morning."
+    },
+    {
+     "role": "assistant",
+     "content": "The beans will like that."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "chain",
+   "bell"
+  ]
+ },
+ {
+  "question_id": "mini-3_abs",
+  "question_type": "single-session-user",
+  "question": "Where do I keep the coffee?",
+  "answer": "This was never said",
+  "question_date": "2026/03/10 (Tue) 09:00",
+  "haystack_session_ids": [
+   "tea"
+  ],
+  "haystack_dates": [
+   "2026/03/01 (Sun) 08:15"
+  ],
+  "haystack_sessions": [
+   [
+    {
+     "role": "user",
+     "content": "I moved the tea tins to the shelf above the kettle.",
+     "has_answer": true
+    },
+    {
+     "role": "assistant",
+     "content": "Noted: the tea is above the kettle now."
+    }
+   ]
+  ],
+  "answer_session_ids": [
+   "tea"
+  ]
+ }
+]
