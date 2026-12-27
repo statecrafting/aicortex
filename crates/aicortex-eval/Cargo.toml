@@ -29,7 +29,11 @@ aicortex-store = { workspace = true }
 aicortex-types = { workspace = true }
 rahi-store = { workspace = true }
 rahi-types = { workspace = true }
+# B-9 and B-10: the SHA-256 of an external dataset and of a sealed set.
+ring = { workspace = true }
 serde = { workspace = true }
+# B-9: LongMemEval is JSON.
+serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }
