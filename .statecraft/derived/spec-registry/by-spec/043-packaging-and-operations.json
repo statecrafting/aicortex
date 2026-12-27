@@ -16,7 +16,15 @@
       },
       {
         "kind": "file",
+        "path": "docker/Dockerfile.dockerignore"
+      },
+      {
+        "kind": "file",
         "path": "docker/compose.yml"
+      },
+      {
+        "kind": "file",
+        "path": "docker/smoke.sh"
       },
       {
         "kind": "file",
@@ -34,6 +42,10 @@
       {
         "kind": "file",
         "path": "apps/aicortex/tests/configuration.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/packaging.rs"
       },
       {
         "kind": "file",
@@ -58,14 +70,14 @@
     "kind": "tooling",
     "risk": "high",
     "sectionDigests": {
-      "043-packaging-and-operations": "35295c4812221e4652d8484ecfb2dac990f681ba1391562cba36b398beebeabe",
+      "043-packaging-and-operations": "7cc5c1199341acb1ac84d9400f2f657122d61185fb33dd324d45a06193eee53a",
       "1-purpose": "a8f6a8a3ead4d42c4154ac3e44764e8520c5708f588615f974ea2cdbd5929f0b",
       "2-territory": "bd17f2a9bd7361fe050d7ed82ee9c02bbded91c38c604b7ae28486bb116cf4bd",
       "3-behavior": "f6ea71eff27f9f5622f50d409773e5bc2eb2d20870027caac8eecd28cbb63704",
       "4-functional-requirements": "2a6ddf725fb6f2c16fea2c8bb3e9c6c4b9cd0584f5b8149bb3c07ecf0619fde5",
       "5-acceptance-criteria": "3fdfc90b51db837c85d24cddcd184fde0ce52f824115b87f7a805a19a44d8ce5",
       "6-out-of-scope": "6e65fd5a7e9c2840e5e8fc727d588e9c9b5f5b1578d31eb95d4accaecc57739f",
-      "7-resolved-decisions": "f2a1aeeb3c04939493262f726e9e95eb7c627de61ec82d2b1d3e117ddc46fb59",
+      "7-resolved-decisions": "dca704da3d68b70073f76bd3d0ef7d505dab4bcf4e88970aef2b863f4dc7f34d",
       "verification": "abec3552a1601b8f46273d1d8bf6fc9b9ee4c6d62083f6c4bf6c5e2acd8de3af"
     },
     "sectionHeadings": [
@@ -84,6 +96,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "e0317162b040ea25390ba74fad6c93099f9c58bbe62a2b491642fde93a25ef7b",
+  "shardHash": "8487fe2ba8518af45122f5e8498df7241ac068732df670dfa906efbc12368fa4",
   "specVersion": "1.11.0"
 }

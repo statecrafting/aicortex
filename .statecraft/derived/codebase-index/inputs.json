@@ -162,6 +162,18 @@
     "deny.toml": {
       "contentHash": "a601c159f26aa3b23c2643fbf67ad7716a90e49abd2dca858c0349089669538d"
     },
+    "docker/Dockerfile": {
+      "contentHash": "5f6f682c84d8cdb21ee51ac6f385e35385cbe0acfb52f9e00d7a78c7bdcc9414"
+    },
+    "docker/Dockerfile.dockerignore": {
+      "contentHash": "7221a06988206d8d90ddf52ce6eeef116656fbe2a014d7dddbde6a992e8c08fa"
+    },
+    "docker/compose.yml": {
+      "contentHash": "b1aedc0f93fb8d58d33e3174e80f4e33de618704b84115f3acd07f294b512801"
+    },
+    "docker/smoke.sh": {
+      "contentHash": "fcdc90f4adc1ffa383bbb835310e47b25c6cd3ea0633e32b7826e92528b7c5ad"
+    },
     "docs/design/00-lineage.md": {
       "contentHash": "9d984b63e7ab4a28087e10910798c158733dbc8cf3d4cb5c3a272b0c28fc1af7"
     },

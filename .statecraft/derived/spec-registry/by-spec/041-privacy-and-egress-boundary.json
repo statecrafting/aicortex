@@ -164,14 +164,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "041-the-privacy-boundary": "61e5977d212ee79bed5e877f88b8a3ac2d7a16757a1487deae2272af761b719e",
+      "041-the-privacy-boundary": "51c39eec7698599e5836a08014dba818ed0aeb0c6c25a89cf15ba392e21d4364",
       "1-purpose": "42ccb8dc4065d358cccbc4cb3abddb555fa4e633e555f480a4a22da313deadf0",
       "2-territory": "1ae10cb344a48e40b4d7811d67b27cd0e7cfc292d411e391c1dee087292b3844",
       "3-behavior": "e2b08e8d7190ee27421a46903d851863fb6c083ce034ab35337e9b60e05a7395",
       "4-functional-requirements": "1193bcd90a18d2655c12dcb7a8ccaa71ce8fa5522849342c93ba1e6d5d3d1020",
       "5-acceptance-criteria": "2b1ecde504ee8a4d4f0615dec0bb2461eca737fcdf8201b43bc2b8dcc020d7a5",
       "6-out-of-scope": "6b1a4916703b43fe2ab5b01a4516608673ccc7573c0ffae3e2deafef853cd7a6",
-      "7-resolved-decisions": "6a72aea8d90276361418262854183582be9ce75ac6e9b128dd9c2621cd5c3f66",
+      "7-resolved-decisions": "9c10791b6cbd99cc0c175abe7d369ec329ce54e0ec3952e8134260e1e64c6b22",
       "verification": "cb0205e15dd70e1f58d16dfda3d4424e7e5904c9453156996c9ef72168d0dae9"
     },
     "sectionHeadings": [
@@ -190,6 +190,6 @@
     "summary": "The product's claim is that the user's memory stays theirs. This spec turns that from a sentence in a README into a checkable property. In the default configuration the manifest declares no egress host at all, so the process can make no outbound call and a test proves it. Every feature that would need one names it, justifies it, and is off by default. Telemetry does not exist. Backups go where the operator configured and nowhere else. The boundary is stated once here and inherited by every spec that could cross it.\n",
     "title": "The privacy boundary: what leaves the container, proved by the manifest rather than promised"
   },
-  "shardHash": "cb7e2852b4495ac902962f67049bad9ddd76cc0636af07e854b2269a2497e8ee",
+  "shardHash": "3553970da06a8764194463b914089a349bc1b16187a0ae780f4437d1d775435f",
   "specVersion": "1.11.0"
 }

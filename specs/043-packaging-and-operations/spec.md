@@ -13,11 +13,14 @@ depends_on:
   - "042-portability-and-migration"
 establishes:
   - "docker/Dockerfile"
+  - "docker/Dockerfile.dockerignore"
   - "docker/compose.yml"
+  - "docker/smoke.sh"
   - "apps/aicortex/src/operator.rs"
   - "docs/operations.md"
   - { kind: section, file: "docs/configuration.md", anchor: "configuration" }
   - "apps/aicortex/tests/configuration.rs"
+  - "apps/aicortex/tests/packaging.rs"
   - ".github/workflows/image.yml"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
@@ -177,6 +180,32 @@ mechanics, and the verbs themselves.
     restart, or the next run of a command.
   - The document is claimed as a section, whose text is hashed, so a change to it
     makes this spec's record stale. The claim covers the whole document.
+
+- **D-7 (2026-12-27, build, the image and the compose file).**
+  - *The runtime.* The image stands on rahi's published runtime image, pinned by
+    the digest of its multi-architecture index, instead of a copy of rahi's
+    recipe. The user, the volume, the port, the entry point and rauthy come from
+    there; rahi's build pins rauthy by digest and checks the binary's hash. A
+    test holds the image's version to the rahi version in `Cargo.lock`, so B-8's
+    version bump moves both.
+  - *The name.* The chassis's entry point runs `rahi`, so the binary has that
+    name; `aicortex` is a link to it.
+  - *The variants.* The builder of the variant with weights supplies the model's
+    two files and their digests. The build checks the files and fetches nothing,
+    and this repository names no model (015 section 6). An image says which
+    variant it is in the label `ing.statecraft.aicortex.weights`; `preflight`
+    names the model it uses.
+  - *The port.* Compose publishes 8460, because 8080 and 8443 are often taken.
+  - *FR-001's empty volume.* `preflight` writes nothing, so it cannot pass on a
+    volume nobody has started on: the keys are missing. `docker/smoke.sh` starts
+    the image on an empty volume, waits until it is ready, stops it, and then
+    runs `preflight` on what the start left, with rauthy running alone and
+    registration `off`. It does so without a network, for either variant.
+  - *Known limit.* The bundled identity provider looks up its latest version
+    online shortly after it starts (041 D-9). Without a network the lookup fails
+    and the container works.
+  - *Not yet shown.* FR-001's build of both architectures in CI, and capture and
+    recall on the image (FR-005, AC-2, AC-3).
 
 ## Verification
 

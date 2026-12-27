@@ -1,0 +1,10 @@
+# What the image build reads, and nothing else (spec 043 B-1).
+*
+!Cargo.toml
+!Cargo.lock
+!apps
+!crates
+!clients
+!fixtures
+**/target
+**/tests
