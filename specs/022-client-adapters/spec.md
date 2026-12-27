@@ -346,7 +346,8 @@ server.
   off, a hook still writes nothing. Our own choices: the line holds counts, fixed
   words and at most the problem's `code`, never the text of a memory or other words
   of the server; when the deployment says it repeated an earlier answer, the line
-  says so; and a log over 1 MiB is moved to `hook.log.1`, replacing the last one.
+  says so; an answer with a verdict the hook does not know counts as unreadable; and
+  a log over 1 MiB is moved to `hook.log.1`, replacing the last one.
   Each README now says that a line without a label is never sent (D-5).
 - **D-16 (2026-12-27, the owner's sign-in, AC-2).** The owner signed in to
   instances built from main at `ee31d8fc`, on rahi 0.13.0, on one machine over

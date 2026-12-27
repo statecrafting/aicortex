@@ -87,7 +87,10 @@ async function outcome(response) {
     const code = known ? ` (${answer.code})` : "";
     return `capture answered HTTP ${response.status}${code}`;
   }
-  if (!Array.isArray(answer?.results)) return "sent, but the answer could not be read";
+  const verdicts = ["admit", "quarantine", "refuse"];
+  if (!Array.isArray(answer?.results) || !answer.results.every((one) => verdicts.includes(one?.verdict))) {
+    return "sent, but the answer could not be read";
+  }
   const count = (test) => answer.results.filter(test).length;
   const stored = count((one) => one?.verdict === "admit" && !one.merged);
   const known = count((one) => one?.verdict !== "refuse" && one?.merged === true);

@@ -444,6 +444,32 @@ async fn d15_every_run_leaves_one_line_in_the_log() {
     let unread = "sent, but the answer could not be read";
     assert_eq!(run(&url, "Decision: ship on Friday."), unread);
 
+    let answer = |status: StatusCode, body: &'static str| async move {
+        let app = Router::new().route(
+            "/api/v1/capture",
+            post(move || async move { (status, body) }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        url
+    };
+    // A verdict this hook does not know would make the counts not add up.
+    for (verdict, said) in [
+        (
+            r#"{"results":[{"verdict":"refuse","merged":false}]}"#,
+            "sent 1: 0 stored, 0 already there, 0 waiting for review, 1 refused",
+        ),
+        (
+            r#"{"results":[{"verdict":"later","merged":false}]}"#,
+            unread,
+        ),
+        (r#"{"results":[null]}"#, unread),
+    ] {
+        let url = answer(StatusCode::OK, verdict).await;
+        assert_eq!(run(&url, "Decision: ship on Friday."), said);
+    }
+
     for (body, said) in [
         (
             r#"{"code":"empty_after_normalization","title":"x"}"#,
@@ -452,13 +478,7 @@ async fn d15_every_run_leaves_one_line_in_the_log() {
         (r#"{"code":"Two words\nand a line"}"#, ""),
         ("not json", ""),
     ] {
-        let app = Router::new().route(
-            "/api/v1/capture",
-            post(move || async move { (StatusCode::UNPROCESSABLE_ENTITY, body) }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        let url = answer(StatusCode::UNPROCESSABLE_ENTITY, body).await;
         let line = run(&url, "Decision: ship on Friday.");
         assert_eq!(line, format!("capture answered HTTP 422{said}"));
     }
