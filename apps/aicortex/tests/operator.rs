@@ -568,20 +568,81 @@ async fn b3_an_operator_exports_their_own_scopes_only() {
     node.shutdown().await.expect("the node stops");
 }
 
-/// B-3: behind the chassis's gate, a signed-in person without the operator role
-/// reaches none of these routes, and one who holds it does.
+/// Every method and path under `/operator`. A route that a crate adds to a list
+/// mounted here fails the test below until it is reviewed and named.
+const ROUTES: &[&str] = &[
+    "DELETE /sources/{id}/runs/{run}",
+    "GET /curation",
+    "GET /dead-letters",
+    "GET /embedding/status",
+    "GET /runs",
+    "GET /scopes",
+    "GET /sources/{id}/runs/{run}",
+    "POST /curation/run",
+    "POST /curation/{run}/undo",
+    "POST /dead-letters/requeue",
+    "POST /embedding/activate",
+    "POST /embedding/drop",
+    "POST /embedding/reembed",
+    "POST /erasure/reconcile",
+    "POST /query-capture/export",
+    "POST /scopes/{id}/export",
+    "POST /sources/{id}/runs",
+];
+
+/// What `router` answers, as `METHOD path`: the paths from its debug text, since
+/// axum lists them nowhere else, and the methods from the `Allow` of a refusal.
+async fn mounted(router: axum::Router) -> BTreeSet<String> {
+    let text = format!("{router:?}");
+    let paths: BTreeSet<_> = text
+        .split('"')
+        .filter(|part| part.starts_with('/'))
+        .collect();
+    let origin = served(router).await;
+    let client = reqwest::Client::default();
+    let mut found = BTreeSet::new();
+    for path in paths {
+        let sent = client.request(Method::OPTIONS, format!("{origin}{}", filled(path)));
+        let answer = sent.send().await.unwrap();
+        // axum's own entries for its fallback: nothing is mounted there.
+        if answer.status() == 404 {
+            continue;
+        }
+        assert_eq!(answer.status(), 405, "{path}");
+        let allowed = answer.headers()["allow"].to_str().unwrap();
+        for method in allowed.split(',').filter(|method| *method != "HEAD") {
+            found.insert(format!("{method} {path}"));
+        }
+    }
+    found
+}
+
+/// `path` with a value in the place of each parameter.
+fn filled(path: &str) -> String {
+    path.replace(['{', '}'], "")
+}
+
+/// B-3: these are the operator's routes and no other, and behind the chassis's
+/// gate a person without the operator role is refused on each.
+///
+/// The test puts the principal into the request itself and exempts it from the
+/// CSRF check, so it does not test the session layer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn b3_a_person_without_the_operator_role_is_refused() {
+async fn b3_a_person_without_the_operator_role_is_refused_on_every_route() {
     let (node, directory) = opened().await;
     let state = state_of(&node.handle(), directory.path()).await;
     let role = state.kernel().manifest().auth.operator_role.clone();
     let env = BTreeMap::<String, String>::new();
-    let gated = |roles: &[&str]| {
+    let routes = mounted(aicortex::operator_router(state.clone(), &env)).await;
+    let named: BTreeSet<_> = ROUTES.iter().map(ToString::to_string).collect();
+    assert_eq!(routes, named);
+
+    let gated = |role: &str| {
         let principal = Principal {
             sub: Sub::new("sub-op"),
             email: None,
             email_verified: false,
-            roles: roles.iter().map(|role| Role::new(*role)).collect(),
+            roles: BTreeSet::from([Role::new(role)]),
             issued_at: UnixSeconds::new(1),
         };
         rahi_edge::Edge::builder(state.clone())
@@ -592,31 +653,18 @@ async fn b3_a_person_without_the_operator_role_is_refused() {
             .build()
             .layer(axum::Extension(principal))
     };
-    let person = served(gated(&["reader"])).await;
-    let operator = served(gated(&[role.as_str()])).await;
+    let person = served(gated("reader")).await;
+    let operator = served(gated(&role)).await;
     let client = reqwest::Client::default();
-    let run = "sources/src-1/runs/run-1";
-    for (method, path) in [
-        (Method::GET, "scopes"),
-        (Method::GET, "dead-letters"),
-        (Method::POST, "dead-letters/requeue"),
-        (Method::GET, "runs?scope_id=x"),
-        (Method::GET, "curation"),
-        (Method::POST, "curation/run"),
-        (Method::POST, "curation/run-1/undo"),
-        (Method::POST, "sources/src-1/runs"),
-        (Method::GET, run),
-        (Method::DELETE, run),
-        (Method::POST, "scopes/personal/export"),
-        (Method::POST, "query-capture/export"),
-    ] {
+    for route in ROUTES {
+        let (method, path) = route.split_once(' ').unwrap();
         let ask = async |origin: &str| {
-            let url = format!("{origin}/operator/{path}");
-            let sent = client.request(method.clone(), url).send().await.unwrap();
-            sent.status()
+            let url = format!("{origin}/operator{}", filled(path));
+            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            client.request(method, url).send().await.unwrap().status()
         };
-        assert_eq!(ask(&person).await, 403, "{method} {path}");
-        assert_ne!(ask(&operator).await, 403, "{method} {path}");
+        assert_eq!(ask(&person).await, 403, "{route}");
+        assert_ne!(ask(&operator).await, 403, "{route}");
     }
     node.shutdown().await.expect("the node stops");
 }
