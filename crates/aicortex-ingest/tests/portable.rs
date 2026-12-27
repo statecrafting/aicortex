@@ -715,6 +715,22 @@ async fn one_store_gives_one_archive_however_it_is_cut() {
         whole,
         bytes_of(&node, &alice, ExportOptions::default()).await
     );
+    // A recall trace and the list of what it names are no part of an archive
+    // (018 D-13).
+    for sql in [
+        "INSERT INTO recall_trace
+             (trace_id, scope_id, query_hash, recorded_at, expires_at, trace, listed)
+         SELECT 'trace-a', scope_id, 'hash', 1, 2, json_array(id), 1 FROM memory LIMIT 1",
+        "INSERT INTO recall_trace_memory (scope_id, memory_id, trace_id)
+         SELECT scope_id, json_extract(trace, '$[0]'), trace_id FROM recall_trace",
+    ] {
+        let stored = node.handle().execute(sql, vec![]).await.unwrap();
+        assert_eq!(stored.rows_affected, 1);
+    }
+    assert_eq!(
+        whole,
+        bytes_of(&node, &alice, ExportOptions::default()).await
+    );
     let cut = ExportOptions {
         part_bytes: 2000,
         ..ExportOptions::default()

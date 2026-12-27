@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use aicortex_gate::{
     AdmissionPolicy, AdmittedClaim, LedgerEntry, PolicyRef, TargetFacts, batch_entry,
-    correction_entry, policy_entry,
+    correction_entry, import_approvals, policy_entry,
 };
 use aicortex_types::{
     AuthorityLevel, ClaimId, ClaimRelation, Evidence, ProposalId, Scope, Sourcing,
@@ -208,6 +208,7 @@ impl ClaimAdmissionRepo {
                         scope: scope.clone(),
                         authority: record.authority,
                         sourcing: record.sourcing,
+                        import_approvals: import_approvals(&record.evidence),
                     },
                 );
             }

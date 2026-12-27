@@ -299,6 +299,15 @@ async fn expires_two_scopes_once_and_stops_promptly() {
     CurationRepo::configure(&store, &carol, Worker::Expire, &on, &by, at)
         .await
         .unwrap();
+    // 018 B-6: after a round, a stored trace loses the id of an erased memory.
+    let (erased, trust) = (Status::Erased, TrustClass::Assertion);
+    let gone = add_memory(&store, &carol, "forgotten", erased, trust, 1).await;
+    let trace = "INSERT INTO recall_trace (trace_id, scope_id, query_hash, recorded_at,
+            expires_at, trace)
+        SELECT 'named', scope_id, 'q', 1, 9, json_object('fused', json_array(id))
+        FROM memory WHERE id = ?1";
+    let id = vec![rahi_store::Value::from(gone.to_string())];
+    store.execute(trace, id).await.unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let signal = move || {
         let mut stopped = stopped.clone();
@@ -320,6 +329,26 @@ async fn expires_two_scopes_once_and_stops_promptly() {
     tokio::time::timeout(Duration::from_secs(30), expired)
         .await
         .expect("the schedule expires it");
+    #[derive(serde::Deserialize)]
+    struct Trace {
+        trace: String,
+    }
+    let cleared = async {
+        loop {
+            let sql = "SELECT trace FROM recall_trace".to_owned();
+            let rows: Vec<Trace> = store.query_consistent(sql, vec![]).await.unwrap();
+            if rows
+                .iter()
+                .all(|row| row.trace == r#"{"fused":["erased"]}"#)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), cleared)
+        .await
+        .expect("the trace loses the id");
     stop.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(1), worker)
         .await

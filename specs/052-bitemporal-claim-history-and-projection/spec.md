@@ -143,7 +143,8 @@ additive extension of 014's erasure so erasure reaches claims.
 - **B-6 (retraction and correction).** A retraction is an appended
   `Retraction { target: ClaimId, reason, by: Actor, provenance }`, admitted
   under 051 B-15: only the scope's owner, as a person, retracts, and only a
-  claim that rests on their own statement or on an operator seed. A supplier's
+  claim that rests on their own statement or on an operator seed, or an imported
+  one that they approved (amended 2026-12-27, D-27). Any other supplier's
   wrong claim is corrected instead (amended 2026-12-26, D-26). The append takes
   the admitted value and nothing else. A correction is a new claim plus a
   `Supersedes` relation at `UserCorrected` authority (051 B-8). Neither
@@ -473,6 +474,12 @@ to a different log; the two are recorded as overlapping and not merged.
   returns its Decision, and has no other form; and the row is written only when
   the stored claim has the sourcing the gate judged, checked in the same
   transaction. Retractions stored before this change stay in force.
+- **D-27 (2026-12-27, amendment, the owner's decision of 2026-12-27).** B-6
+  follows 051 B-15: the owner of a scope may also retract an imported claim that
+  they approved (051 D-13). `ClaimRepo::stage_retraction` writes the row for a
+  supplier's claim only when the evidence of its admission holds an archive's
+  statement and the approval of the one who retracts, checked in the same
+  transaction. The projection does not change.
 
 ## 8. Open questions
 

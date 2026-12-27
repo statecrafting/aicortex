@@ -82,6 +82,7 @@ quarantine.
 | `aicortex_gate_verdicts_total` | counter | `verdict`, `reason` | what the write gate decided about offered memories; an admitted one has the reason `none`, and any other pair is absent until the first one |
 | `aicortex_recall_channel_seconds` | histogram | `channel` | how long each channel of a recall took; a channel that was skipped is not counted |
 | `aicortex_recall_truncated_total` | counter | none | recalls that a channel's time budget cut short |
+| `aicortex_recall_trace_cleared_total` | counter | none | stored recall traces that the pass took an erased memory out of, or removed |
 | `aicortex_query_capture_total` | counter | `outcome` | queries offered by scopes that keep them; absent until the first one |
 | `aicortex_query_capture_expired_total` | counter | none | kept queries removed at the end of their time |
 | `aicortex_query_capture_errors_total` | counter | none | failed removals |

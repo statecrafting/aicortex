@@ -168,6 +168,29 @@ async fn seed(node: &common::Node, name: &str) -> Seeded {
         ];
         put(node, "claim_admission", &row).await;
     }
+    // Traces: one that an older binary stored, one of those that names a memory
+    // in its delivery report alone, one that is listed, and one that names the
+    // live memory alone.
+    for (tag, listed, ids, sent) in [
+        ("old", "0", vec![&one_id, &top_id], vec![&one_id]),
+        ("sent", "0", vec![], vec![&top_id]),
+        ("new", "1", vec![&one_id], vec![&one_id]),
+        ("live", "1", vec![&live_id], vec![&live_id]),
+    ] {
+        let trace = format!("trace-{tag}-{s}");
+        let row = [
+            ("scope_id", s),
+            ("trace_id", &trace),
+            ("trace", &trace_of(&ids)),
+            ("delivery", &trace_of(&sent)),
+            ("listed", listed),
+        ];
+        put(node, "recall_trace", &row).await;
+        for id in ids.iter().filter(|_| listed == "1") {
+            let row = [("scope_id", s), ("trace_id", &trace), ("memory_id", id)];
+            put(node, "recall_trace_memory", &row).await;
+        }
+    }
     // Both postings are counted in the text index.
     node.handle()
         .txn(vec![Statement::with_params(
@@ -292,6 +315,16 @@ async fn seed(node: &common::Node, name: &str) -> Seeded {
     }
 }
 
+/// A document that names `ids` where a recall trace does.
+fn trace_of(ids: &[&String]) -> String {
+    let fused: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({ "memory_id": id, "score": 0.5 }))
+        .collect();
+    let priors: BTreeMap<_, _> = ids.iter().map(|id| (id.as_str(), 1.0)).collect();
+    serde_json::json!({ "fused": fused, "priors": priors }).to_string()
+}
+
 /// What the seed holds for a run to change.
 fn expected() -> BTreeMap<&'static str, u64> {
     BTreeMap::from([
@@ -309,6 +342,7 @@ fn expected() -> BTreeMap<&'static str, u64> {
         ("names", 0),
         ("pass_markers", 1),
         ("proposals", 1),
+        ("recall_traces", 3),
         ("review_reasons", 2),
         ("source_mappings", 1),
     ])
@@ -417,6 +451,13 @@ async fn b12_a_run_does_what_the_dry_run_counted_and_a_second_finds_nothing() {
     );
     assert_eq!(count(&node, &by_cascade).await, 0);
 
+    for gone in [&one, &seeded.top.to_string()] {
+        let named = format!(
+            "SELECT COUNT(*) AS count FROM recall_trace WHERE scope_id = '{scope_id}'
+                AND instr(trace || delivery, '{gone}') > 0"
+        );
+        assert_eq!(count(&node, &named).await, 0);
+    }
     let sources = format!("SELECT COUNT(*) AS count FROM review_source WHERE memory_id = '{one}'");
     assert_eq!(count(&node, &sources).await, 0);
     let indexed = format!(

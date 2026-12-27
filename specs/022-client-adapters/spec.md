@@ -338,6 +338,26 @@ server.
   The run found one fault: when the instance could not end the access token,
   `sign-in.mjs --out` reported a failure and kept the token file, although the
   sign-in was over. It now removes the file and says how long that token lasts.
+- **D-15 (2026-12-27, build).** Each run of a hook now adds one line to its log:
+  how many items it sent and what became of them, that there was nothing to send,
+  or what failed. Before, a run that worked and a run with nothing to send left no
+  trace, so a person could not tell either from a hook that never ran. B-4 asks
+  only that failures be visible in the log; it stays silent to the client. Turned
+  off, a hook still writes nothing. Our own choices: the line holds counts, fixed
+  words and at most the problem's `code`, never the text of a memory or other words
+  of the server; when the deployment says it repeated an earlier answer, the line
+  says so; an answer with a verdict the hook does not know counts as unreadable; and
+  a log over 1 MiB is moved to `hook.log.1`, replacing the last one.
+  Each README now says that a line without a label is never sent (D-5).
+- **D-16 (2026-12-27, the owner's sign-in, AC-2).** The owner signed in to
+  instances built from main at `ee31d8fc`, on rahi 0.13.0, on one machine over
+  loopback. **Shown:** Codex 0.180.0 over MCP (sign-in, capture, search, and a
+  fetch framed as untrusted data); the hooks of Claude Code 2.1.358 and of Codex,
+  each with a sign-in of its own and captures that name it; and that signing out
+  the Codex hook left the Claude Code hook working, past the end of its first
+  access token. **Not shown:** Claude Code over MCP. Its sign-in did not complete,
+  which waits on a change requested of rahi, and its capture and search were not
+  tried. AC-2 stays open and every row stays `verified = false`.
 
 ## Status
 

@@ -424,6 +424,10 @@ pub async fn search(
         SharedClock(Arc::clone(&config.clock)),
         config.recall,
     );
+    let start = match config.trace_retention_secs {
+        Some(_) => Some(TraceStore::begin(store, &ScopeId::of(&scope)).await?),
+        None => None,
+    };
     let result = recall.recall(&query).await?;
     if result.truncated()
         && let Some(hook) = &config.on_truncated
@@ -479,19 +483,20 @@ pub async fn search(
         (block, None) => block,
         (None, Some(_)) => None,
     };
-    let trace_id = match config.trace_retention_secs {
-        Some(retention) => Some(
+    let trace_id = match (config.trace_retention_secs, start) {
+        (Some(retention), Some(start)) => {
             TraceStore::record(
                 store,
                 &ScopeId::of(&scope),
+                &start,
                 &result.trace,
                 report.as_ref(),
                 config.clock.now(),
                 retention,
             )
-            .await?,
-        ),
-        None => None,
+            .await?
+        }
+        _ => None,
     };
     // Last, so that what is kept is a search that was answered (040 B-11).
     config
