@@ -14,6 +14,7 @@ depends_on:
 establishes:
   - "apps/aicortex/src/egress_status.rs"
   - "apps/aicortex/tests/egress_status.rs"
+  - "apps/aicortex/tests/no_network.rs"
   - "crates/aicortex-api/src/status.rs"
   - "crates/aicortex-api/tests/status.rs"
 extends:
@@ -222,6 +223,23 @@ which the product does not perform.
     written to it has no name yet and is listed by its id. Working scopes are
     left out, since no query of one is kept. The check lists every scope whose
     owner decided, by id, and says that every other one keeps none.
+- **D-8 (2026-12-27, implementation, FR-001, FR-003, FR-005 and FR-006).**
+  `tests/no_network.rs` runs the real `aicortex serve` with the shipped
+  manifest and the local model: it captures, embeds, extracts, curates and
+  recalls, with query capture on. rauthy's documents come from a stub on
+  loopback.
+  - *The proof.* On Linux the test makes a network namespace with a loopback
+    device and no route, and reads what that namespace's kernel counted: calls
+    it could not route, and datagrams, which a name lookup sends. The cycle
+    leaves both at zero. The test then makes one attempt of each kind and sees
+    it counted. Sockets are not sampled, so a short attempt is not missed.
+  - *Where it runs.* It needs user namespaces, or `sudo` without a password
+    where `CI` is set. On Linux without either it fails and says so. On another
+    system the cycle runs without the namespace and proves nothing about the
+    network; CI runs on Linux.
+  - *The others.* FR-003 is the scan of `tests/cell.rs` (010 B-8), which names
+    one file that may build an HTTP client. FR-005 is asserted where the model
+    fetch is refused its host, in `tests/embedding_fetch.rs`.
 
 ## Verification
 

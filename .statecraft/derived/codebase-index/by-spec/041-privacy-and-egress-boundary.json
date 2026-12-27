@@ -45,6 +45,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/tests/no_network.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/lib.rs",
         "source": "spec-edge"
       },
@@ -102,6 +106,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/egress_status.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/no_network.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/no_network.rs"
         }
       },
       {
@@ -330,5 +347,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "b1a78377f991adc023efea1cbde1280ccc4156cd8b7af2ede6668a4926d8a687"
+  "shardHash": "cb7e2852b4495ac902962f67049bad9ddd76cc0636af07e854b2269a2497e8ee"
 }
