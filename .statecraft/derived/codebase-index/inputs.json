@@ -31,7 +31,7 @@
       "contentHash": "ef923ecb44037eadeafcaf8886fc3091acfe3d02cc41003b172459b42a155df8"
     },
     ".claude/settings.json": {
-      "contentHash": "5abc65208b5549df881d6db4e03f3b54d0371803c9d7e6d34a14ab2d55e81016"
+      "contentHash": "9b919c1219c5f9016d26709551f613d3bc6b84a4448f405fd72bf59de4ca5b08"
     },
     ".claude/skills/build/SKILL.md": {
       "contentHash": "0c9ea5931df71fb19555b2af5eeda14069dd360bd3f20d77e423aaf90d3ffc82"
@@ -49,7 +49,7 @@
       "contentHash": "ab18de1154faf86e030a116c0d5059d182bc5b9abcef828720cec1d2fdee96f7"
     },
     ".claude/skills/setup/SKILL.md": {
-      "contentHash": "f5687e475c205213c8add21a2a03cf88bc916c96b514e843c397beb0309ae5bd"
+      "contentHash": "30708f2a1501febc14bc217ed0dfe21a76eeb90b96c164f95dcd205e061f07b0"
     },
     ".claude/skills/shepherd/SKILL.md": {
       "contentHash": "8e23b46c1fb7173f4bb06b81de6225bbd2f6b8471f03fdd81ca354f919baf61a"
@@ -130,16 +130,16 @@
       "contentHash": "e3f8d960bd4c2fd39d5e27083bd5d10355b61f02d17deaea8303c4833c89aee9"
     },
     "AGENTS.md": {
-      "contentHash": "95bd538a2bf47048778b2ec8e2e94c117bdaf0ff214183aa5b17220df0abe1e3"
+      "contentHash": "a8b01ec7c629a03b1f88add03f52ec974965b8a78999f02e6ba68bb91d4c2328"
     },
     "CLAUDE.md": {
-      "contentHash": "92de2fecd1266c680a0e818cff646482de72f3af99ac6d9badf7aace0668a51d"
+      "contentHash": "38659e2c753570f03991b9414c315b4c748f8fbeb9228378d7985fa5205bb3b8"
     },
     "Cargo.toml": {
       "contentHash": "2f3b5efe9ec3dbd7810c565029705b83e43555bb8a437b1cfdcfc7ce2bbf9b34"
     },
     "Makefile": {
-      "contentHash": "4e9cb54c278a13e60ac2a6edeaf591798d14bf1a2e97aea4d9ecdf9b83a2be28"
+      "contentHash": "c7b8ae4b8ad79f7781be9e5344f5f1ca8d1b9778f83d2cbf92d44bae9582a2a8"
     },
     "README.md": {
       "contentHash": "c61aafb79f315a637b6a92f7f9787100724a9dab30dc54a3e21b6c9f2b9a2801"

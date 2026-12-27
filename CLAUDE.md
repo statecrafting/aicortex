@@ -26,6 +26,7 @@ no `Cargo.toml`; every Makefile target and CI step is guarded for that.
 ## Commands
 
 ```sh
+make tools      # install the pinned spec-spine into .bin/, once per checkout or worktree
 make gate       # read-only: spec-spine check --fail-on-warn, lint --fail-on-warn, couple, spec-dag
 make refresh    # writing:   spec-spine compile, index
 make spine      # make refresh + make gate
@@ -101,9 +102,12 @@ depends on the app.
   change. `make gate` never writes: a gate that repairs the tree hides the
   defect it exists to find.
 - Derived artifacts are read only through `spec-spine` subcommands.
-- Hooks in `.claude/settings.json` recompile after spec edits, check
-  staleness after hashed-input edits, block `gh pr create` on a red
-  coupling gate, and block `git push` to `main`.
+- The hooks are Statecraft's own, installed once per machine by
+  `statecraft-cli home apply`; this repository carries none (spec 001 B-5).
+  They recompile after spec edits, check staleness after hashed-input edits,
+  block `gh pr create` on a red coupling gate or when no engine matches the
+  pin (run `make tools`), and block `git push` to `main`. A machine or cloud
+  session without `home apply` has no local gate, only CI.
 - The coherence guard: never edit an owning spec to make the gate pass on
   code that contradicts it. Surface the contradiction.
 

@@ -46,7 +46,7 @@ summary: >
   The machinery that turns the corpus into work: AGENTS.md as the
   cross-agent session protocol and backlog discipline, CLAUDE.md as the
   Claude Code overlay, six behavioral rules of which three are path-scoped,
-  four subagents, ten skills, settings hooks that report and refuse, one
+  four subagents, ten skills, the reliance on Statecraft's own hooks, one
   Makefile that is the single definition of the gate and splits its reading
   half from its writing half, and a CI workflow that runs the same targets.
   This spec is complete on arrival: the harness exists before the first line
@@ -93,15 +93,15 @@ constitution is 000's; this spec owns the operational summary of it.
   reinforces a standing one where the work is; it never replaces it.
 - **B-4 (agents).** `architect`, `explorer`, `implementer`, and `reviewer`,
   all self-contained, with the read-only ones actually read-only.
-- **B-5 (hooks).** `.claude/settings.json` reads and never writes, with one
-  sanctioned exception: it recompiles the registry after a spec edit, when
-  the session is live and can commit the result. It reports freshness at
-  session start and at stop, checks staleness after a hashed-input edit,
-  blocks `gh pr create` on a stale tree, uncommitted shards, or a red
-  coupling gate without an inline waiver, and refuses a push that would
-  update the default branch. Every hook acts on the repository the command
-  targets, not on the session's project, and says so when it skips. The
-  default branch and the binary are resolved, not assumed.
+- **B-5 (hooks; amended 2026-12-27, D-24).** This repository carries no
+  hooks: `.claude/settings.json` holds permissions and attribution only. The
+  local hooks are Statecraft's own. `statecraft-cli home apply` installs them
+  once per machine, for every repository that has
+  `.statecraft/environment.json`. They report freshness at session start and
+  at stop, recompile the registry after a spec edit, check staleness after a
+  hashed-input edit, and refuse a `gh pr create` whose tree does not pass and
+  a push that would update the default branch. A machine or cloud session
+  without `home apply` has no local gate, only CI.
 - **B-6 (one spec per session).** A session implements one spec start to
   finish and stops. Territory that cannot fit one session is a signal to
   split the spec, not to run longer.
@@ -121,7 +121,8 @@ constitution is 000's; this spec owns the operational summary of it.
 - **FR-004.** `make verify SPEC=<id>` runs every `verify:cli` line of that
   spec through `spec-spine verify` and reports the first failing command;
   `--plan` prints the commands and runs none of them.
-- **FR-005.** The em-dash hook refuses a write that introduces U+2014.
+- **FR-005 (amended 2026-12-27, D-24).** `scripts/check-authored-content.sh`,
+  which CI runs, refuses a file that contains U+2014.
 - **FR-006.** `make gate` writes nothing. Running it leaves
   `git status --porcelain` unchanged, on a fresh tree and on a stale one.
 - **FR-007.** The CLI refuses to run below the pin: `spec-spine.toml [meta]
@@ -612,6 +613,25 @@ consumes this repository as a registered target.
   5.1.0 lock, recorded in 010 D-17), because the policy-isolation guard
   (044 section 3.3) keeps `deny.toml` and `Cargo.lock` apart from workflow
   changes. It changes no gate.
+
+- **D-24 (2026-12-27, owner decision, Statecraft's own hooks).** The owner
+  decided that Statecraft's own hooks replace the ones this repository
+  carried, which were a copy of the spec-spine kit's. The kit no longer
+  exists, so the copy received no fixes: it selected the engine without
+  reading the pin, and it read the engine's exit codes by a table that
+  changed in 0.26.0. `.claude/settings.json` loses its `hooks`; permissions
+  and attribution stay. B-5 and the summary are amended to match.
+
+  The owner accepted the consequence: a machine or cloud session without
+  `home apply` has no local gate, only CI. CI judges the same tree and
+  is unchanged.
+
+  FR-005 named an em-dash hook that `.claude/settings.json` did not contain.
+  It now names the check that does refuse the character. `make tools` installs
+  the engine the pin names into `.bin/`, because the pull-request hook refuses
+  when no engine matches the pin. `AGENTS.md`, `CLAUDE.md` and the `/setup`
+  skill no longer point at hooks in this repository, and `AGENTS.md` no longer
+  calls the skills a byte-for-byte copy of a kit that is gone.
 
 ## Verification
 

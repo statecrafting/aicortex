@@ -237,7 +237,7 @@ The skills the loop calls:
 - `/commit`: conventional commit, impact-focused, spec id in scope.
 - `/code-review`: correctness, spec-drift, and memory-invariant review.
 
-The ten are the spec-spine kit's, byte for byte (spec-spine spec 081). The
+The ten came from the spec-spine kit, which no longer exists. The
 project layer the skills read lives in this file (the pin, the binary, the
 gate command list in "Working the backlog", the resolved default branch) and
 in the path-scoped rules (the memory invariants, the evaluation corpus); do
@@ -263,7 +263,8 @@ profile, never by hand.
   three are in every spec's frontmatter and validated on compile.
 - `data/` is the orchestrator's state root for this project; never commit
   it. `.statecraft/derived/` shards are committed; `build-meta.json` is not.
-- No em dash anywhere in authored text (a hook enforces file writes).
+- No em dash anywhere in authored text (`scripts/check-authored-content.sh`
+  refuses it in CI).
 - Conventional commits, spec id as scope; no AI attribution; no session
   links in anything that lands in git or on GitHub.
 - Derived artifacts are read only through `spec-spine` subcommands.
