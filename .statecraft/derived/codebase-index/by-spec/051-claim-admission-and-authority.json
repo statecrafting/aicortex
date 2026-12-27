@@ -73,11 +73,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/claim_history.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-types/src/claim_evidence.rs",
         "source": "spec-edge"
       },
       {
         "path": "crates/aicortex-types/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "fixtures/external-host",
         "source": "spec-edge"
       }
     ],
@@ -202,6 +210,19 @@
       {
         "locations": [
           {
+            "file": "fixtures/external-host"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "id": "aicortex-external-host-fixture",
+          "kind": "crate"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-gate/Cargo.toml"
           }
         ],
@@ -319,6 +340,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/claim_history.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/claim_history.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-types/src/lib.rs"
           }
         ],
@@ -399,5 +433,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "c842ef88eae8c7366b2522472b1fcab892feb6a5d0f112ff529673c39555288d"
+  "shardHash": "07ef3831a92d8e3c8309ae11b16fe6c81effd3d8c1583c180f2c6a419ccff467"
 }

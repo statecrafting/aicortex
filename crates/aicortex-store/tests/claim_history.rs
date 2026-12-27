@@ -17,13 +17,13 @@ use aicortex_gate::{
     AdmissionPolicy, AdmittedClaim, AdmittedRetraction, ClaimContext, ClaimVerdict, Gate,
     KIND_RETRACTION_ADMIT, RetractionRequest, RetractionVerdict, SourceState, TargetFacts,
 };
-use aicortex_store::{ClaimAppend, ClaimHistoryPage, ClaimRepo, ScopeId};
+use aicortex_store::{ClaimAdmissionRepo, ClaimAppend, ClaimHistoryPage, ClaimRepo, ScopeId};
 use aicortex_types::{
     Actor, ActorId, AuthorityLevel, CivilDate, Claim, ClaimId, ClaimParts, ClaimProposal,
-    ClaimValue, EpistemicStatus, Evidence, Namespace, PredicateRef, PredicateSet, ProposalId,
-    ProposedRelation, Provenance, RelationKind, Scope, SourceRef, SourceSystem, Sourcing, Stance,
-    SubjectKey, SubjectKind, SubjectRef, SupersessionRule, TimePoint, TimeValue, ValidTimeMode,
-    Zone, ZonedTime,
+    ClaimValue, EpistemicStatus, Evidence, MediaDigest, Namespace, PredicateRef, PredicateSet,
+    ProposalId, ProposedRelation, Provenance, RelationKind, Scope, SourceRef, SourceSystem,
+    Sourcing, Stance, SubjectKey, SubjectKind, SubjectRef, SupersessionRule, TimePoint, TimeValue,
+    ValidTimeMode, Zone, ZonedTime,
 };
 use rahi_store::{Envelope, Statement, TxnBuilder, Value};
 use rahi_types::{Revision, Sub, UnixSeconds};
@@ -120,6 +120,7 @@ fn admit_retraction(
                 scope: scope.clone(),
                 authority: AuthorityLevel::UserAsserted,
                 sourcing,
+                import_approvals: Vec::new(),
             },
         )]),
     };
@@ -428,6 +429,7 @@ async fn append(store: &rahi_store::StoreHandle, items: &[(u128, &str, Option<u1
                         scope: scope(),
                         authority: AuthorityLevel::UserAsserted,
                         sourcing: Sourcing::User,
+                        import_approvals: Vec::new(),
                     },
                 );
             }
@@ -442,6 +444,10 @@ async fn append(store: &rahi_store::StoreHandle, items: &[(u128, &str, Option<u1
             }
         })
         .collect();
+    append_admitted(store, &admitted).await;
+}
+
+async fn append_admitted(store: &rahi_store::StoreHandle, admitted: &[AdmittedClaim]) {
     let batch: Vec<ClaimAppend<'_>> = admitted
         .iter()
         .map(|admitted| ClaimAppend {
@@ -626,6 +632,76 @@ async fn a_retraction_judged_on_another_sourcing_is_refused_in_the_transaction()
         assert_eq!(outcome.is_ok(), accepted, "{sourcing:?}");
     }
     assert_eq!(count(&store, "claim_retraction", &scope()).await, 1);
+    fixture.shutdown().await;
+}
+
+/// 051 B-15: a claim an imported archive stated is withdrawn by the owner who
+/// approved it. The store reads the approval again, so a fact the gate was told
+/// wrongly withdraws nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_imported_claim_is_retracted_by_the_owner_who_approved_it() {
+    let fixture = common::Fixture::migrated().await;
+    let store = fixture.handle();
+    let review = |by: &str| {
+        serde_json::from_value::<Evidence>(serde_json::json!({
+            "kind": "review_approval", "by": by, "decision": "claims.review-0001"
+        }))
+        .unwrap()
+    };
+    let archive = Evidence::ArchiveStatement {
+        archive: MediaDigest::parse(format!("sha256:{}", "ab".repeat(32))).unwrap(),
+        authority: AuthorityLevel::UserAsserted,
+    };
+    let said = Evidence::ModelScore {
+        model: serde_json::from_value(serde_json::json!({ "name": "m", "version": "1" })).unwrap(),
+        score: serde_json::from_value(serde_json::json!(9_000)).unwrap(),
+        label: "locator".to_owned(),
+    };
+    for (id, evidence, accepted) in [
+        (1, vec![archive.clone(), review("traveler")], true),
+        (2, vec![archive, review("reviewer")], false),
+        (3, vec![said, review("traveler")], false),
+    ] {
+        let mut proposal = proposal(id, "PNR-ONE", None);
+        proposal.evidence = evidence;
+        append_admitted(&store, &[admit(&proposal, None)]).await;
+        let claim = proposal.claim;
+
+        let targets = ClaimAdmissionRepo::targets(&store, &scope(), [claim.id])
+            .await
+            .unwrap();
+        assert_eq!(targets[&claim.id].sourcing, Sourcing::Supplier);
+        let request = RetractionRequest {
+            scope: scope(),
+            target: claim.id,
+            reason: "withdrawn".to_owned(),
+            by: Actor::human(ActorId::new("traveler").unwrap()),
+            provenance: claim.provenance,
+        };
+        let mut context = ClaimContext {
+            sources: BTreeMap::new(),
+            targets,
+        };
+        let judge = |context: &ClaimContext| match Gate::standard()
+            .evaluate_retraction(&request, context)
+        {
+            RetractionVerdict::Admit(admitted) => Some(*admitted),
+            RetractionVerdict::Refuse(_) => None,
+        };
+        assert_eq!(judge(&context).is_some(), accepted, "claim {id}");
+
+        // Told that the owner approved it, the gate admits all three.
+        context.targets.get_mut(&claim.id).unwrap().import_approvals = vec![Sub::new("traveler")];
+        let admitted = judge(&context).unwrap();
+        let mut txn = TxnBuilder::new();
+        ClaimRepo::stage_retraction(&mut txn, &admitted, &Sub::new("traveler"), at(4)).unwrap();
+        let outcome = store.txn(txn.into_statements()).await;
+        assert_eq!(outcome.is_ok(), accepted, "claim {id}");
+    }
+    assert_eq!(count(&store, "claim_retraction", &scope()).await, 1);
+    let page = read(&store, &TxBound::Sequence(1_000), 0, 500).await;
+    assert_eq!(page.history.claims().len(), 3);
+    assert_eq!(page.history.retractions().len(), 1);
     fixture.shutdown().await;
 }
 

@@ -260,6 +260,7 @@ impl Fixture {
                         scope: scope(),
                         authority: target.authority,
                         sourcing: target.sourcing,
+                        import_approvals: Vec::new(),
                     },
                 )
             })

@@ -31,6 +31,8 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/src/claim_repo.rs", nature: additive }
   - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/tests/claim_erasure.rs", nature: additive }
+  - { spec: "052-bitemporal-claim-history-and-projection", unit: "crates/aicortex-store/tests/claim_history.rs", nature: additive }
+  - { spec: "053-host-library-mode", unit: { kind: crate, id: "aicortex-external-host-fixture" }, nature: additive }
   - { spec: "057-action-gate-closed-evaluation-adoption", unit: "crates/aicortex-gate/tests/differential.rs", nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-gate/src/claim_gate.rs", note: "an admitted claim exists only as the output of the gate; a model score is evidence and never the sole ground of admission" }
@@ -248,8 +250,10 @@ admitted claim is appended, is 052's.
   policy accepts no seed set.
 - **B-15 (retractions; added 2026-12-26, D-11).** A retraction (052 B-6) is
   admitted only when its actor is a person who owns the claim's scope, and the
-  claim is user-sourced or seed-sourced (B-8). A supplier-sourced claim is
-  corrected (B-8), never retracted, so what the supplier said stays visible.
+  claim is user-sourced or seed-sourced (B-8), or was stated by an imported
+  archive and approved by that same person (B-16; added 2026-12-27, D-13). Any
+  other supplier-sourced claim is corrected (B-8), never retracted, so what the
+  supplier said stays visible.
   `Gate::evaluate_retraction` is pure, like `evaluate_claim` (B-9), and gives
   its verdict in B-9's reasons. It also refuses a claim with no admission
   record, because where it came from is unknown; a reason in which 013's
@@ -307,7 +311,8 @@ admitted claim is appended, is 052's.
   preference is admitted at `UserCorrected` with a `Supersedes` relation,
   the seeded row byte-identical before and after.
 - **FR-012.** For every kind of actor and every sourcing, only a person who
-  owns the scope retracts, and only a user-sourced or seed-sourced claim. A
+  owns the scope retracts, and only a user-sourced or seed-sourced claim or an
+  imported one that they approved themselves (D-13). A
   compile-fail test asserts an `AdmittedRetraction` cannot be constructed
   outside `aicortex-gate`, and no retraction's Decision contains its reason.
 - **FR-013.** With an `ArchiveStatement` added, no fixture of the corpus is
@@ -460,12 +465,31 @@ supersession ordering, and projection (052).
     with the same archive, so it does not lift the claim. A qualified predicate
     needs at least `Extracted`, so none admits it either.
   - Such a claim is supplier-sourced (B-8): a later statement of the scope's
-    owner contradicts it and does not replace it, and it is not retracted (B-15).
+    owner contradicts it and does not replace it, and it is not retracted (B-15;
+    changed by D-13 for one its owner approved).
   - Its rule is part of the check that B-14's is, so the walk of 057 keeps its
     checks. 057's differential test leaves out inputs with this evidence, because
     the evaluators it compares with predate it.
   Nothing makes this evidence yet: the import still leaves typed claims out and
   counts them. The review route and the import follow in 023 and 042.
+
+- **D-13 (2026-12-27, amendment and build, the owner's decision of
+  2026-12-27).** A scope's owner may retract an imported claim they approved.
+  B-15 and FR-012 say so, and 052 B-6 follows (052 D-27). Our own choices:
+  - Such a claim stays supplier-sourced. The two things that matter, an archive's
+    statement and who approved it, are in the evidence of its admission, so they
+    are read from there: `TargetFacts` gains `import_approvals`. Nothing new is
+    stored, and the projection does not change.
+  - The approval must be the owner's own. An imported claim that someone else
+    approved is corrected, like any other supplier's.
+  - The store checks the archive's statement and the approval again in the
+    transaction that writes the retraction. Once an erasure has removed the
+    evidence, the claim can no longer be retracted.
+  - The Decision is that of any retraction and names the claim, whose admission
+    record says the rest.
+  - A host library that builds `TargetFacts` itself must name the new field; one
+    that takes them from `ClaimAdmissionRepo::targets` changes nothing.
+  Nothing imports or approves such a claim yet (D-12).
 
 ## 8. Open questions
 
