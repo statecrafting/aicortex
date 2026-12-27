@@ -639,6 +639,12 @@ contradiction the probe finds, which is review (023) or curation (034).
     read. It names the pattern by its place and does not repeat it.
   - **Rows whose window ended are removed** by a service of the cell, once a
     minute and at most 500 at a time. No read shows them before that.
+- **D-30 (2026-12-27, build, two dependencies for B-9 and B-10).** An external
+  dataset and a sealed confirmation set are each held to a SHA-256 digest, and
+  the reference suite of B-9 is JSON. So `aicortex-eval` depends on `ring` and
+  `serde_json`. Both are dependencies of this workspace already, at the versions
+  it pins, and nothing that ships depends on `aicortex-eval`. The code follows in
+  its own changes.
 
 ## Verification
 
