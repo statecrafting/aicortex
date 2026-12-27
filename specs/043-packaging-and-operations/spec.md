@@ -91,11 +91,12 @@ two documents.
   run time, and which spec owns it. A setting absent from this document is
   a defect, asserted by a test that compares the document against the
   config type.
-- **B-5 (metrics).** Product metrics on the chassis's endpoint: memories
-  by scope and status, capture rate, gate verdicts by reason, embedding
+- **B-5 (metrics; amended 2026-12-27, D-12).** Product metrics on the chassis's
+  endpoint: memories by status, capture rate, gate verdicts by reason, embedding
   queue depth and dead letters, recall latency by channel, truncation
   rate, curator run outcomes, review queue depth, and outbound calls by
-  host. Names are stable and documented.
+  host. Names are stable and documented. No label names a scope: the memories
+  of each scope are counted on B-3's scope listing, for an operator only.
 - **B-6 (readiness).** The product contributes to the chassis's readiness
   probe: schema current, active embedding model resolvable, dead-letter
   count under threshold. A degraded state is reported rather than hidden.
@@ -252,7 +253,7 @@ mechanics, and the verbs themselves.
     and compares its page with the list, names and types, in both directions.
   - *Open: "by scope".* `/metrics` asks for no sign-in, and a scope label would
     say who keeps memories here and how many. Memories are counted by status
-    until the owner has decided on that part of B-5.
+    until the owner has decided on that part of B-5. D-12 closes this.
   - *Not yet built:* the capture rate, gate verdicts by reason, and recall
     latency by channel.
 
@@ -281,6 +282,13 @@ mechanics, and the verbs themselves.
     channel's time includes embedding the query. A channel that was skipped has
     no time, or a missing model would look like a fast one. The times are beside
     the trace and not in it: two equal queries have equal traces (018).
+
+- **D-12 (2026-12-27, amendment, the owner's decision of 2026-12-27).** B-5 asked
+  for memories "by scope and status" on `/metrics`, which asks for no sign-in. The
+  owner decided that no scope is named there, and that the counts of each scope
+  belong on the operator's scope listing, which B-3 already asks for "with
+  counts". This closes what D-9 left open. `/metrics` does not change; the
+  listing is not built yet.
 
 - **D-13 (2026-12-27, build, the runbook).** `docs/operations.md` has the entries
   of B-7 that a command can answer today, and the choice of B-9: first boot with
