@@ -314,7 +314,154 @@ impl Rauthy {
     }
 
     async fn authorize(&self, client_id: &str, scopes: &[&str], verifier: &str) -> String {
-        let (cookie, csrf) = self.session().await;
+        let session = self.session().await;
+        self.authorize_in(&session, client_id, scopes, verifier)
+            .await
+    }
+
+    /// The person's own browser session, signed in through `client_id`.
+    pub async fn person_session(&self, client_id: &str) -> (String, String) {
+        let session = self.session().await;
+        self.authorize_in(&session, client_id, &[], &pkce_verifier())
+            .await;
+        session
+    }
+
+    /// Declare the public client `id` with the device grant, as rahi does for
+    /// a native client, and set how long its access tokens live.
+    pub async fn device_client(&self, id: &str, scopes: &[&str], lifetime: u32) {
+        let request = self
+            .req(reqwest::Method::POST, self.url("/auth/v1/clients"))
+            .header("authorization", format!("API-Key {}", self.env.api_key));
+        // One that is already there is refused, and configured below.
+        Self::json_body(
+            request,
+            &json!({ "id": id, "name": id, "confidential": false, "redirect_uris": [REDIRECT] }),
+        )
+        .send()
+        .await
+        .expect("rauthy answers the client creation");
+        let request = self
+            .req(
+                reqwest::Method::PUT,
+                self.url(&format!("/auth/v1/clients/{id}")),
+            )
+            .header("authorization", format!("API-Key {}", self.env.api_key));
+        let answer = Self::json_body(
+            request,
+            &json!({
+                "name": id,
+                "enabled": true,
+                "confidential": false,
+                "redirect_uris": [REDIRECT],
+                "flows_enabled": [
+                    "urn:ietf:params:oauth:grant-type:device_code",
+                    "refresh_token",
+                ],
+                "access_token_alg": "RS256",
+                "id_token_alg": "RS256",
+                "auth_code_lifetime": 60,
+                "access_token_lifetime": lifetime,
+                "scopes": scopes,
+                "default_scopes": [],
+                "force_mfa": false,
+                "default_aud": [self.env.origin],
+            }),
+        )
+        .send()
+        .await
+        .expect("rauthy answers the client update");
+        let status = answer.status();
+        assert!(
+            status.is_success(),
+            "declaring {id} answered {status}: {}",
+            answer.text().await.unwrap_or_default()
+        );
+    }
+
+    async fn as_person(
+        &self,
+        (cookie, csrf): &(String, String),
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> String {
+        let request = self
+            .req(method, self.url(path))
+            .header("cookie", cookie)
+            .header("x-csrf-token", csrf);
+        let request = match body {
+            Some(body) => Self::json_body(request, body),
+            None => request,
+        };
+        let answer = request.send().await.expect("rauthy answers the person");
+        let status = answer.status();
+        let text = answer.text().await.unwrap_or_default();
+        assert!(status.is_success(), "{path} answered {status}: {text}");
+        text
+    }
+
+    /// Approve a device's code, as the person does on rauthy's page.
+    pub async fn approve_device(&self, session: &(String, String), user_code: &str) {
+        let body = json!({
+            "user_code": user_code,
+            "pow": self.proof_of_work().await,
+            "device_accepted": "accept",
+        });
+        let path = "/auth/v1/oidc/device/verify";
+        self.as_person(session, reqwest::Method::POST, path, Some(&body))
+            .await;
+    }
+
+    /// Remove the person's devices that signed in as `client_id`, as the
+    /// person does on the account page. Returns how many there were.
+    pub async fn remove_devices(
+        &self,
+        session: &(String, String),
+        user_id: &str,
+        client_id: &str,
+    ) -> usize {
+        let path = format!("/auth/v1/users/{user_id}/devices");
+        let devices = self
+            .as_person(session, reqwest::Method::GET, &path, None)
+            .await;
+        let devices: Vec<Value> = serde_json::from_str(&devices).expect("a list of devices");
+        let mut removed = 0;
+        for device in devices {
+            if device["client_id"] == client_id {
+                let body = json!({ "device_id": device["id"] });
+                self.as_person(session, reqwest::Method::DELETE, &path, Some(&body))
+                    .await;
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Present a refresh token, and answer whether rauthy took it.
+    pub async fn refresh_is_taken(&self, client_id: &str, refresh_token: &str) -> bool {
+        let form = format!(
+            "grant_type=refresh_token&client_id={}&refresh_token={}",
+            form_encode(client_id),
+            form_encode(refresh_token)
+        );
+        self.req(reqwest::Method::POST, self.url("/auth/v1/oidc/token"))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await
+            .expect("rauthy answers the renewal")
+            .status()
+            .is_success()
+    }
+
+    async fn authorize_in(
+        &self,
+        (cookie, csrf): &(String, String),
+        client_id: &str,
+        scopes: &[&str],
+        verifier: &str,
+    ) -> String {
         let mut requested = vec!["openid"];
         requested.extend_from_slice(scopes);
         let request = self

@@ -454,6 +454,24 @@ async fn b9_signing_out_ends_this_hooks_sign_in() {
     assert!(bearers(&stub).is_empty());
 }
 
+/// B-9: once the refresh token is revoked the hook is signed out, whatever
+/// becomes of its last access token.
+#[tokio::test(flavor = "multi_thread")]
+async fn b9_signing_out_is_done_when_only_the_access_token_stays() {
+    // Refused, and a redirect, which no request follows.
+    for status in [503, 302] {
+        let (url, stub) = Stub::start().await;
+        let home = tempfile::tempdir().unwrap();
+        store(home.path(), &url, 600, 420);
+        stub.queue(CELL_REVOKE, status, json!({}));
+        let (output, text) = finish(node("sign-in.mjs", home.path(), &["--out", "codex"])).await;
+        assert!(output.status.success(), "{status}: {text}");
+        assert!(text.contains("until it expires"), "{status}: {text}");
+        assert_eq!(stub.sent(REVOKE).len(), 1);
+        assert!(!token_file(home.path()).exists(), "{status}");
+    }
+}
+
 /// Codex runs `notify` without a shell, so the line itself has to find the
 /// person's home directory. The program gets the turn as its last argument.
 #[tokio::test(flavor = "multi_thread")]

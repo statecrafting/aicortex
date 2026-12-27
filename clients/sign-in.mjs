@@ -82,15 +82,21 @@ async function signOut(client) {
       refuse(`the deployment did not end the sign-in (HTTP ${answer.status}); remove the device on your account page`);
     }
   }
-  // The access token would still be good until it expires; end it as well.
-  const answer = await fetch(`${tokens.origin}/session/token/revoke`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${tokens.access_token}` },
-    redirect: "error",
-    signal: timeout(),
-  });
   fs.rmSync(file, { force: true });
-  const ended = answer.ok || answer.status === 401;
+  // The access token would still be good until it expires; end it as well. The
+  // sign-in is over by now, so a failure here is said and is no reason to stop.
+  let ended = false;
+  try {
+    const answer = await fetch(`${tokens.origin}/session/token/revoke`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      redirect: "error",
+      signal: timeout(),
+    });
+    ended = answer.ok || answer.status === 401;
+  } catch {
+    // The request failed: a network error, a timeout or a redirect.
+  }
   console.log(ended ? "Signed out." : "Signed out. The last access token stays valid until it expires.");
 }
 
