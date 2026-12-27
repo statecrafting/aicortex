@@ -861,7 +861,8 @@ which are deployment configuration.
   - An entity's vector does not say which memory it came from. So `vectors` is
     off unless asked for, and then it clears the vector of every entity of the
     scope; until a mention brings another, those are matched by name alone.
-    `entity_vectors` says in every answer how many entities have one.
+    `entity_vectors` says in every answer how many that would be, and it is 0 in
+    a scope in which nothing was erased.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored

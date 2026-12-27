@@ -2,7 +2,8 @@
 //!
 //! `POST /operator/erasure/reconcile` holds one scope to the erasure rules in
 //! force. With `dry_run: true` it answers the counts and changes nothing. With
-//! `vectors: true` the vector of every entity of the scope goes too.
+//! `vectors: true` the vector of every entity goes too, if anything of the scope
+//! was erased.
 //!
 //! The chassis mounts it behind the operator role, so nothing here
 //! authenticates anyone. The answer holds counts and the id of the Decision:

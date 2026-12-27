@@ -411,7 +411,7 @@ pub struct Reconciled {
     /// decides.
     pub remaining: u64,
     /// The entities with a vector that a run asked to remove vectors would
-    /// clear. They are in `counts` only when that was asked for.
+    /// clear. In `counts` they are zero unless that was asked for.
     pub entity_vectors: u64,
     /// The Decision of a run that changed something.
     pub decision: Option<DecisionId>,
@@ -441,8 +441,9 @@ impl Eraser {
     ///
     /// Works under the lease of a scope erasure. An unfinished run is
     /// continued, under the Decision it began with, and its counts cover both.
-    /// With `vectors`, the vector of every entity goes too: until a mention
-    /// brings another, such an entity is matched by its names alone.
+    /// With `vectors`, the vector of every entity goes too, if anything of the
+    /// scope was erased: until a mention brings another, such an entity is
+    /// matched by its names alone.
     ///
     /// # Errors
     ///
