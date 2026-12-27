@@ -9,11 +9,6 @@
       },
       {
         "code": "W-001",
-        "message": "spec '043-packaging-and-operations' file unit 'docs/operations.md' does not exist",
-        "path": "docs/operations.md"
-      },
-      {
-        "code": "W-001",
         "message": "spec '043-packaging-and-operations' file unit '.github/workflows/image.yml' does not exist",
         "path": ".github/workflows/image.yml"
       }
@@ -29,11 +24,39 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/src/egress_status.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/embedding_fetch.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/product_metrics.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/configuration.rs",
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/tests/embedding_fetch.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/metrics.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/packaging.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/deployment_counts.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/lib.rs",
         "source": "spec-edge"
       },
       {
@@ -54,6 +77,10 @@
       },
       {
         "path": "docs/configuration.md",
+        "source": "spec-edge"
+      },
+      {
+        "path": "docs/operations.md",
         "source": "spec-edge"
       }
     ],
@@ -79,6 +106,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/product_metrics.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/product_metrics.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/configuration.rs"
           }
         ],
@@ -92,6 +132,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/tests/metrics.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/metrics.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/packaging.rs"
           }
         ],
@@ -100,6 +153,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/packaging.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/deployment_counts.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/deployment_counts.rs"
         }
       },
       {
@@ -155,15 +221,6 @@
         }
       },
       {
-        "locations": [],
-        "ownership": true,
-        "sourceField": "establishes",
-        "unit": {
-          "kind": "file",
-          "path": "docs/operations.md"
-        }
-      },
-      {
         "locations": [
           {
             "file": "docs/configuration.md",
@@ -184,6 +241,24 @@
       {
         "locations": [
           {
+            "file": "docs/operations.md",
+            "span": {
+              "endLine": 43,
+              "startLine": 1
+            }
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "anchor": "operations",
+          "file": "docs/operations.md",
+          "kind": "section"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/src/cell.rs"
           }
         ],
@@ -193,11 +268,63 @@
           "kind": "file",
           "path": "apps/aicortex/src/cell.rs"
         }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/egress_status.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/egress_status.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/embedding_fetch.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_fetch.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/embedding_fetch.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_fetch.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/lib.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
       }
     ],
     "specId": "043-packaging-and-operations",
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "563990087a71a34eeeffad646710c800dc24d487e46854c46eb622fa30e87168"
+  "shardHash": "2af178e3329d320bf9dd842ba918a2c7004e0b43c32cdd87ef955abbc7acfcfa"
 }

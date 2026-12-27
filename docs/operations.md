@@ -1,0 +1,43 @@
+# Operations
+
+What an operator of an aicortex instance watches and does. The settings are in
+[configuration.md](configuration.md).
+
+## Metrics
+
+`GET /metrics` answers in the Prometheus text format. It asks for no sign-in, so
+keep it off the public address. No label names a person, a scope or a memory.
+
+The product's own metrics are below; the chassis adds its own, for requests, the
+store and the kernel's decisions. A counter starts at 0 when the instance
+starts. The gauges marked "every 30 seconds" are read from the store on that
+beat, so a change shows a little later.
+
+| Metric | Type | Labels | What it says |
+|---|---|---|---|
+| `aicortex_memories` | gauge | `status` | memories by status, every 30 seconds |
+| `aicortex_review_items_open` | gauge | `kind` | review items that wait for a person, every 30 seconds |
+| `aicortex_curation_runs_recorded` | gauge | `state` | curation runs on record by state, every 30 seconds |
+| `aicortex_counts_partial` | gauge | none | 1 when the last read of the three above ran out of time, so they are a lower bound |
+| `aicortex_outbound_calls_total` | counter | `host` | calls made to each outside host; absent until the first one |
+| `aicortex_embedding_pending` | gauge | none | embedding work that waits, runs or is retried, every 30 seconds |
+| `aicortex_embedding_oldest_pending_age_seconds` | gauge | none | the age of the oldest of it |
+| `aicortex_embedding_held` | gauge | none | work of a re-embedding pass that waits at its cost cap |
+| `aicortex_embedding_dead_letters` | gauge | none | embedding work that used up its attempts |
+| `aicortex_embedding_partial` | gauge | none | 1 when the last read of the four above ran out of time, so they are a lower bound |
+| `aicortex_recall_truncated_total` | counter | none | recalls that a channel's time budget cut short |
+| `aicortex_query_capture_total` | counter | `outcome` | queries offered by scopes that keep them; absent until the first one |
+| `aicortex_query_capture_expired_total` | counter | none | kept queries removed at the end of their time |
+| `aicortex_query_capture_errors_total` | counter | none | failed removals |
+| `aicortex_curation_runs_total` | counter | none | curation runs that ended |
+| `aicortex_curation_errors_total` | counter | none | failed curation passes, scopes or rounds |
+| `aicortex_promotion_expired_total` | counter | none | promotions that ended at their review date |
+| `aicortex_promotion_expiry_errors_total` | counter | none | failed passes of that |
+| `aicortex_working_notes_expired_total` | counter | none | working notes removed at the end of their time |
+| `aicortex_working_notes_errors_total` | counter | none | failed removals |
+| `aicortex_decision_outbox_pending` | gauge | none | Decisions that wait to be written to the ledger |
+| `aicortex_decision_append_failures_total` | counter | none | failed attempts to write one |
+| `aicortex_decision_outbox_errors_total` | counter | none | passes over them that failed on the store |
+| `aicortex_credentials_resealed_total` | counter | none | source credentials sealed again under a new key |
+| `aicortex_credentials_unopened` | gauge | none | source credentials the previous key could not open in the last pass |
+| `aicortex_credential_reseal_errors_total` | counter | none | failed passes of that |

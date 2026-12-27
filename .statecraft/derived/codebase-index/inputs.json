@@ -169,7 +169,7 @@
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
     },
     "docker/compose.yml": {
-      "contentHash": "9f9938427d4dcc2218e8cc2d31eac4b87e2e2a036942b6dd23533ec17f3a8143"
+      "contentHash": "72e0f4f940a775f5fc846bb1e9360830159b6f833f7d9545886abddd8e812dc7"
     },
     "docker/smoke.sh": {
       "contentHash": "e294de74a2c25b90112f9c89f091ed80eefe33caa1aa4e2eb4773aaf406d0bd2"

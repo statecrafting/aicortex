@@ -551,6 +551,11 @@ async fn the_transport_refuses_redirects_and_oversized_bodies() {
         .await
         .expect_err("a redirect is not followed");
     assert!(matches!(moved, Error::Io(_)), "{moved:?}");
+    // 043 B-5: the counted host is the admitted one. The host that a redirect
+    // names is no label on `/metrics`.
+    let calls = egress_status::calls();
+    assert!(calls.contains_key(HOST), "{calls:?}");
+    assert!(!calls.contains_key("elsewhere.example"), "{calls:?}");
 
     let large = fetcher
         .fetch(&permit, "/large", 1024)

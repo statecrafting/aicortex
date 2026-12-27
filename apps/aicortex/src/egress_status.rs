@@ -17,7 +17,7 @@ use aicortex_embed::{EmbeddingConfig, unix_now};
 use aicortex_ingest::Registry;
 use aicortex_store::{QueryCaptureRepo, ReadStore};
 use rahi_cli::{AppCheck, AppVerdict, PreflightContext};
-use rahi_kernel::Manifest;
+use rahi_kernel::{Manifest, Permit};
 use rahi_types::{EnvReader, Error, UnixSeconds};
 
 use crate::embedding_preflight::{ViewStore, absent_artifacts};
@@ -43,15 +43,20 @@ pub const BACKUP_ENDPOINT_ENV: &str = "RAHI_BACKUP_S3_ENDPOINT";
 
 static CALLS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
-/// Count one call to `host`, before it is made: one that fails has still left.
+/// Count one call to the host of `permit`, before it is made: one that fails has
+/// still left.
+///
+/// It takes the permit and no name, so a counted host is one that a setting names
+/// and the manifest admits, never one from a request or a redirect. The host is a
+/// label on `/metrics` (043 B-5).
 ///
 /// Every request of this product is sent from a file that `tests/cell.rs` names
 /// as an egress site, and that test holds each of them to this count. No remote
 /// embedding call is among them: this build links no transport for one, so such
 /// a call fails before it reaches a socket (015 B-6).
-pub(crate) fn count_call(host: &str) {
+pub(crate) fn count_call(permit: &Permit) {
     let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
-    let count = calls.entry(host.to_owned()).or_default();
+    let count = calls.entry(permit.host().to_owned()).or_default();
     *count = count.saturating_add(1);
 }
 

@@ -31,8 +31,21 @@
         "path": "apps/aicortex/src/operator.rs"
       },
       {
+        "anchor": "operations",
+        "file": "docs/operations.md",
+        "kind": "section"
+      },
+      {
         "kind": "file",
-        "path": "docs/operations.md"
+        "path": "apps/aicortex/src/product_metrics.rs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/aicortex/tests/metrics.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/src/deployment_counts.rs"
       },
       {
         "anchor": "configuration",
@@ -60,6 +73,38 @@
           "kind": "file",
           "path": "apps/aicortex/src/cell.rs"
         }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/lib.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "041-privacy-and-egress-boundary",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/egress_status.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/embedding_fetch.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding_fetch.rs"
+        }
       }
     ],
     "extraFrontmatter": {
@@ -70,14 +115,14 @@
     "kind": "tooling",
     "risk": "high",
     "sectionDigests": {
-      "043-packaging-and-operations": "7cc5c1199341acb1ac84d9400f2f657122d61185fb33dd324d45a06193eee53a",
+      "043-packaging-and-operations": "2c2bca4a643e259f4067dd0f3ea44d2f22a8ae9b920eaeabdd60f7503581721a",
       "1-purpose": "a8f6a8a3ead4d42c4154ac3e44764e8520c5708f588615f974ea2cdbd5929f0b",
       "2-territory": "bd17f2a9bd7361fe050d7ed82ee9c02bbded91c38c604b7ae28486bb116cf4bd",
       "3-behavior": "f6ea71eff27f9f5622f50d409773e5bc2eb2d20870027caac8eecd28cbb63704",
       "4-functional-requirements": "2a6ddf725fb6f2c16fea2c8bb3e9c6c4b9cd0584f5b8149bb3c07ecf0619fde5",
       "5-acceptance-criteria": "3fdfc90b51db837c85d24cddcd184fde0ce52f824115b87f7a805a19a44d8ce5",
       "6-out-of-scope": "6e65fd5a7e9c2840e5e8fc727d588e9c9b5f5b1578d31eb95d4accaecc57739f",
-      "7-resolved-decisions": "dca704da3d68b70073f76bd3d0ef7d505dab4bcf4e88970aef2b863f4dc7f34d",
+      "7-resolved-decisions": "352e98042a43daa29a48193c15ea88bd2472678578300df03de4024e2df0d1e7",
       "verification": "abec3552a1601b8f46273d1d8bf6fc9b9ee4c6d62083f6c4bf6c5e2acd8de3af"
     },
     "sectionHeadings": [
@@ -96,6 +141,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "8487fe2ba8518af45122f5e8498df7241ac068732df670dfa906efbc12368fa4",
+  "shardHash": "74863940fff3b5484aaa2521507e0f7dca2957f2365b1d31ceddbb0d977fa270",
   "specVersion": "1.11.0"
 }
