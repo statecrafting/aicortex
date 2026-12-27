@@ -7,8 +7,11 @@ use aicortex::{Aicortex, query_capture_service, search_surface};
 use rahi_cli::Cell;
 use rahi_store::{EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets};
 use std::{
+    collections::BTreeMap,
     net::{SocketAddr, TcpListener},
-    time::Duration,
+    path::Path,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 fn free_addr() -> SocketAddr {
@@ -149,60 +152,138 @@ async fn fr008_expired_queries_are_removed_without_anybody_asking() {
     fixture.shutdown().await;
 }
 
+/// The variables a verb of a deployment under `data` is started with.
+fn env_of(data: &Path) -> BTreeMap<String, String> {
+    let listen = free_addr();
+    [
+        ("RAHI_PUBLIC_URL", format!("http://{listen}")),
+        ("RAHI_LISTEN_ADDR", listen.to_string()),
+        ("RAHI_DATA_DIR", data.display().to_string()),
+        ("RAHI_HIQLITE_API_ADDR", free_addr().to_string()),
+        ("RAHI_HIQLITE_RAFT_ADDR", free_addr().to_string()),
+        ("RAHI_RAUTHY_MODE", "none".to_owned()),
+        (search_surface::SCRUB_PATTERNS, "BK-#+".to_owned()),
+    ]
+    .map(|(name, value)| (name.to_owned(), value))
+    .into()
+}
+
+/// A running verb and what it says. It is killed when the test is done.
+struct Running {
+    child: Child,
+    log: tempfile::NamedTempFile,
+}
+
+impl Running {
+    fn start(verb: &str, env: &BTreeMap<String, String>) -> Self {
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let child = Command::new(env!("CARGO_BIN_EXE_aicortex"))
+            .arg(verb)
+            .env_clear()
+            .envs(env)
+            .stdout(Stdio::null())
+            .stderr(log.reopen().unwrap())
+            .spawn()
+            .unwrap();
+        Self { child, log }
+    }
+
+    fn said(&self) -> String {
+        String::from_utf8_lossy(&std::fs::read(self.log.path()).unwrap()).into_owned()
+    }
+
+    /// Whether the verb succeeded, and what it said. A `serve` that does start
+    /// never ends by itself, so the wait has an end.
+    fn finish(mut self) -> (bool, String) {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return (status.success(), self.said());
+            }
+            assert!(Instant::now() < deadline, "still running: {}", self.said());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// A migrated deployment. Another process can take a released port in between.
+/// It starts over then, and with a new store, which knows itself by its ports.
+fn deployed() -> (tempfile::TempDir, BTreeMap<String, String>) {
+    for _ in 0..5 {
+        let data = tempfile::tempdir().unwrap();
+        let env = env_of(data.path());
+        let done = ["first-boot", "migrate"].map(|verb| Running::start(verb, &env).finish());
+        if done.iter().all(|(done, _)| *done) {
+            return (data, env);
+        }
+        let lost = done.iter().any(|(_, said)| said.contains("already in use"));
+        assert!(lost, "{done:?}");
+    }
+    panic!("no deployment could be prepared")
+}
+
 /// D-29: `serve` does not start on a scrub pattern it cannot read, and does not
 /// repeat it.
 #[test]
 fn d29_an_unreadable_scrub_pattern_stops_the_boot() {
     for _ in 0..5 {
-        let data = tempfile::tempdir().unwrap();
-        let (listen, api, raft) = (free_addr(), free_addr(), free_addr());
-        let logs = tempfile::tempdir().unwrap();
-        let log = logs.path().join("stderr");
-        let run = |verb: &str, patterns: &str| {
-            let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_aicortex"))
-                .arg(verb)
-                .env_clear()
-                .env("RAHI_PUBLIC_URL", format!("http://{listen}"))
-                .env("RAHI_LISTEN_ADDR", listen.to_string())
-                .env("RAHI_DATA_DIR", data.path())
-                .env("RAHI_HIQLITE_API_ADDR", api.to_string())
-                .env("RAHI_HIQLITE_RAFT_ADDR", raft.to_string())
-                .env("RAHI_RAUTHY_MODE", "none")
-                .env(search_surface::SCRUB_PATTERNS, patterns)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::fs::File::create(&log).unwrap())
-                .spawn()
-                .unwrap();
-            // A `serve` that does start never ends by itself.
-            let started = std::time::Instant::now();
-            let status = loop {
-                if let Some(status) = child.try_wait().unwrap() {
-                    break status;
-                }
-                if started.elapsed() > std::time::Duration::from_secs(120) {
-                    child.kill().unwrap();
-                    child.wait().unwrap();
-                    panic!("`{verb}` is still running");
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            };
-            let said = String::from_utf8_lossy(&std::fs::read(&log).unwrap()).into_owned();
-            (status.success(), said)
-        };
-        let prepared = ["first-boot", "migrate"].map(|verb| run(verb, "BK-#+"));
-        let refused = run("serve", "BK-#+;internal+");
-        let all = [&prepared[0], &prepared[1], &refused];
-        // Another process can take a released port in between; start over then.
-        if all.iter().any(|(_, said)| said.contains("already in use")) {
+        let (_data, mut env) = deployed();
+        let patterns = "BK-#+;internal+".to_owned();
+        env.insert(search_surface::SCRUB_PATTERNS.to_owned(), patterns);
+        let (served, said) = Running::start("serve", &env).finish();
+        if said.contains("already in use") {
             continue;
         }
-        assert!(prepared.iter().all(|(done, _)| *done), "{prepared:?}");
-        let (served, said) = refused;
         assert!(!served);
         assert!(said.contains(search_surface::SCRUB_PATTERNS), "{said}");
         assert!(said.contains("pattern 2"), "{said}");
         assert!(!said.contains("internal"), "{said}");
         return;
     }
-    panic!("no deployment could be prepared")
+    panic!("no port could be kept")
+}
+
+/// FR-008: a served cell runs the removal. Nobody asks for it here, and the
+/// cell's own counter says that the expired row is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr008_a_served_cell_removes_expired_queries() {
+    let (_data, env) = deployed();
+    let config = rahi_types::Config::from_env(&env).unwrap();
+    let secrets = rahi_ops::KeySet::of(&config).store_secrets().unwrap();
+    let config = rahi_ops::store_config(&config, &env, secrets).unwrap();
+    let store = Store::open(&config).await.unwrap();
+    let query = "INSERT INTO query_capture (scope_id, capture_id, query, filter, captured, expires)
+        VALUES ('s', 'old', 'q', '{}', 1, 2)";
+    let planted = vec![Statement::with_params(query, vec![])];
+    store.handle().txn(planted).await.unwrap();
+    store.shutdown().await.unwrap();
+
+    let mut cell = Running::start("serve", &env);
+    let metrics = format!("{}/metrics", env.get("RAHI_PUBLIC_URL").unwrap());
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let removed = |text: &str| {
+        text.lines()
+            .any(|line| line == "aicortex_query_capture_expired_total 1")
+    };
+    loop {
+        if let Ok(answer) = reqwest::get(&metrics).await
+            && removed(&answer.text().await.unwrap_or_default())
+        {
+            break;
+        }
+        let ended = cell.child.try_wait().unwrap();
+        assert!(ended.is_none(), "serve ended: {}", cell.said());
+        assert!(
+            Instant::now() < deadline,
+            "the expired query is still there"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
