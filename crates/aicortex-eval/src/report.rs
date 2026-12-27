@@ -137,7 +137,7 @@ pub(crate) fn quoted(text: &str) -> String {
     out
 }
 
-fn table(out: &mut String, header: &str, metrics: &Metrics) {
+pub(crate) fn table(out: &mut String, header: &str, metrics: &Metrics) {
     let _ = writeln!(out, "\n[{header}]");
     for (name, value) in metrics {
         let _ = writeln!(out, "{name} = {value:?}");

@@ -1,6 +1,7 @@
 //! `aicortex-eval`: run the corpus, check it against the baseline, print a new
 //! baseline, or measure recall over a curation cycle (spec 040 B-4, B-5, AC-5);
-//! and run a preregistered confirmation on a sealed set (B-10).
+//! run a preregistered confirmation on a sealed set (B-10); and measure recall
+//! on a public benchmark (B-9).
 //!
 //! The embedding model is configured by the same `AICORTEX_EMBED_*` variables
 //! as the server, and must be the local provider: nothing here downloads or
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aicortex_embed::{EmbeddingConfig, EmbeddingProvider, NoTransport};
+use aicortex_eval::external::{self, Suite};
 use aicortex_eval::prereg::{self, SealedSet, Verdict};
 use aicortex_eval::report::{Baseline, Comparison};
 use aicortex_eval::runner::{Profile, run};
@@ -28,10 +30,13 @@ usage: aicortex-eval run      --corpus <name> [options]
        aicortex-eval seal     --data <dir>
        aicortex-eval confirm  <prereg> --data <dir> --date <YYYY-MM-DD>
                               [--root <dir>] [--branch <ref>]
+       aicortex-eval external --suite <name> --data <file> [options]
 
 `seal` prints the digest of a set. `confirm` runs a sealed set once, for the
 preregistration <root>/prereg/<prereg>.toml, and appends the outcome to it.
 It exits 0 for a pass and 1 for a fail or an inconclusive result.
+`external` runs a file of the suite <root>/external/<name>/suite.toml, which must
+have a digest pinned there, and writes external-<name>.toml.
 
 options:
   --config <profile>  the recall profile (default: default)
@@ -55,9 +60,16 @@ struct Arguments {
     out: PathBuf,
 }
 
-/// The commands about a sealed set, which take no corpus.
+/// The commands that run data from outside the repository, and take no corpus.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Sealed {
+enum Supplied {
+    External {
+        suite: String,
+        data: PathBuf,
+        config: String,
+        root: PathBuf,
+        out: PathBuf,
+    },
     Seal {
         data: PathBuf,
     },
@@ -70,8 +82,25 @@ enum Sealed {
     },
 }
 
-/// `None` when the command is not one of [`Sealed`].
-fn parse_sealed(arguments: &[String]) -> Result<Option<Sealed>, String> {
+/// `None` when the command is not one of [`Supplied`].
+fn parse_supplied(arguments: &[String]) -> Result<Option<Supplied>, String> {
+    if let [verb, rest @ ..] = arguments
+        && verb == "external"
+    {
+        let mut flags = flags(rest)?;
+        let suite = flags.remove("--suite").ok_or("--suite is needed")?;
+        let parsed = Supplied::External {
+            suite: name("--suite", suite)?,
+            data: PathBuf::from(flags.remove("--data").ok_or("--data is needed")?),
+            config: name("--config", flags.remove("--config").unwrap_or("default"))?,
+            root: PathBuf::from(flags.remove("--root").unwrap_or("eval")),
+            out: PathBuf::from(flags.remove("--out").unwrap_or("target/eval")),
+        };
+        return match flags.keys().next() {
+            Some(flag) => Err(format!("unknown option {flag}")),
+            None => Ok(Some(parsed)),
+        };
+    }
     let (prereg, rest) = match arguments {
         [verb, rest @ ..] if verb == "seal" => (None, rest),
         [verb, prereg, rest @ ..] if verb == "confirm" => (Some(prereg), rest),
@@ -85,8 +114,8 @@ fn parse_sealed(arguments: &[String]) -> Result<Option<Sealed>, String> {
     let mut flags = flags(rest)?;
     let data = PathBuf::from(flags.remove("--data").ok_or("--data is needed")?);
     let parsed = match prereg {
-        None => Sealed::Seal { data },
-        Some(prereg) => Sealed::Confirm {
+        None => Supplied::Seal { data },
+        Some(prereg) => Supplied::Confirm {
             prereg,
             data,
             date: date(flags.remove("--date").ok_or("--date is needed")?)?,
@@ -267,14 +296,21 @@ async fn cycle(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> Res
     Ok(passed)
 }
 
-/// Do what was asked of a sealed set (B-10).
-async fn sealed(asked: &Sealed) -> Result<bool, Error> {
+/// Do what was asked of data from outside the repository (B-9, B-10).
+async fn supplied(asked: &Supplied) -> Result<bool, Error> {
     let (prereg, data, date, root, branch) = match asked {
-        Sealed::Seal { data } => {
+        Supplied::External {
+            suite,
+            data,
+            config,
+            root,
+            out,
+        } => return external(suite, data, config, root, out).await,
+        Supplied::Seal { data } => {
             println!("{}", SealedSet::load(data)?.digest);
             return Ok(true);
         }
-        Sealed::Confirm {
+        Supplied::Confirm {
             prereg,
             data,
             date,
@@ -303,6 +339,30 @@ async fn sealed(asked: &Sealed) -> Result<bool, Error> {
     prereg::append(root, prereg, &record)?;
     println!("{record}\ncommit this to {branch}, whatever it says: it is the record of the run");
     Ok(outcome.verdict == Verdict::Pass)
+}
+
+/// Measure recall on a file of a public benchmark (B-9).
+async fn external(
+    suite: &str,
+    data: &Path,
+    config: &str,
+    root: &Path,
+    out: &Path,
+) -> Result<bool, Error> {
+    let profile = Profile::named(config)
+        .ok_or_else(|| Error::Config(format!("no profile named {config}")))?;
+    let suite = Suite::load(root, suite)?;
+    let bytes = std::fs::read(data)
+        .map_err(|error| Error::Io(format!("cannot read {}: {error}", data.display())))?;
+    let dataset = suite.admit(&bytes)?;
+    drop(bytes);
+    let commit = prereg::checked_out(root)?;
+    let measured = external::run(&suite, &dataset, &profile, provider().await?).await?;
+    create(out)?;
+    let path = out.join(format!("external-{}.toml", suite.name));
+    write(&path, &measured.to_toml(&commit))?;
+    println!("the report is in {}", path.display());
+    Ok(true)
 }
 
 /// Do what was asked. `Ok(false)` is a measured failure.
@@ -375,14 +435,14 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
 }
 
 enum Asked {
-    Sealed(Sealed),
+    Supplied(Supplied),
     Corpus(Arguments),
 }
 
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    let asked = parse_sealed(&raw).and_then(|sealed| match sealed {
-        Some(sealed) => Ok(Asked::Sealed(sealed)),
+    let asked = parse_supplied(&raw).and_then(|supplied| match supplied {
+        Some(supplied) => Ok(Asked::Supplied(supplied)),
         None => parse(&raw).map(Asked::Corpus),
     });
     let asked = match asked {
@@ -399,7 +459,7 @@ fn main() -> ExitCode {
         .and_then(|runtime| {
             runtime.block_on(async {
                 match &asked {
-                    Asked::Sealed(asked) => sealed(asked).await,
+                    Asked::Supplied(asked) => supplied(asked).await,
                     Asked::Corpus(arguments) => execute(arguments).await,
                 }
             })
@@ -439,8 +499,8 @@ mod tests {
 
     #[test]
     fn b10_the_commands_of_a_sealed_set_are_read() {
-        let parsed = parse_sealed(&words("confirm less-text --data /set --date 2027-01-02"));
-        let Some(Sealed::Confirm {
+        let parsed = parse_supplied(&words("confirm less-text --data /set --date 2027-01-02"));
+        let Some(Supplied::Confirm {
             prereg,
             branch,
             root,
@@ -454,8 +514,16 @@ mod tests {
             ("less-text", "origin/main")
         );
         assert_eq!(root, PathBuf::from("eval"));
-        assert!(parse_sealed(&words("seal --data /set")).unwrap().is_some());
-        assert!(parse_sealed(&words("run --corpus team")).unwrap().is_none());
+        assert!(
+            parse_supplied(&words("seal --data /set"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            parse_supplied(&words("run --corpus team"))
+                .unwrap()
+                .is_none()
+        );
         for line in [
             "seal",
             "seal --data /set --date 2027-01-02",
@@ -465,10 +533,28 @@ mod tests {
             "confirm ../less-text --data /set --date 2027-01-02",
             "confirm --data /set --date 2027-01-02",
         ] {
-            assert!(parse_sealed(&words(line)).is_err(), "{line:?}");
+            assert!(parse_supplied(&words(line)).is_err(), "{line:?}");
         }
-        let forgotten = parse_sealed(&words("confirm --data /set --date 2027-01-02"));
+        let forgotten = parse_supplied(&words("confirm --data /set --date 2027-01-02"));
         assert!(forgotten.unwrap_err().starts_with("the preregistration is"));
+    }
+
+    #[test]
+    fn b9_the_command_of_a_benchmark_is_read() {
+        let parsed = parse_supplied(&words("external --suite miniature --data d.json"));
+        let Some(Supplied::External { suite, config, .. }) = parsed.unwrap() else {
+            unreachable!("it is a benchmark");
+        };
+        assert_eq!((suite.as_str(), config.as_str()), ("miniature", "default"));
+        for line in [
+            "external",
+            "external --suite miniature",
+            "external --data d.json",
+            "external --suite ../miniature --data d.json",
+            "external --suite miniature --data d.json --corpus team",
+        ] {
+            assert!(parse_supplied(&words(line)).is_err(), "{line:?}");
+        }
     }
 
     #[test]
@@ -494,7 +580,7 @@ mod tests {
         ] {
             assert!(date(day).is_err(), "{day:?}");
             let line = format!("confirm less-text --data /set --date {day}");
-            assert!(parse_sealed(&words(&line)).is_err(), "{day:?}");
+            assert!(parse_supplied(&words(&line)).is_err(), "{day:?}");
             let line = format!("baseline --corpus golden --commit abc --date {day}");
             assert!(parse(&words(&line)).is_err(), "{day:?}");
         }

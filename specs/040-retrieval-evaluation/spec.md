@@ -674,6 +674,34 @@ contradiction the probe finds, which is review (023) or curation (034).
     model, and nothing of a single query. The date must be a day of the calendar.
     It is written before it is shown.
     Committing it is a person's act, whatever it says.
+- **D-32 (2026-12-27, build, the external benchmark adapter, B-9 and FR-006).**
+  `aicortex-eval external` reads a file of a public benchmark, imports each
+  question's sessions, recalls the question and reports which sessions came back.
+  It has run on the hand-written fixture only: nobody has downloaded LongMemEval
+  for this repository, and there is no result on it. Where B-9 is silent, this
+  build chose:
+  - **The digests of LongMemEval's three files are those its source lists** for the
+    cleaned release (D-4), read on 2026-12-27. A file with any other digest is
+    refused, so a wrong one could only refuse the right file.
+  - **One instance, and a scope for each question.** A question is asked over its
+    own sessions only, as the benchmark has it.
+  - **A session is one memory,** its turns one after the other. A session of more
+    than 48 KiB is several, and any of them counts for it.
+  - **A question's clock is its own date,** or its newest session's when that is
+    later, so that recency means what it means in the benchmark.
+  - **A question without an answer is not asked.** The benchmark leaves those out of
+    its retrieval figures too. The report counts them.
+  - **What is not stored is counted, not hidden.** A memory the write gate does not
+    admit cannot be found, and the report says how many there were. One whose
+    content is there already stands for both sessions.
+  - **Beside the metrics of B-3 it reports `recall_all` and `recall_any`:** the
+    share of questions with all of the evidence, or any of it, in the first `k`
+    sessions. These are the benchmark's own. Its nDCG is not ours: it discounts the
+    second place by nothing and the third by as much as B-3 does the second. So
+    nDCG is not comparable with its published figures.
+  - **The report quotes nothing of the suite** but the ids of questions and
+    sessions and the names of its question types. The second stage of B-9, with a
+    model that answers and one that judges, is not built.
 
 ## Verification
 
