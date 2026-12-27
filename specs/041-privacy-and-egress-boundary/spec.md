@@ -256,6 +256,11 @@ which the product does not perform.
   configuration and does not stop `aicortex backup` itself; that is the
   chassis's to do.
 
+- **D-11 (2026-12-27, build, the export of captured queries).** The way out that
+  B-11 allows is `POST /operator/query-capture/export` (043 D-16). By the owner's
+  decision of 2026-12-27 an operator exports captured queries only from scopes the
+  operator owns. No requirement changes.
+
 ## Verification
 
 ```verify:cli

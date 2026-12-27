@@ -8,14 +8,15 @@
     clippy::unwrap_used
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 
 use aicortex::Aicortex;
 use aicortex_ingest::upload::Staging;
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
-use aicortex_store::{CurationRepo, Lifecycle, ScopeId};
+use aicortex_store::query_capture::CaptureSetting;
+use aicortex_store::{CurationRepo, Lifecycle, QueryCaptureRepo, ScopeId};
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
     Scope, SourceRef, SourceSystem, TrustClass,
@@ -171,6 +172,19 @@ async fn state_of(store: &StoreHandle, data: &Path) -> AppState {
     ]);
     let config = Config::from_env(&env).expect("config parses");
     AppState::new(kernel, store.clone(), ledger, config)
+}
+
+/// The operator's routes as the chassis serves them to the person `sub`.
+fn for_person(state: &AppState, sub: &str) -> axum::Router {
+    let principal = Principal {
+        sub: Sub::new(sub),
+        email: None,
+        email_verified: false,
+        roles: BTreeSet::new(),
+        issued_at: UnixSeconds::new(1),
+    };
+    let env = BTreeMap::<String, String>::new();
+    aicortex::operator_router(state.clone(), &env).layer(axum::Extension(principal))
 }
 
 async fn served(router: axum::Router) -> String {
@@ -383,19 +397,8 @@ async fn b3_an_operator_controls_the_runs_of_their_own_scopes_only() {
     let mine = plant_due(&store, &own).await;
     let theirs = plant_due(&store, &other).await;
     let state = state_of(&store, directory.path()).await;
-    let env = BTreeMap::<String, String>::new();
-    let person = |sub: &str| {
-        let principal = Principal {
-            sub: Sub::new(sub),
-            email: None,
-            email_verified: false,
-            roles: std::collections::BTreeSet::new(),
-            issued_at: UnixSeconds::new(1),
-        };
-        aicortex::operator_router(state.clone(), &env).layer(axum::Extension(principal))
-    };
-    let origin = served(person("sub-op")).await;
-    let elsewhere = served(person("sub-other")).await;
+    let origin = served(for_person(&state, "sub-op")).await;
+    let elsewhere = served(for_person(&state, "sub-other")).await;
     let status_of = async |id: MemoryId| {
         #[derive(serde::Deserialize)]
         struct Row {
@@ -477,5 +480,89 @@ async fn b3_an_operator_controls_the_runs_of_their_own_scopes_only() {
         seen["sources"][0]["admitted"].as_i64().unwrap() > 0,
         "{seen}"
     );
+    node.shutdown().await.expect("the node stops");
+}
+
+/// 041 B-11, FR-008: an operator exports the archive and the captured queries of
+/// their own scopes; of the queries, one Decision names the operator and the count.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_an_operator_exports_their_own_scopes_only() {
+    let (node, directory) = opened().await;
+    let store = node.handle();
+    let own = Scope::personal(Sub::new("sub-op"));
+    let other = Scope::personal(Sub::new("sub-other"));
+    let at = aicortex_embed::unix_now();
+    for scope in [&own, &other] {
+        plant_due(&store, scope).await;
+        let on = CaptureSetting {
+            enabled: true,
+            ..CaptureSetting::default()
+        };
+        QueryCaptureRepo::configure(&store, scope, on, &scope.owner, at)
+            .await
+            .unwrap();
+        for query in ["where is the pass", "which note is green"] {
+            QueryCaptureRepo::capture(&store, scope, query, &json!({}), &[], &[], at)
+                .await
+                .unwrap();
+        }
+    }
+    let state = state_of(&store, directory.path()).await;
+    let origin = served(for_person(&state, "sub-op")).await;
+    let ask = async |path: &str| {
+        let url = format!("{origin}/{path}");
+        reqwest::Client::default().post(url).send().await.unwrap()
+    };
+    let decided = async || {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            decision: String,
+        }
+        let sql = "SELECT decision FROM decision_outbox
+            WHERE decision_id LIKE 'query_capture.export-%'";
+        let rows: Vec<Row> = store.query(sql, vec![]).await.unwrap();
+        rows.into_iter()
+            .map(|row| serde_json::from_str::<Value>(&row.decision).unwrap())
+            .collect::<Vec<_>>()
+    };
+
+    let refused = ask("query-capture/export?owner=sub-other").await;
+    assert_eq!(refused.status(), 404);
+    assert!(decided().await.is_empty());
+
+    let answer = ask("query-capture/export").await;
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.headers()["cache-control"], "no-store");
+    let named = answer.headers()["x-aicortex-decision"].clone();
+    let text = answer.text().await.unwrap();
+    let rows: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let asked: BTreeSet<_> = rows.iter().map(|row| row["query"].as_str()).collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        asked,
+        BTreeSet::from([Some("where is the pass"), Some("which note is green")])
+    );
+    let decisions = decided().await;
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["id"], named.to_str().unwrap());
+    assert_eq!(decisions[0]["actor"], "sub-op");
+    assert_eq!(decisions[0]["payload"]["rows"], 2);
+    assert!(!decisions[0].to_string().contains("green"), "no query text");
+
+    // The archive holds the memory of the scope and no captured query.
+    let archive = ask("scopes/personal/export").await;
+    assert_eq!(archive.status(), 200);
+    assert_eq!(archive.headers()["content-type"], "application/x-tar");
+    let bytes = archive.bytes().await.unwrap();
+    let holds = |text: &str| {
+        bytes
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    };
+    assert!(holds("The pass is green."));
+    assert!(!holds("which note is green") && !holds("sub-other"));
     node.shutdown().await.expect("the node stops");
 }
