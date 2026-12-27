@@ -127,34 +127,68 @@ impl ScrubPattern {
     }
 }
 
-/// `text` without the shapes above. The added patterns go first, so that what
-/// they name is gone whole and not cut by a shape inside it.
+/// A stretch of a text to remove: where it begins and ends, and what stands
+/// there instead.
+type Span = (usize, usize, &'static str);
+
+/// `text` without the shapes above and without what the added patterns name.
+/// Each reads the whole text, so that none cuts what another would have found.
+/// Where two overlap, all that either covers goes, and the longer names it.
 #[must_use]
 pub fn scrub(text: &str, added: &[ScrubPattern]) -> String {
-    let mut text: Vec<char> = text.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let mut spans: Vec<Span> = Vec::new();
     for pattern in added {
-        text = replace(&text, "[removed]", |rest| pattern.matched(rest));
+        let found = stretches(&text, |rest| pattern.matched(rest));
+        spans.extend(found.map(|(from, to)| (from, to, "[removed]")));
     }
-    numbers(&emails(&text)).into_iter().collect()
-}
+    spans.extend(emails(&text));
+    spans.extend(numbers(&text));
+    // Of two that begin together the longer comes first.
+    spans.sort_by_key(|(from, to, _)| (*from, usize::MAX - to));
 
-/// `text` with every stretch that `matched` measures replaced by `with`.
-fn replace(text: &[char], with: &str, matched: impl Fn(&[char]) -> Option<usize>) -> Vec<char> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((first, after)) = rest.split_first() {
-        match matched(rest).filter(|length| *length > 0) {
-            Some(length) => {
-                out.extend(with.chars());
-                rest = rest.get(length..).unwrap_or_default();
+    let mut merged: Vec<(Span, usize)> = Vec::new();
+    for (from, to, label) in spans {
+        match merged.last_mut() {
+            Some(((_, end, named), longest)) if from < *end => {
+                *end = to.max(*end);
+                if to - from > *longest {
+                    (*named, *longest) = (label, to - from);
+                }
             }
-            None => {
-                out.push(*first);
-                rest = after;
-            }
+            _ => merged.push(((from, to, label), to - from)),
         }
     }
+    let mut out = String::new();
+    let mut at = 0;
+    for ((from, to, label), _) in merged {
+        out.extend(text.get(at..from).unwrap_or_default());
+        out.push_str(label);
+        at = to;
+    }
+    out.extend(text.get(at..).unwrap_or_default());
     out
+}
+
+/// The stretches of `text` that `matched` measures, from left to right.
+fn stretches(
+    text: &[char],
+    matched: impl Fn(&[char]) -> Option<usize>,
+) -> impl Iterator<Item = (usize, usize)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
+            let from = at;
+            match matched(rest).filter(|length| *length > 0) {
+                Some(length) => {
+                    at += length;
+                    return Some((from, at));
+                }
+                None => at += 1,
+            }
+        }
+        None
+    })
 }
 
 /// Whether a character can stand in an address before its `@`.
@@ -169,28 +203,21 @@ fn host(character: char) -> bool {
 
 /// An address is what stands on both sides of an `@`, also without a dot in
 /// the host.
-fn emails(text: &[char]) -> Vec<char> {
-    let mut out: Vec<char> = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((first, after)) = rest.split_first() {
-        let (before, behind) = if matches!(first, '@' | '\u{ff20}') {
-            (
-                out.iter().rev().take_while(|c| local(**c)).count(),
-                after.iter().take_while(|c| host(**c)).count(),
-            )
-        } else {
-            (0, 0)
-        };
+fn emails(text: &[char]) -> Vec<Span> {
+    let mut found = Vec::new();
+    for (at, _) in text
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| matches!(c, '@' | '\u{ff20}'))
+    {
+        let (before, after) = text.split_at(at);
+        let before = before.iter().rev().take_while(|c| local(**c)).count();
+        let behind = after.iter().skip(1).take_while(|c| host(**c)).count();
         if before > 0 && behind > 0 {
-            out.truncate(out.len().saturating_sub(before));
-            out.extend("[email]".chars());
-            rest = after.get(behind..).unwrap_or_default();
-        } else {
-            out.push(*first);
-            rest = after;
+            found.push((at - before, at + 1 + behind, "[email]"));
         }
     }
-    out
+    found
 }
 
 /// Whether a character may stand between two digits of one number.
@@ -250,30 +277,25 @@ fn number(text: &[char]) -> (usize, Vec<char>) {
     (end, digits)
 }
 
-fn numbers(text: &[char]) -> Vec<char> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((first, after)) = rest.split_first() {
-        if !first.is_numeric() {
-            out.push(*first);
-            rest = after;
+fn numbers(text: &[char]) -> Vec<Span> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
+        if !rest.first().is_some_and(|first| first.is_numeric()) {
+            at += 1;
             continue;
         }
-        let (length, label) = match date(rest) {
-            Some(length) => (length, None),
-            None => {
-                let (length, digits) = number(rest);
-                (length, label(&digits))
-            }
-        };
-        let (taken, left) = rest.split_at_checked(length).unwrap_or((rest, &[]));
-        match label {
-            Some(label) => out.extend(label.chars()),
-            None => out.extend(taken),
+        if let Some(length) = date(rest) {
+            at += length;
+            continue;
         }
-        rest = left;
+        let (length, digits) = number(rest);
+        if let Some(label) = label(&digits) {
+            found.push((at, at + length, label));
+        }
+        at += length;
     }
-    out
+    found
 }
 
 /// What replaces a number with these digits, when it is replaced.
@@ -378,6 +400,30 @@ mod tests {
         assert_eq!(scrub("bk- alone, a12", &added), "bk- alone, a12");
         let whole = [ScrubPattern::parse("ref *+").unwrap()];
         assert_eq!(scrub("REF 12345678x!", &whole), "[removed]!");
+    }
+
+    /// A pattern that covers a part of an address or a number does not save the
+    /// rest of it.
+    #[test]
+    fn an_added_pattern_cuts_nothing_that_goes_anyway() {
+        let of = |pattern: &str| [ScrubPattern::parse(pattern).unwrap()];
+        for (pattern, text, left) in [
+            (
+                "example",
+                "mail ann@example.com today",
+                "mail [email] today",
+            ),
+            ("lee", "mail ann.lee@example.com", "mail [email]"),
+            ("12", "call 555-1234 now", "call [phone] now"),
+            ("ref *+", "ref ann@example.com", "[email]"),
+            ("@@@@@@@@@@ *+", "references ann@x.pl", "[removed]"),
+            ("#+x", "5551234x", "[removed]"),
+        ] {
+            assert_eq!(scrub(text, &of(pattern)), left, "{pattern}");
+        }
+        assert_eq!(plain("ann@b.c1 234 5678"), "[phone]");
+        assert_eq!(plain("ann5551234@example.com"), "[email]");
+        assert_eq!(plain("ann@one.pl@two.pl"), "[email]");
     }
 
     #[test]

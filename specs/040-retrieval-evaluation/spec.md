@@ -591,6 +591,8 @@ contradiction the probe finds, which is review (023) or curation (034).
   - **An added pattern is not a regular expression.** `#` is a digit, `@` a
     letter, `*` either, and `+` means one or more. Such a pattern is matched in
     one pass, so none can make a search slow, and it needs no new dependency.
+    Every rule reads the original text, and all that any of them covers goes, so
+    a pattern never saves the rest of an address or a number it cuts.
   - **The filter is treated like the query.** Its texts are scrubbed, and a
     credential in one keeps the whole query out. A UUID in `entities` is
     checked but not scrubbed, because that member holds ids by contract. In every
