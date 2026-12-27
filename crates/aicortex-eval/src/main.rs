@@ -78,14 +78,18 @@ fn parse_sealed(arguments: &[String]) -> Result<Option<Sealed>, String> {
         [verb] if verb == "confirm" => return Err("confirm needs a preregistration".to_owned()),
         _ => return Ok(None),
     };
+    // First, so that a forgotten name is what the answer is about.
+    let prereg = prereg
+        .map(|prereg| name("the preregistration", prereg))
+        .transpose()?;
     let mut flags = flags(rest)?;
     let data = PathBuf::from(flags.remove("--data").ok_or("--data is needed")?);
     let parsed = match prereg {
         None => Sealed::Seal { data },
         Some(prereg) => Sealed::Confirm {
-            prereg: name("the preregistration", prereg)?,
+            prereg,
             data,
-            date: flags.remove("--date").ok_or("--date is needed")?.to_owned(),
+            date: date(flags.remove("--date").ok_or("--date is needed")?)?,
             root: PathBuf::from(flags.remove("--root").unwrap_or("eval")),
             branch: flags
                 .remove("--branch")
@@ -114,10 +118,46 @@ fn flags(rest: &[String]) -> Result<BTreeMap<&str, &str>, String> {
 /// A name that is safe as one path component.
 fn name(flag: &str, value: &str) -> Result<String, String> {
     let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
-    if value.is_empty() || !value.bytes().all(plain) {
-        return Err(format!("{flag} is lowercase letters, digits and hyphens"));
+    if value.is_empty() || value.starts_with('-') || !value.bytes().all(plain) {
+        return Err(format!(
+            "{flag} is lowercase letters, digits and hyphens, and starts with no hyphen"
+        ));
     }
     Ok(value.to_owned())
+}
+
+/// A day of the calendar. It goes into a record that is kept.
+fn date(value: &str) -> Result<String, String> {
+    let parts: Vec<&str> = value.split('-').collect();
+    let number = |part: &str, width: usize| {
+        (part.len() == width && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| part.parse::<u32>().ok())
+            .flatten()
+    };
+    let known = if let [year, month, day] = parts.as_slice() {
+        number(year, 4)
+            .zip(number(month, 2))
+            .zip(number(day, 2))
+            .is_some_and(|((year, month), day)| {
+                let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100))
+                    || year.is_multiple_of(400);
+                let days = match month {
+                    2 if leap => 29,
+                    2 => 28,
+                    4 | 6 | 9 | 11 => 30,
+                    1..=12 => 31,
+                    _ => 0,
+                };
+                (1..=days).contains(&day)
+            })
+    } else {
+        false
+    };
+    if known {
+        Ok(value.to_owned())
+    } else {
+        Err("--date is a day, as in 2027-01-31".to_owned())
+    }
 }
 
 fn parse(arguments: &[String]) -> Result<Arguments, String> {
@@ -132,7 +172,7 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
                 .remove("--commit")
                 .ok_or("--commit is needed")?
                 .to_owned(),
-            date: flags.remove("--date").ok_or("--date is needed")?.to_owned(),
+            date: date(flags.remove("--date").ok_or("--date is needed")?)?,
         },
         other => return Err(format!("unknown command {other}")),
     };
@@ -426,6 +466,37 @@ mod tests {
             "confirm --data /set --date 2027-01-02",
         ] {
             assert!(parse_sealed(&words(line)).is_err(), "{line:?}");
+        }
+        let forgotten = parse_sealed(&words("confirm --data /set --date 2027-01-02"));
+        assert!(forgotten.unwrap_err().starts_with("the preregistration is"));
+    }
+
+    #[test]
+    fn a_date_is_a_day_of_the_calendar() {
+        for day in ["2027-01-31", "2028-02-29", "2000-02-29", "2027-12-01"] {
+            assert_eq!(date(day).as_deref(), Ok(day));
+        }
+        for day in [
+            "",
+            "D",
+            "2027-1-31",
+            "2027-01-32",
+            "2027-01-00",
+            "2027-13-01",
+            "2027-00-01",
+            "2027-04-31",
+            "2027-02-29",
+            "2100-02-29",
+            "31-01-2027",
+            "2027-01-31T10",
+            "2027-01-+1",
+            "2027-01-31-1",
+        ] {
+            assert!(date(day).is_err(), "{day:?}");
+            let line = format!("confirm less-text --data /set --date {day}");
+            assert!(parse_sealed(&words(&line)).is_err(), "{day:?}");
+            let line = format!("baseline --corpus golden --commit abc --date {day}");
+            assert!(parse(&words(&line)).is_err(), "{day:?}");
         }
     }
 

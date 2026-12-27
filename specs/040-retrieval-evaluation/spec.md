@@ -671,7 +671,8 @@ contradiction the probe finds, which is review (023) or curation (034).
     checked before the run. For `no_answer_rate` those are the queries without an
     answer, for every other metric the rest.
   - **The outcome holds two means,** the verdict, the date, two commits and the
-    model, and nothing of a single query. It is written before it is shown.
+    model, and nothing of a single query. The date must be a day of the calendar.
+    It is written before it is shown.
     Committing it is a person's act, whatever it says.
 
 ## Verification
