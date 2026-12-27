@@ -14,6 +14,7 @@ mod claims;
 pub mod export;
 pub mod import;
 mod import_graph;
+pub mod import_route;
 pub mod read;
 pub mod route;
 mod vectors;

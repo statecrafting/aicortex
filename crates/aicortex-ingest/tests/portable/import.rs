@@ -51,6 +51,19 @@ pub(super) async fn read_from(
     bytes: &[u8],
     loads: usize,
 ) -> Result<ImportReport, ImportError> {
+    // Before the memories are in, each call first looks through the provenance
+    // (D-43). That is not counted, so a call of one file gets one file on.
+    let archive = verify(bytes).unwrap();
+    let repo = ImportRepo::new(scope, &archive.manifest().content_digest);
+    let at = repo.position(&node.handle()).await.unwrap();
+    let mut looked = 0;
+    if at.is_none_or(|at| at.phase == 0) {
+        let files = archive.manifest().files.iter();
+        looked = files
+            .filter(|file| file.path.starts_with("provenance/"))
+            .count();
+    }
+    let loads = loads.saturating_add(looked);
     let inner = Cursor::new(bytes.to_vec());
     read_through(node, scope, bytes, Cut { inner, loads }).await
 }
@@ -1344,5 +1357,48 @@ async fn an_origin_that_is_not_valid_is_noted() {
     );
     let report = take(&node, &bob, &bytes).await;
     assert_eq!(notes(&report), [("origin_invalid", 2, 2)]);
+    node.shutdown().await;
+}
+
+/// D-43: a memory that names an extractor of this cell's curators is left out
+/// and counted as nothing else, wherever its provenance stands. What is made
+/// from it says so, and an extractor with another name is let in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_memory_that_names_a_reserved_extractor_is_left_out() {
+    let node = node().await;
+    let bob = scope("bob");
+    let by = |name: &str| json!({"extractor": {"name": name, "version": "1"}});
+    let bytes = archive(
+        &[
+            with(record(1, "A digest."), json!({"history_truncated": true})),
+            record(2, "Its reader."),
+            record(3, "A part."),
+            with(record(4, ""), json!({"status": "erased"})),
+            record(5, "A summary."),
+        ],
+        &[
+            with(origin_of(2, 0), json!({"derived_from": [uuid(1)]})),
+            with(origin_of(5, 0), by("curate.summary")),
+            with(origin_of(3, 0), by("curate.atomize")),
+            with(origin_of(4, 0), by("curate.digest")),
+            with(origin_of(1, 0), by("curate.digest")),
+        ],
+        &[],
+    );
+    let expected = [
+        ("erased", 1, 1),
+        ("unresolved", 1, 1),
+        ("reserved_extractor", 2, 2),
+    ];
+    // Stopped before the memories and after them, and called again.
+    for loads in 0..2 {
+        let stopped = read_from(&node, &bob, &bytes, loads).await;
+        assert!(stopped.is_err(), "{loads}");
+    }
+    let report = take(&node, &bob, &bytes).await;
+    assert_eq!(notes(&report), expected);
+    assert_eq!((report.stored, report.merged), (2, 0));
+    assert_eq!(node.bodies(&bob, "active").await.len(), 2);
+    assert_eq!(take(&node, &bob, &bytes).await, report);
     node.shutdown().await;
 }
