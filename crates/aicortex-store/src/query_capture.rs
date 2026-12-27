@@ -349,11 +349,17 @@ impl QueryCaptureRepo {
                 ],
             )
         }));
+        // The new row is never the one that goes, also when a clock went back.
         statements.extend(removal(
             "scope_id = ?1 AND capture_id IN (
                  SELECT capture_id FROM query_capture WHERE scope_id = ?1
-                 ORDER BY captured DESC, capture_id DESC LIMIT -1 OFFSET ?2)",
-            &[Value::from(&scope), Value::from(MAX_ROWS)],
+                 ORDER BY capture_id = ?3 DESC, captured DESC, capture_id DESC
+                 LIMIT -1 OFFSET ?2)",
+            &[
+                Value::from(&scope),
+                Value::from(MAX_ROWS),
+                Value::from(id.as_str()),
+            ],
         ));
         let kept = store
             .txn(statements)
