@@ -168,11 +168,13 @@ pub enum ReasonCode {
     CredentialReplace,
     /// Its owner deleted a source credential (065 B-6, B-7).
     CredentialDelete,
+    /// An operator held a scope to the erasure rules in force (014 B-12).
+    ErasureReconcile,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 34] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -206,6 +208,7 @@ impl ReasonCode {
         Self::CredentialWrite,
         Self::CredentialReplace,
         Self::CredentialDelete,
+        Self::ErasureReconcile,
     ];
 
     /// The wire form a Decision carries.
@@ -245,6 +248,7 @@ impl ReasonCode {
             Self::CredentialWrite => "credential_write",
             Self::CredentialReplace => "credential_replace",
             Self::CredentialDelete => "credential_delete",
+            Self::ErasureReconcile => "erasure_reconcile",
         }
     }
 
