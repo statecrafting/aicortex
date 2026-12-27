@@ -4,7 +4,9 @@
 !Cargo.lock
 !apps
 !crates
-!clients
+# aicortex-api compiles these in (crates/aicortex-api/src/clients.rs).
+!clients/matrix.toml
+!clients/*/snippet.txt
 !fixtures
 **/target
 **/tests

@@ -4,6 +4,9 @@
 #
 # Then open http://localhost:8460. The first start prints the administrator's
 # sign-in once: `docker compose -f docker/compose.yml logs aicortex`.
+#
+# This image has no embedding model. It keeps what you capture, but until a
+# model is active, recall does not search by the words of a question.
 name: aicortex
 
 services:
