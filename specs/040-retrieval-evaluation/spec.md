@@ -645,6 +645,34 @@ contradiction the probe finds, which is review (023) or curation (034).
   `serde_json`. Both are dependencies of this workspace already, at the versions
   it pins, and nothing that ships depends on `aicortex-eval`. The code follows in
   its own changes.
+- **D-31 (2026-12-27, build, the confirmation run, B-10 and FR-007).**
+  `aicortex-eval confirm` runs a sealed set once for a preregistration, and
+  `aicortex-eval seal` prints a set's digest. There is no preregistration and no
+  sealed set yet. `prereg.rs` documents the file. Where B-10 is silent, this build
+  chose:
+  - **A set has the corpus's three files.** Its digest covers each file's name,
+    length and bytes. As for a baseline, the owner has reviewed every judgment
+    (D-11), or the run is refused.
+  - **A changed preregistration is a new one.** It counts from the last commit that
+    changed its text. So one that is edited after its set's first run is refused.
+  - **Two preregistrations may share a set** when both were on the branch before
+    its first run: then neither was written knowing a result. B-10 refuses only
+    one that came later.
+  - **The branch is `origin/main`** unless `--branch` names another. Nothing is
+    fetched, so a run sees the history the clone has. A shallow clone is refused.
+  - **The working copy can only stop a run.** The text comes from the branch. When
+    the file differs from it, a run may have been made and not committed.
+  - **A rule is two numbers** on candidate minus baseline: `pass_at` and `fail_at`,
+    with an inconclusive result between them. When the baseline is so close to 1
+    that no candidate could pass, the result is inconclusive and not a fail. A
+    preregistration that expects less headroom than the gain it asks for is
+    refused.
+  - **The sample size is the number of queries that have the metric,** and it is
+    checked before the run. For `no_answer_rate` those are the queries without an
+    answer, for every other metric the rest.
+  - **The outcome holds two means,** the verdict, the date, two commits and the
+    model, and nothing of a single query. It is written before it is shown.
+    Committing it is a person's act, whatever it says.
 
 ## Verification
 

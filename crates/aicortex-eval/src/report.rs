@@ -79,7 +79,7 @@ fn metrics_of<const N: usize>(values: [(&str, Option<f64>); N]) -> Metrics {
         .collect()
 }
 
-fn summary_metrics(summary: &Summary) -> Metrics {
+pub(crate) fn summary_metrics(summary: &Summary) -> Metrics {
     metrics_of([
         ("recall_at_5", summary.recall_at_5),
         ("recall_at_10", summary.recall_at_10),

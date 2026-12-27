@@ -69,9 +69,9 @@ pub const FORMAT: u32 = 1;
 /// The highest grade a judgment may give.
 pub const MAX_GRADE: u8 = 3;
 
-const MEMORIES: &str = "memories.toml";
-const QUERIES: &str = "queries.toml";
-const JUDGMENTS: &str = "judgments.toml";
+pub(crate) const MEMORIES: &str = "memories.toml";
+pub(crate) const QUERIES: &str = "queries.toml";
+pub(crate) const JUDGMENTS: &str = "judgments.toml";
 
 /// Why a corpus was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
