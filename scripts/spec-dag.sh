@@ -27,7 +27,7 @@ repo="${1:-.}"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 if ! "$engine" registry list --json --repo "$repo" > "$tmp"; then
-  echo "spec-dag: $engine registry list failed (run spec-spine compile first?)" >&2
+  echo "spec-dag: $engine registry list failed (run $engine compile first?)" >&2
   exit 3
 fi
 
