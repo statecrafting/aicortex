@@ -635,6 +635,13 @@ consumes this repository as a registered target.
   skill no longer point at hooks in this repository, and `AGENTS.md` no longer
   calls the skills a byte-for-byte copy of a kit that is gone.
 
+- **D-25 (2026-12-27, build, one engine for the whole gate).** `make gate` and
+  `make spec-dag` give `scripts/spec-dag.sh` the engine that the Makefile
+  resolved, the pinned one in `.bin/` where it is installed. The script asked for
+  `spec-spine` on `PATH`, which can be another version, and the pin then refuses
+  it. Run on its own, the script still takes the one on `PATH`, as CI does. No
+  requirement changes.
+
 ## Verification
 
 ```verify:cli
