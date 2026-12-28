@@ -711,6 +711,13 @@ contradiction the probe finds, which is review (023) or curation (034).
   alone: the probe comes after it, and nothing here calls out. No requirement
   changes.
 
+- **D-35 (2026-12-28, build, one more dependency of the contradiction probe,
+  B-12).** `aicortex-eval` also names `rahi-ops`. The kernel of D-33 boots over a
+  ledger, a ledger needs a key, and no signing key is handled in this workspace
+  (024 FR-001). So the chassis mints the key of the probe's temporary ledger and
+  loads it. It is the version that the lock file already has, and nothing uses it
+  before the probe lands.
+
 ## Verification
 
 ```verify:cli
