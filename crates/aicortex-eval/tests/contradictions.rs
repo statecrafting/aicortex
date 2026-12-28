@@ -111,8 +111,9 @@ impl EmbeddingProvider for Things {
 /// What the fake was sent: the head of the request, and its body.
 type Heard = Arc<Mutex<Vec<(String, Value)>>>;
 
-/// A judge on a free port. It turns the first call away once.
-fn judge() -> (u16, Heard) {
+/// A judge on a free port. It turns the first call away once, and stops with
+/// `stop` when it is asked about the boat.
+fn judge(stop: &'static str) -> (u16, Heard) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let heard = Heard::default();
@@ -134,7 +135,7 @@ fn judge() -> (u16, Heard) {
             let (status, reply) = if n == 0 {
                 ("429 Too Many Requests\r\nretry-after: 0", json!({}))
             } else {
-                ("200 OK", answer(&body))
+                ("200 OK", answer(&body, stop))
             };
             log.lock().unwrap().push((head, body));
             let reply = reply.to_string();
@@ -148,10 +149,10 @@ fn judge() -> (u16, Heard) {
     (port, heard)
 }
 
-fn answer(body: &Value) -> Value {
+fn answer(body: &Value, unjudged: &str) -> Value {
     let asked = body["messages"][0]["content"].as_str().unwrap();
     let (stop, verdict) = if asked.contains("The boat") {
-        ("refusal", "")
+        (unjudged, "")
     } else if asked.contains("The kettle is blue") {
         ("end_turn", "contradiction")
     } else if asked.contains("The gate opens at nine") {
@@ -178,8 +179,12 @@ fn ceiling(host: &str) -> Manifest {
     Manifest::parse(&text).unwrap()
 }
 
-async fn probed(ceiling: Manifest, sample: usize) -> (Result<Findings, Error>, Probe, Heard) {
-    let (port, heard) = judge();
+async fn probed(
+    ceiling: Manifest,
+    sample: usize,
+    stop: &'static str,
+) -> (Result<Findings, Error>, Probe, Heard) {
+    let (port, heard) = judge(stop);
     let probe = Probe {
         sample,
         k: 2,
@@ -193,7 +198,7 @@ async fn probed(ceiling: Manifest, sample: usize) -> (Result<Findings, Error>, P
 
 #[tokio::test(flavor = "multi_thread")]
 async fn b12_the_rate_counts_what_the_store_has_not_recorded() {
-    let (found, probe, heard) = probed(ceiling("127.0.0.1"), 5).await;
+    let (found, probe, heard) = probed(ceiling("127.0.0.1"), 5, "refusal").await;
     let found = found.unwrap();
     let said = |id: &str| -> Vec<_> {
         let of = found.judgments.iter().filter(|judged| judged.query == id);
@@ -268,11 +273,19 @@ async fn b12_the_rate_counts_what_the_store_has_not_recorded() {
     );
 }
 
+/// A reason this client does not know costs one verdict and not the run.
+#[tokio::test(flavor = "multi_thread")]
+async fn b12_an_unknown_stop_leaves_its_pair_unjudged() {
+    let (found, _, _) = probed(ceiling("127.0.0.1"), 5, "a_newer_reason").await;
+    let found = found.unwrap();
+    assert_eq!((found.judgments.len(), found.undecided()), (4, 1));
+}
+
 /// 041: the ceiling as it ships names no host, and another host does not help.
 #[tokio::test(flavor = "multi_thread")]
 async fn b12_a_judge_outside_the_ceiling_is_never_called() {
     for ceiling in [Manifest::parse(SHIPPED).unwrap(), ceiling("judge.example")] {
-        let (found, _, heard) = probed(ceiling, 5).await;
+        let (found, _, heard) = probed(ceiling, 5, "refusal").await;
         assert!(matches!(found, Err(Error::Denied(_))), "{found:?}");
         assert!(heard.lock().unwrap().is_empty());
     }
@@ -280,7 +293,7 @@ async fn b12_a_judge_outside_the_ceiling_is_never_called() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn b12_a_probe_that_measures_nothing_is_refused() {
-    let (found, _, heard) = probed(ceiling("127.0.0.1"), 0).await;
+    let (found, _, heard) = probed(ceiling("127.0.0.1"), 0, "refusal").await;
     assert!(matches!(found, Err(Error::Validation(_))), "{found:?}");
     assert!(heard.lock().unwrap().is_empty());
     assert!(MessagesApi::new("m", "", None).is_err());

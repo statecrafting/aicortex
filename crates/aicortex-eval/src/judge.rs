@@ -156,6 +156,13 @@ impl MessagesApi {
         }
     }
 
+    /// The request, in the form that the provider documents for this version:
+    /// <https://platform.claude.com/docs/en/build-with-claude/structured-outputs>
+    /// (`output_config.format`),
+    /// <https://platform.claude.com/docs/en/build-with-claude/effort>
+    /// (`output_config.effort`) and
+    /// <https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration>
+    /// (`thinking.type`).
     fn body(&self, question: &Question<'_>) -> Result<Value, Error> {
         let verdicts: Vec<_> = Verdict::ALL
             .into_iter()
@@ -225,12 +232,9 @@ impl Reply {
                 }
                 Some(judged.verdict)
             }
-            Some("refusal" | "schema_enforcement_failed" | "max_tokens") => None,
-            other => {
-                return Err(Error::Upstream(format!(
-                    "the judge stopped for an unknown reason: {other:?}"
-                )));
-            }
+            // A refusal, a limit, an answer outside the schema, or a reason that is
+            // newer than this client: no verdict, and the run goes on.
+            _ => None,
         };
         Ok(Answer {
             verdict,

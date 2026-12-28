@@ -734,8 +734,9 @@ contradiction the probe finds, which is review (023) or curation (034).
   - **"Two different times" is decided here, not by the judge.** The corpus has
     capture times only. For two memories of one time the judge is not offered a
     change over time, and an answer that says so ends the run.
-  - **A pair the judge declines is counted as unjudged.** No other model is asked
-    in its place, so that the rate is one model's. A query with such a pair and no
+  - **A pair the judge declines is counted as unjudged,** and so is one where it
+    stops for any reason but the end of its answer. No other model is asked in its
+    place, so that the rate is one model's. A query with such a pair and no
     contradiction is left out of the rate, and the report says how many there were.
   - **The sample is the same every time:** the queries in the order of their ids'
     digests.
