@@ -12,26 +12,37 @@
 //!   `POST /operator/curation/{run}/undo`, and `/operator/sources/{id}/runs` show
 //!   and control the runs of the operator's own scopes. They are the handlers of
 //!   the product's API, so another person's scope is a 404 there too.
+//! - `POST /operator/scopes/{id}/export` is the archive of one of the operator's
+//!   own scopes, and `POST /operator/query-capture/export` its captured queries.
+//!
+//! - `GET /operator/status` is the privacy state of 041 B-7.
 //!
 //! The chassis mounts them behind the operator role, so nothing here
-//! authenticates anyone. No answer holds a memory's text or id, or the name of a
-//! scope. A scope that does not exist answers as one with no dead work.
+//! authenticates anyone. Outside the operator's own scopes no answer holds a
+//! memory's text or id, or the name of a scope. A scope that does not exist answers as one with no dead work.
 
 #![forbid(unsafe_code)]
 
-use aicortex_api::Api;
+use aicortex_api::dto::ScopeQuery;
+use aicortex_api::{Api, ApiResult, ApiRoute, ApiScope, Caller};
 use aicortex_store::{
-    DeadCounts, MAX_OPERATOR_PAGE, dead_letters, requeue_dead_letters, scope_runs, scope_summaries,
+    DeadCounts, MAX_OPERATOR_PAGE, dead_letters, export_queries, requeue_dead_letters, scope_runs,
+    scope_summaries,
 };
 use axum::extract::{Query, State};
+use axum::http::header;
+use axum::response::{IntoResponse as _, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rahi_edge::{AppState, EdgeResult};
-use rahi_types::EnvReader;
+use rahi_types::{EnvReader, Error};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::graph_service::EXTRACTOR_VERSION;
+
+/// Names the Decision that records an export of captured queries.
+const DECISION_HEADER: &str = "x-aicortex-decision";
 
 /// Entries in an answer when the request does not say.
 const fn default_limit() -> u32 {
@@ -93,10 +104,53 @@ pub fn own_runs(state: AppState, env: &dyn EnvReader) -> Router {
         state.kernel().manifest(),
         super::grants().opener.as_ref(),
     );
+    let reach = super::egress_status::reach(env, runner.registry());
     let mut routes = aicortex_curate::control::operator_routes();
     routes.extend(aicortex_ingest::routes::routes(runner));
-    let api = Api::new(state).with_events(super::events());
+    routes.extend(aicortex_ingest::portable::route::routes());
+    routes.push(ApiRoute::new(
+        "/query-capture/export",
+        ApiScope::MemoryAdmin,
+        post(queries),
+    ));
+    routes.push(ApiRoute::new(
+        "/status",
+        ApiScope::MemoryRead,
+        get(aicortex_api::status::show),
+    ));
+    let api = Api::new(state)
+        .with_events(super::events())
+        .with_reach(reach);
     aicortex_api::operator_router(api, routes)
+}
+
+/// The captured queries of one of the operator's own scopes, one JSON object to a
+/// line (041 B-11).
+async fn queries(
+    State(api): State<Api>,
+    caller: Caller,
+    Query(scope): Query<ScopeQuery>,
+) -> ApiResult<Response> {
+    let scope = scope.scope_ref().resolve(caller.sub())?;
+    let now = aicortex_embed::unix_now();
+    let (decision, rows) = export_queries(api.app.store(), &scope, caller.sub(), now).await?;
+    let mut lines = String::new();
+    for row in &rows {
+        let line = serde_json::to_string(row)
+            .map_err(|_| Error::Integrity("a captured query does not serialize".to_owned()))?;
+        lines.push_str(&line);
+        lines.push('\n');
+    }
+    let headers = [
+        (header::CONTENT_TYPE.as_str(), "application/x-ndjson"),
+        (
+            header::CONTENT_DISPOSITION.as_str(),
+            "attachment; filename=\"aicortex-queries.ndjson\"",
+        ),
+        (header::CACHE_CONTROL.as_str(), "no-store"),
+        (DECISION_HEADER, decision.as_str()),
+    ];
+    Ok((headers, lines).into_response())
 }
 
 async fn runs(

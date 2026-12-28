@@ -7,13 +7,17 @@
 
 use std::collections::BTreeMap;
 
+use aicortex_types::Scope;
+use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
 use rahi_store::{ProcessingKey, ReceiptKey, StoreHandle, TxnBuilder, Value, Work};
-use rahi_types::{Error, UnixSeconds};
+use rahi_types::{Error, Sub, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
+use crate::query_capture::{CapturedQuery, MAX_PAGE, MAX_ROWS};
 use crate::{
-    DeploymentCounts, EMBEDDING_NAMESPACE, EMBEDDING_PROCESSOR, EXTRACTION_PROCESSOR, ReadStore,
-    embedding_queue_counts, extraction_processor,
+    DecisionOutbox, DeploymentCounts, EMBEDDING_NAMESPACE, EMBEDDING_PROCESSOR,
+    EXTRACTION_PROCESSOR, QueryCaptureRepo, ReadStore, ReasonCode, embedding_queue_counts,
+    extraction_processor,
 };
 
 /// The most scopes, or pieces of work, in one answer.
@@ -396,4 +400,56 @@ pub async fn requeue_dead_letters(
     let done = store.txn(txn.into_statements()).await?;
     let moved = done.iter().skip(1).step_by(2);
     Ok(moved.map(|result| result.rows_affected).sum())
+}
+
+/// The Decision kind of an export of captured queries.
+pub const KIND_QUERY_EXPORT: &str = "query_capture.export";
+
+/// The captured queries of a scope, for the operator who owns it (041 B-11).
+///
+/// The Decision names the operator and the number of rows. It is committed
+/// before a row is returned, so no row leaves without it.
+///
+/// # Errors
+///
+/// [`Error::Unauthorized`] when `by` does not own the scope;
+/// [`Error::Integrity`] for a row that does not read back; the store's.
+pub async fn export_queries(
+    store: &StoreHandle,
+    scope: &Scope,
+    by: &Sub,
+    now: UnixSeconds,
+) -> Result<(DecisionId, Vec<CapturedQuery>), Error> {
+    if *by != scope.owner {
+        return Err(Error::Unauthorized(
+            "only the scope's owner exports its captured queries".to_owned(),
+        ));
+    }
+    let mut rows: Vec<CapturedQuery> = Vec::new();
+    // A scope that is searched meanwhile gets new rows, so the pages are counted.
+    for _ in 0..=MAX_ROWS / MAX_PAGE {
+        let page = QueryCaptureRepo::page(store, scope, rows.last(), MAX_PAGE, now).await?;
+        if page.is_empty() {
+            break;
+        }
+        rows.extend(page);
+    }
+    let decision = Decision::new(
+        DecisionId::new(format!(
+            "{KIND_QUERY_EXPORT}-{}",
+            uuid::Uuid::now_v7().simple()
+        )),
+        DecisionKind::new(KIND_QUERY_EXPORT),
+        by.clone(),
+        Outcome::Allow,
+        "an operator exported captured queries",
+    )
+    .with_payload(serde_json::json!({
+        "scope": scope.to_string(),
+        "reason_code": ReasonCode::UserRequest.label(),
+        "rows": rows.len(),
+    }));
+    let staged = DecisionOutbox::stage(scope, &decision, now)?;
+    store.txn(vec![staged]).await?;
+    Ok((decision.id, rows))
 }

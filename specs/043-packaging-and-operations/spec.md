@@ -358,7 +358,22 @@ mechanics, and the verbs themselves.
     worker or source, state, start and counts.
   - *Known limit.* A dry run of a source is known only to the surface that started
     it. A run that writes is seen, and stopped, from both.
-  - *Not yet built:* the export.
+  - *Not yet built:* the export. D-16 builds it.
+
+- **D-16 (2026-12-27, build, the export and the privacy state).** The last of B-3's routes.
+  - `POST /operator/scopes/{id}/export` is the handler of 042 B-9, for the
+    operator's own scopes. An archive holds no captured query (042).
+    That it serves no other scope is this build's reading of 042, whose export is
+    the owner's alone, and of B-3, which adds no new behavior; it is not a separate
+    decision of the owner.
+  - `POST /operator/query-capture/export` is the export that 041 B-11 asks for,
+    under the owner's decision of 2026-12-27: only from scopes that the operator
+    owns. It answers one JSON object to a line, as a file for the browser to save;
+    the instance sends it nowhere. A Decision, `query_capture.export`, names the
+    operator and the number of rows, and is committed before a row leaves.
+  - `GET /operator/status` is the handler of 041 B-7. It answers what the instance
+    may reach and what it has called, and the capture state of the operator's own
+    scopes only (041 D-6). `preflight` counts the capture of all scopes.
 
 ## Verification
 

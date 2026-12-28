@@ -290,6 +290,41 @@ Without more, these are the runs of your personal scope. For a project, add
 `?scope=project&project=<name>` to the path. `POST /curation/run` gives each worker
 that the scope enabled one pass now.
 
+## Exporting a scope
+
+An operator exports only scopes they own. These routes answer with a file, so they
+need a helper of their own, beside `operator`
+([Calling an operator route](#calling-an-operator-route)):
+
+```js
+const save = async (path, name) => {
+  const token = document.cookie.match(/(?:^|; )(?:__Host-)?csrf=([^;]+)/)[1];
+  const answer = await fetch("/operator" + path, { method: "POST", headers: { "x-csrf-token": token } });
+  if (!answer.ok) return [answer.status, await answer.text()];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await answer.blob());
+  link.download = name;
+  link.click();
+  return answer.status;
+};
+```
+
+The memories, as an archive that another instance imports. For a project, write
+`project:<name>` instead of `personal`:
+
+```js
+await save("/scopes/personal/export", "aicortex-export.tar")
+```
+
+The captured queries of a scope whose owner turned capture on, one JSON object to a
+line. The ledger records who exported them and how many there were:
+
+```js
+await save("/query-capture/export", "aicortex-queries.ndjson")
+```
+
+Both print `200`, and the browser saves the file. It is not encrypted.
+
 ## Changing the embedding model
 
 Vectors of two models are never compared, so a new model needs a pass over what
@@ -459,7 +494,18 @@ again.
 
 What the instance may reach is built into it. Any person sees it, with the calls
 made since the start and whether their own queries are kept, in
-`GET /api/v1/status`, with a client's token.
+`GET /api/v1/status`, with a client's token. A signed-in operator sees the same
+in the browser ([Calling an operator route](#calling-an-operator-route)):
+
+```js
+await operator("GET", "/status")
+```
+
+On an instance that reaches nothing and has kept no query:
+
+```text
+[200, {egress: [], features: [], outbound_calls: {}, query_capture: [...], query_capture_complete: true}]
+```
 
 An operator reads it for all scopes with the instance stopped:
 
