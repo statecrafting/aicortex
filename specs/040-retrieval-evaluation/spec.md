@@ -725,9 +725,12 @@ contradiction the probe finds, which is review (023) or curation (034).
     fetch of the embedding model (015 D-32): the facade hands out a permit and
     ships no client. The transport takes the host from the permit alone, follows
     no redirect and uses no proxy.
-  - **The first client speaks the Messages API,** with the verdict as a closed
-    set in the answer's schema. Another judge is another implementation of the
-    `Transport` trait.
+  - **The first client speaks Anthropic's Messages API,** with the verdict as a
+    closed set in the answer's schema. Another judge is another implementation of
+    the `Transport` trait. The request and the stop reasons were checked against
+    the provider's documentation on 2026-12-27 (API version `2026-10-21`), and
+    **not against the real API**: that is open until a first real run. It asks for
+    adaptive thinking and an effort level, so it needs a model that takes both.
   - **"Two different times" is decided here, not by the judge.** The corpus has
     capture times only. For two memories of one time the judge is not offered a
     change over time, and an answer that says so ends the run.

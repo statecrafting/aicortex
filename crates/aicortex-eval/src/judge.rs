@@ -35,7 +35,8 @@ When the captures are at the same time, change_over_time is not among the verdic
 /// The Messages API version this client speaks.
 const API_VERSION: &str = "2026-10-21";
 const PATH: &str = "/v1/messages";
-/// Room for the judge to think. The answer itself is a few tokens.
+/// The limit on thinking and answer together. The answer is a few tokens; the
+/// rest is room for the thinking that the request asks for.
 const MAX_TOKENS: u32 = 16_000;
 /// How often a call that may succeed later is sent in all.
 const ATTEMPTS: u32 = 3;
@@ -167,6 +168,7 @@ impl MessagesApi {
         Ok(json!({
             "model": self.model,
             "max_tokens": MAX_TOKENS,
+            "thinking": { "type": "adaptive" },
             "system": INSTRUCTION,
             "messages": [{ "role": "user", "content": content }],
             "output_config": {
@@ -247,7 +249,7 @@ impl Transport for MessagesApi {
             let response = self
                 .client
                 .post(&url)
-                .header("x-api-key", &self.key)
+                .bearer_auth(&self.key)
                 .header("anthropic-version", API_VERSION)
                 .header("content-type", "application/json")
                 .body(body.clone())

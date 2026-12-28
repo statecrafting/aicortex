@@ -227,7 +227,8 @@ async fn b12_the_rate_counts_what_the_store_has_not_recorded() {
     assert_eq!(heard.len(), 5);
     for (head, body) in heard.iter() {
         assert!(head.starts_with("post /v1/messages http/1.1"), "{head}");
-        assert!(head.contains(&format!("x-api-key: {KEY}")));
+        assert!(head.contains(&format!("authorization: bearer {KEY}")));
+        assert_eq!(body["thinking"]["type"], "adaptive");
         let system = body["system"].as_str().unwrap();
         assert!(MEMORIES.iter().all(|(_, _, text)| !system.contains(text)));
         // 019 B-1 and B-2: the framing, then the text inside the delimiters.
