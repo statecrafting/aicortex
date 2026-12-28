@@ -1,4 +1,4 @@
-//! How a request is created and moved in the store (spec 045 B-2 to B-5, D-24).
+//! How a request is created and moved in the store (spec 045 B-2 to B-5, D-25).
 //!
 //! [`CoordinationRepo::submit`] reads what the scope holds, lets
 //! [`RequestState`] decide, and commits the event, the request, its deliveries,
@@ -126,7 +126,8 @@ pub enum Denial {
         /// Which of its detectors.
         detector: String,
     },
-    /// A limit is reached. Closing a request, or sending less, makes room.
+    /// A limit is reached. Closing a request, taking a grant away or
+    /// sending less makes room.
     Limit {
         /// Of what.
         what: &'static str,
@@ -216,8 +217,7 @@ impl CoordinationRepo {
     ) -> Result<Submitted, Error> {
         project(scope)?;
         // The lease only makes writers queue. What holds is the guard.
-        let key = format!("aicortex.coordination.{}", ScopeId::of(scope));
-        let lease = store.lease(&key).await?;
+        let lease = store.lease(&lease_key(scope)).await?;
         let done = Self::attempts(store, scope, sender, submission, now).await;
         lease.release().await;
         done
@@ -264,7 +264,7 @@ impl CoordinationRepo {
         let desk = Desk {
             store,
             scope: &id,
-            owner: scope.owner.as_str(),
+            owner: &scope.owner,
             head: &head,
             sender,
             now,
@@ -305,7 +305,12 @@ impl CoordinationRepo {
     }
 }
 
-fn project(scope: &Scope) -> Result<(), Error> {
+/// The lease that writers to a scope's coordination queue for.
+pub(crate) fn lease_key(scope: &Scope) -> String {
+    format!("aicortex.coordination.{}", ScopeId::of(scope))
+}
+
+pub(crate) fn project(scope: &Scope) -> Result<(), Error> {
     if matches!(scope.kind, ScopeKind::Project { .. }) {
         return Ok(());
     }
@@ -315,17 +320,56 @@ fn project(scope: &Scope) -> Result<(), Error> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct Head {
+pub(crate) struct Head {
     epoch: String,
     seq: i64,
 }
 
-async fn head(store: &StoreHandle, scope: &ScopeId) -> Result<Option<Head>, Error> {
+pub(crate) async fn head(store: &StoreHandle, scope: &ScopeId) -> Result<Option<Head>, Error> {
     let sql = "SELECT epoch, seq FROM coordination_head WHERE scope_id = ?1";
     let rows = store
         .query_consistent(sql, vec![Value::from(scope)])
         .await?;
     Ok(rows.into_iter().next())
+}
+
+/// Move the head on from the one that was read, or make it when none was.
+///
+/// Anything else that is there fails the whole transaction. A new head has a new
+/// epoch, which no write from before an erasure has read.
+pub(crate) fn stage_head(
+    txn: &mut TxnBuilder,
+    scope: &ScopeId,
+    read: Option<&Head>,
+) -> Result<(), Error> {
+    let Some(read) = read else {
+        let epoch = uuid::Uuid::now_v7().to_string();
+        txn.push(Statement::with_params(
+            "INSERT INTO coordination_head (scope_id, epoch, seq) VALUES (?1, ?2, 1)",
+            vec![Value::from(scope), Value::from(epoch)],
+        ));
+        return Ok(());
+    };
+    // Without the head that was read, this inserts a row without an epoch. The
+    // column refuses it, and with it the whole transaction.
+    txn.push(Statement::with_params(
+        "INSERT INTO coordination_head (scope_id, epoch, seq)
+         SELECT ?1, NULL, 0 WHERE NOT EXISTS (SELECT 1 FROM coordination_head
+             WHERE scope_id = ?1 AND epoch = ?2 AND seq = ?3)",
+        vec![
+            Value::from(scope),
+            Value::from(read.epoch.as_str()),
+            Value::Integer(read.seq),
+        ],
+    ));
+    txn.push(Statement::with_params(
+        "UPDATE coordination_head SET seq = ?2 WHERE scope_id = ?1",
+        vec![
+            Value::from(scope),
+            Value::Integer(read.seq.checked_add(1).ok_or_else(broken)?),
+        ],
+    ));
+    Ok(())
 }
 
 /// One grant of the sender.
@@ -359,7 +403,7 @@ enum Ruling {
 struct Desk<'a> {
     store: &'a StoreHandle,
     scope: &'a ScopeId,
-    owner: &'a str,
+    owner: &'a Sub,
     head: &'a Head,
     sender: &'a Sender,
     now: UnixSeconds,
@@ -368,7 +412,7 @@ struct Desk<'a> {
 impl Desk<'_> {
     async fn decide(&self, sent: Submission<'_>) -> Result<Result<Ruling, Denial>, Error> {
         let grants = self.grants().await?;
-        if grants.is_empty() {
+        if grants.is_empty() && !self.owns_scope() {
             return Ok(Err(Denial::NoGrant));
         }
         // Before the version is compared: a sender that lost the answer sends the
@@ -539,21 +583,30 @@ impl Desk<'_> {
                 }
             },
         };
-        // Nobody owns a request that exists until the code that grants is here
-        // (D-25), so a revision is refused.
-        let caller = self.caller(grants, state.content(), false);
-        let next = match state.apply(&caller, expected, action.clone()) {
-            Ok(Transition {
-                next,
-                superseded: None,
-            }) => next,
-            // Only an owner revises.
-            Ok(_) => return Err(broken()),
+        // Whoever created it, while it holds the owner's grant (D-26). A request
+        // names its creator as its owner, and no revision changes that.
+        let owner = state.content().parts().owner.as_str() == self.sender.subject.as_str()
+            && grants.iter().any(|grant| grant.is(CoordinationRole::Owner));
+        let caller = self.caller(grants, state.content(), owner);
+        let Transition { next, superseded } = match state.apply(&caller, expected, action.clone()) {
+            Ok(transition) => transition,
             Err(refusal) => return Ok(Err(refusal.into())),
         };
+        let mut unknown = BTreeSet::new();
+        if superseded.is_some() {
+            unknown = match self.addressed(&request.id, next.content()).await? {
+                Ok(unknown) => unknown,
+                Err(denial) => return Ok(Err(denial)),
+            };
+        }
         let mut out = self.recorded(sent, &next)?;
-        self.stage_moved(&mut out, &state, &next)?;
-        Ok(Ok(self.ready(out, BTreeSet::new(), &next)))
+        if let Some(before) = superseded {
+            self.stage_superseded(&mut out, &before);
+            self.stage_created(&mut out, sent, &next)?;
+        } else {
+            self.stage_moved(&mut out, &state, &next)?;
+        }
+        Ok(Ok(self.ready(out, unknown, &next)))
     }
 
     /// Whether each recipient is somebody here, and what the request would wait
@@ -641,7 +694,7 @@ impl Desk<'_> {
             resolver: grants
                 .iter()
                 .any(|grant| grant.is(CoordinationRole::Resolver)),
-            may_cancel: grants.iter().any(|grant| grant.may_cancel == 1),
+            may_cancel: self.owns_scope() || grants.iter().any(|grant| grant.may_cancel == 1),
             recipients: content
                 .parts()
                 .recipients
@@ -652,6 +705,12 @@ impl Desk<'_> {
                 .collect(),
             interactive: self.sender.interactive,
         }
+    }
+
+    /// The owner of the scope, there as a person. It may cancel any request (D-26)
+    /// and needs a grant for everything else.
+    fn owns_scope(&self) -> bool {
+        self.sender.interactive && self.sender.subject == *self.owner
     }
 
     /// The grants of the sender. One that names a client is for that client alone.
@@ -818,23 +877,7 @@ impl Desk<'_> {
     /// Start a transaction with the guard on the head and the event.
     fn recorded(&self, sent: Submission<'_>, next: &RequestState) -> Result<TxnBuilder, Error> {
         let mut txn = TxnBuilder::new();
-        // Without the head that was read, this inserts a row without an epoch. The
-        // column refuses it, and with it the whole transaction.
-        self.stage(
-            &mut txn,
-            "INSERT INTO coordination_head (scope_id, epoch, seq)
-             SELECT ?1, NULL, 0 WHERE NOT EXISTS (SELECT 1 FROM coordination_head
-                 WHERE scope_id = ?1 AND epoch = ?2 AND seq = ?3)",
-            vec![
-                Value::from(self.head.epoch.as_str()),
-                Value::Integer(self.head.seq),
-            ],
-        );
-        self.stage(
-            &mut txn,
-            "UPDATE coordination_head SET seq = ?2 WHERE scope_id = ?1",
-            vec![Value::Integer(self.seq()?)],
-        );
+        stage_head(&mut txn, self.scope, Some(self.head))?;
         let original = self.object(&mut txn, "original", sent.original.to_vec());
         let parts = sent.event.payload().parts();
         let identity = sent.event.identity();
@@ -865,7 +908,7 @@ impl Desk<'_> {
             &mut txn,
             &Envelope::new(
                 WAKEUP_KIND,
-                Some(self.owner.to_owned()),
+                Some(self.owner.as_str().to_owned()),
                 self.scope.as_str(),
                 Revision::new(u64::try_from(self.seq()?).map_err(|_| broken())?),
             ),
@@ -928,6 +971,28 @@ impl Desk<'_> {
             );
         }
         Ok(())
+    }
+
+    /// Close the revision that another one replaces. What it asked for stays in its
+    /// content; what the request waits for is the new revision's to say.
+    fn stage_superseded(&self, txn: &mut TxnBuilder, before: &RequestState) {
+        let RequestRef { id, revision } = before.reference();
+        self.stage(
+            txn,
+            "UPDATE coordination_request SET work = ?4, changed = ?5
+             WHERE scope_id = ?1 AND request_id = ?2 AND revision = ?3",
+            vec![
+                Value::from(id.as_str()),
+                Value::from(revision.get()),
+                Value::from(before.work().label()),
+                Value::Integer(seconds_to_sql(self.now)),
+            ],
+        );
+        self.stage(
+            txn,
+            "DELETE FROM coordination_dependency WHERE scope_id = ?1 AND request_id = ?2",
+            vec![Value::from(id.as_str())],
+        );
     }
 
     /// Write what one step changed in a revision that stays.

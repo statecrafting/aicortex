@@ -81,6 +81,7 @@ pub mod claim_proposal_repo;
 pub mod claim_repo;
 pub mod claims_repo;
 pub mod coordination_fold;
+pub mod coordination_grants;
 pub mod coordination_repo;
 pub mod coordination_tables;
 pub mod counters;
@@ -125,6 +126,7 @@ pub use coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Transition,
     dependencies_without_cycle,
 };
+pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey};
 pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
 };

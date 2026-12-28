@@ -18,6 +18,7 @@ establishes:
   - "crates/aicortex-types/src/coordination_evidence.rs"
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
+  - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
@@ -38,6 +39,7 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
+  - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/scopes.rs", nature: additive }
@@ -840,6 +842,29 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* reading by position, cursors, recording a delivery, retries and
     retention (B-4), the erasure of one body (B-11), the routes and the intake. No
     requirement or criterion of sections 4 and 5 is claimed.
+- **D-26 (2026-12-28, who grants, who owns and who cancels, B-3, B-5, D-11).**
+  - **The owner's decision of 2026-12-28.** Only the owner of the scope grants and
+    revokes, and only as a person, never with a client-credentials token. A request
+    is owned by the subject that created it, while that subject holds the owner's
+    grant; another holder of that grant neither revises nor cancels it without
+    leave to cancel. The owner of the scope may cancel any request in it, as a
+    person.
+  - **The owner of the scope needs a grant for everything else,** its own requests
+    included.
+  - **A change to the grants moves the head** (D-24), so a step that was decided
+    before it does not commit. What a subject did stays when its grant is gone.
+  - **Each change is recorded** as `coordination_grant` or `coordination_revoke`, in
+    the same transaction. The Decision names the subject, the role and leave to
+    cancel. It says whether the grant is for one client, and names neither that
+    client nor a repository, because no erasure reaches the chain. Asking for what
+    is so already records nothing.
+  - **At most 256 grants in a scope.** Beyond that the caller gets `Limit`; taking
+    one away makes room.
+  - **A revision closes the one before,** whose content still says what it waited
+    for. The dependencies of the request are then those of the new revision, and are
+    checked for circles as at creation.
+  - *Not yet built:* the routes to grant and to see the grants. No requirement or
+    criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

@@ -1,9 +1,9 @@
 //! Requests in a store that others write to at the same time (spec 045 B-2 to
-//! B-5, D-24). The scenario numbers are those of
+//! B-5, D-25, D-26). The scenario numbers are those of
 //! `specs/045-durable-coordination-protocol/fixtures/scenarios.md`.
 //!
-//! No code grants anything or delivers anything yet, so the tests write those rows
-//! themselves.
+//! No code delivers anything yet, so the tests write that themselves. Most write
+//! their grants too, so that they start from a head of zero.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -12,11 +12,12 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_store::{
-    Action, Asked, Authority, CoordinationRepo, Decided, Denial, Disposition, Eraser, Refusal,
-    ScopeId, Sender, Submission, Submitted,
+    Action, Asked, Authority, CoordinationGrants, CoordinationRepo, Decided, Denial, Disposition,
+    Eraser, GrantChange, GrantKey, Refusal, ScopeId, Sender, Submission, Submitted,
 };
 use aicortex_types::{
-    CoordinationEvent, CriterionId, ProjectKey, RequestContent, RequestId, Scope, WorkState,
+    CoordinationEvent, CoordinationRole, CriterionId, ProjectKey, RequestContent, RequestId, Scope,
+    WorkState,
 };
 use common::Fixture;
 use rahi_store::{Statement, StoreHandle, Value};
@@ -199,6 +200,13 @@ impl Sent {
         let id = format!("{kind}-{by}-{version}");
         let what = (kind, "q", Some(version));
         Self::new(scope, (by, &id), what, Asked::Act(action))
+    }
+
+    /// Make it about another revision than the first.
+    fn of_revision(&mut self, revision: u32) {
+        let mut event = serde_json::to_value(&self.event).unwrap();
+        *event.pointer_mut("/data/request/revision").unwrap() = json!(revision);
+        self.event = serde_json::from_value(event).unwrap();
     }
 
     fn submission(&self) -> Submission<'_> {
@@ -658,32 +666,327 @@ async fn a_scope_that_is_written_to_all_the_time_says_so() {
     node.shutdown().await;
 }
 
+fn key(subject: &str, role: CoordinationRole) -> GrantKey {
+    GrantKey {
+        subject: Sub::new(subject),
+        client: None,
+        role,
+        repository: (role == CoordinationRole::Recipient).then(|| RAHI.to_owned()),
+    }
+}
+
+/// The owner of the scope, as a person.
+fn head_of(scope: &Scope) -> Sender {
+    sender(scope.owner.as_str())
+}
+
+async fn let_in(store: &StoreHandle, scope: &Scope, key: &GrantKey, may_cancel: bool) {
+    let by = head_of(scope);
+    let done = CoordinationGrants::grant(store, scope, &by, key, may_cancel, NOW).await;
+    assert_eq!(done.unwrap(), GrantChange::Changed);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn leave_to_cancel_cancels_and_nobody_revises_yet() {
+async fn only_the_owner_of_the_scope_grants_and_only_as_a_person() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    let owner = key("asker", CoordinationRole::Owner);
+    let resolver = key("asker", CoordinationRole::Resolver);
+    let program = Sender {
+        interactive: false,
+        ..head_of(&scope)
+    };
+    for before in [false, true] {
+        if before {
+            let_in(&store, &scope, &owner, true).await;
+        }
+        let grants = count(&store, "coordination_grant").await;
+        // Not a program that signs in as the owner, not a stranger, and not one who
+        // has the owner's part in the requests and may cancel them.
+        for by in [program.clone(), sender("stranger"), sender("asker")] {
+            let changes = [
+                CoordinationGrants::grant(&store, &scope, &by, &resolver, false, NOW).await,
+                CoordinationGrants::revoke(&store, &scope, &by, &owner, NOW).await,
+            ];
+            for change in changes {
+                let change = change.unwrap();
+                let GrantChange::Refused(Denial::Rule(refusal)) = &change else {
+                    panic!("{by:?}: {change:?}");
+                };
+                assert_eq!(*refusal == Refusal::NeedsPerson, by == program);
+            }
+        }
+        assert_eq!(count(&store, "coordination_grant").await, grants);
+        assert_eq!(count(&store, "decision_outbox").await, grants);
+    }
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_to_the_grants_is_recorded_once_and_stops_what_was_decided_before() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    let by = head_of(&scope);
+    let owner = key("asker", CoordinationRole::Owner);
+    let_in(&store, &scope, &owner, false).await;
+    let again = CoordinationGrants::grant(&store, &scope, &by, &owner, false, NOW).await;
+    assert_eq!(again.unwrap(), GrantChange::Unchanged);
+    let_in(
+        &store,
+        &scope,
+        &key("a", CoordinationRole::Recipient),
+        false,
+    )
+    .await;
+    assert_eq!(count(&store, "decision_outbox").await, 2);
+
+    let sent = Sent::create(&scope, "q", content(&[], "a fix"));
+    let prepared = ready(&store, &scope, "asker", &sent).await;
+    for expected in [GrantChange::Changed, GrantChange::Unchanged] {
+        let gone = CoordinationGrants::revoke(&store, &scope, &by, &owner, NOW).await;
+        assert_eq!(gone.unwrap(), expected);
+    }
+    let late = CoordinationRepo::commit(&store, prepared).await.unwrap();
+    assert_eq!(late, None);
+    let denial = refused(&store, &scope, &sender("asker"), &sent).await;
+    assert_eq!(denial, Denial::NoGrant);
+
+    // The chain cannot be erased, so it names no repository and no client.
+    #[derive(serde::Deserialize)]
+    struct Row {
+        decision: String,
+    }
+    let rows: Vec<Row> = store
+        .query_consistent(
+            "SELECT decision FROM decision_outbox ORDER BY rowid",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let codes: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            assert!(!row.decision.contains(RAHI), "{}", row.decision);
+            let read: serde_json::Value = serde_json::from_str(&row.decision).unwrap();
+            read.pointer("/payload/reason_code").cloned().unwrap()
+        })
+        .collect();
+    let codes = serde_json::to_value(codes).unwrap();
+    assert_eq!(
+        codes,
+        json!([
+            "coordination_grant",
+            "coordination_grant",
+            "coordination_revoke"
+        ])
+    );
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_grant_that_names_nobody_or_is_one_too_many_is_refused() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    let by = head_of(&scope);
+    let recipient = key("a", CoordinationRole::Recipient);
+    let field = |field| Denial::Contradiction { field };
+    for (wrong, expected) in [
+        (
+            GrantKey {
+                repository: None,
+                ..recipient.clone()
+            },
+            field("repository"),
+        ),
+        (
+            GrantKey {
+                role: CoordinationRole::Resolver,
+                ..recipient.clone()
+            },
+            field("repository"),
+        ),
+        (
+            GrantKey {
+                client: Some(" ".to_owned()),
+                ..recipient.clone()
+            },
+            field("client"),
+        ),
+        (key("", CoordinationRole::Owner), field("subject")),
+    ] {
+        let done = CoordinationGrants::grant(&store, &scope, &by, &wrong, false, NOW).await;
+        assert_eq!(done.unwrap(), GrantChange::Refused(expected), "{wrong:?}");
+    }
+    assert_eq!(count(&store, "coordination_head").await, 0);
+
+    let_in(&store, &scope, &recipient, false).await;
+    run(
+        &store,
+        "WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)
+         INSERT INTO coordination_grant (scope_id, subject, client, role, repository, may_cancel,
+             granted_by, granted) SELECT ?1, 'n' || i, '', 'resolver', '', 0, 'x', 1 FROM n",
+        vec![
+            Value::from(&ScopeId::of(&scope)),
+            Value::from(aicortex_store::coordination_grants::MAX_GRANTS),
+        ],
+    )
+    .await;
+    let more = key("b", CoordinationRole::Recipient);
+    let done = CoordinationGrants::grant(&store, &scope, &by, &more, false, NOW).await;
+    let full = Denial::Limit {
+        what: "grants",
+        most: 256,
+    };
+    assert_eq!(done.unwrap(), GrantChange::Refused(full));
+    // One that is there can still be changed, and taking one away makes room.
+    let_in(&store, &scope, &recipient, true).await;
+    let gone = CoordinationGrants::revoke(&store, &scope, &by, &recipient, NOW).await;
+    assert_eq!(gone.unwrap(), GrantChange::Changed);
+    let_in(&store, &scope, &more, false).await;
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_created_a_request_owns_it_and_the_scopes_owner_may_cancel_it() {
     let node = Fixture::migrated().await;
     let (store, scope) = (node.handle(), scope("almanac"));
     opened(&store, &scope).await;
-    let create = Sent::create(&scope, "q", content(&["p"], "a fix"));
+    grant(&store, &scope, "other", "", "owner").await;
+    let create = Sent::create(&scope, "q", content(&[], "a fix"));
     recorded(&store, &scope, "asker", &create).await;
-    assert_eq!(count(&store, "coordination_dependency").await, 1);
 
-    let again = Action::Revise(Box::new(content(&[], "another fix")));
-    let revise = Sent::step(&scope, "asker", "request-revised", 1, again);
-    let denial = refused(&store, &scope, &sender("asker"), &revise).await;
-    assert!(matches!(denial, Denial::Rule(Refusal::NotPermitted { .. })));
+    let revise = |by: &str| {
+        let again = Action::Revise(Box::new(content(&[], "another fix")));
+        Sent::step(&scope, by, "request-revised", 1, again)
+    };
+    let cancel = |by: &str| Sent::step(&scope, by, "request-cancelled", 1, Action::Cancel);
+    let not_permitted =
+        |denial: &Denial| matches!(denial, Denial::Rule(Refusal::NotPermitted { .. }));
+    // Another who has the owner's part does not own this one.
+    for sent in [revise("other"), cancel("other")] {
+        let denial = refused(&store, &scope, &sender("other"), &sent).await;
+        assert!(not_permitted(&denial), "{denial:?}");
+    }
+    // Nor does the creator once that part is gone, whatever else it has.
+    grant(&store, &scope, "asker", "", "resolver").await;
+    let (by, gone) = (head_of(&scope), key("asker", CoordinationRole::Owner));
+    let gone = CoordinationGrants::revoke(&store, &scope, &by, &gone, NOW).await;
+    assert_eq!(gone.unwrap(), GrantChange::Changed);
+    for sent in [revise("asker"), cancel("asker")] {
+        let denial = refused(&store, &scope, &sender("asker"), &sent).await;
+        assert!(not_permitted(&denial), "{denial:?}");
+    }
 
-    let cancel = Sent::step(&scope, "b", "request-cancelled", 1, Action::Cancel);
-    let denial = refused(&store, &scope, &sender("b"), &cancel).await;
-    assert!(matches!(denial, Denial::Rule(Refusal::NotPermitted { .. })));
-    run(
+    // The owner of the scope has no grant: it cancels, as a person, and no more.
+    let owner = scope.owner.as_str();
+    let denial = refused(&store, &scope, &head_of(&scope), &revise(owner)).await;
+    assert!(not_permitted(&denial), "{denial:?}");
+    let program = Sender {
+        interactive: false,
+        ..head_of(&scope)
+    };
+    let denial = refused(&store, &scope, &program, &cancel(owner)).await;
+    assert_eq!(denial, Denial::NoGrant);
+    let work = recorded(&store, &scope, owner, &cancel(owner)).await;
+    assert_eq!(work, WorkState::Cancelled);
+
+    // Leave to cancel, given with a grant, is enough as well.
+    let create = Sent::create(&scope, "p", content(&[], "a fix"));
+    let_in(
         &store,
-        "UPDATE coordination_grant SET may_cancel = 1 WHERE subject = 'b'",
-        vec![],
+        &scope,
+        &key("asker", CoordinationRole::Owner),
+        false,
     )
     .await;
-    let work = recorded(&store, &scope, "b", &cancel).await;
+    recorded(&store, &scope, "asker", &create).await;
+    let_in(&store, &scope, &key("b", CoordinationRole::Recipient), true).await;
+    let what = ("request-cancelled", "p", Some(1));
+    let sent = Sent::new(&scope, ("b", "cancel-p"), what, Asked::Act(Action::Cancel));
+    let work = recorded(&store, &scope, "b", &sent).await;
     assert_eq!(work, WorkState::Cancelled);
-    // What is closed waits for nothing.
-    assert_eq!(count(&store, "coordination_dependency").await, 0);
+    node.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn c05_a_revision_starts_over_and_keeps_what_the_one_before_asked() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    let create = Sent::create(&scope, "q", content(&["p", "z"], "a fix"));
+    recorded(&store, &scope, "asker", &create).await;
+    delivered(&store).await;
+    let first = Action::Acknowledge { recipient: 0 };
+    let first = Sent::step(&scope, "a", "delivery-acknowledged", 1, first);
+    recorded(&store, &scope, "a", &first).await;
+    let accept = Action::Accept { recipient: 0 };
+    let accept = Sent::step(&scope, "a", "work-accepted", 1, accept);
+    recorded(&store, &scope, "a", &accept).await;
+
+    // It keeps one of the two that it waited for.
+    let again = Action::Revise(Box::new(content(&["p"], "another fix")));
+    let revise = Sent::step(&scope, "asker", "request-revised", 2, again);
+    let answer = submit(&store, &scope, &sender("asker"), &revise).await;
+    let Submitted::Recorded(receipt, unknown) = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!((receipt.request.revision.get(), receipt.version), (2, 3));
+    assert_eq!((receipt.work, unknown.len()), (WorkState::Open, 1));
+    assert_eq!(count(&store, "coordination_dependency").await, 1);
+
+    #[derive(Debug, PartialEq, serde::Deserialize)]
+    struct Row {
+        work: String,
+        waits_for: i64,
+        delivery: String,
+    }
+    let rows: Vec<Row> = store
+        .query_consistent(
+            "SELECT r.work, d.state AS delivery,
+                 json_array_length(CAST(o.bytes AS TEXT), '$.dependencies') AS waits_for
+             FROM coordination_request r
+             JOIN coordination_object o ON o.scope_id = r.scope_id AND o.object_id = r.content
+             JOIN coordination_delivery d ON d.scope_id = r.scope_id
+                 AND d.request_id = r.request_id AND d.revision = r.revision
+             ORDER BY r.revision",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let row = |work: &str, waits_for, delivery: &str| Row {
+        work: work.to_owned(),
+        waits_for,
+        delivery: delivery.to_owned(),
+    };
+    let expected = [
+        row("superseded", 2, "acknowledged"),
+        row("open", 1, "pending"),
+    ];
+    assert_eq!(rows, expected);
+
+    // A late report is about the old revision and moves nothing. That the executor
+    // of the old one stopped is still taken down.
+    let late = Sent::step(&scope, "a", "work-reported", 2, Action::Report);
+    let denial = refused(&store, &scope, &sender("a"), &late).await;
+    assert!(matches!(
+        denial,
+        Denial::Rule(Refusal::OtherRevision { current }) if current.revision.get() == 2
+    ));
+    let stopped = Sent::step(&scope, "a", "executor-stopped", 2, Action::Stopped);
+    let work = recorded(&store, &scope, "a", &stopped).await;
+    assert_eq!(work, WorkState::Superseded);
+
+    // A revision can close a circle, and is refused then.
+    let create = Sent::create(&scope, "p", content(&["q"], "a fix"));
+    let denial = refused(&store, &scope, &sender("asker"), &create).await;
+    assert!(matches!(denial, Denial::Rule(Refusal::Cycle { .. })));
+    let create = Sent::create(&scope, "s", content(&["q"], "a fix"));
+    recorded(&store, &scope, "asker", &create).await;
+    let around = Asked::Act(Action::Revise(Box::new(content(&["s"], "a fix"))));
+    let what = ("request-revised", "q", Some(3));
+    let mut around = Sent::new(&scope, ("asker", "around"), what, around);
+    around.of_revision(2);
+    let denial = refused(&store, &scope, &sender("asker"), &around).await;
+    assert!(matches!(denial, Denial::Rule(Refusal::Cycle { .. })));
     node.shutdown().await;
 }
