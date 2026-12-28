@@ -290,6 +290,7 @@ dependencies = [
  "aicortex-types",
  "rahi-kernel",
  "rahi-ledger",
+ "rahi-ops",
  "rahi-store",
  "rahi-types",
  "reqwest",
