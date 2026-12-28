@@ -703,6 +703,14 @@ contradiction the probe finds, which is review (023) or curation (034).
     sessions and the names of its question types. The second stage of B-9, with a
     model that answers and one that judges, is not built.
 
+- **D-33 (2026-12-27, build, the dependencies of the contradiction probe, B-12).**
+  `aicortex-eval` names `rahi-kernel`, `rahi-ledger` and `reqwest`, at the versions
+  the workspace has. B-12 sends the judge's call through the kernel's governed
+  egress; a kernel boots over a ledger; and the kernel admits a call but ships no
+  client to make it. No crate is new to the lock file. This change adds the names
+  alone: the probe comes after it, and nothing here calls out. No requirement
+  changes.
+
 ## Verification
 
 ```verify:cli

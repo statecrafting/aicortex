@@ -27,8 +27,14 @@ aicortex-graph = { workspace = true }
 aicortex-recall = { workspace = true }
 aicortex-store = { workspace = true }
 aicortex-types = { workspace = true }
+# B-12: the judge is called through the kernel's governed egress, and a kernel
+# boots over a ledger.
+rahi-kernel = { workspace = true }
+rahi-ledger = { workspace = true }
 rahi-store = { workspace = true }
 rahi-types = { workspace = true }
+# B-12: the client that sends what the kernel has admitted.
+reqwest = { workspace = true }
 # B-9 and B-10: the SHA-256 of an external dataset and of a sealed set.
 ring = { workspace = true }
 serde = { workspace = true }
