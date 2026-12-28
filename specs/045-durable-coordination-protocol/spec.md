@@ -702,8 +702,11 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
 
 - **D-20 (2026-12-28, the owner's decision of 2026-12-28; build, the dependency
   check of 048 D-2).** The owner decided that the build starts now. D-18 had kept
-  `implementation` at `pending`. It starts while 035 and 042 are `in-progress`,
-  which was checked against both specs and the code:
+  `implementation` at `pending`. **The types of D-21 were written on 2026-12-27,
+  before that decision, which was the wrong order.** Their pull request was held
+  until the owner had decided, and the decision covers them. The build starts
+  while 035 and 042 are `in-progress`, which was checked against both specs and
+  the code:
   - **035: only outside evidence is missing.** Its claims, working scopes and
     agent listing are on the default branch. Its AC-2 needs two agents on a
     running instance, and 034 is ordering-only for it (035 D-6). The first slice
