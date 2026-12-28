@@ -19,7 +19,7 @@ A value that cannot be read is an error that names the setting, either from
 the two settings that accept `true` or
 `1`, anything else means `false`.
 
-Three settings are secrets, and so are the two backup keys: they are marked
+Four settings are secrets, and so are the two backup keys: they are marked
 **secret** below. Set them from the deployment's secret store, not in a file
 that is committed.
 
@@ -77,6 +77,14 @@ absent the cost is unknown, and a re-embedding pass is refused.
 |---|---|---|---|---|
 | `AICORTEX_CREDENTIAL_KEK` | none: no credential can be stored or used | **secret**: 32 bytes in base64, the key that stored credentials are sealed under | restart | 065 |
 | `AICORTEX_CREDENTIAL_KEK_PREVIOUS` | none | **secret**: the key it replaced. Set it for a rotation; `serve` then seals again what the old key sealed | restart | 065 |
+
+## The contradiction probe
+
+Only the command `aicortex-eval contradictions` reads this. An instance never does.
+
+| Setting | Default | Accepts | While running | Owner |
+|---|---|---|---|---|
+| `AICORTEX_JUDGE_KEY` | none: the command does not run | **secret**: the API key of the judge | next command | 040 |
 
 ## The instance
 

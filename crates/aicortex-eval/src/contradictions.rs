@@ -14,7 +14,8 @@ use aicortex_recall::{EnvelopeInput, FRAMING_VERSION, FixedClock, Query, Recall,
 use aicortex_store::{MemoryRepo, ScopeId};
 use aicortex_types::{Memory, MemoryId, Scope};
 use rahi_kernel::{CapabilityKind, Egress, Governed, Kernel, Manifest, Permit};
-use rahi_ledger::{Ledger, LedgerSigner};
+use rahi_ledger::Ledger;
+use rahi_ops::KeySet;
 use rahi_store::{StoreHandle, Value};
 use rahi_types::{Error, Sub};
 use ring::digest::{SHA256, digest};
@@ -24,7 +25,7 @@ use crate::corpus::Corpus;
 use crate::judge::{PROMPT_VERSION, Question, Transport, Verdict};
 use crate::metrics::Rate;
 use crate::report::quoted;
-use crate::runner::{Node, Profile, Shared, ask, load};
+use crate::runner::{Node, Profile, Shared, ask, load, private_dir};
 
 /// The service of the manifest that the calls are made as.
 const SERVICE: &str = "judge";
@@ -221,8 +222,15 @@ pub async fn run<P: EmbeddingProvider>(
 /// Boot a kernel under the probe's ceiling and have it admit the host.
 async fn permit(store: &StoreHandle, probe: &Probe) -> Result<Permit, Error> {
     let ceiling = probe.ceiling.clone();
-    // Its chain ends with the temporary instance, so its key protects nothing.
-    let signer = LedgerSigner::from_seed([7; 32]);
+    // The chassis mints the key of this run's ledger and loads it (024 FR-001).
+    // The files are gone before anything is sent; the ledger goes with the node.
+    let files = private_dir()?;
+    let keys = KeySet::at(files.path().join("keys"));
+    rahi_ops::keys::generate(&keys)?;
+    let signer = keys.ledger_signer()?;
+    files
+        .close()
+        .map_err(|error| Error::Io(format!("the run's keys were not removed: {error}")))?;
     let ledger = Ledger::open(store.clone(), signer, ceiling.hash()?).await?;
     let kernel = Kernel::boot(ceiling, store.clone(), ledger).await?;
     let egress = Governed::new(

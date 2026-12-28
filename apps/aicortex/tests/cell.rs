@@ -690,10 +690,17 @@ const ROUTER_HOMES: [&str; 3] = [
 /// D-32, which builds its client only to show it a kernel permit.
 const EGRESS_SITES: [&str; 1] = ["apps/aicortex/src/embedding_fetch.rs"];
 
+/// The governed call site outside the cell: the judge of the contradiction
+/// probe (040 B-12, D-34). The probe is a command of its own under a ceiling of
+/// its own, which names no host as it ships, and its client is handed a kernel
+/// permit. 041 B-7 counts what an instance sends, and the probe is none.
+const PROBE_EGRESS_SITE: &str = "crates/aicortex-eval/src/judge.rs";
+
 /// B-8 over one source file: every line that reimplements the chassis.
 fn reimplementation_problems(path: &str, source: &str) -> Vec<String> {
     let router_home = ROUTER_HOMES.iter().any(|home| path.starts_with(home));
-    let egress_site = EGRESS_SITES.iter().any(|site| path.starts_with(site));
+    let egress_site =
+        path == PROBE_EGRESS_SITE || EGRESS_SITES.iter().any(|site| path.starts_with(site));
     let mut problems = Vec::new();
     for (number, line) in source.lines().enumerate() {
         let code = line.trim_start();
@@ -811,6 +818,9 @@ fn fr004_the_grep_refuses_a_stray_router_the_store_and_a_raw_client() {
     for needle in RAW_CLIENTS {
         let client = format!("let client = {needle});");
         assert!(!reimplementation_problems("crates/aicortex-embed/src/lib.rs", &client).is_empty());
+        assert!(reimplementation_problems(PROBE_EGRESS_SITE, &client).is_empty());
+        let beside = "crates/aicortex-eval/src/contradictions.rs";
+        assert!(!reimplementation_problems(beside, &client).is_empty());
     }
 
     let comment = format!("// {HIQLITE_PATH} is the chassis's, never ours");

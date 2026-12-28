@@ -65,6 +65,8 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "apps/aicortex/src/search_surface.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "docs/configuration.md", nature: additive }
 amends:
   - "010-chassis-adoption-and-workspace"
 amends_sections:
@@ -724,7 +726,15 @@ contradiction the probe finds, which is review (023) or curation (034).
   - **The kernel admits the host and the client sends the request,** as for the
     fetch of the embedding model (015 D-32): the facade hands out a permit and
     ships no client. The transport takes the host from the permit alone, follows
-    no redirect and uses no proxy.
+    no redirect and uses no proxy. So `judge.rs` is a governed egress call site in
+    the sense of 010 B-8, and the test of that rule names this one file. Its
+    requests are not in the count of 041 B-7, which is about a running instance.
+  - **The kernel's ledger is a throwaway.** The chassis mints its key for the run
+    and loads it (024 FR-001), and the probe passes the loaded signer to the
+    ledger. The key files are removed before anything is sent. The kernel's
+    decisions about the judge go with the temporary instance, so the report is
+    the only lasting record of a run. Both directories are the user's alone and
+    are removed on an error too; a run that is killed leaves the instance's.
   - **The first client speaks Anthropic's Messages API,** with the verdict as a
     closed set in the answer's schema. Another judge is another implementation of
     the `Transport` trait. The request and the stop reasons were checked against
