@@ -33,6 +33,9 @@
 //!
 //! Spec 051 adds what an actor offers for a claim: a [`ClaimProposal`], its
 //! [`Evidence`], and the closed [`AuthorityLevel`] the gate assigns from it.
+//!
+//! Spec 045 adds what a coordination occurrence says: a [`CoordinationEvent`],
+//! its closed [`CoordinationPayload`], and the [`EvidenceRef`]s it rests on.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -42,6 +45,8 @@ pub mod claim;
 pub mod claim_evidence;
 pub mod claim_time;
 pub mod claim_value;
+pub mod coordination;
+pub mod coordination_evidence;
 pub mod error;
 pub mod id;
 pub mod memory;
@@ -67,6 +72,13 @@ pub use claim_time::{
 pub use claim_value::{
     ClaimValue, CurrencyCode, Decimal, EnumVariant, MAX_SCALE, Unit, UnitKind, UnitName, ValueKind,
 };
+pub use coordination::{
+    BodyRef, COORDINATION_SCHEMA, COORDINATION_SPEC_VERSION, CaseId, CoordinationEvent,
+    CoordinationKind, CoordinationParts, CoordinationPayload, CoordinationRole, CoordinationScope,
+    CorrelationId, DeliveryState, EventId, EventRef, EventSource, ExtensionValue, Extensions,
+    Producer, RecipientRef, RequestId, RequestRef, RunId, WorkState,
+};
+pub use coordination_evidence::{EvidenceRef, GitAlgorithm};
 pub use error::{Result, TypeError};
 pub use id::MemoryId;
 pub use memory::{

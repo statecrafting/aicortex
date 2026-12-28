@@ -15,6 +15,7 @@ depends_on:
 establishes:
   - "docs/design/01-coordination-and-local-integration.md"
   - "crates/aicortex-types/src/coordination.rs"
+  - "crates/aicortex-types/src/coordination_evidence.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
@@ -711,6 +712,26 @@ approves this spec, which stays `draft`.
     nothing this spec uses.
   - This spec stays `in-progress` until both are complete and its own acceptance
     holds on real evidence. AC-3 also waits for the CLI (D-15).
+- **D-21 (2026-12-27, build, the types of version 1).** Where B-2 and B-6 are
+  silent, this build chose:
+  - **An event about a request names its revision.** Only `source-observed`,
+    `observation-corrected` and `content-erased` may come without one. An
+    observation names evidence, and a correction names what it replaces.
+  - **`expectedVersion` is optional in an event.** A historical report may not
+    know it. The transition route is where it is required.
+  - **CloudEvents' `time` and `subject` are kept as sent and read by nothing.** The
+    payload's times are Unix seconds, like every other time here.
+  - **An extension is refused when its name is not lowercase letters and digits,
+    is repeated, or is one of the envelope's own.**
+  - **Object ids are full ones,** of the length their algorithm gives. Content
+    that was not committed is a kind of its own and says that it can change.
+  - **A URI with a user or password in it is refused,** and the refusal does not
+    repeat it. A credential elsewhere in a text is for the gate (013) to find.
+  - Limits: 64 recipients, replaced events or extensions, 256 evidence
+    references, 128 bytes for an identifier and 2048 for other text.
+  - *Not yet built:* the content of a request (B-3), the assessment of evidence
+    and the reference to a verifier's result (B-7), and everything in the store,
+    the API and the intake.
 
 ## Verification
 

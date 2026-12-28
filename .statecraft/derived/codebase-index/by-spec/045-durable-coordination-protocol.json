@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-types/src/coordination.rs' does not exist",
-        "path": "crates/aicortex-types/src/coordination.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-types/tests/coordination.rs' does not exist",
-        "path": "crates/aicortex-types/tests/coordination.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-store/src/coordination_repo.rs' does not exist",
         "path": "crates/aicortex-store/src/coordination_repo.rs"
       },
@@ -123,7 +113,19 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-types/src/coordination.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/src/coordination_evidence.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-types/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-types/tests/coordination.rs",
         "source": "spec-edge"
       },
       {
@@ -227,7 +229,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-types/src/coordination.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -236,7 +242,24 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-types/src/coordination_evidence.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-types/src/coordination_evidence.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-types/tests/coordination.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -522,5 +545,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "69f0b62e2346bf5892ac59a70e9f41dc4a53e4a643e6087987dd213d9b24519a"
+  "shardHash": "f3255563218e82e5111baef010c1c4c98ee6a1b749595597dd3bd00a6b761f7a"
 }
