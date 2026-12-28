@@ -81,6 +81,7 @@ pub mod claim_proposal_repo;
 pub mod claim_repo;
 pub mod claims_repo;
 pub mod coordination_fold;
+pub mod coordination_repo;
 pub mod coordination_tables;
 pub mod counters;
 pub mod curation_runs;
@@ -123,6 +124,9 @@ pub use claim_repo::{ClaimAppend, ClaimHistoryPage, ClaimRepo, MAX_CLAIM_PAGE_RO
 pub use coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Transition,
     dependencies_without_cycle,
+};
+pub use coordination_repo::{
+    Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
 };
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{

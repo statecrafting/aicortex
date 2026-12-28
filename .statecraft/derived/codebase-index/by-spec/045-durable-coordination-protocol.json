@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-store/src/coordination_repo.rs' does not exist",
-        "path": "crates/aicortex-store/src/coordination_repo.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-store/tests/coordination_recovery.rs' does not exist",
-        "path": "crates/aicortex-store/tests/coordination_recovery.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-store/tests/coordination_erasure.rs' does not exist",
         "path": "crates/aicortex-store/tests/coordination_erasure.rs"
       },
@@ -99,6 +89,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/coordination_repo.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/coordination_tables.rs",
         "source": "spec-edge"
       },
@@ -116,6 +110,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery.rs",
         "source": "spec-edge"
       },
       {
@@ -215,7 +213,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/coordination_repo.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -259,7 +261,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -636,5 +642,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "830493685e29938f2e8197facaf44d4397fbeb7edb70f225a0a911838ff32ad3"
+  "shardHash": "d430f1c8746aa25e26b8869f98dfd7896e60d734986a30294beb38f6ef059939"
 }

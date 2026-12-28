@@ -20,6 +20,7 @@ use aicortex_types::{
     CriterionId, DeliveryState, RequestContent, RequestId, RequestRef, WorkState,
 };
 use rahi_types::Sub;
+use serde::{Deserialize, Serialize};
 
 /// What the store has established about who asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +49,8 @@ pub struct Expected {
 }
 
 /// What a resolver found, criterion by criterion.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Disposition {
     /// The criteria that hold.
     pub accepted: BTreeSet<CriterionId>,
@@ -209,6 +211,19 @@ pub struct RequestState {
     stopped: bool,
 }
 
+/// One revision as the store holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Stored {
+    pub id: RequestId,
+    pub at: Expected,
+    pub content: RequestContent,
+    pub work: WorkState,
+    pub delivery: Vec<DeliveryState>,
+    pub assignee: Option<Assignee>,
+    pub resolution: Option<(Sub, Disposition)>,
+    pub stopped: bool,
+}
+
 /// What an action leads to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transition {
@@ -248,6 +263,34 @@ impl RequestState {
             resolution: None,
             stopped: false,
         }
+    }
+
+    /// The revision that `stored` holds, or `None` when its parts do not belong
+    /// together.
+    pub(crate) fn restore(stored: Stored) -> Option<Self> {
+        let recipients = stored.content.parts().recipients.len();
+        let taken = stored.assignee.is_some();
+        let whole = stored.delivery.len() == recipients
+            && stored
+                .assignee
+                .as_ref()
+                .is_none_or(|by| by.recipient < recipients)
+            && stored.resolution.is_some() == (stored.work == WorkState::Resolved)
+            && match stored.work {
+                WorkState::Open => !taken,
+                WorkState::Accepted | WorkState::Blocked | WorkState::Reported => taken,
+                WorkState::Resolved | WorkState::Cancelled | WorkState::Superseded => true,
+            };
+        whole.then_some(Self {
+            id: stored.id,
+            at: stored.at,
+            content: stored.content,
+            work: stored.work,
+            delivery: stored.delivery,
+            assignee: stored.assignee,
+            resolution: stored.resolution,
+            stopped: stored.stopped,
+        })
     }
 
     /// The request and its current revision.
