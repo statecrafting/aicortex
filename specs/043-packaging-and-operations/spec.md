@@ -360,7 +360,7 @@ mechanics, and the verbs themselves.
     it. A run that writes is seen, and stopped, from both.
   - *Not yet built:* the export. D-16 builds it.
 
-- **D-16 (2026-12-27, build, the export).** The last of B-3's routes.
+- **D-16 (2026-12-27, build, the export and the privacy state).** The last of B-3's routes.
   - `POST /operator/scopes/{id}/export` is the handler of 042 B-9, for the
     operator's own scopes. An archive holds no captured query (042).
     That it serves no other scope is this build's reading of 042, whose export is
@@ -371,6 +371,9 @@ mechanics, and the verbs themselves.
     owns. It answers one JSON object to a line, as a file for the browser to save;
     the instance sends it nowhere. A Decision, `query_capture.export`, names the
     operator and the number of rows, and is committed before a row leaves.
+  - `GET /operator/status` is the handler of 041 B-7. It answers what the instance
+    may reach and what it has called, and the capture state of the operator's own
+    scopes only (041 D-6). `preflight` counts the capture of all scopes.
 
 ## Verification
 

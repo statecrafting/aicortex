@@ -487,7 +487,7 @@ async fn b3_an_operator_controls_the_runs_of_their_own_scopes_only() {
 /// 041 B-11, FR-008: an operator exports the archive and the captured queries of
 /// their own scopes; of the queries, one Decision names the operator and the count.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn b3_an_operator_exports_their_own_scopes_only() {
+async fn b3_an_operator_exports_and_sees_the_state_of_their_own_scopes_only() {
     let (node, directory) = opened().await;
     let store = node.handle();
     let own = Scope::personal(Sub::new("sub-op"));
@@ -553,6 +553,16 @@ async fn b3_an_operator_exports_their_own_scopes_only() {
     assert_eq!(decisions[0]["payload"]["rows"], 2);
     assert!(!decisions[0].to_string().contains("green"), "no query text");
 
+    // 041 B-7, D-6: the privacy state, with the capture of the person's own scopes.
+    let url = format!("{origin}/status");
+    let status = reqwest::get(url).await.unwrap();
+    assert_eq!(status.status(), 200);
+    let status: Value = status.json().await.unwrap();
+    assert_eq!(status["egress"], json!([]));
+    let kept = status["query_capture"].as_array().unwrap();
+    assert_eq!(kept.len(), 1, "{status}");
+    assert_eq!(kept[0]["held"], 2);
+
     // The archive holds the memory of the scope and no captured query.
     let archive = ask("scopes/personal/export").await;
     assert_eq!(archive.status(), 200);
@@ -578,6 +588,7 @@ const ROUTES: &[&str] = &[
     "GET /runs",
     "GET /scopes",
     "GET /sources/{id}/runs/{run}",
+    "GET /status",
     "POST /curation/run",
     "POST /curation/{run}/undo",
     "POST /dead-letters/requeue",

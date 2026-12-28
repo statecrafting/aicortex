@@ -494,7 +494,18 @@ again.
 
 What the instance may reach is built into it. Any person sees it, with the calls
 made since the start and whether their own queries are kept, in
-`GET /api/v1/status`, with a client's token.
+`GET /api/v1/status`, with a client's token. A signed-in operator sees the same
+in the browser ([Calling an operator route](#calling-an-operator-route)):
+
+```js
+await operator("GET", "/status")
+```
+
+On an instance that reaches nothing and has kept no query:
+
+```text
+[200, {egress: [], features: [], outbound_calls: {}, query_capture: [...], query_capture_complete: true}]
+```
 
 An operator reads it for all scopes with the instance stopped:
 

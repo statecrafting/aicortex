@@ -15,6 +15,8 @@
 //! - `POST /operator/scopes/{id}/export` is the archive of one of the operator's
 //!   own scopes, and `POST /operator/query-capture/export` its captured queries.
 //!
+//! - `GET /operator/status` is the privacy state of 041 B-7.
+//!
 //! The chassis mounts them behind the operator role, so nothing here
 //! authenticates anyone. Outside the operator's own scopes no answer holds a
 //! memory's text or id, or the name of a scope. A scope that does not exist answers as one with no dead work.
@@ -102,6 +104,7 @@ pub fn own_runs(state: AppState, env: &dyn EnvReader) -> Router {
         state.kernel().manifest(),
         super::grants().opener.as_ref(),
     );
+    let reach = super::egress_status::reach(env, runner.registry());
     let mut routes = aicortex_curate::control::operator_routes();
     routes.extend(aicortex_ingest::routes::routes(runner));
     routes.extend(aicortex_ingest::portable::route::routes());
@@ -110,7 +113,14 @@ pub fn own_runs(state: AppState, env: &dyn EnvReader) -> Router {
         ApiScope::MemoryAdmin,
         post(queries),
     ));
-    let api = Api::new(state).with_events(super::events());
+    routes.push(ApiRoute::new(
+        "/status",
+        ApiScope::MemoryRead,
+        get(aicortex_api::status::show),
+    ));
+    let api = Api::new(state)
+        .with_events(super::events())
+        .with_reach(reach);
     aicortex_api::operator_router(api, routes)
 }
 

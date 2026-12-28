@@ -71,7 +71,7 @@ pub fn calls() -> BTreeMap<String, u64> {
 /// # Errors
 ///
 /// [`Error::Config`] for an embedding configuration that cannot be read.
-pub fn features<E: EnvReader>(env: &E, registry: &Registry) -> Result<Vec<Feature>, Error> {
+pub fn features(env: &dyn EnvReader, registry: &Registry) -> Result<Vec<Feature>, Error> {
     let mut features = Vec::new();
     let config = EmbeddingConfig::from_env(env)?;
     if let EmbeddingConfig::Remote(remote) = &config {
@@ -122,7 +122,7 @@ fn host_of(url: &str) -> String {
 /// What the cell hands the API. A configuration that cannot be read ends the
 /// boot with its error in the cell's services, before anything listens.
 #[must_use]
-pub fn reach<E: EnvReader>(env: &E, registry: &Registry) -> Reach {
+pub fn reach(env: &dyn EnvReader, registry: &Registry) -> Reach {
     Reach::new(features(env, registry).unwrap_or_default(), calls)
 }
 
