@@ -19,6 +19,7 @@ establishes:
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
+  - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
@@ -33,7 +34,10 @@ extends:
   - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/scopes.rs", nature: additive }
@@ -784,6 +788,21 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     may offer it: only the store's own transport records it.
   - *Not yet built:* the tables, the grants, erasure, the routes and the intake. No
     requirement or criterion of sections 4 and 5 is claimed.
+- **D-24 (2026-12-28, build, the tables, B-3, B-4, D-11).** The tables of requests,
+  their deliveries and dependencies, events, grants and texts, and their erasure
+  with the scope. No code writes them yet.
+  - **Texts are in one table,** so that erasure has one place to look (B-11). An
+    erasure of the scope removes all of its coordination, grants included.
+  - **The migration is not additive** (046 B-2). An older binary would erase a scope
+    and leave its coordination, so it refuses to start on this schema.
+  - **An event with a version is a step that this store took.** One without is what
+    somebody reported (B-8), and moves nothing.
+  - **Each scope has a head:** a number that moves with every write to its
+    coordination, and an epoch that is new after an erasure. A write will commit
+    only while both are what it read.
+  - *Not here:* who may grant, who owns a request that exists, and who may cancel
+    it. Those rules come with the code that grants. The tables hold what they need:
+    who granted, who created, and leave to cancel.
 
 ## Verification
 

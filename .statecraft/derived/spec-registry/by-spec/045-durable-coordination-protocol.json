@@ -37,6 +37,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-store/src/coordination_tables.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-store/src/coordination_fold.rs"
       },
       {
@@ -103,10 +107,34 @@
       },
       {
         "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/schema.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "014-memory-lifecycle-and-erasure",
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/src/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "014-memory-lifecycle-and-erasure",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/erasure.rs"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "012-store-schema-and-repositories",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/migrate.rs"
         }
       },
       {
@@ -235,14 +263,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "045-durable-coordination": "52b8efb842232f394f910c77c6728e52aadc59e8e6f18491bf895bda1f0e4a6f",
+      "045-durable-coordination": "d51bea8b141cb7e54ba108b7719991c0fbabfe752087044f93d72c5de1743528",
       "1-purpose": "703e8e2e5687d730f45c17ff75d044b59da44feb9edda0bd0deedf115012f205",
       "2-territory": "bfcb5a5b75d46b1966c8f25e135aa78275659c75efed94a25f478535b807103a",
       "3-behavior": "2366a6f567acbc1fe26e16277ccd255e2a71008be260375af6ca02c0f383302f",
       "4-functional-requirements": "7e54fd991da9332da5a29f583f949781849f423f22ca3421f439c2723c2fa51a",
       "5-acceptance-criteria": "3b79e98740a4e5519efd192c44435f5a438cd9ed08f41bb0325a1c39fb226615",
       "6-out-of-scope": "f20161f9bae332c19639076249bc853e6f1b7379dc7372f804911de6303c3d38",
-      "7-resolved-decisions": "f862197d5ae02a26369ebb54575141cffea916ce8a0a31773752eb423ad29c94",
+      "7-resolved-decisions": "c9013053ee6b7705d8410c5c72938a2b3f658aeec4ab73e5fdec79a061c5fbb6",
       "b-1-five-concepts-remain-distinct": "08e2ee8085652ee32092a8690ec1abc98f8a7d1e6fb9a9e71bc02b850c4530b8",
       "b-10-semantic-memory-remains-a-separate-projection": "9cd875107f42d984328e819a69e95701aba013ad6b243d2f188d9261aeab6778",
       "b-11-retention-erasure-and-access-revocation": "48a18df7a9baa47e81ced111f6e5b39175f9b60b0a274506d6956732582d5b6b",
@@ -285,6 +313,6 @@
     "summary": "Generalize repository handoff packets and handbacks into a durable, scoped coordination protocol. Requests, acknowledgment, replies, evidence observations, explicit resolutions and corrections retain their identity and revision. Inbox and outbox are projections, not another broker or hash chain. The same hiqlite store holds records, recipient state and consumer cursors transactionally; chassis events only wake consumers. Statecraft-cli supplies local session and Git/provider observations and keeps execution authority. A recalled request cannot authorize an action, a session report cannot approve its own specification, and an interrupted or disconnected consumer can reconcile what it missed.\n",
     "title": "Coordinate repository work through durable requests, replies, and reconciled evidence"
   },
-  "shardHash": "fa64326a2be9ab70d0a873a3db7d5aea5fa7192df1d79fa02023b00d1550aa3b",
+  "shardHash": "830493685e29938f2e8197facaf44d4397fbeb7edb70f225a0a911838ff32ad3",
   "specVersion": "1.11.0"
 }

@@ -1,0 +1,148 @@
+//! The tables of durable coordination (spec 045 B-3, B-4, D-11, D-24).
+//!
+//! Every text that somebody wrote is in `coordination_object`: the bytes an
+//! occurrence arrived in, what a request asks for, and what a resolver found. The
+//! other tables hold names, states and numbers, so that content is erased in one
+//! place.
+//!
+//! `coordination_head` has one row for each scope that somebody was let into. Its
+//! `seq` moves with every write to the scope's coordination and its `epoch` is new
+//! after an erasure. A write commits only while both are what it read.
+//!
+//! An event with a `version` is a step that this store took. One without is what
+//! somebody reported, and an observation has no request either.
+
+use rahi_store::{Migration, Statement, TxnBuilder, Value};
+
+/// The schema version of the coordination tables.
+pub const VERSION: u32 = crate::recall_trace_table::TRACE_MEMORY_VERSION + 1;
+
+/// The tables, in the order an erasure empties them.
+const TABLES: [&str; 7] = [
+    "coordination_head",
+    "coordination_grant",
+    "coordination_object",
+    "coordination_event",
+    "coordination_delivery",
+    "coordination_dependency",
+    "coordination_request",
+];
+
+/// Create the coordination tables.
+///
+/// Not declared additive (spec 046 B-2): an older binary would erase a scope and
+/// leave its coordination.
+#[must_use]
+pub fn migration() -> Migration {
+    Migration::new(
+        VERSION,
+        "aicortex coordination",
+        "CREATE TABLE coordination_head (
+            scope_id TEXT PRIMARY KEY,
+            epoch TEXT NOT NULL,
+            seq INTEGER NOT NULL CHECK (seq >= 0)
+        );
+        CREATE TABLE coordination_grant (
+            scope_id TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            client TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('owner', 'recipient', 'resolver')),
+            repository TEXT NOT NULL,
+            may_cancel INTEGER NOT NULL CHECK (may_cancel IN (0, 1)),
+            granted_by TEXT NOT NULL,
+            granted INTEGER NOT NULL,
+            CHECK (role = 'recipient' OR repository = ''),
+            PRIMARY KEY (scope_id, subject, client, role, repository)
+        );
+        CREATE TABLE coordination_object (
+            scope_id TEXT NOT NULL,
+            object_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('original', 'content', 'resolution')),
+            bytes BLOB NOT NULL,
+            algorithm TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            PRIMARY KEY (scope_id, object_id)
+        );
+        CREATE TABLE coordination_event (
+            scope_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            subject TEXT NOT NULL,
+            client TEXT NOT NULL,
+            source TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            conversation TEXT NOT NULL,
+            request_id TEXT,
+            revision INTEGER,
+            version INTEGER,
+            work TEXT,
+            run TEXT,
+            original TEXT NOT NULL,
+            recorded INTEGER NOT NULL,
+            CHECK ((request_id IS NULL) = (revision IS NULL)),
+            CHECK ((version IS NULL) = (work IS NULL)),
+            CHECK (version IS NULL OR request_id IS NOT NULL),
+            PRIMARY KEY (scope_id, seq)
+        );
+        CREATE UNIQUE INDEX coordination_event_identity
+            ON coordination_event (scope_id, subject, client, source, event_id);
+        CREATE INDEX coordination_event_request
+            ON coordination_event (scope_id, request_id, seq);
+        CREATE TABLE coordination_request (
+            scope_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision > 0),
+            version INTEGER NOT NULL CHECK (version > 0),
+            conversation TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            work TEXT NOT NULL CHECK (work IN ('open', 'accepted', 'blocked', 'reported',
+                'resolved', 'cancelled', 'superseded')),
+            assignee INTEGER,
+            assignee_subject TEXT,
+            resolved_by TEXT,
+            stopped INTEGER NOT NULL CHECK (stopped IN (0, 1)),
+            content TEXT NOT NULL,
+            resolution TEXT,
+            created INTEGER NOT NULL,
+            changed INTEGER NOT NULL,
+            CHECK ((assignee IS NULL) = (assignee_subject IS NULL)),
+            CHECK ((resolved_by IS NULL) = (resolution IS NULL)),
+            CHECK ((work = 'resolved') = (resolved_by IS NOT NULL)),
+            PRIMARY KEY (scope_id, request_id, revision)
+        );
+        CREATE INDEX coordination_request_work
+            ON coordination_request (scope_id, work, changed);
+        CREATE TABLE coordination_delivery (
+            scope_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            recipient INTEGER NOT NULL,
+            repository TEXT NOT NULL,
+            state TEXT NOT NULL CHECK (state IN
+                ('pending', 'delivered', 'acknowledged', 'declined')),
+            changed INTEGER NOT NULL,
+            PRIMARY KEY (scope_id, request_id, revision, recipient)
+        );
+        CREATE INDEX coordination_delivery_state
+            ON coordination_delivery (scope_id, repository, state);
+        CREATE TABLE coordination_dependency (
+            scope_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            on_request TEXT NOT NULL,
+            on_revision INTEGER NOT NULL,
+            PRIMARY KEY (scope_id, request_id, on_request)
+        )",
+    )
+}
+
+/// Remove all coordination of a scope (scope erasure, 014 B-9). The head goes
+/// with it, so a write that was prepared before cannot commit after.
+pub fn stage_scope_erasure(txn: &mut TxnBuilder, scope_id: &str) {
+    for table in TABLES {
+        txn.push(Statement::with_params(
+            format!("DELETE FROM {table} WHERE scope_id = ?1"),
+            vec![Value::from(scope_id)],
+        ));
+    }
+}

@@ -558,6 +558,8 @@ pub(crate) const SCOPE_HAS_WORK_SQL: &str = "SELECT id FROM (
     UNION ALL SELECT scope_id FROM working_memory WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM query_capture WHERE scope_id = ?1
     UNION ALL SELECT scope_id FROM query_capture_setting WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM coordination_head WHERE scope_id = ?1
+    UNION ALL SELECT scope_id FROM coordination_grant WHERE scope_id = ?1
 ) LIMIT 1";
 
 const ERASE_SCOPE_CLAIMS_SQL: &str = "UPDATE claim_history
@@ -1203,6 +1205,7 @@ impl Eraser {
         crate::claims_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::working_repo::stage_scope_erasure(&mut txn, scope_id.as_str());
         crate::query_capture::stage_scope_erasure(&mut txn, scope_id.as_str());
+        crate::coordination_tables::stage_scope_erasure(&mut txn, scope_id.as_str());
         let blank = serde_json::to_string(&blank(scope)?).map_err(json_error)?;
         for (sql, with) in [
             (BLANK_TOMBSTONES_SQL, blank),
@@ -1915,6 +1918,13 @@ mod tests {
         "claim_tx_counter",
         // Exists only beside an entity.
         "contradiction",
+        // Exist only beside the scope's coordination head, which every write to
+        // them needs (045 D-24).
+        "coordination_delivery",
+        "coordination_dependency",
+        "coordination_event",
+        "coordination_object",
+        "coordination_request",
         // Exist only beside a curation run.
         "curation_action",
         "curation_held_plan",

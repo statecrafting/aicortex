@@ -1861,6 +1861,12 @@ const CONTENT: &str = "vellichor marmalade";
 /// hold one: the table, its columns and their values, `$1` being the scope.
 const ARRIVES_ALONE: &[(&str, &str, &str)] = &[
     (
+        "coordination_grant",
+        "subject, client, role, repository, may_cancel, granted_by, granted, scope_id",
+        "'alice', '', 'recipient', 'vellichor marmalade', 0, 'quillfeather', 1, $1",
+    ),
+    ("coordination_head", "epoch, seq, scope_id", "'e', 1, $1"),
+    (
         "query_capture",
         "capture_id, query, filter, captured, expires, scope_id",
         "'q', 'vellichor marmalade', '{}', 1, 2, $1",
@@ -2066,6 +2072,33 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
 /// a run, and those erasure keeps. As [`ARRIVES_ALONE`], with `{memory}` for a
 /// live memory of the scope.
 const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
+    (
+        "coordination_object",
+        "object_id, kind, bytes, algorithm, digest, scope_id",
+        "'o', 'original', CAST('vellichor marmalade' AS BLOB), 'sha256', 'd', $1",
+    ),
+    (
+        "coordination_event",
+        "seq, subject, client, source, event_id, kind, conversation, request_id, revision,
+         version, work, original, recorded, scope_id",
+        "1, 'alice', '', 's', 'e', 'request-created', 'c', 'q', 1, 1, 'open', 'o', 1, $1",
+    ),
+    (
+        "coordination_request",
+        "request_id, revision, version, conversation, created_by, work, stopped, content,
+         created, changed, scope_id",
+        "'q', 1, 1, 'c', 'alice', 'open', 0, 'o', 1, 1, $1",
+    ),
+    (
+        "coordination_delivery",
+        "request_id, revision, recipient, repository, state, changed, scope_id",
+        "'q', 1, 0, 'vellichor marmalade', 'pending', 1, $1",
+    ),
+    (
+        "coordination_dependency",
+        "request_id, revision, on_request, on_revision, scope_id",
+        "'q', 1, 'p', 1, $1",
+    ),
     (
         "entity_alias",
         "entity_id, alias, normalized, scope_id",
