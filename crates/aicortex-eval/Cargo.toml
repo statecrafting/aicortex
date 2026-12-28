@@ -31,6 +31,8 @@ aicortex-types = { workspace = true }
 # boots over a ledger.
 rahi-kernel = { workspace = true }
 rahi-ledger = { workspace = true }
+# B-12: the chassis mints and loads the key of that ledger (024 FR-001).
+rahi-ops = { workspace = true }
 rahi-store = { workspace = true }
 rahi-types = { workspace = true }
 # B-12: the client that sends what the kernel has admitted.
