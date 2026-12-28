@@ -36,7 +36,7 @@ gate:
 	$(SPEC_SPINE) check --fail-on-warn
 	$(SPEC_SPINE) lint --fail-on-warn
 	$(SPEC_SPINE) couple --base $(BASE) --head HEAD
-	scripts/spec-dag.sh
+	SPEC_SPINE="$(SPEC_SPINE)" scripts/spec-dag.sh
 
 ## refresh: recompute the committed shard trees (the writing half)
 refresh:
@@ -50,7 +50,7 @@ spine:
 
 ## spec-dag: depends_on is acyclic and only names lower-numbered specs
 spec-dag:
-	scripts/spec-dag.sh
+	SPEC_SPINE="$(SPEC_SPINE)" scripts/spec-dag.sh
 
 ## ci: everything CI runs, in order
 ci: spine

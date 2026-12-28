@@ -12,8 +12,10 @@
 # recognise. A shape it cannot read is never reported as a DAG violation.
 set -u
 
-if ! command -v spec-spine >/dev/null 2>&1; then
-  echo "spec-dag: spec-spine not on PATH (run /setup)" >&2
+# The Makefile names the engine it resolved; a run on its own takes the one on PATH.
+engine="${SPEC_SPINE:-spec-spine}"
+if ! command -v "$engine" >/dev/null 2>&1; then
+  echo "spec-dag: $engine not found (run /setup)" >&2
   exit 3
 fi
 if ! command -v python3 >/dev/null 2>&1; then
@@ -24,8 +26,8 @@ fi
 repo="${1:-.}"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-if ! spec-spine registry list --json --repo "$repo" > "$tmp"; then
-  echo "spec-dag: spec-spine registry list failed (run spec-spine compile first?)" >&2
+if ! "$engine" registry list --json --repo "$repo" > "$tmp"; then
+  echo "spec-dag: $engine registry list failed (run $engine compile first?)" >&2
   exit 3
 fi
 

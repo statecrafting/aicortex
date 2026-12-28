@@ -139,7 +139,7 @@
       "contentHash": "2f3b5efe9ec3dbd7810c565029705b83e43555bb8a437b1cfdcfc7ce2bbf9b34"
     },
     "Makefile": {
-      "contentHash": "1a26a4db0c190fb2b7a522237e3ed0bd894355b442fbb1b26346836584fa341d"
+      "contentHash": "42dc705293fdd4dc6a7d1a801cb1aae9f717548dcab80d643ef7d628ad541ad6"
     },
     "README.md": {
       "contentHash": "c61aafb79f315a637b6a92f7f9787100724a9dab30dc54a3e21b6c9f2b9a2801"
@@ -235,7 +235,7 @@
       "contentHash": "cb5145b1fb27737e91132fba8936c79a0ae67a67fd67e9ae5e188df3e64517a9"
     },
     "scripts/spec-dag.sh": {
-      "contentHash": "ff52e4df042607fd6fd693e181c44932554bdeda62f415a13476d2b00161b784"
+      "contentHash": "ae8088356288c6e45ca7a1eacbd894e66ac0d5146e7c5b2715c4cf8285738c40"
     },
     "scripts/statecraft/ai-review.sh": {
       "contentHash": "18b7f486f67b31e4b8bcc873da1ea6ccde90dfff36d893214ab84e863d9f3280"
