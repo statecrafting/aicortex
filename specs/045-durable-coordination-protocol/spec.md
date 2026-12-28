@@ -6,7 +6,7 @@ kind: "feature"
 domain: "protocol"
 created: "2026-09-11"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
@@ -697,6 +697,20 @@ approves this spec, which stays `draft`.
   033). The wire contract (field set, digest algorithm, and the bundle
   identity this spec records) waits until Statecraft spec 005 is complete,
   and no schema for it is written here before then.
+
+- **D-20 (2026-12-27, build, the dependency check of 048 D-2).** This spec
+  starts while 035 and 042 are `in-progress`. Checked against both specs and the
+  code:
+  - **035: only outside evidence is missing.** Its claims, working scopes and
+    agent listing are on the default branch. Its AC-2 needs two agents on a
+    running instance, and 034 is ordering-only for it (035 D-6). The first slice
+    here takes no claim (B-5).
+  - **042: what is used is there.** The archive, its import and its format are on
+    the default branch, and the coordination section extends them. Its AC-2 needs
+    a real migration, and the import of typed claims, which is not built, is
+    nothing this spec uses.
+  - This spec stays `in-progress` until both are complete and its own acceptance
+    holds on real evidence. AC-3 also waits for the CLI (D-15).
 
 ## Verification
 
