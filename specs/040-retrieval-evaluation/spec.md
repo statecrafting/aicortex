@@ -28,6 +28,7 @@ establishes:
   - "crates/aicortex-eval/tests/corpus.rs"
   - "crates/aicortex-eval/tests/runner.rs"
   - "crates/aicortex-eval/src/curation.rs"
+  - "eval/judge/manifest.toml"
   - "crates/aicortex-eval/tests/curation.rs"
   - "eval/README.md"
   - "eval/golden/"
@@ -710,6 +711,34 @@ contradiction the probe finds, which is review (023) or curation (034).
   client to make it. No crate is new to the lock file. This change adds the names
   alone: the probe comes after it, and nothing here calls out. No requirement
   changes.
+
+- **D-34 (2026-12-27, build, the contradiction probe, B-12).**
+  `aicortex-eval contradictions` recalls a sample of the judged corpus's queries in
+  a temporary instance and puts every pair among the first `k` results to a judge,
+  one call for each pair. No model has been asked: the tests use a fake on
+  loopback, and there is no rate yet. Where B-12 is silent, this build chose:
+  - **The probe has a ceiling of its own,** `eval/judge/manifest.toml`, and as it
+    ships it names no host. The kernel then denies the judge before anything is
+    loaded, which is what off by default means here. Turning it on is a reviewed
+    change of that file. The application's ceiling does not change.
+  - **The kernel admits the host and the client sends the request,** as for the
+    fetch of the embedding model (015 D-32): the facade hands out a permit and
+    ships no client. The transport takes the host from the permit alone, follows
+    no redirect and uses no proxy.
+  - **The first client speaks the Messages API,** with the verdict as a closed
+    set in the answer's schema. Another judge is another implementation of the
+    `Transport` trait.
+  - **"Two different times" is decided here, not by the judge.** The corpus has
+    capture times only. For two memories of one time the judge is not offered a
+    change over time, and an answer that says so ends the run.
+  - **A pair the judge declines is counted as unjudged.** No other model is asked
+    in its place, so that the rate is one model's. A query with such a pair and no
+    contradiction is left out of the rate, and the report says how many there were.
+  - **The sample is the same every time:** the queries in the order of their ids'
+    digests.
+  - **The report holds ids and no text.** Each judgment has the model as it names
+    itself, the prompt's version and the time.
+  - *Not yet built:* captured queries as the source of the sample (D-12).
 
 ## Verification
 

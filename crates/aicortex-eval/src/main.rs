@@ -1,11 +1,11 @@
 //! `aicortex-eval`: run the corpus, check it against the baseline, print a new
 //! baseline, or measure recall over a curation cycle (spec 040 B-4, B-5, AC-5);
-//! run a preregistered confirmation on a sealed set (B-10); and measure recall
-//! on a public benchmark (B-9).
+//! run a preregistered confirmation on a sealed set (B-10); measure recall on a
+//! public benchmark (B-9); and count contradictions among results (B-12).
 //!
 //! The embedding model is configured by the same `AICORTEX_EMBED_*` variables
-//! as the server, and must be the local provider: nothing here downloads or
-//! calls anything. Exit codes are 0 for a pass, 1 for a regression or an
+//! as the server, and must be the local provider: nothing here downloads
+//! anything, and only `contradictions` calls out. Exit codes are 0 for a pass, 1 for a regression or an
 //! overrun time budget, and 3 when nothing could be measured.
 
 #![forbid(unsafe_code)]
@@ -15,11 +15,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use aicortex_embed::{EmbeddingConfig, EmbeddingProvider, NoTransport};
+use aicortex_eval::contradictions::{self, Probe};
 use aicortex_eval::external::{self, Suite};
+use aicortex_eval::judge::MessagesApi;
 use aicortex_eval::prereg::{self, SealedSet, Verdict};
 use aicortex_eval::report::{Baseline, Comparison};
 use aicortex_eval::runner::{Profile, run};
 use aicortex_eval::{Corpus, JudgeKind, curation};
+use rahi_kernel::Manifest;
 use rahi_types::{Error, Sub};
 
 const USAGE: &str = "\
@@ -31,12 +34,19 @@ usage: aicortex-eval run      --corpus <name> [options]
        aicortex-eval confirm  <prereg> --data <dir> --date <YYYY-MM-DD>
                               [--root <dir>] [--branch <ref>]
        aicortex-eval external --suite <name> --data <file> [options]
+       aicortex-eval contradictions --corpus <name> --sample <n> --host <host>
+                              --model <id> [--k <n>] [--port <n>] [options]
 
 `seal` prints the digest of a set. `confirm` runs a sealed set once, for the
 preregistration <root>/prereg/<prereg>.toml, and appends the outcome to it.
 It exits 0 for a pass and 1 for a fail or an inconclusive result.
 `external` runs a file of the suite <root>/external/<name>/suite.toml, which must
 have a digest pinned there, and writes external-<name>.toml.
+`contradictions` asks the judge <id> at <host> about every pair among the first
+<k> results (default 5) of <n> queries, one call for each pair, and writes
+contradictions.toml. <root>/judge/manifest.toml must name the host; as it ships
+it names none. AICORTEX_JUDGE_KEY is the judge's API key. --port is for a judge
+on this machine, at 127.0.0.1.
 
 options:
   --config <profile>  the recall profile (default: default)
@@ -49,6 +59,17 @@ enum Verb {
     Check,
     Cycle,
     Baseline { commit: String, date: String },
+    Contradictions(Asking),
+}
+
+/// What the contradiction probe is told (B-12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Asking {
+    sample: usize,
+    k: usize,
+    host: String,
+    model: String,
+    port: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,6 +165,10 @@ fn flags(rest: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     Ok(flags)
 }
 
+fn number<N: std::str::FromStr>(flag: &str, value: &str) -> Result<N, String> {
+    value.parse().map_err(|_| format!("{flag} is a number"))
+}
+
 /// A name that is safe as one path component.
 fn name(flag: &str, value: &str) -> Result<String, String> {
     let plain = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
@@ -203,6 +228,20 @@ fn parse(arguments: &[String]) -> Result<Arguments, String> {
                 .to_owned(),
             date: date(flags.remove("--date").ok_or("--date is needed")?)?,
         },
+        "contradictions" => {
+            let mut needed = |flag| flags.remove(flag).ok_or(format!("{flag} is needed"));
+            let asking = Asking {
+                sample: number("--sample", needed("--sample")?)?,
+                host: needed("--host")?.to_owned(),
+                model: needed("--model")?.to_owned(),
+                k: number("--k", flags.remove("--k").unwrap_or("5"))?,
+                port: flags
+                    .remove("--port")
+                    .map(|port| number("--port", port))
+                    .transpose()?,
+            };
+            Verb::Contradictions(asking)
+        }
         other => return Err(format!("unknown command {other}")),
     };
     let corpus = name(
@@ -296,6 +335,38 @@ async fn cycle(corpus: &Corpus, arguments: &Arguments, profile: &Profile) -> Res
     Ok(passed)
 }
 
+/// Count contradictions among results (B-12). The rate is no gate, so a finished
+/// probe is a pass.
+async fn contradictions(
+    corpus: &Corpus,
+    arguments: &Arguments,
+    asking: &Asking,
+    profile: &Profile,
+) -> Result<bool, Error> {
+    let path = arguments.root.join("judge").join("manifest.toml");
+    let ceiling = std::fs::read_to_string(&path)
+        .map_err(|error| Error::Io(format!("cannot read {}: {error}", path.display())))?;
+    let probe = Probe {
+        sample: asking.sample,
+        k: asking.k,
+        ceiling: Manifest::parse(&ceiling)?,
+        host: asking.host.clone(),
+    };
+    let key = std::env::var("AICORTEX_JUDGE_KEY")
+        .map_err(|_| Error::Config("AICORTEX_JUDGE_KEY is not set".to_owned()))?;
+    let judge = MessagesApi::new(&asking.model, &key, asking.port)?;
+    let found = contradictions::run(corpus, profile, provider().await?, &probe, &judge).await?;
+    let out = arguments.out.join(&profile.name);
+    create(&out)?;
+    let path = out.join("contradictions.toml");
+    write(
+        &path,
+        &found.to_toml(&arguments.corpus, &profile.name, &probe),
+    )?;
+    println!("the report is in {}", path.display());
+    Ok(true)
+}
+
 /// Do what was asked of data from outside the repository (B-9, B-10).
 async fn supplied(asked: &Supplied) -> Result<bool, Error> {
     let (prereg, data, date, root, branch) = match asked {
@@ -376,9 +447,12 @@ async fn execute(arguments: &Arguments) -> Result<bool, Error> {
         .join("baselines")
         .join(format!("{}.toml", profile.name));
     // Everything that can refuse does so before the instance is booted.
-    let accepted = match arguments.verb {
+    let accepted = match &arguments.verb {
         // No baseline is involved: the corpus is compared with itself (AC-5).
         Verb::Cycle => return cycle(&corpus, arguments, &profile).await,
+        Verb::Contradictions(asking) => {
+            return contradictions(&corpus, arguments, asking, &profile).await;
+        }
         Verb::Run => baseline(&path)?,
         Verb::Check => {
             committable(&corpus)?;
@@ -583,6 +657,24 @@ mod tests {
             assert!(parse_supplied(&words(&line)).is_err(), "{day:?}");
             let line = format!("baseline --corpus golden --commit abc --date {day}");
             assert!(parse(&words(&line)).is_err(), "{day:?}");
+        }
+    }
+
+    #[test]
+    fn b12_the_command_of_the_probe_is_read() {
+        let line = "contradictions --corpus team --sample 20 --host judge.example --model m";
+        let Verb::Contradictions(asking) = parse(&words(line)).unwrap().verb else {
+            unreachable!("it is a probe");
+        };
+        assert_eq!((asking.sample, asking.k, asking.port), (20, 5, None));
+        for line in [
+            "contradictions --corpus team --sample 20 --model m",
+            "contradictions --corpus team --sample 20 --host judge.example",
+            "contradictions --corpus team --host judge.example --model m",
+            "contradictions --corpus team --sample all --host judge.example --model m",
+            "contradictions --corpus team --sample 2 --host 127.0.0.1 --model m --port 99999",
+        ] {
+            assert!(parse(&words(line)).is_err(), "{line:?}");
         }
     }
 

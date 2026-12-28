@@ -190,7 +190,7 @@
       "contentHash": "32957083a7209828db3cbc19d75be818ef21b67de5ee4d5c385ed1f440d2b65b"
     },
     "eval/README.md": {
-      "contentHash": "a770d8c054c011ffa880c47b9cc862ae1a4a06920be8ebbeabca544bef5237bf"
+      "contentHash": "f3fa6e9f6e7bbac4da15434d3b7db2a55e0cb33886e744b93a7fa6bb1a0b1b19"
     },
     "eval/baselines/default.toml": {
       "contentHash": "ee9c7f65e7204c688c4b7334b25cd92f748845d661114a94ce6ac94c38b8502a"
@@ -212,6 +212,9 @@
     },
     "eval/golden/team/queries.toml": {
       "contentHash": "83237da813da09e000afc8d4c90c8b720c7ae1069a066e6eb35ee9a34a2f5bfc"
+    },
+    "eval/judge/manifest.toml": {
+      "contentHash": "6424176ecba3ffdb11a833d519b2322d9da2304ed36b99f0eeb7aac135665cb0"
     },
     "rust-toolchain.toml": {
       "contentHash": "2e1cf1a70b6ab167bfeb943e0e5084717bf39125c6cf5d119c5b13b3f85853ed"
