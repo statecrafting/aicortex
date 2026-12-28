@@ -17,9 +17,11 @@
 // logarithms, and the published definitions are the float ones.
 #![allow(clippy::float_arithmetic)]
 
+pub mod contradictions;
 pub mod corpus;
 pub mod curation;
 pub mod external;
+pub mod judge;
 pub mod metrics;
 pub mod prereg;
 pub mod report;

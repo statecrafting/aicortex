@@ -28,6 +28,7 @@ establishes:
   - "crates/aicortex-eval/tests/corpus.rs"
   - "crates/aicortex-eval/tests/runner.rs"
   - "crates/aicortex-eval/src/curation.rs"
+  - "eval/judge/manifest.toml"
   - "crates/aicortex-eval/tests/curation.rs"
   - "eval/README.md"
   - "eval/golden/"
@@ -64,6 +65,8 @@ extends:
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "apps/aicortex/src/search_surface.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "docs/configuration.md", nature: additive }
 amends:
   - "010-chassis-adoption-and-workspace"
 amends_sections:
@@ -710,6 +713,46 @@ contradiction the probe finds, which is review (023) or curation (034).
   client to make it. No crate is new to the lock file. This change adds the names
   alone: the probe comes after it, and nothing here calls out. No requirement
   changes.
+
+- **D-34 (2026-12-27, build, the contradiction probe, B-12).**
+  `aicortex-eval contradictions` recalls a sample of the judged corpus's queries in
+  a temporary instance and puts every pair among the first `k` results to a judge,
+  one call for each pair. No model has been asked: the tests use a fake on
+  loopback, and there is no rate yet. Where B-12 is silent, this build chose:
+  - **The probe has a ceiling of its own,** `eval/judge/manifest.toml`, and as it
+    ships it names no host. The kernel then denies the judge before anything is
+    loaded, which is what off by default means here. Turning it on is a reviewed
+    change of that file. The application's ceiling does not change.
+  - **The kernel admits the host and the client sends the request,** as for the
+    fetch of the embedding model (015 D-32): the facade hands out a permit and
+    ships no client. The transport takes the host from the permit alone, follows
+    no redirect and uses no proxy. So `judge.rs` is a governed egress call site in
+    the sense of 010 B-8, and the test of that rule names this one file. Its
+    requests are not in the count of 041 B-7, which is about a running instance.
+  - **The kernel's ledger is a throwaway.** The chassis mints its key for the run
+    and loads it (024 FR-001), and the probe passes the loaded signer to the
+    ledger. The key files are removed before anything is sent. The kernel's
+    decisions about the judge go with the temporary instance, so the report is
+    the only lasting record of a run. Both directories are the user's alone and
+    are removed on an error too; a run that is killed leaves the instance's.
+  - **The first client speaks Anthropic's Messages API,** with the verdict as a
+    closed set in the answer's schema. Another judge is another implementation of
+    the `Transport` trait. The request and the stop reasons were checked against
+    the provider's documentation on 2026-12-27 (API version `2026-10-21`), and
+    **not against the real API**: that is open until a first real run. It asks for
+    adaptive thinking and an effort level, so it needs a model that takes both.
+  - **"Two different times" is decided here, not by the judge.** The corpus has
+    capture times only. For two memories of one time the judge is not offered a
+    change over time, and an answer that says so ends the run.
+  - **A pair the judge declines is counted as unjudged,** and so is one where it
+    stops for any reason but the end of its answer. No other model is asked in its
+    place, so that the rate is one model's. A query with such a pair and no
+    contradiction is left out of the rate, and the report says how many there were.
+  - **The sample is the same every time:** the queries in the order of their ids'
+    digests.
+  - **The report holds ids and no text.** Each judgment has the model as it names
+    itself, the prompt's version and the time.
+  - *Not yet built:* captured queries as the source of the sample (D-12).
 
 - **D-35 (2026-12-28, build, one more dependency of the contradiction probe,
   B-12).** `aicortex-eval` also names `rahi-ops`. The kernel of D-33 boots over a

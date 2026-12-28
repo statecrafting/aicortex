@@ -36,6 +36,21 @@ variables that `scripts/eval.sh` sets.
 `run` writes the reports without judging them, and `baseline` prints a new
 baseline. Accepting one is a person's edit of the file (040 D-21).
 
+## Counting contradictions
+
+`contradictions` asks a judge model whether two memories that recall returns for
+one query can both hold (040 B-12). It is off: `judge/manifest.toml` names no
+host, and the kernel denies every other one. Naming a host is a change for review.
+Then, with the embedding model configured as for `run`:
+
+```sh
+AICORTEX_JUDGE_KEY=... cargo run --locked -p aicortex-eval -- contradictions \
+  --corpus team --sample 20 --host <host> --model <model>
+```
+
+This sends memories of the corpus to that host and costs up to 10 calls for each
+query, or `k * (k - 1) / 2` with another `--k`. The rate is data, never a gate.
+
 ## The baseline
 
 Measured on 2026-12-26: five queries of each kind that has an answer, and 25 that

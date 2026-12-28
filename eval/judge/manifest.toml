@@ -1,0 +1,37 @@
+# The ceiling of `aicortex-eval contradictions` (spec 040 B-12).
+#
+# It names no host, so the kernel denies every call and the probe is off. To
+# turn it on, declare the judge's host in a reviewed change:
+#
+#   [[capabilities]]
+#   id = "judge-egress"
+#   kind = "http.egress"
+#   resource = "<host>"
+#
+# with `egress = ["<host>"]` below and `capabilities = ["judge-egress"]` for the
+# judge. This is not the ceiling of the application, which no evaluation widens.
+schema_version = "1.0.0"
+
+[app]
+name = "aicortex-eval"
+org = "statecrafting"
+
+[resources]
+egress = []
+
+[services.judge]
+capabilities = []
+
+[ledger]
+schema_version = "1.0.0"
+max_record_bytes = 65536
+
+[observability]
+metrics_path = "/metrics"
+otel = false
+
+[auth]
+operator_role = "aicortex_operator"
+
+[contract]
+version = "0.1.0"

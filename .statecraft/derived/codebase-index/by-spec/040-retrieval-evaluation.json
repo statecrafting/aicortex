@@ -4,21 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/judge.rs' does not exist",
-        "path": "crates/aicortex-eval/src/judge.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/src/contradictions.rs' does not exist",
-        "path": "crates/aicortex-eval/src/contradictions.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '040-retrieval-evaluation' file unit 'crates/aicortex-eval/tests/contradictions.rs' does not exist",
-        "path": "crates/aicortex-eval/tests/contradictions.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '040-retrieval-evaluation' file unit 'eval/prereg/' does not exist",
         "path": "eval/prereg/"
       }
@@ -58,6 +43,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "apps/aicortex/tests/cell.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/migrate.rs",
         "source": "spec-edge"
       },
@@ -94,6 +83,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-eval/src/contradictions.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-eval/src/corpus.rs",
         "source": "spec-edge"
       },
@@ -103,6 +96,10 @@
       },
       {
         "path": "crates/aicortex-eval/src/external.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/src/judge.rs",
         "source": "spec-edge"
       },
       {
@@ -127,6 +124,10 @@
       },
       {
         "path": "crates/aicortex-eval/src/runner.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-eval/tests/contradictions.rs",
         "source": "spec-edge"
       },
       {
@@ -190,6 +191,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "docs/configuration.md",
+        "source": "spec-edge"
+      },
+      {
         "path": "eval/README.md",
         "source": "spec-edge"
       },
@@ -203,6 +208,10 @@
       },
       {
         "path": "eval/golden/",
+        "source": "spec-edge"
+      },
+      {
+        "path": "eval/judge/manifest.toml",
         "source": "spec-edge"
       },
       {
@@ -290,7 +299,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/contradictions.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -338,7 +351,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/src/judge.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -425,7 +442,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-eval/tests/contradictions.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -603,6 +624,19 @@
         }
       },
       {
+        "locations": [
+          {
+            "file": "eval/judge/manifest.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "eval/judge/manifest.toml"
+        }
+      },
+      {
         "locations": [],
         "ownership": true,
         "sourceField": "establishes",
@@ -661,6 +695,19 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/src/search_surface.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/cell.rs"
         }
       },
       {
@@ -796,6 +843,19 @@
       {
         "locations": [
           {
+            "file": "docs/configuration.md"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "docs/configuration.md"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "docs/design/00-lineage.md"
           }
         ],
@@ -850,5 +910,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "3b62778d51249710b0d1a3a5a0d3e6b174f0d6d70c162d1135eb149abf2456b9"
+  "shardHash": "fa161c1fdb026dbfc39520de85246c95953d4e020d23ed661279e9c1fa40f263"
 }

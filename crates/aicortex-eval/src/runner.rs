@@ -17,6 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, TcpListener};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -157,8 +158,7 @@ impl Node {
     pub(crate) async fn open() -> Result<Self, Error> {
         let mut attempts = 0;
         loop {
-            let dir = tempfile::tempdir()
-                .map_err(|error| Error::Io(format!("no temporary directory: {error}")))?;
+            let dir = private_dir()?;
             match Store::open(&config(&dir.path().join("hiqlite"))?).await {
                 Ok(store) => {
                     // The sets the cell declares (spec 010 B-3): the
@@ -185,6 +185,15 @@ impl Node {
             }
         }
     }
+}
+
+/// A temporary directory that only this user can enter, whatever the umask. It
+/// goes when it is dropped, so on an error and on a panic too.
+pub(crate) fn private_dir() -> Result<tempfile::TempDir, Error> {
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .map_err(|error| Error::Io(format!("no temporary directory: {error}")))
 }
 
 fn config(data_dir: &Path) -> Result<StoreConfig, Error> {
@@ -573,5 +582,27 @@ pub(crate) async fn extract(
         if report.claimed == 0 {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_temporary_directory_is_the_users_alone_and_goes_with_an_error() {
+        let dir = private_dir().unwrap();
+        let path = dir.path().to_path_buf();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        std::fs::write(path.join("file"), "text").unwrap();
+        let fails = move || -> Result<(), Error> {
+            let _held = dir;
+            Err(Error::Io("stopped".to_owned()))
+        };
+        assert!(fails().is_err());
+        assert!(!path.exists());
     }
 }
