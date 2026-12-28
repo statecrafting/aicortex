@@ -561,6 +561,7 @@ async fn b3_an_operator_exports_and_sees_the_state_of_their_own_scopes_only() {
     assert_eq!(status["egress"], json!([]));
     let kept = status["query_capture"].as_array().unwrap();
     assert_eq!(kept.len(), 1, "{status}");
+    assert_eq!(kept[0]["scope_id"], ScopeId::of(&own).as_str());
     assert_eq!(kept[0]["held"], 2);
 
     // The archive holds the memory of the scope and no captured query.
