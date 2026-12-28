@@ -28,7 +28,7 @@ pub const COORDINATION_SCHEMA: &str = "urn:aicortex:coordination:1";
 /// The media type of the payload.
 const CONTENT_TYPE: &str = "application/json";
 /// Most recipients, superseded occurrences or extension attributes of one event.
-const MAX_ITEMS: usize = 64;
+pub(crate) const MAX_ITEMS: usize = 64;
 /// Most evidence references of one event.
 const MAX_EVIDENCE: usize = 256;
 
@@ -343,16 +343,7 @@ impl CoordinationPayload {
         for evidence in &parts.evidence {
             evidence.check()?;
         }
-        for recipient in &parts.recipients {
-            if let Some(repository) = &recipient.repository {
-                checked_text("recipients.repository", repository)?;
-            } else if recipient.scope.is_none() && recipient.role.is_none() {
-                return Err(TypeError::Invalid {
-                    field: "recipients",
-                    reason: "names nobody".to_owned(),
-                });
-            }
-        }
+        checked_recipients(&parts.recipients)?;
         Ok(Self(parts))
     }
 
@@ -369,7 +360,22 @@ impl<'de> Deserialize<'de> for CoordinationPayload {
     }
 }
 
-fn at_most(field: &'static str, count: usize, most: usize) -> Result<()> {
+/// Refuse a recipient that names nobody.
+pub(crate) fn checked_recipients(recipients: &[RecipientRef]) -> Result<()> {
+    for recipient in recipients {
+        if let Some(repository) = &recipient.repository {
+            checked_text("recipients.repository", repository)?;
+        } else if recipient.scope.is_none() && recipient.role.is_none() {
+            return Err(TypeError::Invalid {
+                field: "recipients",
+                reason: "names nobody".to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn at_most(field: &'static str, count: usize, most: usize) -> Result<()> {
     if count > most {
         return Err(TypeError::Invalid {
             field,

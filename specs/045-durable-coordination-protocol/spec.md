@@ -16,6 +16,7 @@ establishes:
   - "docs/design/01-coordination-and-local-integration.md"
   - "crates/aicortex-types/src/coordination.rs"
   - "crates/aicortex-types/src/coordination_evidence.rs"
+  - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
@@ -740,6 +741,49 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
 - **D-22 (2026-12-28, owner decision, a correction).** Sections 1 and 7 were
   written before the ratification and say that this spec stays `draft`. D-18
   approved it on 2026-10-04. Where they differ, the header and D-18 hold.
+- **D-23 (2026-12-28, the content of a request and the rules by which it moves,
+  B-3).** The rules are one function without I/O. The store hands it what it has
+  established about the caller.
+  - **The owner's decision of 2026-12-28.** A designated resolver may resolve a
+    request that is open, accepted, blocked or reported; no prior report is
+    required. The first eligible recipient to accept becomes the one assignee, and
+    a second accept is a conflict that names the first. Work for several
+    repositories is one request each, so recipients in two repositories are
+    refused. The assignee is the recipient and the subject that accepted: only it
+    may report on the work, and another subject of the same repository cannot in
+    its place; if it is gone, the owner of the request revises or cancels. The
+    assignee may also resolve its request when the owner of the scope granted it
+    both roles; the grants decide.
+  - **Read from B-3 and B-5.** Block and report need the assignee. Resolved,
+    cancelled and superseded are final, and a request that takes a closed one up
+    again names it. A cancelled request does not say that the executor stopped;
+    the executor does.
+  - **Chosen: a revision resets every recipient.** B-3 says "affected" recipients
+    and has no rule for who is not. A narrower rule needs an amendment.
+  - **Chosen: accepting needs an acknowledged revision.** This adds a
+    precondition to the accept row of B-3's table. B-3 keeps receipt and accepting
+    work apart and has a changed revision acknowledged by whom it binds, so nobody
+    takes on work that they have not said they have. A recipient may decline until
+    it has the work; the table has no row for that.
+  - **Chosen: only work moves the version.** Delivery is each recipient's own and
+    compares the revision alone, so that one acknowledgment makes no other step
+    stale.
+  - **Chosen: no program gets round a person.** A client-credentials owner cannot
+    revise away the criterion that a person decides, and no revision can mark a
+    request machine-resolvable, since D-12 has that done at creation.
+  - **Chosen: a circle of dependencies is looked for between requests,** not
+    between exact revisions. The update that closes one makes a new revision, which
+    no older dependency names. An unknown dependency is reported and not refused.
+  - **Chosen: an exception gives its reason.** An empty one is refused. What a
+    block or a report rests on is in its event, which the store keeps.
+  - **What the later parts owe these rules.** The store calls the check for circles
+    when a request is created and when it is revised, since the rules see one
+    request alone. It applies what an executor says about an older revision, such
+    as that it stopped, to that revision's own state, which a revise hands back.
+    That a revision was delivered is no action a caller can ask for, and no route
+    may offer it: only the store's own transport records it.
+  - *Not yet built:* the tables, the grants, erasure, the routes and the intake. No
+    requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

@@ -4,7 +4,7 @@
 
 use aicortex_types::{
     CoordinationEvent, CoordinationKind, CoordinationPayload, DeliveryState, EvidenceRef,
-    ExtensionValue, WorkState,
+    ExtensionValue, RequestContent, WorkState,
 };
 use serde_json::{Value, json};
 
@@ -279,4 +279,92 @@ fn c22_the_states_are_words_of_their_own() {
     assert_eq!(DeliveryState::all().len(), 4);
     assert!("accepted".parse::<DeliveryState>().is_err());
     assert!("acknowledged".parse::<WorkState>().is_err());
+}
+
+/// The content of a request, with every optional part.
+fn request() -> Value {
+    json!({
+        "owner": "owner-1",
+        "recipients": [{ "repository": "github.com/statecrafting/rahi" }],
+        "subject": "the trailing slash",
+        "baseline": report()["data"]["evidence"][0],
+        "requestedResult": "a fix and its test",
+        "acceptance": [
+            { "id": "fixed", "text": "both forms sign in", "humanDecision": false },
+            { "id": "agreed", "text": "the owner has seen it", "humanDecision": true }
+        ],
+        "priority": "high",
+        "deadline": 1_798_500_000,
+        "dependencies": [{ "id": "request-p", "revision": 1 }],
+        "evidenceNeeded": ["the check run of the fix"],
+        "machineResolvable": false,
+        "follows": { "id": "request-o", "revision": 3 }
+    })
+}
+
+#[test]
+fn the_content_of_a_request_reads_back_as_it_was_written() {
+    let read: RequestContent = serde_json::from_value(request()).unwrap();
+    assert!(read.needs_human());
+    assert_eq!(serde_json::to_value(&read).unwrap(), request());
+}
+
+#[test]
+fn a_request_out_of_shape_is_refused_by_the_name_of_its_field() {
+    let rahi = json!({ "repository": "github.com/statecrafting/rahi" });
+    let site = json!({ "repository": "github.com/statecrafting/site" });
+    let criterion = request()["acceptance"][0].clone();
+    let uncommitted = report()["data"]["evidence"][1].clone();
+    let waits = json!({ "id": "request-p", "revision": 2 });
+    for (field, value, says) in [
+        ("recipients", json!([]), "recipients: required by a request"),
+        ("recipients", json!([{}]), "recipients: names nobody"),
+        (
+            "recipients",
+            json!([rahi, rahi]),
+            "recipients: names one twice",
+        ),
+        (
+            "recipients",
+            json!([rahi, site]),
+            "more than one repository",
+        ),
+        ("acceptance", json!([]), "acceptance: required by a request"),
+        (
+            "acceptance",
+            json!([criterion, criterion]),
+            "acceptance.id: is used twice",
+        ),
+        ("baseline", uncommitted, "baseline: can change"),
+        ("requestedResult", json!(""), "requestedResult: is empty"),
+        ("evidenceNeeded", json!([" x"]), "evidenceNeeded: is padded"),
+        (
+            "dependencies",
+            json!([waits, waits]),
+            "names one request twice",
+        ),
+        (
+            "dependencies",
+            json!([{ "id": "p", "revision": 0 }]),
+            "nonzero",
+        ),
+        (
+            "priority",
+            json!("asap"),
+            "priority: \"asap\" is not one of",
+        ),
+        (
+            "machineResolvable",
+            json!(true),
+            "machineResolvable: contradicts",
+        ),
+        ("approvedBy", json!("a human"), "unknown field `approvedBy`"),
+    ] {
+        let mut wrong = request();
+        wrong[field] = value;
+        let refused = serde_json::from_value::<RequestContent>(wrong)
+            .expect_err(field)
+            .to_string();
+        assert!(refused.contains(says), "{field}: {refused}");
+    }
 }
