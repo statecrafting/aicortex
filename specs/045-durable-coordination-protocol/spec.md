@@ -6,7 +6,7 @@ kind: "feature"
 domain: "protocol"
 created: "2026-09-11"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: critical
 wave: 4
 depends_on:
@@ -15,6 +15,7 @@ depends_on:
 establishes:
   - "docs/design/01-coordination-and-local-integration.md"
   - "crates/aicortex-types/src/coordination.rs"
+  - "crates/aicortex-types/src/coordination_evidence.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
@@ -699,6 +700,43 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   identity this spec records) waits until Statecraft spec 005 is complete,
   and no schema for it is written here before then.
 
+- **D-20 (2026-12-28, the owner's decision of 2026-12-28; build, the dependency
+  check of 048 D-2).** The owner decided that the build starts now. D-18 had kept
+  `implementation` at `pending`. **The types of D-21 were written on 2026-12-27,
+  before that decision, which was the wrong order.** Their pull request was held
+  until the owner had decided, and the decision covers them. The build starts
+  while 035 and 042 are `in-progress`, which was checked against both specs and
+  the code:
+  - **035: only outside evidence is missing.** Its claims, working scopes and
+    agent listing are on the default branch. Its AC-2 needs two agents on a
+    running instance, and 034 is ordering-only for it (035 D-6). The first slice
+    here takes no claim (B-5).
+  - **042: what is used is there.** The archive, its import and its format are on
+    the default branch, and the coordination section extends them. Its AC-2 needs
+    a real migration, and the import of typed claims, which is not built, is
+    nothing this spec uses.
+  - This spec stays `in-progress` until both are complete and its own acceptance
+    holds on real evidence. AC-3 also waits for the CLI (D-15).
+- **D-21 (2026-12-27, build, the types of version 1).** Where B-2 and B-6 are
+  silent, this build chose:
+  - **An event about a request names its revision.** Only `source-observed`,
+    `observation-corrected` and `content-erased` may come without one. An
+    observation names evidence, and a correction names what it replaces.
+  - **`expectedVersion` is optional in an event.** A historical report may not
+    know it. The transition route is where it is required.
+  - **CloudEvents' `time` and `subject` are kept as sent and read by nothing.** The
+    payload's times are Unix seconds, like every other time here.
+  - **An extension is refused when its name is not lowercase letters and digits,
+    is repeated, or is one of the envelope's own.**
+  - **Object ids are full ones,** of the length their algorithm gives. Content
+    that was not committed is a kind of its own and says that it can change.
+  - **A URI with a user or password in it is refused,** and the refusal does not
+    repeat it. A credential elsewhere in a text is for the gate (013) to find.
+  - Limits: 64 recipients, replaced events or extensions, 256 evidence
+    references, 128 bytes for an identifier and 2048 for other text.
+  - *Not yet built:* the content of a request (B-3), the assessment of evidence
+    and the reference to a verifier's result (B-7), and everything in the store,
+    the API and the intake.
 - **D-22 (2026-12-28, owner decision, a correction).** Sections 1 and 7 were
   written before the ratification and say that this spec stays `draft`. D-18
   approved it on 2026-10-04. Where they differ, the header and D-18 hold.
