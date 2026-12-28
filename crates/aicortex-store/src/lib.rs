@@ -80,6 +80,7 @@ pub mod claim_admission_repo;
 pub mod claim_proposal_repo;
 pub mod claim_repo;
 pub mod claims_repo;
+pub mod coordination_fold;
 pub mod counters;
 pub mod curation_runs;
 pub mod curation_tables;
@@ -118,6 +119,10 @@ pub use claim_admission_repo::{
 };
 pub use claim_proposal_repo::ClaimProposalRepo;
 pub use claim_repo::{ClaimAppend, ClaimHistoryPage, ClaimRepo, MAX_CLAIM_PAGE_ROWS, StoredClaim};
+pub use coordination_fold::{
+    Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Transition,
+    dependencies_without_cycle,
+};
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{
     CURATION_POSITION_VERSION, CURATION_VERSION, CurationRepo, REVIEW_KINDS_VERSION,

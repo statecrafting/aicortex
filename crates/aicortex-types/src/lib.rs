@@ -35,7 +35,8 @@
 //! [`Evidence`], and the closed [`AuthorityLevel`] the gate assigns from it.
 //!
 //! Spec 045 adds what a coordination occurrence says: a [`CoordinationEvent`],
-//! its closed [`CoordinationPayload`], and the [`EvidenceRef`]s it rests on.
+//! its closed [`CoordinationPayload`], and the [`EvidenceRef`]s it rests on;
+//! and what a request asks for, a [`RequestContent`].
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -47,6 +48,7 @@ pub mod claim_time;
 pub mod claim_value;
 pub mod coordination;
 pub mod coordination_evidence;
+pub mod coordination_request;
 pub mod error;
 pub mod id;
 pub mod memory;
@@ -79,6 +81,9 @@ pub use coordination::{
     Producer, RecipientRef, RequestId, RequestRef, RunId, WorkState,
 };
 pub use coordination_evidence::{EvidenceRef, GitAlgorithm};
+pub use coordination_request::{
+    Criterion, CriterionId, RequestContent, RequestParts, RequestPriority,
+};
 pub use error::{Result, TypeError};
 pub use id::MemoryId;
 pub use memory::{
