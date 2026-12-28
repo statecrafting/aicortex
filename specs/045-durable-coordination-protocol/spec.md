@@ -699,9 +699,10 @@ approves this spec, which stays `draft`.
   identity this spec records) waits until Statecraft spec 005 is complete,
   and no schema for it is written here before then.
 
-- **D-20 (2026-12-27, build, the dependency check of 048 D-2).** This spec
-  starts while 035 and 042 are `in-progress`. Checked against both specs and the
-  code:
+- **D-20 (2026-12-28, the owner's decision of 2026-12-28; build, the dependency
+  check of 048 D-2).** The owner decided that the build starts now. D-18 had kept
+  `implementation` at `pending`. It starts while 035 and 042 are `in-progress`,
+  which was checked against both specs and the code:
   - **035: only outside evidence is missing.** Its claims, working scopes and
     agent listing are on the default branch. Its AC-2 needs two agents on a
     running instance, and 034 is ordering-only for it (035 D-6). The first slice
