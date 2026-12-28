@@ -90,6 +90,7 @@ On 2026-09-12 the maintainer adopted revision 4's aicortex decisions AI-01
 to AI-08, which settle most of this draft's open design questions and amend
 010, 013, 020, 035, 002, and 001 to match (section 7). Adopting those
 decisions did not approve this spec: it stays `draft` until a human flips it.
+(Approved since: D-18.)
 
 ## 2. Territory
 
@@ -577,7 +578,7 @@ same number, so a `P-n` citation in the design record names the `D-n` here.
 P-2 and P-3 are not among the adopted decisions and stay proposals. The
 maintainer adopted these decisions; the agent authored the text, and these
 entries record that authority rather than assuming it. None of them
-approves this spec, which stays `draft`.
+approves this spec, which stays `draft`. (Approved since: D-18.)
 
 - **D-1 (2026-09-12, AI-01; was P-1).** Durable structured coordination
   lives in the existing application store, with inbox and outbox as
@@ -697,6 +698,10 @@ approves this spec, which stays `draft`.
   033). The wire contract (field set, digest algorithm, and the bundle
   identity this spec records) waits until Statecraft spec 005 is complete,
   and no schema for it is written here before then.
+
+- **D-22 (2026-12-28, owner decision, a correction).** Sections 1 and 7 were
+  written before the ratification and say that this spec stays `draft`. D-18
+  approved it on 2026-10-04. Where they differ, the header and D-18 hold.
 
 ## Verification
 
