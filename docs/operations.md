@@ -249,6 +249,47 @@ longer in use, and stays. For a model, start a pass with the active one
 ([step 5](#changing-the-embedding-model)); the work leaves the list when its
 memory has a vector of that model.
 
+## Undoing a curation run
+
+An operator starts and undoes runs only in scopes they own. In any other scope the
+owner does it; the operator can tell them the id of the run.
+
+1. Find the run. For a scope of your own:
+
+   ```js
+   await operator("GET", "/curation")
+   ```
+
+   ```text
+   [200, {"runs": [{"id": "...", "worker": "expire", "state": "completed", "retired": 2, ...}], "workers": {...}}]
+   ```
+
+   For any scope, by its id:
+
+   ```js
+   await operator("GET", "/runs?scope_id=<scope id>")
+   ```
+
+   ```text
+   [200, {"curation": [{"run_id": "...", "worker": "expire", "state": "completed", "retired": 2, ...}], "sources": [], "scope_id": "..."}]
+   ```
+
+2. Undo it, within 30 days of its start:
+
+   ```js
+   await operator("POST", "/curation/<run id>/undo")
+   ```
+
+   ```text
+   [200, {"run": "...", "decision_id": "...", "restored": 2, "withdrawn": 0, "left": []}]
+   ```
+
+   `left` names what changed after the run and stays as it is.
+
+Without more, these are the runs of your personal scope. For a project, add
+`?scope=project&project=<name>` to the path. `POST /curation/run` gives each worker
+that the scope enabled one pass now.
+
 ## Changing the embedding model
 
 Vectors of two models are never compared, so a new model needs a pass over what

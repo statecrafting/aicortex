@@ -6,19 +6,28 @@
 //!   one scope.
 //! - `POST /operator/dead-letters/requeue` puts it back in its queue.
 //!
+//! - `GET /operator/runs?scope_id=&limit=` lists the latest curation and source
+//!   runs of one scope.
+//! - `GET /operator/curation`, `POST /operator/curation/run`,
+//!   `POST /operator/curation/{run}/undo`, and `/operator/sources/{id}/runs` show
+//!   and control the runs of the operator's own scopes. They are the handlers of
+//!   the product's API, so another person's scope is a 404 there too.
+//!
 //! The chassis mounts them behind the operator role, so nothing here
 //! authenticates anyone. No answer holds a memory's text or id, or the name of a
 //! scope. A scope that does not exist answers as one with no dead work.
 
 #![forbid(unsafe_code)]
 
+use aicortex_api::Api;
 use aicortex_store::{
-    DeadCounts, MAX_OPERATOR_PAGE, dead_letters, requeue_dead_letters, scope_summaries,
+    DeadCounts, MAX_OPERATOR_PAGE, dead_letters, requeue_dead_letters, scope_runs, scope_summaries,
 };
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rahi_edge::{AppState, EdgeResult};
+use rahi_types::EnvReader;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -48,6 +57,14 @@ struct DeadQuery {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RunsQuery {
+    scope_id: String,
+    #[serde(default = "default_limit")]
+    limit: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RequeueRequest {
     scope_id: String,
     /// One piece of work. Without it, every piece that a worker would take, at
@@ -59,8 +76,39 @@ struct RequeueRequest {
 pub fn mount(router: Router<AppState>) -> Router<AppState> {
     router
         .route("/scopes", get(scopes))
+        .route("/runs", get(runs))
         .route("/dead-letters", get(dead))
         .route("/dead-letters/requeue", post(requeue))
+}
+
+/// The routes that act on runs, for the scopes of the operator who asks (B-3).
+///
+/// The runner is this surface's own. Runs that write are in the store, so each
+/// surface sees and stops those of the other; a dry run is known only to the
+/// surface that started it.
+pub fn own_runs(state: AppState, env: &dyn EnvReader) -> Router {
+    let runner = super::ingest_surface::runner(
+        env,
+        &super::staging(&state),
+        state.kernel().manifest(),
+        super::grants().opener.as_ref(),
+    );
+    let mut routes = aicortex_curate::control::operator_routes();
+    routes.extend(aicortex_ingest::routes::routes(runner));
+    let api = Api::new(state).with_events(super::events());
+    aicortex_api::operator_router(api, routes)
+}
+
+async fn runs(
+    State(state): State<AppState>,
+    Query(query): Query<RunsQuery>,
+) -> EdgeResult<Json<Value>> {
+    let found = scope_runs(state.store(), &query.scope_id, query.limit).await?;
+    Ok(Json(json!({
+        "scope_id": query.scope_id,
+        "curation": found.curation,
+        "sources": found.sources,
+    })))
 }
 
 /// The id to continue after, when the page is full.

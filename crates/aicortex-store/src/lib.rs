@@ -232,6 +232,7 @@ pub use deployment_counts::DeploymentCounts;
 /// The scopes and the work given up, for the deployment's operator (043 B-3).
 pub mod operator_reads;
 pub use operator_reads::{
-    DeadCounts, DeadLetter, MAX_OPERATOR_PAGE, ScopeSummary, attempts_given_up, dead_letters,
-    requeue_dead_letters, scope_summaries,
+    CurationRunSummary, DeadCounts, DeadLetter, MAX_OPERATOR_PAGE, ScopeRuns, ScopeSummary,
+    SourceRunSummary, attempts_given_up, dead_letters, requeue_dead_letters, scope_runs,
+    scope_summaries,
 };

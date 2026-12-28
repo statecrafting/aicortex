@@ -114,6 +114,90 @@ pub async fn scope_summaries(
     Ok(summaries)
 }
 
+/// A curation run, by id and counts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CurationRunSummary {
+    /// The run.
+    pub run_id: String,
+    /// The worker.
+    pub worker: String,
+    /// Its state.
+    pub state: String,
+    /// When it started.
+    pub started: i64,
+    /// What it retired.
+    pub retired: i64,
+    /// What it made.
+    pub created: i64,
+}
+
+/// A run of a source, by id and counts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceRunSummary {
+    /// The run.
+    pub run_id: String,
+    /// The source.
+    pub source_id: String,
+    /// Its state.
+    pub state: String,
+    /// When it started.
+    pub started: i64,
+    /// Items read.
+    pub seen: i64,
+    /// Items stored.
+    pub admitted: i64,
+    /// Items that replaced an earlier one.
+    pub updated: i64,
+    /// Items stored before.
+    pub merged: i64,
+    /// Items held for review.
+    pub quarantined: i64,
+    /// Items the gate refused.
+    pub refused: i64,
+    /// Items that could not be read.
+    pub unmapped: i64,
+}
+
+/// The latest runs of one scope, newest first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ScopeRuns {
+    /// Runs of its curation workers.
+    pub curation: Vec<CurationRunSummary>,
+    /// Runs of its sources.
+    pub sources: Vec<SourceRunSummary>,
+}
+
+/// At most `limit` runs of each sort in one scope, whoever owns it.
+///
+/// # Errors
+///
+/// As [`scope_summaries`].
+pub async fn scope_runs(
+    store: &impl ReadStore,
+    scope_id: &str,
+    limit: u32,
+) -> Result<ScopeRuns, Error> {
+    let values = || Ok::<_, Error>(vec![Value::from(scope_id), page_size(limit)?]);
+    Ok(ScopeRuns {
+        curation: store
+            .query(
+                "SELECT run_id, worker, state, started, retired, created FROM curation_run
+                 WHERE scope_id = ?1 ORDER BY started DESC, run_id DESC LIMIT ?2",
+                values()?,
+            )
+            .await?,
+        sources: store
+            .query(
+                "SELECT run_id, source_id, state, started, seen, admitted, updated, merged,
+                        quarantined, refused, unmapped
+                 FROM ingest_run
+                 WHERE scope_id = ?1 ORDER BY started DESC, run_id DESC LIMIT ?2",
+                values()?,
+            )
+            .await?,
+    })
+}
+
 fn page_size(limit: u32) -> Result<Value, Error> {
     if limit == 0 || limit > MAX_OPERATOR_PAGE {
         return Err(Error::Validation(format!(

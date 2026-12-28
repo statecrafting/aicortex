@@ -8,11 +8,18 @@
     clippy::unwrap_used
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{SocketAddr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use aicortex::Aicortex;
+use aicortex_ingest::upload::Staging;
+use aicortex_store::curation_tables::{Worker, WorkerConfig};
+use aicortex_store::{CurationRepo, Lifecycle, ScopeId};
+use aicortex_types::{
+    Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
+    Scope, SourceRef, SourceSystem, TrustClass,
+};
 use rahi_cli::Cell;
 use rahi_edge::AppState;
 use rahi_kernel::{Kernel, Manifest};
@@ -21,7 +28,8 @@ use rahi_store::{
     EncKey, EncKeys, ProcessingKey, ReceiptKey, Statement, Store, StoreConfig, StoreHandle,
     StoreSecrets, TxnBuilder, Work,
 };
-use rahi_types::{Config, UnixSeconds};
+use rahi_types::{Config, Principal, Role, Sub, UnixSeconds};
+use reqwest::Method;
 use serde_json::{Value, json};
 
 const PLANTED: [&str; 6] = [
@@ -150,7 +158,7 @@ async fn plant(store: &StoreHandle) {
         .expect("the work commits");
 }
 
-async fn state_of(store: &StoreHandle) -> AppState {
+async fn state_of(store: &StoreHandle, data: &Path) -> AppState {
     let manifest = Manifest::parse(Aicortex::MANIFEST).expect("the manifest parses");
     let hash = manifest.hash().expect("manifest hashes");
     let signer = LedgerSigner::from_seed([31; 32]);
@@ -158,8 +166,11 @@ async fn state_of(store: &StoreHandle) -> AppState {
     let kernel = Kernel::boot(manifest, store.clone(), ledger.clone())
         .await
         .expect("kernel boots");
-    let url = BTreeMap::from([("RAHI_PUBLIC_URL", "http://localhost:8080")]);
-    let config = Config::from_env(&url).expect("config parses");
+    let env = BTreeMap::from([
+        ("RAHI_PUBLIC_URL", "http://localhost:8080"),
+        ("RAHI_DATA_DIR", data.to_str().unwrap()),
+    ]);
+    let config = Config::from_env(&env).expect("config parses");
     AppState::new(kernel, store.clone(), ledger, config)
 }
 
@@ -178,8 +189,12 @@ async fn get(url: String) -> (u16, Value) {
 }
 
 async fn requeue(origin: &str, body: Value) -> (u16, Value) {
+    post(format!("{origin}/dead-letters/requeue"), body).await
+}
+
+async fn post(url: String, body: Value) -> (u16, Value) {
     let response = reqwest::Client::default()
-        .post(format!("{origin}/dead-letters/requeue"))
+        .post(url)
         .header("content-type", "application/json")
         .body(body.to_string())
         .send()
@@ -192,10 +207,10 @@ async fn requeue(origin: &str, body: Value) -> (u16, Value) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
-    let (node, _directory) = opened().await;
+    let (node, directory) = opened().await;
     let store = node.handle();
     plant(&store).await;
-    let state = state_of(&store).await;
+    let state = state_of(&store, directory.path()).await;
     let env = BTreeMap::<String, String>::new();
     let origin = served(aicortex::operator_router(state.clone(), &env)).await;
 
@@ -294,10 +309,273 @@ async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
 
     // FR-003: the public router has none of them.
     let public = served(Aicortex::routes(state)).await;
-    for path in ["scopes", "dead-letters?scope_id=one", "operator/scopes"] {
+    for path in [
+        "scopes",
+        "dead-letters?scope_id=one",
+        "operator/scopes",
+        "runs?scope_id=one",
+        "curation",
+    ] {
         assert_eq!(get(format!("{public}/{path}")).await.0, 404, "{path}");
     }
     let refused = requeue(&public, json!({ "scope_id": "two" })).await;
     assert_eq!(refused.0, 404);
+    node.shutdown().await.expect("the node stops");
+}
+
+const EXPORT: &[u8] = include_bytes!("../../../crates/aicortex-ingest/testdata/exports/flat.json");
+
+/// A memory of `scope` whose end has passed, with the expiry worker on.
+async fn plant_due(store: &StoreHandle, scope: &Scope) -> MemoryId {
+    let at = UnixSeconds::new(2);
+    let memory = Memory::new(MemoryParts {
+        id: MemoryId::now_v7(),
+        scope: scope.clone(),
+        kind: MemoryKind::Observation,
+        body: MemoryBody::text("The pass is green."),
+        actor: Actor::human(ActorId::new("tester").unwrap()),
+        provenance: Provenance::captured(
+            SourceRef::new(SourceSystem::new("test").unwrap()),
+            at,
+            at,
+        ),
+        trust: TrustClass::Assertion,
+        importance: Importance::at(at).unwrap(),
+        created: at,
+    });
+    let id = ScopeId::of(scope);
+    let mut txn = TxnBuilder::new();
+    aicortex_store::ScopeRepo::ensure(&mut txn, scope, at);
+    txn.push(Statement::with_params(
+        "INSERT INTO memory (id, scope_id, status, kind, trust, fingerprint, schema_version,
+             body_bytes, created, updated, record)
+         VALUES (?1, ?2, 'active', 'observation', 'assertion', ?1, 1, 10, 2, 2, ?3)",
+        vec![
+            memory.id.to_string().into(),
+            id.as_str().into(),
+            serde_json::to_string(&memory).unwrap().into(),
+        ],
+    ));
+    txn.push(Statement::with_params(
+        "INSERT INTO scope_counter (scope_id, kind, status, count)
+         VALUES (?1, 'observation', 'active', 1)",
+        vec![id.as_str().into()],
+    ));
+    Lifecycle::set_valid_until(&mut txn, scope, memory.id, Some(UnixSeconds::new(3)));
+    store.txn(txn.into_statements()).await.unwrap();
+    let on = WorkerConfig {
+        enabled: true,
+        ..WorkerConfig::default()
+    };
+    CurationRepo::configure(store, scope, Worker::Expire, &on, &scope.owner, at)
+        .await
+        .unwrap();
+    memory.id
+}
+
+/// The owner's decision of 2026-12-27: an operator starts and undoes runs in
+/// their own scopes only, and sees the runs of others by id and counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_an_operator_controls_the_runs_of_their_own_scopes_only() {
+    let (node, directory) = opened().await;
+    let store = node.handle();
+    let own = Scope::personal(Sub::new("sub-op"));
+    let other = Scope::personal(Sub::new("sub-other"));
+    let mine = plant_due(&store, &own).await;
+    let theirs = plant_due(&store, &other).await;
+    let state = state_of(&store, directory.path()).await;
+    let env = BTreeMap::<String, String>::new();
+    let person = |sub: &str| {
+        let principal = Principal {
+            sub: Sub::new(sub),
+            email: None,
+            email_verified: false,
+            roles: std::collections::BTreeSet::new(),
+            issued_at: UnixSeconds::new(1),
+        };
+        aicortex::operator_router(state.clone(), &env).layer(axum::Extension(principal))
+    };
+    let origin = served(person("sub-op")).await;
+    let elsewhere = served(person("sub-other")).await;
+    let status_of = async |id: MemoryId| {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            status: String,
+        }
+        let rows: Vec<Row> = store
+            .query(
+                "SELECT status FROM memory WHERE id = ?1",
+                vec![id.to_string().into()],
+            )
+            .await
+            .unwrap();
+        rows[0].status.clone()
+    };
+
+    // A pass runs in the operator's own scope and in no other.
+    let named = format!("{origin}/curation/run?owner=sub-other");
+    assert_eq!(post(named, Value::Null).await.0, 404);
+    assert_eq!(status_of(theirs).await, "active");
+    let (status, said) = post(format!("{origin}/curation/run"), Value::Null).await;
+    assert_eq!(status, 200, "{said}");
+    assert_eq!((&said["ran"], &said["failed"]), (&1.into(), &0.into()));
+    assert_eq!(status_of(mine).await, "expired");
+    assert_eq!(status_of(theirs).await, "active");
+
+    // The other person's run is seen by id and counts, and stays.
+    post(format!("{elsewhere}/curation/run"), Value::Null).await;
+    let theirs_id = ScopeId::of(&other);
+    let (status, seen) = get(format!("{origin}/runs?scope_id={}", theirs_id.as_str())).await;
+    assert_eq!(status, 200, "{seen}");
+    let run = &seen["curation"][0];
+    assert_eq!(
+        (&run["worker"], &run["state"], &run["retired"]),
+        (&"expire".into(), &"completed".into(), &1.into())
+    );
+    assert!(!seen.to_string().contains("green"), "{seen}");
+    let theirs_run = run["run_id"].as_str().unwrap();
+    for query in ["", "?owner=sub-other"] {
+        let url = format!("{origin}/curation/{theirs_run}/undo{query}");
+        assert_eq!(post(url, Value::Null).await.0, 404, "{query}");
+    }
+    assert_eq!(status_of(theirs).await, "expired");
+
+    // Their own run is undone.
+    let (_, shown) = get(format!("{origin}/curation")).await;
+    let run = shown["runs"][0]["id"].as_str().unwrap();
+    let (status, undone) = post(format!("{origin}/curation/{run}/undo"), Value::Null).await;
+    assert_eq!((status, &undone["restored"]), (200, &1.into()), "{undone}");
+    assert_eq!(status_of(mine).await, "active");
+
+    // A source run: refused for another's scope, driven to its end in one's own.
+    let staging = Staging::new(directory.path().join("uploads"));
+    let upload = staging.put(&own, EXPORT).unwrap();
+    let start = format!("{origin}/sources/chat-export/runs");
+    let mut asked = json!({
+        "options": { "upload": upload.as_str() },
+        "scope": { "kind": "personal", "owner": "sub-other" },
+    });
+    assert_eq!(post(start.clone(), asked.clone()).await.0, 404);
+    asked.as_object_mut().unwrap().remove("scope");
+    let (status, started) = post(start.clone(), asked).await;
+    assert_eq!(status, 202, "{started}");
+    let run = started["run_id"].as_str().unwrap();
+    let mut state = Value::Null;
+    for _ in 0..200 {
+        state = get(format!("{start}/{run}")).await.1["state"].clone();
+        if state != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(state, "completed");
+    let not_theirs = format!("{elsewhere}/sources/chat-export/runs/{run}");
+    assert_eq!(get(not_theirs).await.0, 404);
+    let url = format!("{origin}/runs?scope_id={}", ScopeId::of(&own).as_str());
+    let (_, seen) = get(url).await;
+    assert_eq!(seen["sources"][0]["run_id"], run);
+    assert!(
+        seen["sources"][0]["admitted"].as_i64().unwrap() > 0,
+        "{seen}"
+    );
+    node.shutdown().await.expect("the node stops");
+}
+
+/// Every method and path under `/operator`. A route that a crate adds to a list
+/// mounted here fails the test below until it is reviewed and named.
+const ROUTES: &[&str] = &[
+    "DELETE /sources/{id}/runs/{run}",
+    "GET /curation",
+    "GET /dead-letters",
+    "GET /embedding/status",
+    "GET /runs",
+    "GET /scopes",
+    "GET /sources/{id}/runs/{run}",
+    "POST /curation/run",
+    "POST /curation/{run}/undo",
+    "POST /dead-letters/requeue",
+    "POST /embedding/activate",
+    "POST /embedding/drop",
+    "POST /embedding/reembed",
+    "POST /erasure/reconcile",
+    "POST /sources/{id}/runs",
+];
+
+/// What `router` answers, as `METHOD path`: the paths from its debug text, since
+/// axum lists them nowhere else, and the methods from the `Allow` of a refusal.
+async fn mounted(router: axum::Router) -> BTreeSet<String> {
+    let text = format!("{router:?}");
+    let paths: BTreeSet<_> = text
+        .split('"')
+        .filter(|part| part.starts_with('/'))
+        .collect();
+    let origin = served(router).await;
+    let client = reqwest::Client::default();
+    let mut found = BTreeSet::new();
+    for path in paths {
+        let sent = client.request(Method::OPTIONS, format!("{origin}{}", filled(path)));
+        let answer = sent.send().await.unwrap();
+        // axum's own entries for its fallback: nothing is mounted there.
+        if answer.status() == 404 {
+            continue;
+        }
+        assert_eq!(answer.status(), 405, "{path}");
+        let allowed = answer.headers()["allow"].to_str().unwrap();
+        for method in allowed.split(',').filter(|method| *method != "HEAD") {
+            found.insert(format!("{method} {path}"));
+        }
+    }
+    found
+}
+
+/// `path` with a value in the place of each parameter.
+fn filled(path: &str) -> String {
+    path.replace(['{', '}'], "")
+}
+
+/// B-3: these are the operator's routes and no other, and behind the chassis's
+/// gate a person without the operator role is refused on each.
+///
+/// The test puts the principal into the request itself and exempts it from the
+/// CSRF check, so it does not test the session layer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b3_a_person_without_the_operator_role_is_refused_on_every_route() {
+    let (node, directory) = opened().await;
+    let state = state_of(&node.handle(), directory.path()).await;
+    let role = state.kernel().manifest().auth.operator_role.clone();
+    let env = BTreeMap::<String, String>::new();
+    let routes = mounted(aicortex::operator_router(state.clone(), &env)).await;
+    let named: BTreeSet<_> = ROUTES.iter().map(ToString::to_string).collect();
+    assert_eq!(routes, named);
+
+    let gated = |role: &str| {
+        let principal = Principal {
+            sub: Sub::new("sub-op"),
+            email: None,
+            email_verified: false,
+            roles: BTreeSet::from([Role::new(role)]),
+            issued_at: UnixSeconds::new(1),
+        };
+        rahi_edge::Edge::builder(state.clone())
+            .mount_operator("/operator", aicortex::operator_router(state.clone(), &env))
+            .csrf_exemption(std::sync::Arc::new(|_: &str, _: &axum::http::HeaderMap| {
+                true
+            }))
+            .build()
+            .layer(axum::Extension(principal))
+    };
+    let person = served(gated("reader")).await;
+    let operator = served(gated(&role)).await;
+    let client = reqwest::Client::default();
+    for route in ROUTES {
+        let (method, path) = route.split_once(' ').unwrap();
+        let ask = async |origin: &str| {
+            let url = format!("{origin}/operator{}", filled(path));
+            let method = Method::from_bytes(method.as_bytes()).unwrap();
+            client.request(method, url).send().await.unwrap().status()
+        };
+        assert_eq!(ask(&person).await, 403, "{route}");
+        assert_ne!(ask(&operator).await, 403, "{route}");
+    }
     node.shutdown().await.expect("the node stops");
 }

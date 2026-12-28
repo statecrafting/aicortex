@@ -44,6 +44,9 @@ extends:
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/recall.rs", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "apps/aicortex/src/search_surface.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "crates/aicortex-curate/src/control.rs", nature: additive }
+  - { spec: "034-curation-workers", unit: "crates/aicortex-curate/src/schedule.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/capture.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/memories.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/search.rs", nature: additive }
@@ -86,12 +89,14 @@ two documents.
   `serve` fetches them once to the volume against a pinned digest (015 B-5,
   D-32). A build argument produces a fat variant with weights embedded for
   air-gapped installs, and both variants report which they are.
-- **B-3 (operator routes).** Mounted on the chassis's operator surface,
+- **B-3 (operator routes; amended 2026-12-27, D-15).** Mounted on the chassis's operator surface,
   gated by its operator role: dead-letter listing and requeue, re-embed
   start and status, curator run and undo, source run control, scope
   listing with counts, export trigger, and the effective privacy state of
   041 B-7. Every one of them is an existing capability exposed to an
-  operator, not new behavior.
+  operator, not new behavior. Curation runs and source runs are started,
+  stopped and undone only in scopes that the operator owns; those of other
+  scopes are shown by id, worker or source, state and counts.
 - **B-4 (configuration reference).** `docs/configuration.md` documents
   every setting with its default, its range, whether it can be changed at
   run time, and which spec owns it. A setting absent from this document is
@@ -336,7 +341,24 @@ mechanics, and the verbs themselves.
   - No Decision is written: nothing a person stored changes, and the work is what
     the instance would have done.
   - *Not yet built:* running and undoing a curation run, source runs, and the
-    export.
+    export. D-15 builds the runs.
+
+- **D-15 (2026-12-27, amendment, the owner's decision of 2026-12-27).** B-3 did
+  not say whose runs an operator controls. The owner decided: only those in scopes
+  that the operator owns. A run changes a person's memories, and 034 D-5 and D-29
+  leave that to the scope's owner. 034 stays as it is.
+  - *Own scopes.* `GET /operator/curation`, `POST /operator/curation/run`,
+    `POST /operator/curation/{run}/undo` and `/operator/sources/{id}/runs` are the
+    handlers of the API (034 D-30, 030 B-9), without its token scopes, which a
+    browser session does not have. They resolve a scope as the API does, so
+    another person's is a 404.
+  - *A pass on request* gives each worker that the scope enabled the bounded pass
+    that the schedule gives it, under the same valve and budget.
+  - *Other scopes.* `GET /operator/runs` lists the latest runs of any scope by id,
+    worker or source, state, start and counts.
+  - *Known limit.* A dry run of a source is known only to the surface that started
+    it. A run that writes is seen, and stopped, from both.
+  - *Not yet built:* the export.
 
 ## Verification
 

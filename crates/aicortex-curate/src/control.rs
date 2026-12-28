@@ -26,6 +26,7 @@ use axum::routing::{get, post, put};
 use serde::{Deserialize, Serialize};
 
 use crate::routes::{body, query, require_person};
+use crate::schedule::Scheduler;
 use crate::undo::undo;
 
 /// The most runs one page lists.
@@ -121,6 +122,47 @@ pub struct Budget {
     pub units: u32,
     /// The period, in seconds.
     pub period_secs: u32,
+}
+
+/// The routes of a scope's owner who is the operator (043 B-3), for
+/// `aicortex_api::operator_router`. Each acts on the caller's own scopes only.
+#[must_use]
+pub fn operator_routes() -> Vec<ApiRoute> {
+    vec![
+        ApiRoute::new("/curation", ApiScope::MemoryRead, get(show)),
+        ApiRoute::new("/curation/run", ApiScope::MemoryAdmin, post(run_now)),
+        ApiRoute::new(
+            "/curation/{run}/undo",
+            ApiScope::MemoryAdmin,
+            post(take_back),
+        ),
+    ]
+}
+
+/// The answer to a pass that was asked for.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub struct RunNowResponse {
+    /// Runs that ended.
+    pub ran: u32,
+    /// Passes that failed.
+    pub failed: u32,
+    /// Whether work is left that can be done now.
+    pub more: bool,
+}
+
+/// `POST /curation/run`: one pass of each worker that the scope enabled.
+pub async fn run_now(
+    State(api): State<Api>,
+    caller: Caller,
+    scope: Result<Query<ScopeQuery>, QueryRejection>,
+) -> ApiResult<Json<RunNowResponse>> {
+    let scope = owned(&caller, scope)?;
+    let round = Scheduler::once(api.events.clone(), api.app.store(), &scope, now).await;
+    Ok(Json(RunNowResponse {
+        ran: round.ran,
+        failed: round.failed,
+        more: round.more,
+    }))
 }
 
 /// One run, as `GET /curation` lists it.
