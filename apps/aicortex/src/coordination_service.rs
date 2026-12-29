@@ -16,7 +16,7 @@ use aicortex_api::Events;
 use aicortex_api::coordination::is_uuid;
 use aicortex_api::events::{ApiEvent, EVENT_COORDINATION, EventData};
 use aicortex_embed::unix_now;
-use aicortex_store::{CoordinationWakeups, MAX_REQUEUED, WAKEUP_KIND};
+use aicortex_store::{CoordinationReports, CoordinationWakeups, MAX_REQUEUED, WAKEUP_KIND};
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
@@ -40,6 +40,7 @@ const INTERVAL: Duration = Duration::from_secs(60);
 struct Metrics {
     dead: IntCounter,
     errors: IntCounter,
+    refused: IntCounter,
 }
 
 fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
@@ -58,12 +59,22 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
             "Passes over the deliveries that failed",
         )
         .map_err(invalid)?;
-        METRICS.get_or_init(|| Metrics { dead, errors })
+        let refused = IntCounter::new(
+            "aicortex_coordination_reports_refused_total",
+            "Reports that were not kept because their scope is full",
+        )
+        .map_err(invalid)?;
+        METRICS.get_or_init(|| Metrics {
+            dead,
+            errors,
+            refused,
+        })
     };
     if let Some(registry) = registry {
         // Repeated composition reuses these same collectors.
         let _ = registry.register(Box::new(metrics.dead.clone()));
         let _ = registry.register(Box::new(metrics.errors.clone()));
+        let _ = registry.register(Box::new(metrics.refused.clone()));
     }
     Ok(metrics.clone())
 }
@@ -107,6 +118,7 @@ where
 {
     let metrics = metrics(None)?;
     loop {
+        metrics.refused.inc_by(CoordinationReports::take_refused());
         let done = tokio::select! {
             biased;
             () = stop() => return Ok(()),

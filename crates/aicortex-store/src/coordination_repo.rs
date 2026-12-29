@@ -61,6 +61,15 @@ pub enum Asked {
     Act(Action),
 }
 
+/// What somebody sent, without asking for anything.
+#[derive(Clone, Copy, Debug)]
+pub struct Occurrence<'a> {
+    /// What it says.
+    pub event: &'a CoordinationEvent,
+    /// All the bytes it arrived in.
+    pub original: &'a [u8],
+}
+
 /// One occurrence that asks for a change.
 #[derive(Clone, Copy, Debug)]
 pub struct Submission<'a> {
@@ -71,6 +80,15 @@ pub struct Submission<'a> {
     /// All the bytes it arrived in. A repeat is told from another occurrence by
     /// these, so they hold what `asked` was read from.
     pub original: &'a [u8],
+}
+
+impl<'a> Submission<'a> {
+    const fn occurrence(&self) -> Occurrence<'a> {
+        Occurrence {
+            event: self.event,
+            original: self.original,
+        }
+    }
 }
 
 /// What was recorded. A repeat of the submission gets the same one.
@@ -389,23 +407,29 @@ pub(crate) fn stage_head(
 
 /// One grant of the sender.
 #[derive(Debug, Deserialize)]
-struct Grant {
+pub(crate) struct Grant {
     role: String,
     repository: String,
     may_cancel: i64,
 }
 
 impl Grant {
-    fn is(&self, role: CoordinationRole) -> bool {
+    pub(crate) fn is(&self, role: CoordinationRole) -> bool {
         self.role == role.label()
     }
 }
 
 /// What a sender recorded before under the same source and id.
-enum Earlier {
+pub(crate) enum Earlier {
     Nothing,
-    Same(Receipt),
-    /// Other bytes, bytes that were erased, or a report, which moved nothing.
+    /// The same bytes, as a step.
+    Step(Receipt),
+    /// The same bytes, as a report, which moved nothing.
+    Report {
+        seq: u64,
+        recorded: UnixSeconds,
+    },
+    /// Other bytes, or bytes that were erased.
     Other,
 }
 
@@ -415,13 +439,13 @@ enum Ruling {
 }
 
 /// One submission being decided.
-struct Desk<'a> {
-    store: &'a StoreHandle,
-    scope: &'a ScopeId,
-    owner: &'a Sub,
-    head: &'a Head,
-    sender: &'a Sender,
-    now: UnixSeconds,
+pub(crate) struct Desk<'a> {
+    pub(crate) store: &'a StoreHandle,
+    pub(crate) scope: &'a ScopeId,
+    pub(crate) owner: &'a Sub,
+    pub(crate) head: &'a Head,
+    pub(crate) sender: &'a Sender,
+    pub(crate) now: UnixSeconds,
 }
 
 impl Desk<'_> {
@@ -431,14 +455,16 @@ impl Desk<'_> {
             return Ok(Err(Denial::NoGrant));
         }
         // Before a repeat is looked for, which needs the bytes that are gone.
-        if self.erased(sent).await? {
+        if self.erased(sent.event).await? {
             return Ok(Err(Denial::Erased));
         }
         // Before the version is compared: a sender that lost the answer sends the
         // same again, and is told what happened and not that it is late.
-        match self.earlier(sent).await? {
-            Earlier::Same(receipt) => return Ok(Ok(Ruling::Repeat(receipt))),
-            Earlier::Other => return Ok(Err(Denial::IdentityConflict)),
+        match self.earlier(sent.occurrence()).await? {
+            Earlier::Step(receipt) => return Ok(Ok(Ruling::Repeat(receipt))),
+            Earlier::Report { .. } | Earlier::Other => {
+                return Ok(Err(Denial::IdentityConflict));
+            }
             Earlier::Nothing => {}
         }
         let parts = sent.event.payload().parts();
@@ -467,13 +493,40 @@ impl Desk<'_> {
             !parts.recipients.is_empty() && parts.recipients != content.parts().recipients
         });
         for (field, wrong) in [
+            ("kind", parts.kind != kind_of(sent.asked)),
+            ("recipients", other_recipients),
+        ] {
+            if wrong {
+                return Err(Denial::Contradiction { field });
+            }
+        }
+        // The bytes should hold this. Nothing makes them, so it is read too.
+        let said = match sent.asked {
+            Asked::Act(Action::Resolve(found)) => serde_json::to_value(found),
+            _ => serde_json::to_value(content),
+        };
+        let said = said.map_err(|_| Denial::Contradiction { field: "original" })?;
+        self.admitted(sent.occurrence(), Some(said))?;
+        parts
+            .request
+            .as_ref()
+            .ok_or(Denial::Contradiction { field: "request" })
+    }
+
+    /// Whether an occurrence is the sender's, in this scope, of a size that is kept,
+    /// and says nothing that the gate holds back. `said` is what came beside it.
+    pub(crate) fn admitted(
+        &self,
+        sent: Occurrence<'_>,
+        said: Option<serde_json::Value>,
+    ) -> Result<(), Denial> {
+        let parts = sent.event.payload().parts();
+        for (field, wrong) in [
             ("scope", parts.scope.as_str() != self.scope.as_str()),
             (
                 "actor",
                 parts.actor.as_str() != self.sender.subject.as_str(),
             ),
-            ("kind", parts.kind != kind_of(sent.asked)),
-            ("recipients", other_recipients),
         ] {
             if wrong {
                 return Err(Denial::Contradiction { field });
@@ -485,29 +538,15 @@ impl Desk<'_> {
                 most: MAX_ORIGINAL_BYTES as u64,
             });
         }
-        let Ok(original) = serde_json::from_slice(sent.original) else {
-            return Err(Denial::Contradiction { field: "original" });
-        };
+        let unread = |_| Denial::Contradiction { field: "original" };
+        let original = serde_json::from_slice(sent.original).map_err(unread)?;
+        let event = serde_json::to_value(sent.event).map_err(unread)?;
         let rules = SecretRules::default();
-        let mut held = withheld(&original, &rules);
-        // The bytes should hold all of this. Nothing makes them, so it is read too.
-        if held.is_none() {
-            let said = match sent.asked {
-                Asked::Act(Action::Resolve(found)) => serde_json::to_value(found),
-                _ => serde_json::to_value(content),
-            };
-            for value in [said, serde_json::to_value(sent.event)] {
-                let value = value.map_err(|_| Denial::Contradiction { field: "original" })?;
-                held = held.or_else(|| withheld(&value, &rules));
-            }
-        }
-        if let Some(detector) = held {
-            return Err(Denial::Withheld { detector });
-        }
-        parts
-            .request
-            .as_ref()
-            .ok_or(Denial::Contradiction { field: "request" })
+        let held = [Some(original), said, Some(event)]
+            .iter()
+            .flatten()
+            .find_map(|value| withheld(value, &rules));
+        held.map_or(Ok(()), |detector| Err(Denial::Withheld { detector }))
     }
 
     async fn create(
@@ -580,7 +619,7 @@ impl Desk<'_> {
             Ok(unknown) => unknown,
             Err(denial) => return Ok(Err(denial)),
         };
-        let mut out = self.recorded(sent, &next)?;
+        let mut out = self.recorded(sent.occurrence(), Some(&next))?;
         self.stage_created(&mut out, sent, &next)?;
         Ok(Ok(self.ready(out, unknown, &next)))
     }
@@ -628,7 +667,7 @@ impl Desk<'_> {
                 Err(denial) => return Ok(Err(denial)),
             };
         }
-        let mut out = self.recorded(sent, &next)?;
+        let mut out = self.recorded(sent.occurrence(), Some(&next))?;
         if let Some(before) = superseded {
             self.stage_superseded(&mut out, &before);
             self.stage_created(&mut out, sent, &next)?;
@@ -738,12 +777,12 @@ impl Desk<'_> {
 
     /// The owner of the scope, there as a person. It may cancel any request (D-26)
     /// and needs a grant for everything else.
-    fn owns_scope(&self) -> bool {
+    pub(crate) fn owns_scope(&self) -> bool {
         self.sender.presence == Presence::Person && self.sender.subject == *self.owner
     }
 
     /// The grants of the sender. One that names a client is for that client alone.
-    async fn grants(&self) -> Result<Vec<Grant>, Error> {
+    pub(crate) async fn grants(&self) -> Result<Vec<Grant>, Error> {
         self.rows(
             "SELECT role, repository, may_cancel FROM coordination_grant
              WHERE scope_id = ?1 AND subject = ?2 AND client IN ('', ?3)",
@@ -755,8 +794,9 @@ impl Desk<'_> {
         .await
     }
 
-    async fn erased(&self, sent: Submission<'_>) -> Result<bool, Error> {
-        let Some(request) = &sent.event.payload().parts().request else {
+    /// Whether what the request of this event says was erased.
+    pub(crate) async fn erased(&self, event: &CoordinationEvent) -> Result<bool, Error> {
+        let Some(request) = &event.payload().parts().request else {
             return Ok(false);
         };
         let rows: Vec<serde::de::IgnoredAny> = self
@@ -769,7 +809,7 @@ impl Desk<'_> {
         Ok(!rows.is_empty())
     }
 
-    async fn earlier(&self, sent: Submission<'_>) -> Result<Earlier, Error> {
+    pub(crate) async fn earlier(&self, sent: Occurrence<'_>) -> Result<Earlier, Error> {
         #[derive(Deserialize)]
         struct Row {
             seq: i64,
@@ -801,24 +841,25 @@ impl Desk<'_> {
         let Some(row) = rows.into_iter().next() else {
             return Ok(Earlier::Nothing);
         };
-        let (1, Some(id), Some(revision), Some(version), Some(work)) = (
-            row.same,
-            row.request_id,
-            row.revision,
-            row.version,
-            row.work,
-        ) else {
+        if row.same != 1 {
             return Ok(Earlier::Other);
+        }
+        let (seq, recorded) = (read_count(row.seq)?, read_count(row.recorded)?);
+        let recorded = UnixSeconds::new(recorded);
+        let (Some(id), Some(revision), Some(version), Some(work)) =
+            (row.request_id, row.revision, row.version, row.work)
+        else {
+            return Ok(Earlier::Report { seq, recorded });
         };
-        Ok(Earlier::Same(Receipt {
-            seq: read_count(row.seq)?,
+        Ok(Earlier::Step(Receipt {
+            seq,
             request: RequestRef {
                 id: read_id(id)?,
                 revision: read_revision(revision)?,
             },
             version: read_count(version)?,
             work: work.parse().map_err(|_| broken())?,
-            recorded: UnixSeconds::new(read_count(row.recorded)?),
+            recorded,
         }))
     }
 
@@ -903,7 +944,7 @@ impl Desk<'_> {
     }
 
     /// Run a query of this scope, which is always its first parameter.
-    async fn rows<T: DeserializeOwned>(
+    pub(crate) async fn rows<T: DeserializeOwned>(
         &self,
         sql: &'static str,
         with: Vec<Value>,
@@ -913,17 +954,26 @@ impl Desk<'_> {
         self.store.query_consistent(sql, values).await
     }
 
-    fn client(&self) -> &str {
+    pub(crate) fn client(&self) -> &str {
         self.sender.client.as_deref().unwrap_or_default()
     }
 
-    /// Start a transaction with the guard on the head and the event.
-    fn recorded(&self, sent: Submission<'_>, next: &RequestState) -> Result<TxnBuilder, Error> {
+    /// Start a transaction with the guard on the head and the event: a step and where
+    /// it led, or a report, which leads nowhere.
+    pub(crate) fn recorded(
+        &self,
+        sent: Occurrence<'_>,
+        step: Option<&RequestState>,
+    ) -> Result<TxnBuilder, Error> {
         let mut txn = TxnBuilder::new();
         stage_head(&mut txn, self.scope, Some(self.head))?;
         let original = self.object(&mut txn, "original", sent.original.to_vec());
         let parts = sent.event.payload().parts();
         let identity = sent.event.identity();
+        let request = step
+            .map(RequestState::reference)
+            .or_else(|| parts.request.clone());
+        let (id, revision) = request.map(|one| (one.id, one.revision)).unzip();
         self.stage(
             &mut txn,
             "INSERT INTO coordination_event (scope_id, seq, subject, client, source, event_id,
@@ -937,10 +987,13 @@ impl Desk<'_> {
                 Value::from(identity.id.as_str()),
                 Value::from(parts.kind.label()),
                 Value::from(parts.conversation.as_str()),
-                Value::from(next.reference().id.as_str()),
-                Value::from(next.current().revision.get()),
-                Value::Integer(count(next.current().version)?),
-                Value::from(next.work().label()),
+                Value::from(id.map(|id| id.as_str().to_owned())),
+                revision.map_or(Value::Null, |one| Value::from(one.get())),
+                match step {
+                    Some(next) => Value::Integer(count(next.current().version)?),
+                    None => Value::Null,
+                },
+                step.map_or(Value::Null, |next| Value::from(next.work().label())),
                 Value::from(parts.run.as_ref().map(|run| run.as_str().to_owned())),
                 Value::from(original),
                 Value::Integer(seconds_to_sql(self.now)),
@@ -1146,7 +1199,7 @@ impl Desk<'_> {
         txn.push(Statement::with_params(sql, values));
     }
 
-    fn seq(&self) -> Result<i64, Error> {
+    pub(crate) fn seq(&self) -> Result<i64, Error> {
         self.head.seq.checked_add(1).ok_or_else(broken)
     }
 }

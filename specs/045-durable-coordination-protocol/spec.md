@@ -22,17 +22,20 @@ establishes:
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
+  - "crates/aicortex-store/src/coordination_report.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_wakeups.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/reports.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
   - "crates/aicortex-api/src/coordination_admin.rs"
   - "crates/aicortex-api/src/coordination_changes.rs"
+  - "crates/aicortex-api/src/coordination_ingest.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "apps/aicortex/src/coordination_service.rs"
@@ -1081,6 +1084,33 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     changes the state of deliveries and nothing else, and answers counts and the id
     that it was given. `GET /operator/scopes` counts the dead deliveries of each scope.
   - No requirement or criterion of sections 4 and 5 is claimed.
+- **D-37 (2026-12-29, build, what is reported, B-2, B-8, B-11).**
+  - **`POST /ingest`** keeps an event as it was said. It needs `coordination.write` and
+    any grant in the scope. Whatever its kind, it has no version (D-24) and moves
+    nothing: a report that a request was resolved resolves none. `content-erased` is
+    refused, because only this store says that.
+  - **It is kept once,** by the rule of D-25. The bytes of a step are no report, nor
+    the other way round.
+  - **The receipt says how the request stands** when it is answered: `current`,
+    `earlier_revision`, `closed`, `unknown_request` or `no_request`. A request that the
+    sender may not see is unknown to it, and the report is kept.
+  - **Who is shown a report:** whoever sees the request that it names (D-27). One about
+    no request, or an unknown one, is for whoever sees the whole scope. Its sender, by
+    subject and client, is shown it too.
+  - **An erased request is not reported on again.** That is `erased` to anybody with a
+    grant, as at a step. After an erasure of the whole scope a
+    repeat is not recognised any more and is a new report.
+  - **A scope keeps 10,000 reports.** The next one is refused as `limit_reached`, and
+    `aicortex_coordination_reports_refused_total` counts it. Requests and steps have no
+    part in that limit, so a flood of reports takes the place of none (C16). No kind of
+    version 1 is a heartbeat, so nothing is coalesced.
+  - **Nothing makes room yet.** A scope that is full keeps what it has and refuses every
+    further report. `GET /operator/scopes` counts the reports of each scope, so that
+    this is seen. Who may remove any, and when, is the owner's to decide.
+  - **The migration is additive** (046 B-2): it is an index.
+  - *Not yet built:* what a report found, evidence and its assessment (B-7), conflicts,
+    the Decision for a refusal (D-9) and the portable section. No requirement or
+    criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

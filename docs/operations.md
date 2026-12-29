@@ -202,7 +202,7 @@ await operator("GET", "/scopes")
 ```text
 [200, {"next": null, "scopes": [{"scope_id": "...", "owner": "...", "kind": "personal", "created": 1798000000,
   "memories": {"active": 12}, "reviews": {"quarantine": 1}, "runs": {},
-  "dead_letters": {"embedding": 0, "extraction": 0}, "dead_deliveries": 0}]}]
+  "dead_letters": {"embedding": 0, "extraction": 0}, "dead_deliveries": 0, "reports": 0}]}]
 ```
 
 `owner` is the id of the person at `/auth/v1/admin`; an erased scope shows none.
@@ -272,6 +272,16 @@ open and can still be fetched.
 
 The recipients are woken within a minute. A recipient that does not read its inbox
 does not notice that either: ask whoever runs it.
+
+## When a coordination scope takes no more reports
+
+A scope keeps 10,000 reports. After that each new one is refused with the code
+`limit_reached`, and `aicortex_coordination_reports_refused_total` rises. Requests and
+their steps go on. `reports` in [the list of scopes](#seeing-the-scopes) shows which
+scope it is.
+
+Nothing makes room yet: reports are not removed by themselves, and there is no command
+for it.
 
 ## Undoing a curation run
 
@@ -606,6 +616,7 @@ quarantine.
 | `aicortex_notifications_errors_total` | counter | none | passes over them that failed |
 | `aicortex_coordination_dead_total` | counter | none | coordination requests, by delivery, whose recipients are not woken any more because nobody fetched them |
 | `aicortex_coordination_wakeup_errors_total` | counter | none | passes over them that failed |
+| `aicortex_coordination_reports_refused_total` | counter | none | reports that were not kept because their scope has 10,000, brought up to date each minute |
 | `aicortex_credentials_resealed_total` | counter | none | source credentials sealed again under a new key |
 | `aicortex_credentials_unopened` | gauge | none | source credentials the previous key could not open in the last pass |
 | `aicortex_credential_reseal_errors_total` | counter | none | failed passes of that |

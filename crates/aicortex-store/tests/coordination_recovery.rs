@@ -11,6 +11,8 @@ mod common;
 mod coordination_support;
 #[path = "coordination_recovery/reading.rs"]
 mod reading;
+#[path = "coordination_recovery/reports.rs"]
+mod reports;
 
 use aicortex_store::{
     Action, Asked, Authority, CoordinationGrants, CoordinationRepo, Denial, Eraser, GrantChange,

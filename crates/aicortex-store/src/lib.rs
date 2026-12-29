@@ -85,6 +85,7 @@ pub mod coordination_fold;
 pub mod coordination_grants;
 pub mod coordination_read;
 pub mod coordination_repo;
+pub mod coordination_report;
 pub mod coordination_tables;
 pub mod coordination_wakeups;
 pub mod counters;
@@ -135,9 +136,10 @@ pub use coordination_read::{
     Change, Changes, CoordinationReader, Delivery, Fetched, Position, Read, RequestView, Snapshot,
 };
 pub use coordination_repo::{
-    Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
-    WAKEUP_KIND,
+    Asked, CoordinationRepo, Decided, Denial, Occurrence, Prepared, Receipt, Sender, Submission,
+    Submitted, WAKEUP_KIND,
 };
+pub use coordination_report::{CoordinationReports, MAX_REPORTS, Relation, Reported};
 pub use coordination_wakeups::{CoordinationWakeups, MAX_REQUEUED, WakeupPass};
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{

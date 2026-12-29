@@ -238,6 +238,7 @@ async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
             "memories": { "active": 4 }, "reviews": { "quarantine": 1 },
             "runs": { "completed": 1 },
             "dead_letters": { "embedding": 3, "extraction": 1 }, "dead_deliveries": 0,
+            "reports": 0,
         })
     );
     assert_eq!(first["scopes"][1]["owner"], Value::Null);
