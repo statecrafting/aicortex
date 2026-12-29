@@ -803,6 +803,43 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not here:* who may grant, who owns a request that exists, and who may cancel
     it. Those rules come with the code that grants. The tables hold what they need:
     who granted, who created, and leave to cancel.
+- **D-25 (2026-12-28, build, the one transaction, B-2 to B-5, D-11).** A request is
+  created and moved in the store.
+  - **One guard on the scope:** a write commits only while the head (D-24) is what
+    it read. A guard on the request alone
+    would miss a grant that was taken away meanwhile, and two requests that would
+    come to wait for each other.
+  - **The price:** writes to one scope take turns. A lease lets them queue, and
+    nothing rests on it.
+  - **When the head has moved, all is read and decided again,** five times at most.
+    So whoever lost a race is told by the rules what is current. After the fifth
+    time the caller gets `Busy`: nothing was written, and the same submission may
+    be sent again.
+  - **A repeat is looked for before the version is compared.** Who lost the answer
+    sends the same bytes and gets the first receipt, not "stale". The identity is
+    the sender's subject and client with the event's source and id (B-2), so
+    nobody else gets that receipt. The bytes are those of the whole submission,
+    because the event does not hold what the request asks for.
+  - **Coordination lives in project scopes.** A grant opens coordination and none of
+    the scope's memories.
+  - **A recipient is somebody here.** An entry that names another scope or another
+    role than recipient, or a repository that nobody was granted, is refused by its
+    position. A grant names a repository exactly, and one that names a client is for
+    that client alone.
+  - **Every text passes the detectors of 013,** normalized, before anything is
+    staged. What they hold back is not stored. The Decision of D-9 comes with the
+    routes.
+  - **Limits:** 256 KiB for a submission and 1,000 requests of a scope that are not
+    closed. Beyond either the caller gets `Limit`, which names it and is not
+    retryable as it is.
+  - **What a refusal leaves:** nothing. A late report about an older revision is kept
+    by the intake (B-8), as history, and not by a step.
+  - **Not here:** who may grant, who owns a request that exists, and who may cancel
+    any of them. So no code writes a grant, and nobody revises. Leave to cancel is
+    read from the grant.
+  - *Not yet built:* reading by position, cursors, recording a delivery, retries and
+    retention (B-4), the erasure of one body (B-11), the routes and the intake. No
+    requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 
