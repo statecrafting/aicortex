@@ -21,6 +21,7 @@ pub mod graph_preflight;
 pub mod graph_service;
 pub mod ingest_preflight;
 pub mod ingest_surface;
+pub mod notification_service;
 mod operator;
 pub mod product_metrics;
 pub mod promotion_expiry_service;
@@ -214,12 +215,14 @@ impl Cell for Aicortex {
     /// and the extraction dead-letter count; and the ingest check (spec 030
     /// AC-2): the registered sources, their hosts, and the last run of each
     /// per scope; and the egress check (spec 041 B-7): the ceiling, the enabled
-    /// features that need a host, and which scopes keep their queries.
+    /// features that need a host, and which scopes keep their queries; and how many
+    /// notices wait to be published (spec 012 D-13).
     fn preflight_checks() -> Vec<AppCheck> {
         vec![
             embedding_preflight::check(),
             graph_preflight::check(),
             decision_outbox_service::check(),
+            notification_service::check(),
             ingest_preflight::check(),
             credential_key::check(),
             egress_status::check(),
@@ -235,7 +238,8 @@ impl Cell for Aicortex {
     /// does an intake policy that names neither choice (spec 030 D-7), and a
     /// scrub pattern that cannot be read (spec 040 D-29).
     ///
-    /// The counts on `/metrics` come from one more service (spec 043 B-5).
+    /// The counts on `/metrics` come from one more service (spec 043 B-5), and one
+    /// publishes what the writes staged in the outbox (spec 012 D-13).
     fn services(state: AppState, shutdown: ServiceShutdown) -> Result<Vec<ManagedService>> {
         claim_grants()?;
         ingest_surface::policy(&rahi_cli::process_env())?;
@@ -244,6 +248,7 @@ impl Cell for Aicortex {
         services.extend(curation_service::compose(&state, &shutdown, events())?);
         services.extend(graph_service::compose(&state, &shutdown)?);
         services.extend(decision_outbox_service::compose(&state, &shutdown)?);
+        services.extend(notification_service::compose(&state, &shutdown)?);
         services.extend(promotion_expiry_service::compose(&state, &shutdown)?);
         services.extend(credential_key::compose(
             &state,

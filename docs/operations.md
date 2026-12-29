@@ -577,6 +577,9 @@ quarantine.
 | `aicortex_decision_outbox_pending` | gauge | none | Decisions that wait to be written to the ledger |
 | `aicortex_decision_append_failures_total` | counter | none | failed attempts to write one |
 | `aicortex_decision_outbox_errors_total` | counter | none | passes over them that failed on the store |
+| `aicortex_notifications_waiting` | gauge | none | notices of writes that the last pass, one each minute, left unpublished |
+| `aicortex_notifications_stuck` | gauge | none | 1 when two passes in a row left the same notice as the first one: something keeps them from being removed |
+| `aicortex_notification_errors_total` | counter | none | passes over them that failed |
 | `aicortex_credentials_resealed_total` | counter | none | source credentials sealed again under a new key |
 | `aicortex_credentials_unopened` | gauge | none | source credentials the previous key could not open in the last pass |
 | `aicortex_credential_reseal_errors_total` | counter | none | failed passes of that |
