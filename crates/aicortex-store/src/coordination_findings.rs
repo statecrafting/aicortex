@@ -131,6 +131,9 @@ pub struct Standing {
     pub report_removed: bool,
     /// Whether it stands, or another took its place.
     pub stands: bool,
+    /// Whether the last one before it, of those that no longer stand and that the
+    /// caller sees, came from another sender or another client.
+    pub follows_another: bool,
 }
 
 /// What is known about one thing.
@@ -331,7 +334,8 @@ pub struct CoordinationFindings;
 
 impl CoordinationFindings {
     /// What stands, of what the caller sees: the findings that came with a request it
-    /// sees and its own. `after` skips that many subjects.
+    /// sees and its own. `after` skips that many things, and `conflicts` leaves out
+    /// those about which only one stands.
     ///
     /// # Errors
     ///
@@ -341,27 +345,29 @@ impl CoordinationFindings {
         store: &StoreHandle,
         scope: &Scope,
         by: &Sender,
+        conflicts: bool,
         after: u32,
         limit: u32,
     ) -> Result<Read<Vec<Known>>, Error> {
         let which = format!(
             "f.stands = 1 AND f.about IN (
-                 SELECT DISTINCT f.about FROM coordination_finding f
+                 SELECT f.about FROM coordination_finding f
                  WHERE f.scope_id = ?1 AND f.stands = 1 AND {}
+                 GROUP BY f.about HAVING COUNT(*) > ?8
                  ORDER BY f.about LIMIT ?7 OFFSET ?6)",
-            seen()
+            seen("f")
         );
         let limit = limit.clamp(1, MAX_STANDING);
-        let with = vec![Value::from(after), Value::from(limit)];
+        let with = vec![
+            Value::from(after),
+            Value::from(limit),
+            Value::from(conflicts),
+        ];
         let shown = match read(store, scope, by, &which, "LIMIT -1", with).await? {
             Ok(shown) => shown,
             Err(denial) => return Ok(Read::Refused(denial)),
         };
-        let mut things: BTreeMap<String, Vec<Standing>> = BTreeMap::new();
-        for one in shown {
-            things.entry(about(&one.finding)?).or_default().push(one);
-        }
-        let known = things.into_values().map(|findings| Known { findings });
+        let known = by_thing(shown)?.into_values();
         Ok(Read::Found(known.collect()))
     }
 
@@ -392,11 +398,70 @@ impl CoordinationFindings {
     }
 }
 
-/// The findings `f` that a caller sees: those that came with a request it sees, and
-/// its own.
-fn seen() -> String {
-    let request = visible("f.request_id");
-    format!("({request} OR (f.subject = ?2 AND f.client = ?3))")
+/// What stands, by what it is about.
+pub(crate) fn by_thing(all: Vec<Standing>) -> Result<BTreeMap<String, Known>, Error> {
+    let mut things: BTreeMap<String, Known> = BTreeMap::new();
+    for one in all {
+        let known = things.entry(about(&one.finding)?);
+        known
+            .or_insert_with(|| Known { findings: vec![] })
+            .findings
+            .push(one);
+    }
+    Ok(things)
+}
+
+/// The findings of the row `of` that a caller sees: those that came with a request it
+/// sees, and its own.
+pub(crate) fn seen(of: &str) -> String {
+    let request = visible(&format!("{of}.request_id"));
+    format!("({request} OR ({of}.subject = ?2 AND {of}.client = ?3))")
+}
+
+/// A finding as [`shown`] selects it.
+#[derive(Deserialize)]
+pub(crate) struct Shown {
+    finding: String,
+    by: Sub,
+    client: String,
+    run: Option<String>,
+    observed: UnixSeconds,
+    report: u64,
+    removed: u64,
+    stands: u64,
+    another: u64,
+}
+
+impl Shown {
+    pub(crate) fn standing(self) -> Result<Standing, Error> {
+        Ok(Standing {
+            finding: read_json(&self.finding)?,
+            by: self.by,
+            client: Some(self.client).filter(|client| !client.is_empty()),
+            run: self.run,
+            observed: self.observed,
+            report: self.report,
+            report_removed: self.removed == 1,
+            stands: self.stands == 1,
+            follows_another: self.another == 1,
+        })
+    }
+}
+
+/// A [`Shown`] of the row `f`, as JSON.
+pub(crate) fn shown() -> String {
+    format!(
+        "json_object('finding', f.finding, 'by', f.subject, 'client', f.client, 'run', f.run,
+             'observed', f.observed, 'report', f.seq, 'stands', f.stands,
+             'removed', NOT EXISTS (SELECT 1 FROM coordination_event e
+                 WHERE e.scope_id = ?1 AND e.seq = f.seq),
+             'another', COALESCE((SELECT p.subject <> f.subject OR p.client <> f.client
+                 FROM coordination_finding p
+                 WHERE p.scope_id = ?1 AND p.about = f.about AND p.stands = 0 AND {}
+                     AND (p.observed, p.seq, p.place) < (f.observed, f.seq, f.place)
+                 ORDER BY p.observed DESC, p.seq DESC, p.place DESC LIMIT 1), 0))",
+        seen("p")
+    )
 }
 
 /// The findings that a caller sees and `which` selects, in the order of their
@@ -409,43 +474,17 @@ async fn read(
     page: &str,
     with: Vec<Value>,
 ) -> Result<Result<Vec<Standing>, Denial>, Error> {
-    #[derive(Deserialize)]
-    struct Shown {
-        finding: String,
-        by: Sub,
-        client: String,
-        run: Option<String>,
-        observed: UnixSeconds,
-        report: u64,
-        removed: u64,
-        stands: u64,
-    }
     let found = format!(
-        "SELECT json_group_array(json_object('finding', finding, 'by', subject,
-             'client', client, 'run', run, 'observed', observed, 'report', seq,
-             'stands', stands, 'removed', NOT EXISTS (SELECT 1 FROM coordination_event e
-                 WHERE e.scope_id = ?1 AND e.seq = f.seq)))
-         FROM (SELECT * FROM coordination_finding f
+        "SELECT json_group_array({}) FROM (SELECT * FROM coordination_finding f
              WHERE f.scope_id = ?1 AND {which} AND {}
              ORDER BY f.seq {page}) f",
-        seen()
+        shown(),
+        seen("f")
     );
-    let shown: Vec<Shown> = match look_at(store, scope, by, &found, with).await? {
+    let all: Vec<Shown> = match look_at(store, scope, by, &found, with).await? {
         Ok(found) => read_json(&found.ok_or_else(broken)?)?,
         Err(denial) => return Ok(Err(denial)),
     };
-    let mut all = Vec::new();
-    for one in shown {
-        all.push(Standing {
-            finding: read_json(&one.finding)?,
-            by: one.by,
-            client: Some(one.client).filter(|client| !client.is_empty()),
-            run: one.run,
-            observed: one.observed,
-            report: one.report,
-            report_removed: one.removed == 1,
-            stands: one.stands == 1,
-        });
-    }
-    Ok(Ok(all))
+    let all = all.into_iter().map(Shown::standing);
+    Ok(Ok(all.collect::<Result<_, _>>()?))
 }

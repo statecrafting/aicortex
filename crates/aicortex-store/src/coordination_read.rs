@@ -51,10 +51,10 @@ const MINE: &str = "mine (role, repository) AS (
         SELECT ?4 = 1 OR EXISTS (SELECT 1 FROM mine WHERE role IN ('owner', 'resolver')))";
 
 /// The repositories that the caller receives for.
-const MY_REPOSITORIES: &str = "(SELECT repository FROM mine WHERE role = 'recipient')";
+pub(crate) const MY_REPOSITORIES: &str = "(SELECT repository FROM mine WHERE role = 'recipient')";
 
 /// The states of a request that is not closed.
-const NOT_CLOSED: &str = "('open', 'accepted', 'blocked', 'reported')";
+pub(crate) const NOT_CLOSED: &str = "('open', 'accepted', 'blocked', 'reported')";
 
 /// A place in the order of a scope, as one reader may use it.
 ///

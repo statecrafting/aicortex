@@ -12,7 +12,7 @@ use aicortex_gate::normalize;
 use aicortex_recall::{
     CoordinationEnvelope, FRAMING_STATEMENT, FRAMING_VERSION, frame_coordination,
 };
-use aicortex_store::{CoordinationReader, Read, RequestView, Snapshot};
+use aicortex_store::{CoordinationReader, Read, RequestView, Snapshot, attention};
 use aicortex_types::{RequestContent, RequestId, RequestRef, Scope, WorkState};
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::capture::now;
 use crate::coordination::{Refused, is_uuid, scope_of, sender};
+use crate::coordination_findings::{AttentionOut, waits};
 use crate::dto::ScopeRef;
 use crate::error::{ApiError, ApiResult};
 use crate::router::{Api, Caller};
@@ -140,6 +141,10 @@ pub struct ViewResponse {
     pub omitted: usize,
     /// The place at which all this was so.
     pub position: String,
+    /// In the inbox, what waits for the caller besides requests. The filters do not
+    /// narrow it.
+    #[serde(flatten)]
+    pub attention: Option<AttentionOut>,
 }
 
 /// One request with its text.
@@ -242,6 +247,7 @@ async fn view(
     api: &Api,
     caller: &Caller,
     asked: ViewQuery,
+    waits_too: bool,
     part: impl Fn(&RequestView, bool) -> Option<Part>,
 ) -> Result<Response, Refused> {
     let work = asked
@@ -268,6 +274,13 @@ async fn view(
             shows.push(ViewItem { part, request });
         }
     }
+    // Read after the position, so a report that comes between is in the changes too.
+    let attention = if waits_too {
+        let all = attention(api.app.store(), &scope, &by).await?;
+        Some(waits(found(all)?)?)
+    } else {
+        None
+    };
     let told = ViewResponse {
         framing_version: FRAMING_VERSION,
         framing: FRAMING_STATEMENT,
@@ -275,6 +288,7 @@ async fn view(
         omitted: all.saturating_sub(shows.len()),
         requests: shows,
         position: position.to_string(),
+        attention,
     };
     Ok(unstored(Json(told)))
 }
@@ -289,7 +303,7 @@ pub(crate) fn unstored(answer: impl IntoResponse) -> Response {
 }
 
 /// `GET /coordination/inbox`: the open requests that wait for the caller, to work on
-/// or to decide.
+/// or to decide, with the conflicts and the changed evidence that do.
 ///
 /// # Errors
 ///
@@ -306,7 +320,7 @@ pub async fn inbox(
             (resolves && request.work == WorkState::Reported).then_some(Part::Decide)
         }
     };
-    view(&api, &caller, query(asked)?, part).await
+    view(&api, &caller, query(asked)?, true, part).await
 }
 
 /// `GET /coordination/outbox`: the open requests that the caller sent, and where
@@ -322,7 +336,7 @@ pub async fn outbox(
 ) -> Result<Response, Refused> {
     let me = caller.sub().clone();
     let part = |request: &RequestView, _| (request.by == me).then_some(Part::Sent);
-    view(&api, &caller, query(asked)?, part).await
+    view(&api, &caller, query(asked)?, false, part).await
 }
 
 /// `GET /coordination/requests/{id}`: one revision with its text. Handing it to a

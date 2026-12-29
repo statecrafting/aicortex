@@ -58,6 +58,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination_findings.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/coordination_ingest.rs",
         "source": "spec-edge"
       },
@@ -115,6 +119,10 @@
       },
       {
         "path": "crates/aicortex-recall/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/src/coordination_attention.rs",
         "source": "spec-edge"
       },
       {
@@ -191,6 +199,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination_recovery.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery/attention.rs",
         "source": "spec-edge"
       },
       {
@@ -318,6 +330,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/coordination_findings.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/coordination_findings.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/coordination_ingest.rs"
           }
         ],
@@ -379,6 +404,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/coordination_portable.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/src/coordination_attention.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/coordination_attention.rs"
         }
       },
       {
@@ -548,6 +586,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/coordination_recovery.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery/attention.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/coordination_recovery/attention.rs"
         }
       },
       {
@@ -1127,5 +1178,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "0c0ae57818125918f7fbb7824b3a56867b38ea84af746f90c0c3e4db91e0fe9f"
+  "shardHash": "add90f0bd1b85a8b8e4603b1c63710fdce9211a1577b57177137597229d4ead2"
 }
