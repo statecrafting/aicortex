@@ -14,6 +14,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 use crate::coordination_fold::{Presence, Refusal};
+use crate::coordination_read::Read;
 use crate::coordination_repo::{
     Denial, Head, MAX_ATTEMPTS, Sender, head, lease_key, project, stage_head,
 };
@@ -38,6 +39,19 @@ pub struct GrantKey {
     pub repository: Option<String>,
 }
 
+/// A part that a subject has now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldGrant {
+    /// Which.
+    pub key: GrantKey,
+    /// Whether it may cancel requests of others.
+    pub may_cancel: bool,
+    /// Who let it in, or changed it last.
+    pub granted_by: Sub,
+    /// When.
+    pub granted: UnixSeconds,
+}
+
 /// What came of a change to the grants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantChange {
@@ -60,6 +74,33 @@ enum Wanted {
 pub struct CoordinationGrants;
 
 impl CoordinationGrants {
+    /// Every grant of the scope, for its owner in person.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] for a scope that is not a project, and the store's
+    /// error.
+    pub async fn list(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+    ) -> Result<Read<Vec<HeldGrant>>, Error> {
+        project(scope)?;
+        if let Err(denial) = allowed(scope, by) {
+            return Ok(Read::Refused(denial));
+        }
+        let rows: Vec<Row> = store
+            .query_consistent(
+                "SELECT subject, client, role, repository, may_cancel, granted_by, granted
+                 FROM coordination_grant WHERE scope_id = ?1
+                 ORDER BY subject, client, role, repository",
+                vec![Value::from(&ScopeId::of(scope))],
+            )
+            .await?;
+        let grants = rows.into_iter().map(HeldGrant::from).collect();
+        Ok(Read::Found(grants))
+    }
+
     /// Let `key` in, or change whether it may cancel requests of others.
     ///
     /// # Errors
@@ -184,6 +225,10 @@ fn checked(key: &GrantKey, wanted: Wanted) -> Result<(), Denial> {
     ] {
         if let Some(text) = text {
             checked_name(field, text)?;
+            // The list shows a name as it is, so that it can be taken away again.
+            if normalize::text(text) != text || text.contains(char::is_control) {
+                return Err(Denial::Contradiction { field });
+            }
         }
     }
     Ok(())
@@ -206,6 +251,34 @@ pub(crate) fn checked_name(field: &'static str, text: &str) -> Result<(), Denial
         });
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct Row {
+    subject: Sub,
+    client: String,
+    role: CoordinationRole,
+    repository: String,
+    may_cancel: i64,
+    granted_by: Sub,
+    granted: UnixSeconds,
+}
+
+impl From<Row> for HeldGrant {
+    fn from(row: Row) -> Self {
+        let named = |text: String| (!text.is_empty()).then_some(text);
+        Self {
+            key: GrantKey {
+                subject: row.subject,
+                client: named(row.client),
+                role: row.role,
+                repository: named(row.repository),
+            },
+            may_cancel: row.may_cancel == 1,
+            granted_by: row.granted_by,
+            granted: row.granted,
+        }
+    }
 }
 
 /// How many grants the scope has, and whether this one may cancel, if it is there.
