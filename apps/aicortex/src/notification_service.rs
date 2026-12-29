@@ -53,7 +53,7 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
         )
         .map_err(invalid)?;
         let errors = IntCounter::new(
-            "aicortex_notification_errors_total",
+            "aicortex_notifications_errors_total",
             "Passes over the notices that failed",
         )
         .map_err(invalid)?;

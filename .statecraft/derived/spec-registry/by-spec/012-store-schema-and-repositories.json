@@ -112,6 +112,14 @@
       },
       {
         "nature": "additive",
+        "spec": "015-embedding-pipeline",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/embedding.rs"
+        }
+      },
+      {
+        "nature": "additive",
         "spec": "043-packaging-and-operations",
         "unit": {
           "anchor": "operations",
@@ -154,6 +162,6 @@
     "summary": "The tables and the only code allowed to touch them. Schema arrives as an ordered list of rahi migrations with versions, never as SQL a user pastes from a guide. Every repository call takes a scope and puts it in the SQL, so an unscoped read is not expressible. Aggregates are maintained counters updated in the writing transaction, because the predecessor's statistics call read every row's metadata into memory. Listing is keyset-paged; there is no offset pagination and no unbounded select.\n",
     "title": "Schema and repositories: versioned migrations, scope in the predicate, counters instead of scans"
   },
-  "shardHash": "89c61e9e39156ddd4ce71959d74014ecf78be6762df7f0358d8e7fbbe8657449",
+  "shardHash": "9ebc56e89a967623505b24a72457444293205cd93004c7d98ddc9ce1aa93e229",
   "specVersion": "1.11.0"
 }

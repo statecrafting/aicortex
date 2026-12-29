@@ -473,6 +473,7 @@ fn the_cell_declares_exactly_its_own_checks() {
             "embedding",
             "graph",
             "decision_outbox",
+            "notifications",
             "ingest",
             "credentials",
             "egress"
