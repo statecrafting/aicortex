@@ -196,7 +196,16 @@ async fn a_notice_that_cannot_be_published_stays() {
     node.shutdown().await;
 }
 
-/// The service makes a pass when it starts and ends when it is told to.
+async fn emptied(store: &StoreHandle, within: Duration) {
+    let deadline = Instant::now() + within;
+    while Waiting::read(store).await.unwrap().count > 0 {
+        assert!(Instant::now() < deadline, "the notices were never taken");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// The service makes a pass when it starts, takes what comes later long before a
+/// minute is over, and ends when it is told to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_service_takes_what_piled_up_and_stops() {
     let node = Fixture::migrated().await;
@@ -209,11 +218,9 @@ async fn the_service_takes_what_piled_up_and_stops() {
             let _ = stopped.wait_for(|stop| *stop).await;
         }
     }));
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Waiting::read(&store).await.unwrap().count > 0 {
-        assert!(Instant::now() < deadline, "the notices were never taken");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    emptied(&store, Duration::from_secs(30)).await;
+    stage(&store, 3..5).await;
+    emptied(&store, Duration::from_secs(30)).await;
     stop.send(true).unwrap();
     service.await.unwrap().unwrap();
     node.shutdown().await;
