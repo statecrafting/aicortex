@@ -124,7 +124,7 @@ impl CoordinationGrants {
             let before = head(store, &id).await?;
             let held = held(store, &id, key).await?;
             let answer = match (held.this, wanted) {
-                (Some(now), Wanted::Held { may_cancel }) if (now == 1) == may_cancel => {
+                (Some(cancels), Wanted::Held { may_cancel }) if (cancels == 1) == may_cancel => {
                     Some(GrantChange::Unchanged)
                 }
                 (None, Wanted::Gone) => Some(GrantChange::Unchanged),
