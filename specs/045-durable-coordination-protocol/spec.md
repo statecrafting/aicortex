@@ -31,6 +31,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
+  - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination.rs"
@@ -45,6 +46,8 @@ extends:
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
   - { spec: "024-decision-and-audit-references", unit: "crates/aicortex-store/src/decision_ref.rs", nature: additive }
+  - { spec: "019-untrusted-content-boundary", unit: "crates/aicortex-recall/src/envelope.rs", nature: additive }
+  - { spec: "019-untrusted-content-boundary", unit: "crates/aicortex-recall/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/lib.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/router.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/src/scopes.rs", nature: additive }
@@ -987,6 +990,29 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* the routes to read, to grant and to erase, so a delivery cannot
     yet be fetched over HTTP. No requirement or criterion of sections 4 and 5 is
     claimed.
+- **D-32 (2026-12-29, build, the inbox, the outbox and one request, B-8, D-8).**
+  - **All three need `coordination.read`** and a grant in the scope, or to be its
+    owner as a person. Without either the answer is the same 404 as in D-31.
+  - **The inbox** holds the open requests that the caller is a recipient of, as `work`,
+    and, for whoever holds a resolver's grant, those that are reported, as `decide`.
+    One that names a human decision is among them for a client too, and resolving it
+    stays a person's (D-34). **The outbox**
+    holds the open requests whose current revision the caller wrote, with each
+    delivery, its wakeups and whether it is dead.
+  - **Each view says how many more** open requests the caller may see and it leaves
+    out, and the position of the moment. A filter by repository or by state changes
+    what is shown, and so that number.
+  - **`GET /requests/{id}` with a revision** hands out the text, and that is what
+    delivers it (D-28). It is a GET that writes. The answer is `no-store`; an
+    intermediary that prefetches or retries delivers too, which is why `delivered`
+    never means that anything was applied.
+  - **What participants wrote is normalized and inside an envelope of 019,** after its
+    framing sentence, with the trust class of an assertion. That holds for the names
+    that they chose as well: the conversation and the repositories. Bare are only ids
+    of requests, numbers, times, states and authenticated subjects.
+  - *Not yet built:* changes and confirming; filters by role, revision, due date,
+    blocking and producer; changed evidence and conflicts, which come with the
+    intake. No requirement or criterion of sections 4 and 5 is claimed.
 - **D-34 (2026-12-29, amendment, the owner's decision of 2026-12-29, who is a
   person, B-8, D-12, D-26, D-30).** A person decides through a token that is not a
   client's own (client credentials) and that carries the scope `coordination.admin`

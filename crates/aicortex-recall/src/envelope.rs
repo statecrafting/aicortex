@@ -356,3 +356,61 @@ pub fn frame_literal(input: LiteralInput<'_>) -> Result<LiteralEnvelope, serde_j
         ),
     })
 }
+
+/// A delimited record of coordination, constructed only by [`frame_coordination`].
+///
+/// Like a [`LiteralEnvelope`] it gives out no raw text and has no framing sentence
+/// of its own: the response that holds it states that once, ahead of every envelope.
+///
+/// ```compile_fail
+/// use aicortex_recall::CoordinationEnvelope;
+/// let record = CoordinationEnvelope { text: String::new() };
+/// ```
+pub struct CoordinationEnvelope {
+    text: String,
+}
+
+impl Serialize for CoordinationEnvelope {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.text)
+    }
+}
+
+/// Envelope what participants wrote in a coordination scope: the texts of a request,
+/// and the names that they chose (045 B-8).
+///
+/// `label` is what the lines before and after the record name it by. A caller passes
+/// an id or a number that the store or the route has checked, and anything else is
+/// refused, so a label cannot forge a delimiter. The record has the trust class of an
+/// assertion, whoever wrote it.
+///
+/// # Errors
+///
+/// Returns the JSON serialization error if the record cannot be encoded, or if
+/// `label` is not made of digits, lower case letters and hyphens.
+pub fn frame_coordination(
+    label: &str,
+    said: &impl Serialize,
+) -> Result<CoordinationEnvelope, serde_json::Error> {
+    #[derive(serde::Serialize)]
+    struct Data<'a, T> {
+        kind: &'static str,
+        trust_class: &'static str,
+        said: &'a T,
+    }
+    let plain = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'z' | b'-');
+    if label.is_empty() || !label.bytes().all(plain) {
+        return Err(serde::ser::Error::custom("this is no label of a record"));
+    }
+    let record = serde_json::to_string(&Data {
+        kind: "coordination",
+        trust_class: aicortex_types::TrustClass::Assertion.label(),
+        said,
+    })?;
+    Ok(CoordinationEnvelope {
+        text: format!(
+            "<<<AICORTEX_COORDINATION {label}>>>\n{}\n<<<END_AICORTEX_COORDINATION {label}>>>",
+            escape(&record)
+        ),
+    })
+}

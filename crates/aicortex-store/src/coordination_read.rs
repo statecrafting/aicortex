@@ -145,6 +145,8 @@ pub struct Delivery {
     pub recipient: usize,
     /// Its repository.
     pub repository: String,
+    /// Whether the caller stands for it.
+    pub mine: bool,
     /// The state.
     pub state: DeliveryState,
     /// Since when.
@@ -183,6 +185,8 @@ pub struct RequestView {
 pub struct Snapshot {
     /// In the order they were written. One that is absent is closed.
     pub requests: Vec<RequestView>,
+    /// Whether the caller holds a resolver's grant.
+    pub resolves: bool,
     /// The place at which this was so.
     pub position: Position,
 }
@@ -236,7 +240,11 @@ impl CoordinationReader {
             }
             let mut requests: Vec<RequestView> = seen.read()?.ok_or_else(broken)?;
             requests.sort_by(|a, b| (a.created, &a.request).cmp(&(b.created, &b.request)));
-            return Ok(Read::Found(Snapshot { requests, position }));
+            return Ok(Read::Found(Snapshot {
+                requests,
+                resolves: seen.resolves,
+                position,
+            }));
         }
         Ok(Read::Refused(Denial::Busy))
     }
@@ -567,7 +575,8 @@ fn view_of(r: &str) -> String {
              'by', {r}.created_by, 'assignee', {r}.assignee_subject,
              'created', {r}.created, 'changed', {r}.changed,
              'deliveries', json((SELECT json_group_array(json_object('recipient', d.recipient,
-                     'repository', d.repository, 'state', d.state, 'changed', d.changed,
+                     'repository', d.repository, 'state', d.state,
+                     'mine', json(iif(d.repository IN {MY_REPOSITORIES}, 'true', 'false')), 'changed', d.changed,
                      'attempts', d.attempts, 'dead', json(iif(d.dead, 'true', 'false'))))
                  FROM (SELECT * FROM coordination_delivery
                      WHERE scope_id = ?1 AND request_id = {r}.request_id
@@ -582,6 +591,8 @@ struct Seen {
     head: u64,
     pruned: u64,
     view: String,
+    /// Whether the caller holds a resolver's grant.
+    resolves: bool,
     /// The consumer's own row, when it is of this epoch and view.
     has_cursor: bool,
     served: u64,
@@ -717,6 +728,9 @@ impl<'a> Desk<'a> {
             head: read_count(row.head)?,
             pruned: read_count(row.pruned)?,
             view,
+            resolves: grants
+                .iter()
+                .any(|(role, _)| *role == CoordinationRole::Resolver),
             has_cursor,
             served: read_count(row.served.unwrap_or_default())?,
             confirmed: read_count(row.confirmed.unwrap_or_default())?,

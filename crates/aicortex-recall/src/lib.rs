@@ -23,8 +23,9 @@ pub use delivery::{
     EvidenceUnit, Reason, TokenCounter, Utf8Bytes, Utf8BytesDiv3,
 };
 pub use envelope::{
-    CUT_MARKER, EnvelopeInput, EvidenceInput, FRAMING_STATEMENT, FRAMING_VERSION, FramedMemories,
-    LiteralEnvelope, LiteralInput, frame_evidence, frame_literal, frame_memories,
+    CUT_MARKER, CoordinationEnvelope, EnvelopeInput, EvidenceInput, FRAMING_STATEMENT,
+    FRAMING_VERSION, FramedMemories, LiteralEnvelope, LiteralInput, frame_coordination,
+    frame_evidence, frame_literal, frame_memories,
 };
 pub use filter::{Extra, Filter};
 pub use freshness::{EntityFreshness, Freshness, SourceFreshness};
