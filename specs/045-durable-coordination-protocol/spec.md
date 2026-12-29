@@ -962,6 +962,30 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* what keeps an erased item from being imported again, which comes
     with the intake, and the route. No requirement or criterion of sections 4 and 5 is
     claimed.
+- **D-31 (2026-12-29, build, the routes that submit, B-2, B-3, B-8).**
+  - **Creating** is `POST /requests` with the project scope, the event and the content.
+    **A step** is `POST /requests/{id}/transitions` with the scope and the event, whose
+    kind says which step. Acknowledging, declining and accepting also name a
+    recipient, resolving brings a disposition and revising a content; anything else
+    that comes along is refused.
+  - **Both need `coordination.write`,** which only lets a client reach them. The roles
+    are checked in the store against the grants of the scope: creating and revising
+    need the owner's grant, a recipient's steps that of the repository, resolving a
+    resolver's, cancelling the owner's or leave to cancel.
+  - **A scope may be somebody else's here,** because its grants decide (D-11).
+    Without one, the answer is the same 404 as for a scope or a request that does not
+    exist.
+  - **A request id is a UUID,** in lower case and with hyphens, in the path and
+    wherever a submission names a request.
+  - **A repeat is compared by all the bytes of the body.** It gets its receipt with
+    200 and `repeated`; what is recorded for the first time gets 201, or 200 for a step.
+  - **Every refusal has a code of its own.** Whoever was late is told the current
+    revision and version. An unknown version, kind or field is named as such, without
+    repeating what was sent. A limit is 422, because the same bytes do not pass later;
+    a busy scope is 503 with `Retry-After`.
+  - *Not yet built:* the routes to read, to grant and to erase, so a delivery cannot
+    yet be fetched over HTTP. No requirement or criterion of sections 4 and 5 is
+    claimed.
 
 ## Verification
 

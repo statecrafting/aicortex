@@ -4,16 +4,6 @@
     "warnings": [
       {
         "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-api/src/coordination.rs' does not exist",
-        "path": "crates/aicortex-api/src/coordination.rs"
-      },
-      {
-        "code": "W-001",
-        "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-api/tests/coordination.rs' does not exist",
-        "path": "crates/aicortex-api/tests/coordination.rs"
-      },
-      {
-        "code": "W-001",
         "message": "spec '045-durable-coordination-protocol' file unit 'crates/aicortex-ingest/src/sources/coordination.rs' does not exist",
         "path": "crates/aicortex-ingest/src/sources/coordination.rs"
       },
@@ -40,6 +30,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/error.rs",
         "source": "spec-edge"
       },
@@ -57,6 +51,10 @@
       },
       {
         "path": "crates/aicortex-api/src/scopes.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/coordination.rs",
         "source": "spec-edge"
       },
       {
@@ -182,7 +180,11 @@
     ],
     "resolvedUnits": [
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/coordination.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -191,7 +193,11 @@
         }
       },
       {
-        "locations": [],
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/coordination.rs"
+          }
+        ],
         "ownership": true,
         "sourceField": "establishes",
         "unit": {
@@ -764,5 +770,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "45f22fe704204a6c82916358401da1c53f5dab26bd7e01fa738930f4e2848199"
+  "shardHash": "67ed05ecace41b064a53107bbdef6996e1120a7b6f7f796e6c9ae9fed7ef7f69"
 }
