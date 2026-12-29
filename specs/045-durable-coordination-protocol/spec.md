@@ -16,8 +16,10 @@ establishes:
   - "docs/design/01-coordination-and-local-integration.md"
   - "crates/aicortex-types/src/coordination.rs"
   - "crates/aicortex-types/src/coordination_evidence.rs"
+  - "crates/aicortex-types/src/coordination_finding.rs"
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
+  - "crates/aicortex-types/tests/coordination_finding.rs"
   - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
@@ -1130,6 +1132,36 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - C25 and the part of C08 about the gate are shown in the store. The erasure of these
     records is not claimed (013 FR-008), and no requirement or criterion of sections 4
     and 5 is.
+- **D-39 (2026-12-29, build, the types of a finding and its assessment, B-6, B-7,
+  D-14).** Types alone; nothing sends, stores or reads one yet.
+  - **A finding is one proposition:** of one subject, one aspect has one value. It will
+    come beside the event, as the content of a request does (D-31), because the payload
+    of version 1 has no place for it.
+  - **Chosen: eight aspects,** each with its own closed values and `unknown`: existence,
+    pull request, spec status, implementation, release, deployment, check and
+    verification. Merged, approved, implemented, released, deployed and verified are
+    thus never read from each other.
+  - **Chosen: four of them are of one commit,** which the finding names in full: spec
+    status, implementation, check and verification. One about another commit neither
+    replaces nor contradicts it, and evidence of another commit does not support it. So
+    an approval that was seen on a branch says nothing of the main line.
+  - **The other four are of a thing that goes on while commits come and go.** A pull
+    request is one through all its heads, so that it is merged replaces that it was
+    open. A release or a deployment is named by its own id, and what changes is whether
+    it is out or running. Existence is of whatever is named. The commit that such a
+    finding was made at is in its evidence.
+  - **Two findings are compared** when subject, aspect and commit are the same. What is
+    unknown contradicts nothing. Losing access is `unknown`; `deleted` is a value that
+    somebody has to have seen.
+  - **An assessment** has the four dimensions of B-7 with their own closed outcomes, the
+    verifier's word beside each, the admission, and who checked with what. It is refused
+    when trust in the issuer passes without a signature that passed and without named
+    roots, when it admits what failed, and when a refusal gives no reason. An absent
+    assessment means that nobody checked.
+  - **The form is ours until CLI 132 has frozen its own** (B-7), and there is no schema
+    for a bundle or a receipt (D-19).
+  - *Not yet built:* the intake of findings, the latest one of each kind, conflicts and
+    their settling. No requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 
