@@ -48,6 +48,7 @@ pub mod claim_time;
 pub mod claim_value;
 pub mod coordination;
 pub mod coordination_evidence;
+pub mod coordination_finding;
 pub mod coordination_request;
 pub mod error;
 pub mod id;
