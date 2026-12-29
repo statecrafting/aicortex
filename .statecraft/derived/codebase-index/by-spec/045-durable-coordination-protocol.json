@@ -34,6 +34,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination_admin.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/coordination_changes.rs",
         "source": "spec-edge"
       },
@@ -206,6 +210,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/coordination.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/coordination_admin.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/coordination_admin.rs"
         }
       },
       {
@@ -838,5 +855,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "b4b6f8aca580119490b9d0389b02010754fdc245ae38da10f8ded433a7e75f7a"
+  "shardHash": "faf73178ec0de660b6edca9f10d0c6ce35bcc3f1c24aaaff5afe7480b3854559"
 }

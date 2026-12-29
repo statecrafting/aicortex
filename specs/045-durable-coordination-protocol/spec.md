@@ -31,6 +31,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
+  - "crates/aicortex-api/src/coordination_admin.rs"
   - "crates/aicortex-api/src/coordination_changes.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
@@ -1042,6 +1043,20 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - The scope is no grant. Who has it and has no part in the scope is told nothing.
   - The limit: whoever holds such a token decides as that person. The operator
     chooses the client that gets the scope with that in mind.
+- **D-35 (2026-12-29, build, the routes that grant and erase, B-3, B-11).**
+  - **`GET`, `PUT` and `DELETE /grants`** show who takes part in a scope, let a subject
+    in or change its leave to cancel, and take a part away. **`POST
+    /requests/{id}/erase`** erases what a request says (D-30). Asking for what is so
+    already answers 200 with `changed: false`.
+  - **All four need `coordination.admin`** and no other scope of the token. That the
+    caller owns the scope and is no program is checked in the store; everybody else
+    gets 403, whether or not the scope exists. `scopes_supported` lists the scope from
+    now on.
+  - **A grant is shown as it was given,** without an envelope, because only the owner of
+    the scope writes one and only they read it, and because it is named by the same
+    words when it is taken away. So a grant is refused when a name in it is changed by
+    normalization or holds a control character.
+  - No requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

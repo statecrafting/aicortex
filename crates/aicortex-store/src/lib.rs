@@ -130,7 +130,7 @@ pub use coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Transition,
     dependencies_without_cycle,
 };
-pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey};
+pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey, HeldGrant};
 pub use coordination_read::{
     Change, Changes, CoordinationReader, Delivery, Fetched, Position, Read, RequestView, Snapshot,
 };

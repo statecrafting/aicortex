@@ -27,8 +27,8 @@ use crate::scopes::{ApiScope, scoped};
 use crate::search::Search;
 use crate::status::Reach;
 use crate::{
-    agents, capture, claims, clients, coordination, coordination_changes, coordination_read,
-    entities, events, memories, query_capture, search, status,
+    agents, capture, claims, clients, coordination, coordination_admin, coordination_changes,
+    coordination_read, entities, events, memories, query_capture, search, status,
 };
 
 /// Where the router is mounted (B-1, B-10).
@@ -429,6 +429,24 @@ pub fn router_with(api: Api) -> Router {
                 ApiScope::CoordinationRead,
                 k,
                 get(coordination_read::outbox),
+            ),
+        )
+        .route(
+            "/coordination/grants",
+            scoped(
+                ApiScope::CoordinationAdmin,
+                k,
+                get(coordination_admin::grants)
+                    .put(coordination_admin::grant)
+                    .delete(coordination_admin::revoke),
+            ),
+        )
+        .route(
+            "/coordination/requests/{id}/erase",
+            scoped(
+                ApiScope::CoordinationAdmin,
+                k,
+                post(coordination_admin::erase),
             ),
         )
         .route(

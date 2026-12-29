@@ -660,3 +660,167 @@ async fn a_consumer_catches_up_and_confirms_what_it_applied() {
     assert_eq!(nobody.0, StatusCode::NOT_FOUND);
     cell.shutdown().await;
 }
+
+/// Who asks, the method and path under `/api/v1/coordination/`, and the body.
+async fn ask(
+    cell: &Cell,
+    who: &Who,
+    (method, path): (Method, &str),
+    mut body: Value,
+) -> (StatusCode, Value) {
+    body["scope"] = json!({ "kind": "project", "project": "almanac", "owner": "quillfeather" });
+    let path = format!("/api/v1/coordination/{path}");
+    let request = cell.request(method, &path, Some(who));
+    let response = request.body(body.to_string()).send();
+    let response = response.await.expect("answered");
+    let status = response.status();
+    let bytes = response.bytes().await.expect("a body");
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn grants(cell: &Cell, who: &Who) -> (StatusCode, Value) {
+    let path = "/api/v1/coordination/grants?project=almanac&owner=quillfeather";
+    let request = cell.request(Method::GET, path, Some(who));
+    let response = request.send().await.expect("answered");
+    let status = response.status();
+    (status, response.json().await.unwrap_or(Value::Null))
+}
+
+/// B-3, D-26, D-35: the owner of the scope lets a subject in, sees who takes part and
+/// takes that away again, and nobody else does any of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_owner_of_the_scope_grants_over_http() {
+    let cell = opened().await;
+    let owner = Who::person("quillfeather", &[ADMIN]);
+    let new = json!({
+        "subject": "b", "client": "desk", "role": "recipient", "repository": RAHI
+    });
+    // One that is there already, so that taking it away would show.
+    let there = json!({ "subject": "r", "role": "resolver" });
+    let before = cell.rows("coordination_grant").await;
+    for (who, code) in [
+        (
+            Who::service("quillfeather", &[ADMIN]),
+            "interactive_principal_required",
+        ),
+        (Who::person("asker", &[ADMIN]), "not_permitted"),
+        (
+            Who::person("quillfeather", &[READ, WRITE]),
+            "insufficient_scope",
+        ),
+    ] {
+        let refused = [
+            grants(&cell, &who).await,
+            ask(&cell, &who, (Method::PUT, "grants"), new.clone()).await,
+            ask(&cell, &who, (Method::DELETE, "grants"), there.clone()).await,
+        ];
+        for (status, told) in refused {
+            assert_eq!(status, StatusCode::FORBIDDEN, "{code}: {told}");
+            if code != "insufficient_scope" {
+                assert_eq!(told["code"], code);
+            }
+        }
+        assert_eq!(cell.rows("coordination_grant").await, before);
+    }
+
+    for changed in [true, false] {
+        let (status, told) = ask(&cell, &owner, (Method::PUT, "grants"), new.clone()).await;
+        assert_eq!(
+            (status, &told["changed"]),
+            (StatusCode::OK, &json!(changed))
+        );
+    }
+    let (status, told) = grants(&cell, &owner).await;
+    assert_eq!(status, StatusCode::OK);
+    let shown = told["grants"].as_array().unwrap();
+    assert_eq!(shown.len(), 5);
+    let one = shown.iter().find(|one| one["subject"] == "b").unwrap();
+    assert_eq!(one["client"], "desk");
+    assert_eq!(one["role"], "recipient");
+    assert_eq!(one["repository"], RAHI);
+    assert_eq!(one["may_cancel"], false);
+    assert_eq!(one["granted_by"], "quillfeather");
+    let one = shown.iter().find(|one| one["subject"] == "r").unwrap();
+    assert_eq!(
+        (&one["client"], &one["repository"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    for changed in [true, false] {
+        let gone = ask(&cell, &owner, (Method::DELETE, "grants"), there.clone()).await;
+        assert_eq!(gone, (StatusCode::OK, json!({ "changed": changed })));
+    }
+    assert_eq!(cell.rows("coordination_grant").await, 4);
+
+    // A name is shown as it is, so it has to be one that can be shown.
+    for (name, value, status, code) in [
+        ("repository", json!(null), 422, "contradiction"),
+        ("subject", json!("b\u{202e}"), 422, "contradiction"),
+        ("client", json!("de\nsk"), 422, "contradiction"),
+        ("role", json!("vellichor"), 400, "invalid_request"),
+        ("vellichor", json!(1), 400, "unknown_field"),
+    ] {
+        let mut bad = new.clone();
+        bad[name] = value;
+        let (told, answer) = ask(&cell, &owner, (Method::PUT, "grants"), bad).await;
+        assert_eq!(
+            (told.as_u16(), &answer["code"]),
+            (status, &json!(code)),
+            "{name}"
+        );
+        assert!(!answer.to_string().contains("vellichor"));
+    }
+    assert_eq!(cell.rows("coordination_grant").await, 4);
+    cell.shutdown().await;
+}
+
+/// B-11, D-30: the owner of the scope erases what a request says, which closes it.
+/// Nobody reads it afterwards, and nobody else could have done it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_owner_of_the_scope_erases_a_request_over_http() {
+    let cell = opened().await;
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &creation()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let owner = Who::person("quillfeather", &[ADMIN]);
+    let path = format!("requests/{Q}/erase");
+    let objects = cell.rows("coordination_object").await;
+    assert!(objects > 0);
+    for who in [
+        Who::service("quillfeather", &[ADMIN]),
+        Who::person("asker", &[ADMIN]),
+        Who::person("quillfeather", &[READ, WRITE]),
+    ] {
+        let (status, _) = ask(&cell, &who, (Method::POST, &path), json!({})).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let none = format!("requests/{OTHER}/erase");
+    let (status, told) = ask(&cell, &owner, (Method::POST, &none), json!({})).await;
+    assert_eq!((status.as_u16(), &told["code"]), (404, &json!("not_found")));
+    let (status, told) = ask(
+        &cell,
+        &owner,
+        (Method::POST, "requests/vellichor/erase"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        (status.as_u16(), &told["code"]),
+        (400, &json!("request_id"))
+    );
+    assert_eq!(cell.rows("coordination_object").await, objects);
+
+    for (changed, cancelled) in [(true, true), (false, false)] {
+        let done = ask(&cell, &owner, (Method::POST, &path), json!({})).await;
+        let told = json!({ "changed": changed, "cancelled": cancelled });
+        assert_eq!(done, (StatusCode::OK, told));
+        assert_eq!(cell.rows("coordination_object").await, 0);
+    }
+    let one = format!("requests/{Q}?project=almanac&owner=quillfeather&revision=1");
+    let (status, told) = get(&cell, "a", &one).await;
+    assert_eq!((status.as_u16(), &told["code"]), (410, &json!("erased")));
+    assert_eq!(view(&cell, "a", "inbox", "").await["requests"], json!([]));
+    cell.shutdown().await;
+}
