@@ -28,9 +28,11 @@ establishes:
   - "crates/aicortex-store/src/coordination_report.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_wakeups.rs"
+  - "crates/aicortex-store/src/coordination_findings.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/findings.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reports.rs"
@@ -57,6 +59,7 @@ extends:
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/schema.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/tests/common/mod.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/src/erasure.rs", nature: additive }
   - { spec: "014-memory-lifecycle-and-erasure", unit: "crates/aicortex-store/tests/erasure.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/migrate.rs", nature: additive }
@@ -1162,6 +1165,38 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     for a bundle or a receipt (D-19).
   - *Not yet built:* the intake of findings, the latest one of each kind, conflicts and
     their settling. No requirement or criterion of sections 4 and 5 is claimed.
+- **D-40 (2026-12-29, build, which findings stand, B-7, B-11).**
+  - **A report may bring up to 64 findings** beside its event at `POST
+    /coordination/ingest`, each about another thing and each pointing only at evidence
+    of that event. One that does not fit refuses the whole report.
+  - **Every finding is a row that holds the finding itself,** who sent it, when it was
+    seen and the number of its report. So it stands on its own when that report is gone,
+    and then says that it is. Nothing removes a report yet; making room is designed
+    later (the owner's decision of 2026-12-29).
+  - **Chosen: which of two stands.** Of what can change, the one that was seen last, in
+    whatever order they came. A time after now is read as now. Two that were seen at the
+    same time and differ both stand, and so do one whose evidence was let in and a later
+    one that nobody checked. Of what a commit fixes (spec status, implementation,
+    verification), two values both stand whenever they were seen. Unknown contradicts
+    nothing, and is news only of what can change.
+  - **Several that stand about one thing are a conflict.** None is dropped for another.
+  - **So anybody with a grant can change what stands by saying so,** also what another
+    sender said before: a later finding is news, not a correction. Two guards hold. A
+    time after now is read as now, and a later finding that nobody checked does not take
+    the place of one whose evidence was let in; both stand. Every finding names its
+    sender and client, and one whose place was taken is kept and can be read. The view
+    of what stands will show when it came from another sender than the one before.
+  - **Whether evidence was let in is what the sender says,** and so is when it was seen.
+    This store checks neither; the assessment names who checked the evidence.
+  - **Erasing a scope or a request removes its findings,** and the store's schema
+    enforces that. What the findings of a request had replaced is decided anew.
+  - **A finding is seen** by who sees its request and by its own sender.
+  - **The migration is not additive,** since it adds to what a deletion does. An older
+    binary refuses to start on a store that has it (046 B-2, FR-003), so the way back is
+    a backup from before.
+  - *Not yet built:* a route that reads what stands, conflicts in the inbox, and their
+    settling. C09, C10 and C17 are shown in the store for what is reported to it. No
+    requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

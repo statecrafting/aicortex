@@ -1924,6 +1924,7 @@ mod tests {
         "coordination_delivery",
         "coordination_dependency",
         "coordination_event",
+        "coordination_finding",
         "coordination_object",
         "coordination_request",
         // Exist only beside a curation run.

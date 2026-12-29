@@ -543,6 +543,8 @@ impl CoordinationReader {
                      (SELECT MAX(seq) FROM coordination_event WHERE {closed}), 0))
                  WHERE scope_id = ?1"
             ),
+            // What was found outlives its report (D-40).
+            format!("UPDATE coordination_finding SET original = NULL WHERE {closed}"),
             format!(
                 "DELETE FROM coordination_object WHERE scope_id = ?1 AND object_id IN (
                      SELECT original FROM coordination_event WHERE {closed})"
@@ -558,9 +560,22 @@ impl CoordinationReader {
     }
 }
 
+/// What `found` selects for a caller that keeps no place, read with its grants. Its
+/// own parameters start at `?6`.
+pub(crate) async fn look_at(
+    store: &StoreHandle,
+    scope: &Scope,
+    by: &Sender,
+    found: &str,
+    with: Vec<Value>,
+) -> Result<Result<Option<String>, Denial>, Error> {
+    let desk = Desk::new(store, scope, by, "")?;
+    Ok(desk.look(found, with).await?.map(|seen| seen.found))
+}
+
 /// Whether the caller sees the request that `id` names: it sees everything, or one
 /// of its repositories was addressed in any revision.
-fn visible(id: &str) -> String {
+pub(crate) fn visible(id: &str) -> String {
     format!(
         "((SELECT everything FROM sees) OR EXISTS (SELECT 1 FROM coordination_delivery v
              WHERE v.scope_id = ?1 AND v.request_id = {id}

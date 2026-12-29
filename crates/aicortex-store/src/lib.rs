@@ -81,6 +81,7 @@ pub mod claim_proposal_repo;
 pub mod claim_repo;
 pub mod claims_repo;
 pub mod coordination_erasure;
+pub mod coordination_findings;
 pub mod coordination_fold;
 pub mod coordination_grants;
 pub mod coordination_read;
@@ -128,6 +129,7 @@ pub use claim_admission_repo::{
 pub use claim_proposal_repo::ClaimProposalRepo;
 pub use claim_repo::{ClaimAppend, ClaimHistoryPage, ClaimRepo, MAX_CLAIM_PAGE_ROWS, StoredClaim};
 pub use coordination_erasure::{CoordinationEraser, RequestErasure};
+pub use coordination_findings::{CoordinationFindings, Known, MAX_STANDING, Standing};
 pub use coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Transition,
     dependencies_without_cycle,

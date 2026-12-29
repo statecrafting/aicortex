@@ -29,7 +29,7 @@ use aicortex_types::{
     Scope, SourceRef, SourceSystem, TrustClass,
 };
 use rahi_ledger::{Hash, Ledger, LedgerSigner};
-use rahi_store::{EncKey, EncKeys, Envelope, Store, StoreConfig, StoreSecrets, TxnBuilder};
+use rahi_store::{EncKey, EncKeys, Envelope, Peer, Store, StoreConfig, StoreSecrets, TxnBuilder};
 use rahi_types::{Revision, Sub, UnixSeconds};
 
 /// A node in a temporary directory, stopped when the fixture drops.
@@ -183,6 +183,48 @@ async fn open_at(leaf: &str, what: &str, place: impl Fn(&Path, &StoreConfig)) ->
         "{what} after {OPEN_ATTEMPTS} attempts on fresh ports: {}",
         last.expect("a port collision was recorded")
     )
+}
+
+/// Three nodes that are one cluster, each with its own directory.
+pub async fn three_nodes() -> Vec<(Store, tempfile::TempDir)> {
+    let mut last = None;
+    for _ in 0..OPEN_ATTEMPTS {
+        let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+        let mut configs: Vec<_> = dirs
+            .iter()
+            .map(|dir| config(&dir.path().join("hiqlite")))
+            .collect();
+        for (id, cfg) in (1..).zip(&mut configs) {
+            cfg.node_id = id;
+        }
+        let peers: Vec<_> = configs
+            .iter()
+            .map(|cfg| Peer {
+                id: cfg.node_id,
+                raft_addr: cfg.raft_addr.to_string(),
+                api_addr: cfg.api_addr.to_string(),
+            })
+            .collect();
+        let opening: Vec<_> = configs
+            .into_iter()
+            .map(|mut cfg| {
+                cfg.nodes.clone_from(&peers);
+                tokio::spawn(async move { Store::open(&cfg).await })
+            })
+            .collect();
+        let mut stores = Vec::new();
+        for one in opening {
+            match one.await.unwrap() {
+                Ok(store) => stores.push(store),
+                Err(error) if lost_its_port(&error) => last = Some(error),
+                Err(error) => panic!("three nodes open: {error}"),
+            }
+        }
+        if stores.len() == 3 {
+            return stores.into_iter().zip(dirs).collect();
+        }
+    }
+    panic!("no three nodes: {}", last.unwrap())
 }
 
 fn free_addr() -> SocketAddr {

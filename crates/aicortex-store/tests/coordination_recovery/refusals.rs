@@ -70,6 +70,7 @@ async fn c25_what_was_held_back_cannot_be_confirmed_after_an_erasure() {
     let before = counts(&store).await;
     let report = Occurrence {
         event: &sent.event,
+        findings: &[],
         original: &sent.original,
     };
     let told = CoordinationReports::record(&store, &scope, &by, report, NOW).await;

@@ -13,6 +13,7 @@ use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Revision, UnixSeconds};
 use serde::Deserialize;
 
+use crate::coordination_findings::stage_request_erasure;
 use crate::coordination_grants::allowed;
 use crate::coordination_repo::{
     Denial, Head, MAX_ATTEMPTS, Sender, WAKEUP_KIND, broken, head, lease_key, project, stage_head,
@@ -111,7 +112,8 @@ impl CoordinationEraser {
             };
             let work: WorkState = newest.work.parse().map_err(|_| broken())?;
             let cancelled = !work.is_terminal();
-            let txn = staged(scope, &id, at, by, request, newest, cancelled, now)?;
+            let mut txn = staged(scope, &id, at, by, request, newest, cancelled, now)?;
+            stage_request_erasure(store, &mut txn, &id, request).await?;
             let Err(error) = store.txn(txn.into_statements()).await else {
                 return Ok(RequestErasure::Erased { cancelled });
             };
