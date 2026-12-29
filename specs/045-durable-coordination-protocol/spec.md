@@ -22,6 +22,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
+  - "crates/aicortex-store/src/coordination_wakeups.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
@@ -915,6 +916,22 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* repeated wakeups and dead deliveries (B-4), the erasure of one
     body (B-11), the routes, which render normalized text (D-8), and the intake. No
     requirement or criterion of sections 4 and 5 is claimed.
+- **D-29 (2026-12-29, build, retries and dead deliveries, B-4).**
+  - **A retry is a repeated wakeup,** because consumers poll. A pass finds the
+    deliveries that are due and that nobody fetched, and stages one wakeup for each
+    scope. It takes 64 deliveries at most and says when there may be more.
+  - **The waits:** one minute after the request is recorded, then twice as long each
+    time, a day at most, and up to a quarter more so that they spread out.
+  - **After 12 wakeups,** over three to five days, the delivery is dead: nobody is
+    woken for it any more. It is read and fetched as before, the snapshot shows it
+    with its number of wakeups, and fetching it ends that. The request stays open:
+    age closes nothing.
+  - **Requeuing** starts over with a dead delivery of a request that is not closed.
+    Who may do it is for the operator's route to decide.
+  - **The migration is additive** (046 B-2): its columns have defaults and are in rows
+    that an older binary erases. A request that one writes is not woken for again.
+  - *Not yet built:* what starts the pass, and the operator's route. No requirement
+    or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

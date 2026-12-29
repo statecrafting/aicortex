@@ -28,6 +28,7 @@ use crate::coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Stored, Transition,
     dependencies_without_cycle,
 };
+use crate::coordination_wakeups::FIRST_WAIT;
 use crate::scope_repo::seconds_to_sql;
 use crate::{ScopeId, hex_digest};
 
@@ -957,7 +958,7 @@ impl Desk<'_> {
             self.stage(
                 txn,
                 "INSERT INTO coordination_delivery (scope_id, request_id, revision, recipient,
-                     repository, state, changed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                     repository, state, changed, due) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7 + ?8)",
                 vec![
                     Value::from(id.as_str()),
                     Value::from(revision.get()),
@@ -965,6 +966,7 @@ impl Desk<'_> {
                     Value::from(one.repository.as_deref().unwrap_or_default()),
                     Value::from(state.label()),
                     at.clone(),
+                    Value::Integer(count(FIRST_WAIT)?),
                 ],
             );
         }
@@ -1178,7 +1180,7 @@ pub(crate) fn count(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| broken())
 }
 
-fn index(at: usize) -> Result<i64, Error> {
+pub(crate) fn index(at: usize) -> Result<i64, Error> {
     i64::try_from(at).map_err(|_| broken())
 }
 

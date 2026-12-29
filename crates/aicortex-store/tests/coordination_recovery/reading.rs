@@ -1,7 +1,10 @@
 //! A consumer that reads, crashes and catches up (spec 045 B-4, D-27, D-28).
 
 use aicortex_store::coordination_read::MAX_CONSUMERS;
-use aicortex_store::{Changes, CoordinationReader, Fetched, Position, Read, RequestView, Snapshot};
+use aicortex_store::{
+    Changes, CoordinationReader, CoordinationWakeups, Fetched, Position, Read, RequestView,
+    Snapshot,
+};
 use aicortex_types::{DeliveryState, RequestRef};
 
 use super::*;
@@ -444,5 +447,117 @@ async fn a_snapshot_and_its_position_are_of_one_moment() {
         assert_eq!(after.view.deliveries, text.view.deliveries);
         assert_eq!(after.content, text.content);
     }
+    node.shutdown().await;
+}
+
+/// A pass at so many seconds after [`NOW`].
+async fn pass(store: &StoreHandle, after: u64) -> (u64, u64) {
+    let at = UnixSeconds::new(NOW.get() + after);
+    let pass = CoordinationWakeups::pass(store, at).await.unwrap();
+    assert!(!pass.more, "{pass:?}");
+    (pass.woken, pass.dead)
+}
+
+async fn requeue(store: &StoreHandle, scope: &Scope, request: &RequestRef) -> bool {
+    CoordinationWakeups::requeue(store, scope, request, 0, LATER)
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recipients_are_woken_again_until_somebody_fetches() {
+    let node = common::node().await;
+    let (store, x, y) = (node.handle(), scope("almanac"), scope("bestiary"));
+    let (a, asker) = (sender("a"), sender("asker"));
+    for scope in [&x, &y] {
+        // The grant also makes the scope's own row, which names its owner.
+        opened(&store, scope).await;
+        granted(&store, scope, &as_recipient("s", SITE)).await;
+        for request in ["p", "q"] {
+            let create = Sent::create(scope, request, content(&[], "a fix"));
+            recorded(&store, scope, "asker", &create).await;
+        }
+    }
+    let first = count(&store, "outbox").await;
+
+    // The write itself woke them. After a minute one wakeup a scope does it again,
+    // and not a second one at the same time.
+    assert_eq!(pass(&store, 59).await, (0, 0));
+    assert_eq!(pass(&store, 60).await, (2, 0));
+    assert_eq!(pass(&store, 60).await, (0, 0));
+    assert_eq!(count(&store, "outbox").await, first + 2);
+
+    // One is fetched and one is closed: neither wakes anybody. An erased scope is
+    // passed over.
+    found(fetch(&store, &x, &a, ("p", 1), NOW).await);
+    recorded(&store, &x, "asker", &cancel(&x, "q")).await;
+    let authority = Authority::of(y.owner.clone());
+    Eraser::new()
+        .erase_scope(&store, &node.ledger, &y, &authority, 100, NOW)
+        .await
+        .unwrap();
+    assert_eq!(pass(&store, 1_000_000).await, (0, 0));
+
+    // Nobody comes for this one. It is woken for twelve times, over days.
+    let create = Sent::create(&x, "s", content(&[], "a fix"));
+    recorded(&store, &x, "asker", &create).await;
+    let (mut woken, mut day) = (0, 0);
+    let dead = loop {
+        let (more, dead) = pass(&store, day * 100_000 + 200_000).await;
+        (woken, day) = (woken + more, day + 1);
+        if dead == 1 {
+            break day;
+        }
+        assert!(day < 20, "it is never dead");
+    };
+    // The waits of the last two are longest. None is over a day and a quarter.
+    assert_eq!(woken, 12);
+    assert!((12..=15).contains(&dead), "{dead}");
+    assert_eq!(pass(&store, 100_000_000).await, (0, 0));
+
+    // Dead is not closed and not hidden.
+    let seen = found(snapshot(&store, &x, &asker).await);
+    let s = seen.requests.last().unwrap();
+    assert_eq!((s.request.id.as_str(), s.work), ("s", WorkState::Open));
+    let delivery = s.deliveries.first().unwrap();
+    assert_eq!((delivery.attempts, delivery.dead), (12, true));
+    assert_eq!(delivery.state, DeliveryState::Pending);
+
+    // Requeued, it starts over. What is not dead is not.
+    assert!(requeue(&store, &x, &s.request).await);
+    assert!(!requeue(&store, &x, &s.request).await);
+    assert!(!requeue(&store, &y, &s.request).await);
+    assert_eq!(pass(&store, 600).await, (1, 0));
+
+    // Dead again and fetched after all: it is delivered, and not dead.
+    run(
+        &store,
+        "UPDATE coordination_delivery SET dead = 1, due = NULL WHERE request_id = 's'",
+        vec![],
+    )
+    .await;
+    let text = found(fetch(&store, &x, &a, ("s", 1), LATER).await);
+    let delivery = text.view.deliveries.first().unwrap();
+    assert_eq!(
+        (delivery.state, delivery.dead),
+        (DeliveryState::Delivered, false)
+    );
+    assert!(!requeue(&store, &x, &s.request).await);
+
+    // A closed request is not taken up again by it.
+    let create = Sent::create(&x, "t", content(&[], "a fix"));
+    recorded(&store, &x, "asker", &create).await;
+    run(
+        &store,
+        "UPDATE coordination_delivery SET dead = 1, due = NULL WHERE request_id = 't'",
+        vec![],
+    )
+    .await;
+    recorded(&store, &x, "asker", &cancel(&x, "t")).await;
+    let t = RequestRef {
+        id: RequestId::new("t").unwrap(),
+        ..s.request.clone()
+    };
+    assert!(!requeue(&store, &x, &t).await);
     node.shutdown().await;
 }

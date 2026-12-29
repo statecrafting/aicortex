@@ -148,6 +148,10 @@ pub struct Delivery {
     pub state: DeliveryState,
     /// Since when.
     pub changed: UnixSeconds,
+    /// How often its recipients were woken again.
+    pub attempts: u32,
+    /// Whether nobody is woken for it any more, because nobody came.
+    pub dead: bool,
 }
 
 /// One revision of a request, without its text.
@@ -370,7 +374,8 @@ impl CoordinationReader {
             values.push(Value::Integer(seconds_to_sql(now)));
             values.extend(of.clone());
             desk.write(
-                "UPDATE coordination_delivery SET state = 'delivered', changed = ?4
+                "UPDATE coordination_delivery SET state = 'delivered', changed = ?4,
+                     due = NULL, dead = 0
                  WHERE scope_id = ?1 AND request_id = ?5 AND revision = ?6 AND state = 'pending'
                      AND repository IN (SELECT repository FROM coordination_grant
                          WHERE scope_id = ?1 AND subject = ?2 AND client IN ('', ?3)
@@ -556,7 +561,8 @@ fn view_of(r: &str) -> String {
              'by', {r}.created_by, 'assignee', {r}.assignee_subject,
              'created', {r}.created, 'changed', {r}.changed,
              'deliveries', json((SELECT json_group_array(json_object('recipient', d.recipient,
-                     'repository', d.repository, 'state', d.state, 'changed', d.changed))
+                     'repository', d.repository, 'state', d.state, 'changed', d.changed,
+                     'attempts', d.attempts, 'dead', json(iif(d.dead, 'true', 'false'))))
                  FROM (SELECT * FROM coordination_delivery
                      WHERE scope_id = ?1 AND request_id = {r}.request_id
                          AND revision = {r}.revision ORDER BY recipient) d
