@@ -1,4 +1,4 @@
-//! A consumer that reads, crashes and catches up (spec 045 B-4, D-27, D-28).
+//! A consumer that reads, crashes and catches up (spec 045 B-4, D-27 to D-29).
 
 use aicortex_store::coordination_read::MAX_CONSUMERS;
 use aicortex_store::{
