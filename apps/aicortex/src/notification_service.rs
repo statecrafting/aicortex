@@ -6,7 +6,11 @@
 //! hint: whoever gets one reads the store, so getting it late or twice is safe.
 #![forbid(unsafe_code)]
 
-use std::{future::Future, sync::OnceLock, time::Duration};
+use std::{
+    future::Future,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 use aicortex_store::ReadStore;
 use prometheus::{IntCounter, IntGauge, Registry};
@@ -27,7 +31,9 @@ pub const CHECK_NAME: &str = "notifications";
 pub const BATCH: usize = 200;
 
 /// Between two passes.
-const INTERVAL: Duration = Duration::from_secs(60);
+const INTERVAL: Duration = Duration::from_secs(5);
+/// Between two passes that also count what they leave.
+const COUNTED: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct Metrics {
@@ -44,12 +50,12 @@ fn metrics(registry: Option<&Registry>) -> Result<Metrics> {
     } else {
         let waiting = IntGauge::new(
             "aicortex_notifications_waiting",
-            "Notices that the last pass left unpublished",
+            "Notices that were left unpublished at the last count, one each minute",
         )
         .map_err(invalid)?;
         let stuck = IntGauge::new(
             "aicortex_notifications_stuck",
-            "1 when two passes in a row left the same notice as the first one",
+            "1 when two counts in a row, a minute apart, found the same notice first",
         )
         .map_err(invalid)?;
         let errors = IntCounter::new(
@@ -98,7 +104,7 @@ impl Waiting {
     }
 }
 
-/// What one pass came to.
+/// What one pass that counts came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pass {
     /// Whether it ended in an error, which leaves the notices it did not remove.
@@ -107,19 +113,24 @@ pub struct Pass {
     pub left: Waiting,
 }
 
-/// Publish everything that waits, in its order, and remove it.
+/// Publish everything that waits, in its order, and remove it. With nothing there
+/// this is one query.
+///
+/// # Errors
+///
+/// The store's error, which leaves the notices that it did not remove.
+pub async fn publish(store: &StoreHandle) -> Result<()> {
+    while Outbox::drain(store, BATCH).await? >= BATCH {}
+    Ok(())
+}
+
+/// [`publish`], and count what is left.
 ///
 /// # Errors
 ///
 /// The store's error when what is left cannot be counted.
 pub async fn pass(store: &StoreHandle) -> Result<Pass> {
-    let failed = loop {
-        match Outbox::drain(store, BATCH).await {
-            Ok(drained) if drained < BATCH => break false,
-            Ok(_) => {}
-            Err(_) => break true,
-        }
-    };
+    let failed = publish(store).await.is_err();
     let left = Waiting::read(store).await?;
     Ok(Pass { failed, left })
 }
@@ -140,8 +151,8 @@ pub fn compose(state: &AppState, shutdown: &ServiceShutdown) -> Result<Vec<Manag
     Ok(vec![ManagedService::new(WORKER_NAME, work(store, stop))])
 }
 
-/// Make a pass each minute until stopped. Every node runs it: two passes at once
-/// publish some notices twice, which is safe.
+/// Make a pass every few seconds until stopped, and count once a minute. Every node
+/// runs it: two passes at once publish some notices twice, which is safe.
 ///
 /// # Errors
 ///
@@ -153,16 +164,28 @@ where
 {
     let metrics = metrics(None)?;
     let mut before = None;
+    let mut counted: Option<Instant> = None;
     loop {
+        let counts = counted.is_none_or(|at| at.elapsed() >= COUNTED);
+        let one = async {
+            if counts {
+                pass(&store)
+                    .await
+                    .map(|done| (done.failed, Some(done.left)))
+            } else {
+                publish(&store).await.map(|()| (false, None))
+            }
+        };
         let done = tokio::select! {
             biased;
             () = stop() => return Ok(()),
-            done = pass(&store) => done,
+            done = one => done,
         };
-        if done.as_ref().map_or(true, |done| done.failed) {
+        if done.as_ref().map_or(true, |(failed, _)| *failed) {
             metrics.errors.inc();
         }
-        if let Ok(Pass { left, .. }) = done {
+        if let Ok((_, Some(left))) = done {
+            counted = Some(Instant::now());
             metrics.waiting.set(left.count);
             let stuck = left.first.is_some() && left.first == before;
             metrics.stuck.set(i64::from(stuck));

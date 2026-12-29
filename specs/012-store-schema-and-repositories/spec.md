@@ -295,6 +295,16 @@ edges (017), ingest state (030), review queue (023).
     left the same first one, and the passes that failed, on `/metrics`; how many wait,
     in the preflight check `app.notifications`, which does not warn, because the table
     keeps no time. No requirement changes.
+- **D-14 (2026-12-29, build, how often it is published, B-4).** This changes how often
+  D-13 says that the service makes a pass: every 5 seconds and not each minute.
+  - **Why.** A notice is a hint to look now. One that is a minute late is no better
+    than looking each minute.
+  - **The cost** while nothing waits is one consistent query every 5 seconds on each
+    node. It reads at most one batch and writes nothing.
+  - **What is left is counted once a minute,** in the pass of that moment, so an idle
+    cell does not count every 5 seconds. Whether something is stuck is judged between
+    two such counts: a failure that is over within the minute is only in the counter
+    of failed passes. No requirement changes.
 
 ## Verification
 
