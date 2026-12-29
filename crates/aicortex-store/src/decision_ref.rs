@@ -174,11 +174,13 @@ pub enum ReasonCode {
     CoordinationGrant,
     /// The owner of a scope took that away (045 D-26).
     CoordinationRevoke,
+    /// What a coordination request says was erased (045 D-30).
+    CoordinationErase,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -215,6 +217,7 @@ impl ReasonCode {
         Self::ErasureReconcile,
         Self::CoordinationGrant,
         Self::CoordinationRevoke,
+        Self::CoordinationErase,
     ];
 
     /// The wire form a Decision carries.
@@ -257,6 +260,7 @@ impl ReasonCode {
             Self::ErasureReconcile => "erasure_reconcile",
             Self::CoordinationGrant => "coordination_grant",
             Self::CoordinationRevoke => "coordination_revoke",
+            Self::CoordinationErase => "coordination_erase",
         }
     }
 

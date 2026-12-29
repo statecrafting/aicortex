@@ -68,7 +68,7 @@ pub const EMBEDDING_MIGRATION_VERSION: u32 = 9;
 ///
 /// `aicortex migrate` reports reaching it (AC-2), and `aicortex serve`
 /// refuses with the chassis's stale exit code against a store below it.
-pub const EXPECTED_SCHEMA_VERSION: u32 = crate::coordination_tables::WAKEUP_VERSION;
+pub const EXPECTED_SCHEMA_VERSION: u32 = crate::coordination_tables::ERASURE_VERSION;
 
 /// Who made each capture, on its row of the source log (spec 014 D-32).
 pub const SOURCE_ACTOR_VERSION: u32 = crate::claims_repo::VERSION + 1;
@@ -532,7 +532,7 @@ pub fn migrations() -> &'static [Migration] {
     LIST.as_slice()
 }
 
-static LIST: std::sync::LazyLock<[Migration; 38]> = std::sync::LazyLock::new(|| {
+static LIST: std::sync::LazyLock<[Migration; 39]> = std::sync::LazyLock::new(|| {
     [
         // Creation-only migrations are additive (spec 046 B-2, D-2). Versions
         // 7 and 9 below are deliberately not additive. The declaration is not
@@ -750,5 +750,8 @@ static LIST: std::sync::LazyLock<[Migration; 38]> = std::sync::LazyLock::new(|| 
         // Additive: columns with defaults, in rows that an older binary erases
         // with the scope (spec 045 D-29).
         crate::coordination_tables::wakeup_migration(),
+        // Not declared additive: an older binary would take a request without its
+        // text for one that does not exist (spec 045 D-30).
+        crate::coordination_tables::erasure_migration(),
     ]
 });

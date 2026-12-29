@@ -110,6 +110,8 @@ pub enum Denial {
     IdentityConflict,
     /// The scope has no such request, or not that revision.
     UnknownRequest,
+    /// What the request says was erased, and nothing more is recorded of it.
+    Erased,
     /// The scope has a request of that id.
     RequestExists,
     /// Nobody was let in as this recipient.
@@ -167,6 +169,7 @@ impl fmt::Display for Denial {
                 f.write_str("this source and id were used for another submission")
             }
             Self::UnknownRequest => f.write_str("the scope has no such request"),
+            Self::Erased => f.write_str("what this request says was erased"),
             Self::RequestExists => f.write_str("the scope has a request of that id"),
             Self::NoSuchRecipient { recipient } => {
                 write!(f, "nobody has a grant as recipient {recipient}")
@@ -334,7 +337,7 @@ pub(crate) fn project(scope: &Scope) -> Result<(), Error> {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct Head {
     epoch: String,
-    seq: i64,
+    pub(crate) seq: i64,
 }
 
 pub(crate) async fn head(store: &StoreHandle, scope: &ScopeId) -> Result<Option<Head>, Error> {
@@ -402,7 +405,7 @@ impl Grant {
 enum Earlier {
     Nothing,
     Same(Receipt),
-    /// Other bytes, or a report, which moved nothing.
+    /// Other bytes, bytes that were erased, or a report, which moved nothing.
     Other,
 }
 
@@ -426,6 +429,10 @@ impl Desk<'_> {
         let grants = self.grants().await?;
         if grants.is_empty() && !self.owns_scope() {
             return Ok(Err(Denial::NoGrant));
+        }
+        // Before a repeat is looked for, which needs the bytes that are gone.
+        if self.erased(sent).await? {
+            return Ok(Err(Denial::Erased));
         }
         // Before the version is compared: a sender that lost the answer sends the
         // same again, and is told what happened and not that it is late.
@@ -551,11 +558,21 @@ impl Desk<'_> {
             }));
         }
         if let Some(before) = &content.parts().follows {
-            let closed = self
-                .request(&before.id, Some(before.revision))
-                .await?
-                .is_some_and(|before| before.work().is_terminal());
-            if !closed {
+            // Its state alone: what it said may be erased.
+            #[derive(Deserialize)]
+            struct Work {
+                work: String,
+            }
+            let of = vec![
+                Value::from(before.id.as_str()),
+                Value::from(before.revision.get()),
+            ];
+            let sql = "SELECT work FROM coordination_request
+                 WHERE scope_id = ?1 AND request_id = ?2 AND revision = ?3";
+            let rows: Vec<Work> = self.rows(sql, of).await?;
+            let work = rows.first().map(|row| row.work.parse::<WorkState>());
+            let closed = work.transpose().map_err(|_| broken())?;
+            if !closed.is_some_and(WorkState::is_terminal) {
                 return Ok(Err(Denial::Contradiction { field: "follows" }));
             }
         }
@@ -738,6 +755,20 @@ impl Desk<'_> {
         .await
     }
 
+    async fn erased(&self, sent: Submission<'_>) -> Result<bool, Error> {
+        let Some(request) = &sent.event.payload().parts().request else {
+            return Ok(false);
+        };
+        let rows: Vec<serde::de::IgnoredAny> = self
+            .rows(
+                "SELECT erased FROM coordination_request
+                 WHERE scope_id = ?1 AND request_id = ?2 AND erased IS NOT NULL LIMIT 1",
+                vec![Value::from(request.id.as_str())],
+            )
+            .await?;
+        Ok(!rows.is_empty())
+    }
+
     async fn earlier(&self, sent: Submission<'_>) -> Result<Earlier, Error> {
         #[derive(Deserialize)]
         struct Row {
@@ -753,8 +784,8 @@ impl Desk<'_> {
         let rows: Vec<Row> = self
             .rows(
                 "SELECT e.seq, e.request_id, e.revision, e.version, e.work, e.recorded,
-                     o.bytes = ?6 AS same
-                 FROM coordination_event e JOIN coordination_object o
+                     COALESCE(o.bytes = ?6, 0) AS same
+                 FROM coordination_event e LEFT JOIN coordination_object o
                      ON o.scope_id = e.scope_id AND o.object_id = e.original
                  WHERE e.scope_id = ?1 AND e.subject = ?2 AND e.client = ?3
                      AND e.source = ?4 AND e.event_id = ?5",

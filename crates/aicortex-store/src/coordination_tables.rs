@@ -20,6 +20,8 @@ pub const VERSION: u32 = crate::recall_trace_table::TRACE_MEMORY_VERSION + 1;
 pub const READING_VERSION: u32 = VERSION + 1;
 /// The schema version of what waking recipients again needs (D-29).
 pub const WAKEUP_VERSION: u32 = READING_VERSION + 1;
+/// The schema version of the erasure of one request (D-30).
+pub const ERASURE_VERSION: u32 = WAKEUP_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
 const TABLES: [&str; 8] = [
@@ -186,6 +188,19 @@ pub fn wakeup_migration() -> Migration {
             WHERE state = 'pending' AND due IS NOT NULL",
     )
     .additive()
+}
+
+/// Add when what a request says was erased.
+///
+/// Not declared additive (spec 046 B-2): an older binary would take a request
+/// without its text for one that does not exist.
+#[must_use]
+pub fn erasure_migration() -> Migration {
+    Migration::new(
+        ERASURE_VERSION,
+        "aicortex coordination erasure",
+        "ALTER TABLE coordination_request ADD COLUMN erased INTEGER",
+    )
 }
 
 /// Remove all coordination of a scope (scope erasure, 014 B-9). The head goes
