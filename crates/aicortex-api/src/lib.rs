@@ -42,6 +42,7 @@ pub mod clients;
 pub mod coordination;
 pub mod coordination_admin;
 pub mod coordination_changes;
+pub mod coordination_ingest;
 pub mod coordination_read;
 pub mod credentials;
 pub mod dto;

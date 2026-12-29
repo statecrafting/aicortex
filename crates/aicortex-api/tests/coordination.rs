@@ -908,3 +908,53 @@ async fn a_wakeup_reaches_only_the_owner_who_may_read_coordination() {
     assert!(!heard[2].contains("event: embedding"), "{}", heard[2]);
     cell.shutdown().await;
 }
+
+/// B-8, D-37: a report is kept with a receipt and moves nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_report_is_kept_and_moves_nothing_over_http() {
+    const INGEST: &str = "/api/v1/coordination/ingest";
+    let cell = opened().await;
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &creation()).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let resolved = sent("a", "request-resolved", Q, None, &json!({}));
+    for (status, repeated) in [(201, false), (200, true)] {
+        let (answer, told) = post(&cell, INGEST, &person("a"), &resolved).await;
+        assert_eq!(answer.as_u16(), status, "{told}");
+        assert!(told["recorded"].is_u64());
+        let said = (&told["seq"], &told["repeated"], &told["relation"]);
+        assert_eq!(said, (&json!(2), &json!(repeated), &json!("current")));
+    }
+    let inbox = view(&cell, "a", "inbox", "").await;
+    assert_eq!(parts(&inbox), ["work"]);
+    let path = "changes?project=almanac&owner=quillfeather&consumer=main";
+    let (status, told) = get(&cell, "a", path).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+
+    // Who may not write, who has no grant, and what is no report.
+    let reader = Who::person("a", &[READ]);
+    let (status, _) = post(&cell, INGEST, &reader, &resolved).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let stranger = sent("x", "work-reported", Q, None, &json!({}));
+    let (status, told) = post(&cell, INGEST, &person("x"), &stranger).await;
+    assert_eq!((status.as_u16(), &told["code"]), (404, &json!("not_found")));
+    let mut other = resolved.clone();
+    other["event"]["data"]["conversation"] = json!("another");
+    let erased = sent("a", "content-erased", Q, None, &json!({}));
+    let named = sent("a", "work-reported", "vellichor", None, &json!({}));
+    let more = sent("a", "work-blocked", Q, None, &json!({ "recipient": 0 }));
+    let events = cell.rows("coordination_event").await;
+    for (wrong, status, code) in [
+        (other, 409, "identity_conflict"),
+        (erased, 422, "contradiction"),
+        (named, 400, "request_id"),
+    ] {
+        let (answer, told) = post(&cell, INGEST, &person("a"), &wrong).await;
+        assert_eq!((answer.as_u16(), &told["code"]), (status, &json!(code)));
+        assert!(!told.to_string().contains("vellichor"), "{told}");
+    }
+    let (status, _) = post(&cell, INGEST, &person("a"), &more).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(cell.rows("coordination_event").await, events);
+    cell.shutdown().await;
+}

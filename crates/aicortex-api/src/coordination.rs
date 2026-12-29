@@ -380,7 +380,7 @@ pub fn is_uuid(id: &str) -> bool {
 }
 
 /// Refuse a request id that is not a UUID, wherever a submission names one.
-fn uuids(event: &CoordinationEvent, content: Option<&RequestContent>) -> ApiResult<()> {
+pub(crate) fn uuids(event: &CoordinationEvent, content: Option<&RequestContent>) -> ApiResult<()> {
     let content = content.map(RequestContent::parts);
     let waits_for = content.into_iter().flat_map(|parts| &parts.dependencies);
     let follows = content.and_then(|parts| parts.follows.as_ref());

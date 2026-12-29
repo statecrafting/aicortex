@@ -22,6 +22,8 @@ pub const READING_VERSION: u32 = VERSION + 1;
 pub const WAKEUP_VERSION: u32 = READING_VERSION + 1;
 /// The schema version of the erasure of one request (D-30).
 pub const ERASURE_VERSION: u32 = WAKEUP_VERSION + 1;
+/// The schema version of what counting reports needs (D-37).
+pub const REPORT_VERSION: u32 = ERASURE_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
 const TABLES: [&str; 8] = [
@@ -201,6 +203,20 @@ pub fn erasure_migration() -> Migration {
         "aicortex coordination erasure",
         "ALTER TABLE coordination_request ADD COLUMN erased INTEGER",
     )
+}
+
+/// Index what was reported, which is counted before each report.
+///
+/// Additive (spec 046 B-2): an index, which an older binary keeps up by itself.
+#[must_use]
+pub fn report_migration() -> Migration {
+    Migration::new(
+        REPORT_VERSION,
+        "aicortex coordination reports",
+        "CREATE INDEX coordination_event_report ON coordination_event (scope_id, seq)
+            WHERE version IS NULL",
+    )
+    .additive()
 }
 
 /// Remove all coordination of a scope (scope erasure, 014 B-9). The head goes

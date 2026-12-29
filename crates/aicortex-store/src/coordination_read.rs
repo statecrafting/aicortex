@@ -249,7 +249,8 @@ impl CoordinationReader {
         Ok(Read::Refused(Denial::Busy))
     }
 
-    /// What happened after `after`, or after what this consumer confirmed last.
+    /// What happened after `after`, or after what this consumer confirmed last. A
+    /// report is also shown to its own sender (D-37).
     /// The same position gives the same changes again.
     ///
     /// # Errors
@@ -277,7 +278,7 @@ impl CoordinationReader {
                  'recorded', recorded))
              FROM (SELECT * FROM coordination_event e
                  WHERE e.scope_id = ?1 AND e.seq > COALESCE(?6, c.confirmed)
-                     AND {}
+                     AND ({} OR (e.version IS NULL AND e.subject = ?2 AND e.client = ?3))
                  ORDER BY e.seq LIMIT ?7)",
             visible("e.request_id"),
         );

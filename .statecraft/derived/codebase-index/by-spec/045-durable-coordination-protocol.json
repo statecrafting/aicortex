@@ -58,6 +58,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination_ingest.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/coordination_read.rs",
         "source": "spec-edge"
       },
@@ -134,6 +138,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/coordination_report.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/coordination_tables.rs",
         "source": "spec-edge"
       },
@@ -175,6 +183,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination_recovery/reading.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs",
         "source": "spec-edge"
       },
       {
@@ -273,6 +285,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/coordination_changes.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/coordination_ingest.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/coordination_ingest.rs"
         }
       },
       {
@@ -396,6 +421,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/coordination_report.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/coordination_report.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/coordination_tables.rs"
           }
         ],
@@ -469,6 +507,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/coordination_recovery/reading.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery/reports.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs"
         }
       },
       {
@@ -957,5 +1008,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "3675ac5417c34319431fbb849d795d8dac0de71abb4bea55efcf8924a1f282ae"
+  "shardHash": "7e41413b925d981010f2312126020ae0013cea21b30081cf390bc8eab42404f6"
 }
