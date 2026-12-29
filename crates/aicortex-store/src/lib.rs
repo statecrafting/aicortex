@@ -82,6 +82,7 @@ pub mod claim_repo;
 pub mod claims_repo;
 pub mod coordination_fold;
 pub mod coordination_grants;
+pub mod coordination_read;
 pub mod coordination_repo;
 pub mod coordination_tables;
 pub mod counters;
@@ -127,6 +128,9 @@ pub use coordination_fold::{
     dependencies_without_cycle,
 };
 pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey};
+pub use coordination_read::{
+    Change, Changes, CoordinationReader, Delivery, Fetched, Position, Read, RequestView, Snapshot,
+};
 pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
 };

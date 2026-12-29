@@ -2,12 +2,14 @@
 //! B-5, D-25, D-26). The scenario numbers are those of
 //! `specs/045-durable-coordination-protocol/fixtures/scenarios.md`.
 //!
-//! No code delivers anything yet, so the tests write that themselves. Most write
-//! their grants too, so that they start from a head of zero.
+//! Most of these write their deliveries and grants themselves, so that they start
+//! from a head of zero. What a consumer reads and fetches is in `reading`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
+#[path = "coordination_recovery/reading.rs"]
+mod reading;
 
 use std::collections::{BTreeMap, BTreeSet};
 

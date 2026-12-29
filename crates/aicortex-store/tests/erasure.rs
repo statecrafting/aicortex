@@ -2073,6 +2073,11 @@ async fn a_repeated_scope_erasure_removes_what_arrived_without_a_memory() {
 /// live memory of the scope.
 const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
     (
+        "coordination_cursor",
+        "subject, client, consumer, epoch, view, served, confirmed, scope_id",
+        "'alice', '', 'vellichor marmalade', 'e', 'v', 1, 0, $1",
+    ),
+    (
         "coordination_object",
         "object_id, kind, bytes, algorithm, digest, scope_id",
         "'o', 'original', CAST('vellichor marmalade' AS BLOB), 'sha256', 'd', $1",

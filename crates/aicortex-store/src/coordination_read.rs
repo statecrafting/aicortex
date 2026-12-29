@@ -1,0 +1,760 @@
+//! How a consumer reads the coordination of a scope and catches up (spec 045 B-4,
+//! D-27, D-28).
+//!
+//! A consumer takes a [`CoordinationReader::snapshot`], reads the
+//! [`CoordinationReader::changes`] after its position, fetches what concerns it and
+//! confirms what it applied. Nothing rests on a wakeup. A position that cannot be
+//! read on from is answered with [`Read::Reset`], never with an empty page.
+//!
+//! Each answer comes from one statement, which reads the grants with what they let
+//! the caller see. So a grant that is taken away meanwhile holds for all of an
+//! answer or for none of it. No read moves the scope's head: a delivery and a
+//! cursor are the state of a transport and no event (B-2).
+
+use core::fmt;
+use core::str::FromStr;
+use std::collections::BTreeSet;
+
+use aicortex_types::{
+    CaseId, CoordinationKind, CoordinationRole, DeliveryState, EventRef, RequestContent,
+    RequestRef, RunId, Scope, WorkState,
+};
+use rahi_store::{Statement, StoreHandle, Value};
+use rahi_types::{Error, Sub, UnixSeconds};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+
+use crate::coordination_grants::checked_name;
+use crate::coordination_repo::{
+    Denial, MAX_ATTEMPTS, Sender, broken, count, project, read_count, read_json,
+};
+use crate::scope_repo::seconds_to_sql;
+use crate::{ScopeId, hex_digest};
+
+/// The most changes of one page.
+pub const MAX_CHANGES: u32 = 100;
+/// The most consumers that one subject and client name in a scope.
+pub const MAX_CONSUMERS: u32 = 16;
+/// The most requests whose events one call of [`CoordinationReader::prune`] removes.
+const PRUNE_BATCH: u32 = 100;
+/// The hex digits by which a position names what its reader could see.
+const VIEW_DIGITS: usize = 16;
+
+/// The caller's grants, and whether it sees the whole scope (D-27).
+/// `?1` to `?3` are the scope, the subject and the client; `?4` is whether the
+/// caller is the owner of the scope, there as a person.
+const MINE: &str = "mine (role, repository) AS (
+        SELECT role, repository FROM coordination_grant
+        WHERE scope_id = ?1 AND subject = ?2 AND client IN ('', ?3)),
+    sees (everything) AS (
+        SELECT ?4 = 1 OR EXISTS (SELECT 1 FROM mine WHERE role IN ('owner', 'resolver')))";
+
+/// The repositories that the caller receives for.
+const MY_REPOSITORIES: &str = "(SELECT repository FROM mine WHERE role = 'recipient')";
+
+/// The states of a request that is not closed.
+const NOT_CLOSED: &str = "('open', 'accepted', 'blocked', 'reported')";
+
+/// A place in the order of a scope, as one reader may use it.
+///
+/// It names the scope's epoch and what its reader could see. So it does not serve
+/// in another scope, after an erasure, or once the reader's grants are others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Position {
+    epoch: String,
+    seq: u64,
+    view: String,
+}
+
+impl fmt::Display for Position {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.view, self.seq, self.epoch)
+    }
+}
+
+impl FromStr for Position {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let mut parts = text.splitn(3, '.');
+        let read = (|| {
+            let view = parts.next()?.to_owned();
+            let seq = parts.next()?.parse().ok()?;
+            let epoch = parts.next()?.to_owned();
+            Some(Self { epoch, seq, view })
+        })();
+        read.ok_or_else(|| Error::Validation("this is no position".to_owned()))
+    }
+}
+
+/// What came of reading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Read<T> {
+    /// It.
+    Found(T),
+    /// The position cannot be read on from. A snapshot gives a new one.
+    Reset {
+        /// Up to here, events may have been removed.
+        watermark: u64,
+    },
+    /// The caller may not, or it does not exist for it.
+    Refused(Denial),
+}
+
+/// One event, without the text of anything.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Change {
+    /// The place in the scope's order.
+    pub seq: u64,
+    /// The subject that sent it.
+    pub by: Sub,
+    /// Its identity at its source.
+    pub event: EventRef,
+    /// What happened.
+    pub kind: CoordinationKind,
+    /// The conversation it belongs to.
+    pub conversation: CaseId,
+    /// The revision it is about.
+    pub request: Option<RequestRef>,
+    /// The version it led to. A report leads to none.
+    pub version: Option<u64>,
+    /// Where the work stood then.
+    pub work: Option<WorkState>,
+    /// The run that sent it.
+    pub run: Option<RunId>,
+    /// When it was recorded.
+    pub recorded: UnixSeconds,
+}
+
+/// Changes in their order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changes {
+    /// At most [`MAX_CHANGES`].
+    pub changes: Vec<Change>,
+    /// Where to read on, and what to confirm once these are applied.
+    pub next: Position,
+    /// Whether there are more now.
+    pub more: bool,
+}
+
+/// Where one recipient of a revision stands.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Delivery {
+    /// Its position in the request.
+    pub recipient: usize,
+    /// Its repository.
+    pub repository: String,
+    /// The state.
+    pub state: DeliveryState,
+    /// Since when.
+    pub changed: UnixSeconds,
+}
+
+/// One revision of a request, without its text.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RequestView {
+    /// Which.
+    pub request: RequestRef,
+    /// Its version.
+    pub version: u64,
+    /// Where the work stands.
+    pub work: WorkState,
+    /// The conversation it belongs to.
+    pub conversation: CaseId,
+    /// Who wrote this revision.
+    pub by: Sub,
+    /// Who took the work.
+    pub assignee: Option<Sub>,
+    /// When this revision was recorded.
+    pub created: UnixSeconds,
+    /// When it last moved.
+    pub changed: UnixSeconds,
+    /// Its recipients. A caller that is one of them sees only its own.
+    pub deliveries: Vec<Delivery>,
+}
+
+/// Every request that the caller sees and that is not closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    /// In the order they were written. One that is absent is closed.
+    pub requests: Vec<RequestView>,
+    /// The place at which this was so.
+    pub position: Position,
+}
+
+/// One revision with what it asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fetched {
+    /// Where it stands.
+    pub view: RequestView,
+    /// What it asks for, as it was sent and not normalized (D-8).
+    pub content: RequestContent,
+}
+
+/// Reads the coordination of a scope.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CoordinationReader;
+
+impl CoordinationReader {
+    /// Every request that is not closed, and the position to read on from.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Validation`] for a scope that is not a project; the store's error;
+    /// [`Error::Integrity`] for a row that does not read.
+    pub async fn snapshot(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        consumer: &str,
+    ) -> Result<Read<Snapshot>, Error> {
+        let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
+        let found = format!(
+            "SELECT json_group_array({}) FROM coordination_request r
+             WHERE r.scope_id = ?1 AND r.work IN {NOT_CLOSED} AND {}",
+            view_of("r"),
+            visible("r.request_id"),
+        );
+        for _ in 0..MAX_ATTEMPTS {
+            let seen = match desk.look(&found, vec![]).await? {
+                Ok(seen) => seen,
+                Err(denial) => return Ok(Read::Refused(denial)),
+            };
+            let position = seen.position(seen.head);
+            match desk.served(&seen, &position).await? {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(denial) => return Ok(Read::Refused(denial)),
+            }
+            let mut requests: Vec<RequestView> = seen.read()?.ok_or_else(broken)?;
+            requests.sort_by(|a, b| (a.created, &a.request).cmp(&(b.created, &b.request)));
+            return Ok(Read::Found(Snapshot { requests, position }));
+        }
+        Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// What happened after `after`, or after what this consumer confirmed last.
+    /// The same position gives the same changes again.
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn changes(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        consumer: &str,
+        after: Option<&Position>,
+        limit: u32,
+    ) -> Result<Read<Changes>, Error> {
+        let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
+        let limit = limit.clamp(1, MAX_CHANGES);
+        let found = format!(
+            "SELECT json_group_array(json_object('seq', seq, 'by', subject,
+                 'event', json_object('source', source, 'id', event_id), 'kind', kind,
+                 'conversation', conversation, 'version', version, 'work', work, 'run', run,
+                 'request', json(CASE WHEN request_id IS NOT NULL THEN
+                     json_object('id', request_id, 'revision', revision) END),
+                 'recorded', recorded))
+             FROM (SELECT * FROM coordination_event e
+                 WHERE e.scope_id = ?1 AND e.seq > COALESCE(?6, c.confirmed)
+                     AND {}
+                 ORDER BY e.seq LIMIT ?7)",
+            visible("e.request_id"),
+        );
+        for _ in 0..MAX_ATTEMPTS {
+            let from = match after {
+                Some(after) => Value::Integer(count(after.seq)?),
+                None => Value::Null,
+            };
+            // One more than asked for tells whether there are more.
+            let with = vec![from, Value::from(limit.saturating_add(1))];
+            let seen = match desk.look(&found, with).await? {
+                Ok(seen) => seen,
+                Err(denial) => return Ok(Read::Refused(denial)),
+            };
+            let from = after.cloned().or_else(|| seen.confirmed());
+            if !from.is_some_and(|from| seen.serves(&from)) {
+                return Ok(seen.reset());
+            }
+            let mut changes: Vec<Change> = seen.read()?.ok_or_else(broken)?;
+            changes.sort_by_key(|change| change.seq);
+            let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+            let more = changes.len() > limit;
+            changes.truncate(limit);
+            let end = match changes.last() {
+                Some(last) if more => last.seq,
+                _ => seen.head,
+            };
+            let next = seen.position(end);
+            match desk.served(&seen, &next).await? {
+                Ok(true) => {
+                    return Ok(Read::Found(Changes {
+                        changes,
+                        next,
+                        more,
+                    }));
+                }
+                Ok(false) => {}
+                Err(denial) => return Ok(Read::Refused(denial)),
+            }
+        }
+        Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// What a revision asks for. This is what delivers it to the recipients that
+    /// the caller stands for (D-28), and that is recorded before the text is read.
+    /// Fetching again returns the same and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn fetch(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        request: &RequestRef,
+        now: UnixSeconds,
+    ) -> Result<Read<Fetched>, Error> {
+        #[derive(Deserialize)]
+        struct Found {
+            view: RequestView,
+            content: String,
+            waiting: u64,
+        }
+        let desk = Desk::new(store, scope, by, "")?;
+        let of = [
+            Value::from(request.id.as_str()),
+            Value::from(request.revision.get()),
+        ];
+        let addressed = format!(
+            "SELECT 1 FROM coordination_delivery a WHERE a.scope_id = ?1
+                 AND a.request_id = ?6 AND a.revision = ?7
+                 AND a.repository IN {MY_REPOSITORIES}"
+        );
+        let found = format!(
+            "SELECT json_object('view', {}, 'content', CAST(o.bytes AS TEXT),
+                 'waiting', r.work IN {NOT_CLOSED}
+                     AND EXISTS ({addressed} AND a.state = 'pending'))
+             FROM coordination_request r JOIN coordination_object o
+                 ON o.scope_id = r.scope_id AND o.object_id = r.content
+             WHERE r.scope_id = ?1 AND r.request_id = ?6 AND r.revision = ?7
+                 AND ((SELECT everything FROM sees) OR EXISTS ({addressed}))",
+            view_of("r"),
+        );
+        for _ in 0..MAX_ATTEMPTS {
+            let seen = match desk.look(&found, of.to_vec()).await? {
+                Ok(seen) => seen,
+                Err(denial) => return Ok(Read::Refused(denial)),
+            };
+            let Some(Found {
+                view,
+                content,
+                waiting,
+            }) = seen.read()?
+            else {
+                return Ok(Read::Refused(Denial::UnknownRequest));
+            };
+            if waiting == 0 {
+                let content = read_json(&content)?;
+                return Ok(Read::Found(Fetched { view, content }));
+            }
+            // Every condition is looked at again, because this moves no head.
+            let mut values = desk.caller();
+            values.push(Value::Integer(seconds_to_sql(now)));
+            values.extend(of.clone());
+            desk.write(
+                "UPDATE coordination_delivery SET state = 'delivered', changed = ?4
+                 WHERE scope_id = ?1 AND request_id = ?5 AND revision = ?6 AND state = 'pending'
+                     AND repository IN (SELECT repository FROM coordination_grant
+                         WHERE scope_id = ?1 AND subject = ?2 AND client IN ('', ?3)
+                             AND role = 'recipient')
+                     AND EXISTS (SELECT 1 FROM coordination_request r WHERE r.scope_id = ?1
+                         AND r.request_id = ?5 AND r.revision = ?6
+                         AND r.work IN ('open', 'accepted', 'blocked', 'reported'))",
+                values,
+            )
+            .await?;
+        }
+        Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// Record that this consumer applied everything up to `position`, and return
+    /// the last place it confirmed. An earlier position than that changes nothing.
+    ///
+    /// Refused beyond what it was served, and past a revision that is for the
+    /// caller and that nobody fetched. The store cannot tell that a consumer did
+    /// not apply what it fetched: one that confirmed too early reads again from
+    /// where it was.
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn confirm(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        consumer: &str,
+        position: &Position,
+    ) -> Result<Read<Position>, Error> {
+        let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
+        let at = Value::Integer(count(position.seq)?);
+        let found = format!(
+            "SELECT json_object('id', e.request_id, 'revision', e.revision)
+             FROM coordination_event e
+             JOIN coordination_request r ON r.scope_id = e.scope_id
+                 AND r.request_id = e.request_id AND r.revision = e.revision
+             JOIN coordination_delivery d ON d.scope_id = e.scope_id
+                 AND d.request_id = e.request_id AND d.revision = e.revision
+             WHERE e.scope_id = ?1 AND e.seq <= ?6 AND e.version IS NOT NULL
+                 AND e.kind IN ('request-created', 'request-revised')
+                 AND r.work IN {NOT_CLOSED} AND d.state = 'pending'
+                 AND d.repository IN {MY_REPOSITORIES}
+             ORDER BY e.seq LIMIT 1"
+        );
+        for _ in 0..MAX_ATTEMPTS {
+            let seen = match desk.look(&found, vec![at.clone()]).await? {
+                Ok(seen) => seen,
+                Err(denial) => return Ok(Read::Refused(denial)),
+            };
+            let Some(confirmed) = seen.confirmed().filter(|_| seen.serves(position)) else {
+                return Ok(seen.reset());
+            };
+            if position.seq > seen.served {
+                return Ok(Read::Refused(Denial::NotServed));
+            }
+            if position.seq <= confirmed.seq {
+                return Ok(Read::Found(confirmed));
+            }
+            if let Some(request) = seen.read()? {
+                return Ok(Read::Refused(Denial::NotFetched(request)));
+            }
+            let mut values = desk.caller();
+            values.extend([
+                Value::from(consumer),
+                Value::from(position.epoch.as_str()),
+                Value::from(position.view.as_str()),
+                at.clone(),
+            ]);
+            let done = desk
+                .write(
+                    "UPDATE coordination_cursor SET confirmed = MAX(confirmed, ?7)
+                     WHERE scope_id = ?1 AND subject = ?2 AND client = ?3 AND consumer = ?4
+                         AND epoch = ?5 AND view = ?6 AND served >= ?7",
+                    values,
+                )
+                .await?;
+            if done == 1 {
+                return Ok(Read::Found(position.clone()));
+            }
+        }
+        Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// Forget a consumer of the caller's, which makes room for another. It says
+    /// whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn forget(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        consumer: &str,
+    ) -> Result<Read<bool>, Error> {
+        let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
+        let mut values = desk.caller();
+        values.push(Value::from(consumer));
+        let sql = "DELETE FROM coordination_cursor
+            WHERE scope_id = ?1 AND subject = ?2 AND client = ?3 AND consumer = ?4";
+        Ok(Read::Found(desk.write(sql, values).await? == 1))
+    }
+
+    /// Remove the events of requests that were closed before a time, with the bytes
+    /// they arrived in, and raise the watermark to the last one removed. It returns
+    /// how many it removed; the caller asks again until that is none.
+    ///
+    /// Requests and what they ask for stay, so an id is not used twice. No consumer
+    /// holds this back. It asks for no permission, and nothing calls it until the
+    /// owner sets a period (D-27).
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn prune(
+        store: &StoreHandle,
+        scope: &Scope,
+        closed_before: UnixSeconds,
+    ) -> Result<u64, Error> {
+        project(scope)?;
+        // The same requests in each statement: only the last one removes what this
+        // looks for.
+        let closed = format!(
+            "scope_id = ?1 AND request_id IN (
+                 SELECT DISTINCT e.request_id FROM coordination_event e
+                 WHERE e.scope_id = ?1 AND EXISTS (SELECT 1 FROM coordination_request r
+                         WHERE r.scope_id = ?1 AND r.request_id = e.request_id)
+                     AND NOT EXISTS (SELECT 1 FROM coordination_request r
+                         WHERE r.scope_id = ?1 AND r.request_id = e.request_id
+                             AND (r.work IN {NOT_CLOSED} OR r.changed >= ?2))
+                 ORDER BY e.request_id LIMIT ?3)"
+        );
+        let values = vec![
+            Value::from(&ScopeId::of(scope)),
+            Value::Integer(seconds_to_sql(closed_before)),
+            Value::from(PRUNE_BATCH),
+        ];
+        let statements = [
+            format!(
+                "UPDATE coordination_head SET pruned = MAX(pruned, COALESCE(
+                     (SELECT MAX(seq) FROM coordination_event WHERE {closed}), 0))
+                 WHERE scope_id = ?1"
+            ),
+            format!(
+                "DELETE FROM coordination_object WHERE scope_id = ?1 AND object_id IN (
+                     SELECT original FROM coordination_event WHERE {closed})"
+            ),
+            format!("DELETE FROM coordination_event WHERE {closed}"),
+        ];
+        let statements = statements
+            .into_iter()
+            .map(|sql| Statement::with_params(sql, values.clone()))
+            .collect();
+        let done = store.txn(statements).await?;
+        Ok(done.last().map_or(0, |events| events.rows_affected))
+    }
+}
+
+/// Whether the caller sees the request that `id` names: it sees everything, or one
+/// of its repositories was addressed in any revision.
+fn visible(id: &str) -> String {
+    format!(
+        "((SELECT everything FROM sees) OR EXISTS (SELECT 1 FROM coordination_delivery v
+             WHERE v.scope_id = ?1 AND v.request_id = {id}
+                 AND v.repository IN {MY_REPOSITORIES}))"
+    )
+}
+
+/// A [`RequestView`] of the row `r`, as JSON.
+fn view_of(r: &str) -> String {
+    format!(
+        "json_object('request', json_object('id', {r}.request_id, 'revision', {r}.revision),
+             'version', {r}.version, 'work', {r}.work, 'conversation', {r}.conversation,
+             'by', {r}.created_by, 'assignee', {r}.assignee_subject,
+             'created', {r}.created, 'changed', {r}.changed,
+             'deliveries', json((SELECT json_group_array(json_object('recipient', d.recipient,
+                     'repository', d.repository, 'state', d.state, 'changed', d.changed))
+                 FROM (SELECT * FROM coordination_delivery
+                     WHERE scope_id = ?1 AND request_id = {r}.request_id
+                         AND revision = {r}.revision ORDER BY recipient) d
+                 WHERE (SELECT everything FROM sees) OR d.repository IN {MY_REPOSITORIES})))"
+    )
+}
+
+/// What one statement found.
+struct Seen {
+    epoch: String,
+    head: u64,
+    pruned: u64,
+    view: String,
+    /// The consumer's own row, when it is of this epoch and view.
+    has_cursor: bool,
+    served: u64,
+    confirmed: u64,
+    /// The rows of the same subject and client, this one aside.
+    others: u64,
+    found: Option<String>,
+}
+
+impl Seen {
+    fn position(&self, seq: u64) -> Position {
+        Position {
+            epoch: self.epoch.clone(),
+            seq,
+            view: self.view.clone(),
+        }
+    }
+
+    fn confirmed(&self) -> Option<Position> {
+        self.has_cursor.then(|| self.position(self.confirmed))
+    }
+
+    /// Whether everything after `from` is still there for this caller. One beyond
+    /// the head is of another history, such as that before a restore.
+    fn serves(&self, from: &Position) -> bool {
+        from.epoch == self.epoch
+            && from.view == self.view
+            && (self.pruned..=self.head).contains(&from.seq)
+    }
+
+    const fn reset<T>(&self) -> Read<T> {
+        Read::Reset {
+            watermark: self.pruned,
+        }
+    }
+
+    fn read<T: DeserializeOwned>(&self) -> Result<Option<T>, Error> {
+        self.found.as_deref().map(read_json).transpose()
+    }
+}
+
+/// One caller at one scope.
+struct Desk<'a> {
+    store: &'a StoreHandle,
+    scope: ScopeId,
+    by: &'a Sender,
+    owns_scope: bool,
+    consumer: &'a str,
+}
+
+impl<'a> Desk<'a> {
+    fn new(
+        store: &'a StoreHandle,
+        scope: &Scope,
+        by: &'a Sender,
+        consumer: &'a str,
+    ) -> Result<Self, Error> {
+        project(scope)?;
+        Ok(Self {
+            store,
+            scope: ScopeId::of(scope),
+            by,
+            owns_scope: by.interactive && by.subject == scope.owner,
+            consumer,
+        })
+    }
+
+    /// The first three parameters of every statement here.
+    fn caller(&self) -> Vec<Value> {
+        vec![
+            Value::from(&self.scope),
+            Value::from(self.by.subject.as_str()),
+            Value::from(self.by.client.as_deref().unwrap_or_default()),
+        ]
+    }
+
+    async fn write(&self, sql: &'static str, values: Vec<Value>) -> Result<u64, Error> {
+        let done = self
+            .store
+            .txn(vec![Statement::with_params(sql, values)])
+            .await?;
+        Ok(done.first().map_or(0, |one| one.rows_affected))
+    }
+
+    /// Read the head, the grants, the consumer's row and what `found` selects, at
+    /// one moment. `found` returns one column and at most one row; `c` is the
+    /// consumer's row and `with` starts at `?6`.
+    async fn look(&self, found: &str, with: Vec<Value>) -> Result<Result<Seen, Denial>, Error> {
+        #[derive(Deserialize)]
+        struct Row {
+            epoch: String,
+            head: i64,
+            pruned: i64,
+            grants: String,
+            cursor_epoch: Option<String>,
+            cursor_view: Option<String>,
+            served: Option<i64>,
+            confirmed: Option<i64>,
+            others: i64,
+            found: Option<String>,
+        }
+        let sql = format!(
+            "WITH {MINE}
+             SELECT h.epoch, h.seq AS head, h.pruned,
+                 (SELECT json_group_array(json_array(role, repository)) FROM mine) AS grants,
+                 c.epoch AS cursor_epoch, c.view AS cursor_view, c.served, c.confirmed,
+                 (SELECT COUNT(*) FROM coordination_cursor n WHERE n.scope_id = ?1
+                     AND n.subject = ?2 AND n.client = ?3 AND n.consumer <> ?5) AS others,
+                 ({found}) AS found
+             FROM coordination_head h LEFT JOIN coordination_cursor c
+                 ON c.scope_id = h.scope_id AND c.subject = ?2 AND c.client = ?3
+                     AND c.consumer = ?5
+             WHERE h.scope_id = ?1"
+        );
+        let mut values = self.caller();
+        values.extend([Value::from(self.owns_scope), Value::from(self.consumer)]);
+        values.extend(with);
+        let rows: Vec<Row> = self.store.query_consistent(sql, values).await?;
+        let Some(row) = rows.into_iter().next() else {
+            return Ok(Err(Denial::NoGrant));
+        };
+        let grants: BTreeSet<(CoordinationRole, String)> = read_json(&row.grants)?;
+        if grants.is_empty() && !self.owns_scope {
+            return Ok(Err(Denial::NoGrant));
+        }
+        let mut view =
+            hex_digest(&serde_json::to_vec(&(self.owns_scope, &grants)).map_err(|_| broken())?);
+        view.truncate(VIEW_DIGITS);
+        let has_cursor = row.cursor_epoch.as_ref() == Some(&row.epoch)
+            && row.cursor_view.as_ref() == Some(&view);
+        Ok(Ok(Seen {
+            epoch: row.epoch,
+            head: read_count(row.head)?,
+            pruned: read_count(row.pruned)?,
+            view,
+            has_cursor,
+            served: read_count(row.served.unwrap_or_default())?,
+            confirmed: read_count(row.confirmed.unwrap_or_default())?,
+            others: read_count(row.others)?,
+            found: row.found,
+        }))
+    }
+
+    /// Note how far the consumer was served. `false` when the scope was erased or
+    /// another consumer came in since, and all has to be read again.
+    async fn served(&self, seen: &Seen, to: &Position) -> Result<Result<bool, Denial>, Error> {
+        if seen.has_cursor && to.seq <= seen.served {
+            return Ok(Ok(true));
+        }
+        if seen.others >= u64::from(MAX_CONSUMERS) {
+            return Ok(Err(Denial::Limit {
+                what: "consumers of one client",
+                most: u64::from(MAX_CONSUMERS),
+            }));
+        }
+        let mut values = self.caller();
+        values.extend([
+            Value::from(self.consumer),
+            Value::from(to.epoch.as_str()),
+            Value::from(to.view.as_str()),
+            Value::Integer(count(to.seq)?),
+            Value::from(MAX_CONSUMERS),
+        ]);
+        // What was confirmed under other grants says nothing about what these show.
+        let done = self
+            .write(
+                "INSERT INTO coordination_cursor
+                     (scope_id, subject, client, consumer, epoch, view, served, confirmed)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, 0
+                 WHERE EXISTS (SELECT 1 FROM coordination_head
+                         WHERE scope_id = ?1 AND epoch = ?5)
+                     AND (SELECT COUNT(*) FROM coordination_cursor WHERE scope_id = ?1
+                         AND subject = ?2 AND client = ?3 AND consumer <> ?4) < ?8
+                 ON CONFLICT (scope_id, subject, client, consumer) DO UPDATE SET
+                     served = CASE WHEN coordination_cursor.epoch = excluded.epoch
+                             AND coordination_cursor.view = excluded.view
+                         THEN MAX(coordination_cursor.served, excluded.served)
+                         ELSE excluded.served END,
+                     confirmed = CASE WHEN coordination_cursor.epoch = excluded.epoch
+                             AND coordination_cursor.view = excluded.view
+                         THEN coordination_cursor.confirmed ELSE 0 END,
+                     epoch = excluded.epoch, view = excluded.view",
+                values,
+            )
+            .await?;
+        Ok(Ok(done == 1))
+    }
+}

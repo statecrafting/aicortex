@@ -19,11 +19,13 @@ establishes:
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
+  - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-api/src/coordination.rs"
   - "crates/aicortex-api/tests/coordination.rs"
@@ -865,6 +867,54 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     checked for circles as at creation.
   - *Not yet built:* the routes to grant and to see the grants. No requirement or
     criterion of sections 4 and 5 is claimed.
+- **D-27 (2026-12-29, who sees what and how long events stay, B-4, D-11).**
+  - **The owner's decision of 2026-12-29.** Whoever holds the owner's or a
+    resolver's grant sees every request of the scope, and so does the owner of the
+    scope, as a person. A recipient sees the requests in which one of its
+    repositories was addressed, and what a revision asks for only when that
+    revision was addressed to it. Events are kept until the owner sets a period:
+    what removes them is built, and nothing calls it.
+  - **What a recipient can still tell:** that a later revision replaced its own,
+    without its content or whom it is for; and, from gaps in the numbers, that
+    something else was written in the scope.
+- **D-28 (2026-12-29, build, reading and catching up, B-2, B-4).** A consumer takes
+  a snapshot, reads the changes after its position, fetches what concerns it and
+  confirms what it applied.
+  - **A position is for one reader.** It names the scope's epoch, a number and what
+    its reader could see. In another scope, after an erasure, beyond the head,
+    below the watermark, or once the reader's grants are others, it is answered
+    with `Reset` and the watermark, and a snapshot gives a new one. An empty page
+    always means that there is nothing new. Without a grant the answer is `NoGrant`
+    and nothing more.
+  - **A snapshot** holds every visible request that is not closed, and its
+    position, from one moment. A request that is absent is closed.
+  - **Fetched is delivered.** Listing a request delivers nothing. The content handed
+    to a subject that stands for the recipient does, and that is recorded before
+    the content is read. Neither this nor a cursor moves the head: they are
+    operational rows (B-2).
+  - **When the answer to a fetch is lost,** the row says `delivered` and nothing was
+    applied. The consumer has not confirmed, so its next poll serves the same
+    changes, and fetching again returns the same content. The snapshot shows whoever
+    asked each delivery with its state and since when, so one that stays `delivered`
+    is seen.
+  - **What confirming refuses:** more than the consumer was served, and going past a
+    revision that is for it and that nobody fetched. The store cannot tell that
+    fetched content was not applied. A consumer that confirmed too early reads again
+    from where it was (C28).
+  - **Removing events** takes those of requests that were closed before a time, with
+    the bytes they arrived in, and raises the watermark for every consumer. One
+    that was served a page and had not confirmed it gets `Reset` when it does.
+    Requests and what they ask for stay, so an id is not used twice; a repeat of a
+    removed submission is refused and no longer gets its receipt.
+  - **Limits:** 100 changes a page, and 16 named consumers for one subject and
+    client. Forgetting one makes room.
+  - **The migration is not additive** (046 B-2): an older binary would erase a scope
+    and leave its cursors.
+  - *A limit:* after a restore, a position from before is recognised only while it
+    is beyond the head.
+  - *Not yet built:* repeated wakeups and dead deliveries (B-4), the erasure of one
+    body (B-11), the routes, which render normalized text (D-8), and the intake. No
+    requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 
