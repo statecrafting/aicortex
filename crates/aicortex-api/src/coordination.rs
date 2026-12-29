@@ -335,7 +335,7 @@ fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
             ));
         }
     }
-    let (code, what) = if error.to_string().starts_with("unknown field") {
+    let (code, what) = if is_unknown_field(&error) {
         ("unknown_field", "a field is not one of version 1")
     } else {
         ("invalid_request", "the request is malformed")
@@ -346,6 +346,16 @@ fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
         error.column()
     );
     Err(ApiError::new(StatusCode::BAD_REQUEST, code, place))
+}
+
+/// Whether `error` is about a field that the type does not have. serde has no kind
+/// for that, so its words are compared with those it uses for such an error now.
+fn is_unknown_field(error: &serde_json::Error) -> bool {
+    const NAME: &str = "\u{0}";
+    let probe = <serde_json::Error as serde::de::Error>::unknown_field(NAME, &[]).to_string();
+    probe
+        .split_once(NAME)
+        .is_some_and(|(before, _)| !before.is_empty() && error.to_string().starts_with(before))
 }
 
 /// Whether `id` is a UUID in its one written form: lower case, with hyphens.
