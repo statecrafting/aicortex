@@ -508,6 +508,10 @@ again.
 
 1. Take a backup and copy it off the volume. **There is no way back to the
    version before except that backup.**
+
+   With more than one node: **stop every node before you start a version that
+   brings a migration that is not additive.** If you do not know whether it does,
+   stop every node.
 2. Get the new version of this repository, and start it. The start applies the
    migrations:
 
