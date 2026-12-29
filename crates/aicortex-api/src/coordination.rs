@@ -314,7 +314,7 @@ pub(crate) fn scope_of(named: ScopeRef, caller: &Sub) -> ApiResult<Scope> {
 
 /// Read a body. What cannot be read is named by its field or its place, never by
 /// what was sent.
-fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
+pub(crate) fn body<T: DeserializeOwned>(bytes: &Bytes) -> ApiResult<T> {
     let error = match serde_json::from_slice(bytes) {
         Ok(read) => return Ok(read),
         Err(error) => error,
