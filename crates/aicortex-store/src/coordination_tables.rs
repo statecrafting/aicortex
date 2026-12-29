@@ -16,9 +16,11 @@ use rahi_store::{Migration, Statement, TxnBuilder, Value};
 
 /// The schema version of the coordination tables.
 pub const VERSION: u32 = crate::recall_trace_table::TRACE_MEMORY_VERSION + 1;
+/// The schema version of what reading by position needs (D-28).
+pub const READING_VERSION: u32 = VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
-const TABLES: [&str; 7] = [
+const TABLES: [&str; 8] = [
     "coordination_head",
     "coordination_grant",
     "coordination_object",
@@ -26,6 +28,7 @@ const TABLES: [&str; 7] = [
     "coordination_delivery",
     "coordination_dependency",
     "coordination_request",
+    "coordination_cursor",
 ];
 
 /// Create the coordination tables.
@@ -132,6 +135,33 @@ pub fn migration() -> Migration {
             on_request TEXT NOT NULL,
             on_revision INTEGER NOT NULL,
             PRIMARY KEY (scope_id, request_id, on_request)
+        )",
+    )
+}
+
+/// Add how far each consumer read, and up to where events were removed.
+///
+/// `pruned` is the watermark: events up to it may be gone. A cursor belongs to one
+/// epoch and to what its consumer could see (`view`).
+///
+/// Not declared additive (spec 046 B-2): an older binary would erase a scope and
+/// leave its cursors.
+#[must_use]
+pub fn reading_migration() -> Migration {
+    Migration::new(
+        READING_VERSION,
+        "aicortex coordination reading",
+        "ALTER TABLE coordination_head ADD COLUMN pruned INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE coordination_cursor (
+            scope_id TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            client TEXT NOT NULL,
+            consumer TEXT NOT NULL,
+            epoch TEXT NOT NULL,
+            view TEXT NOT NULL,
+            served INTEGER NOT NULL,
+            confirmed INTEGER NOT NULL CHECK (confirmed BETWEEN 0 AND served),
+            PRIMARY KEY (scope_id, subject, client, consumer)
         )",
     )
 }

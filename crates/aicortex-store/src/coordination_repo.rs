@@ -134,6 +134,11 @@ pub enum Denial {
         /// The most there may be.
         most: u64,
     },
+    /// The consumer confirms more than it was served.
+    NotServed,
+    /// The consumer confirms past a revision that is for it and that nobody
+    /// fetched.
+    NotFetched(RequestRef),
     /// Others wrote to the scope each time. The same submission may be sent again.
     Busy,
 }
@@ -168,6 +173,12 @@ impl fmt::Display for Denial {
             Self::Contradiction { field } => write!(f, "{field} disagrees with the rest"),
             Self::Withheld { detector } => write!(f, "the gate holds a text back: {detector}"),
             Self::Limit { what, most } => write!(f, "over the limit of {most} {what}"),
+            Self::NotServed => f.write_str("this is beyond what the consumer was served"),
+            Self::NotFetched(request) => write!(
+                f,
+                "revision {} of {} is for this consumer and was not fetched",
+                request.revision, request.id
+            ),
             Self::Busy => f.write_str("the scope is being written to; send this again"),
         }
     }
@@ -1144,7 +1155,7 @@ fn json<T: serde::Serialize + ?Sized>(value: &T) -> Result<String, Error> {
         .map_err(|_| Error::Validation("a coordination record does not serialize".to_owned()))
 }
 
-fn read_json<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
+pub(crate) fn read_json<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     serde_json::from_str(text).map_err(|_| broken())
 }
 
@@ -1159,11 +1170,11 @@ fn read_revision(revision: i64) -> Result<NonZeroU32, Error> {
         .ok_or_else(broken)
 }
 
-fn read_count(count: i64) -> Result<u64, Error> {
+pub(crate) fn read_count(count: i64) -> Result<u64, Error> {
     u64::try_from(count).map_err(|_| broken())
 }
 
-fn count(value: u64) -> Result<i64, Error> {
+pub(crate) fn count(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| broken())
 }
 
@@ -1171,6 +1182,6 @@ fn index(at: usize) -> Result<i64, Error> {
     i64::try_from(at).map_err(|_| broken())
 }
 
-fn broken() -> Error {
+pub(crate) fn broken() -> Error {
     Error::Integrity("a coordination record does not read back".to_owned())
 }

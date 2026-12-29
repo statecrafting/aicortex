@@ -1920,6 +1920,7 @@ mod tests {
         "contradiction",
         // Exist only beside the scope's coordination head, which every write to
         // them needs (045 D-24).
+        "coordination_cursor",
         "coordination_delivery",
         "coordination_dependency",
         "coordination_event",

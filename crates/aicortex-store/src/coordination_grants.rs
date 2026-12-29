@@ -22,7 +22,7 @@ use crate::{DecisionOutbox, ReasonCode, ScopeId, ScopeRepo};
 
 /// The most grants of one scope.
 pub const MAX_GRANTS: u32 = 256;
-/// The most bytes of a subject, a client or a repository in a grant.
+/// The most bytes of a subject, a client, a repository or a consumer.
 const MAX_NAME_BYTES: usize = 512;
 
 /// One part that a subject has in a scope.
@@ -177,27 +177,33 @@ fn checked(key: &GrantKey, wanted: Wanted) -> Result<(), Denial> {
             field: "repository",
         });
     }
-    let rules = SecretRules::default();
     for (field, text) in [
         ("subject", Some(key.subject.as_str())),
         ("client", key.client.as_deref()),
         ("repository", key.repository.as_deref()),
     ] {
-        let Some(text) = text else { continue };
-        if text.trim().is_empty() {
-            return Err(Denial::Contradiction { field });
+        if let Some(text) = text {
+            checked_name(field, text)?;
         }
-        if text.len() > MAX_NAME_BYTES {
-            return Err(Denial::Limit {
-                what: "bytes in a name",
-                most: MAX_NAME_BYTES as u64,
-            });
-        }
-        if let Some(found) = secrets::scan(&normalize::text(text), &rules) {
-            return Err(Denial::Withheld {
-                detector: found.detector.to_string(),
-            });
-        }
+    }
+    Ok(())
+}
+
+/// That a name is one, is not too long, and holds nothing that the gate holds back.
+pub(crate) fn checked_name(field: &'static str, text: &str) -> Result<(), Denial> {
+    if text.trim().is_empty() {
+        return Err(Denial::Contradiction { field });
+    }
+    if text.len() > MAX_NAME_BYTES {
+        return Err(Denial::Limit {
+            what: "bytes in a name",
+            most: MAX_NAME_BYTES as u64,
+        });
+    }
+    if let Some(found) = secrets::scan(&normalize::text(text), &SecretRules::default()) {
+        return Err(Denial::Withheld {
+            detector: found.detector.to_string(),
+        });
     }
     Ok(())
 }
