@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::query_capture::{CapturedQuery, MAX_PAGE, MAX_ROWS};
 use crate::{
-    DecisionOutbox, DeploymentCounts, EMBEDDING_NAMESPACE, EMBEDDING_PROCESSOR,
-    EXTRACTION_PROCESSOR, QueryCaptureRepo, ReadStore, ReasonCode, embedding_queue_counts,
-    extraction_processor,
+    CoordinationWakeups, DecisionOutbox, DeploymentCounts, EMBEDDING_NAMESPACE,
+    EMBEDDING_PROCESSOR, EXTRACTION_PROCESSOR, QueryCaptureRepo, ReadStore, ReasonCode,
+    embedding_queue_counts, extraction_processor,
 };
 
 /// The most scopes, or pieces of work, in one answer.
@@ -73,6 +73,9 @@ pub struct ScopeSummary {
     pub runs: BTreeMap<String, u64>,
     /// Work given up.
     pub dead_letters: DeadCounts,
+    /// Coordination requests whose recipients are not woken any more (045 B-4), by
+    /// delivery.
+    pub dead_deliveries: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +109,7 @@ pub async fn scope_summaries(
         let counts = DeploymentCounts::of_scope(store, &row.scope_id).await?;
         summaries.push(ScopeSummary {
             dead_letters: DeadCounts::read(store, &row.scope_id).await?,
+            dead_deliveries: CoordinationWakeups::dead(store, &row.scope_id).await?,
             scope_id: row.scope_id,
             owner: (!row.owner.is_empty()).then_some(row.owner),
             kind: row.kind,

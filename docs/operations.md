@@ -202,7 +202,7 @@ await operator("GET", "/scopes")
 ```text
 [200, {"next": null, "scopes": [{"scope_id": "...", "owner": "...", "kind": "personal", "created": 1798000000,
   "memories": {"active": 12}, "reviews": {"quarantine": 1}, "runs": {},
-  "dead_letters": {"embedding": 0, "extraction": 0}}]}]
+  "dead_letters": {"embedding": 0, "extraction": 0}, "dead_deliveries": 0}]}]
 ```
 
 `owner` is the id of the person at `/auth/v1/admin`; an erased scope shows none.
@@ -248,6 +248,30 @@ Work with `"can_requeue": false` belongs to a model or an extractor that is no
 longer in use, and stays. For a model, start a pass with the active one
 ([step 5](#changing-the-embedding-model)); the work leaves the list when its
 memory has a vector of that model.
+
+## Waking the recipients of a coordination request again
+
+When nobody fetches a coordination request, its recipients are woken again, later
+each time. After twelve times, over three to five days, that ends. The request stays
+open and can still be fetched.
+
+1. Find the scopes that have some: `dead_deliveries` in
+   [the list of scopes](#seeing-the-scopes). The owner of the scope sees which
+   requests they are, in their outbox.
+2. Start over with them. One call takes up to 200. With
+   `request: { id: "<request id>", revision: 1 }` beside the scope it takes those of
+   that revision:
+
+   ```js
+   await operator("POST", "/coordination/requeue", { scope_id: "<scope id>" })
+   ```
+
+   ```text
+   [200, {"dead_deliveries": 0, "limit": 200, "requeued": 1, "scope_id": "..."}]
+   ```
+
+The recipients are woken within a minute. A recipient that does not read its inbox
+does not notice that either: ask whoever runs it.
 
 ## Undoing a curation run
 
@@ -580,6 +604,8 @@ quarantine.
 | `aicortex_notifications_waiting` | gauge | none | notices of writes that were left unpublished at the last count, one each minute |
 | `aicortex_notifications_stuck` | gauge | none | 1 when two counts in a row, a minute apart, found the same notice first: something keeps them from being removed |
 | `aicortex_notifications_errors_total` | counter | none | passes over them that failed |
+| `aicortex_coordination_dead_total` | counter | none | coordination requests, by delivery, whose recipients are not woken any more because nobody fetched them |
+| `aicortex_coordination_wakeup_errors_total` | counter | none | passes over them that failed |
 | `aicortex_credentials_resealed_total` | counter | none | source credentials sealed again under a new key |
 | `aicortex_credentials_unopened` | gauge | none | source credentials the previous key could not open in the last pass |
 | `aicortex_credential_reseal_errors_total` | counter | none | failed passes of that |

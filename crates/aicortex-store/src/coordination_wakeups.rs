@@ -6,15 +6,15 @@
 //! fetched as before, and the request stays open however old it is.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 
-use aicortex_types::{RequestRef, Scope};
 use rahi_store::{Envelope, Outbox, Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Revision, UnixSeconds};
 use serde::Deserialize;
 
-use crate::coordination_repo::{WAKEUP_KIND, index, project, read_count};
+use crate::coordination_repo::{WAKEUP_KIND, read_count};
 use crate::scope_repo::seconds_to_sql;
-use crate::{ScopeId, hex_digest};
+use crate::{ReadStore, hex_digest};
 
 /// How often the recipients of a delivery are woken again before it is dead.
 pub const MAX_WAKEUPS: u32 = 12;
@@ -24,6 +24,9 @@ pub const FIRST_WAIT: u64 = 60;
 pub const LONGEST_WAIT: u64 = 24 * 60 * 60;
 /// The most deliveries that one pass looks at.
 pub const WAKEUP_BATCH: u32 = 64;
+
+/// The most deliveries that one request puts back.
+pub const MAX_REQUEUED: u32 = 200;
 
 /// What one pass did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,39 +123,70 @@ impl CoordinationWakeups {
         Ok(pass)
     }
 
-    /// Start over with a dead delivery of a request that is not closed. It says
-    /// whether there was one. Who may do this is for the caller to decide.
+    /// Start over with the dead deliveries of a scope, or of one revision of a request in it, as
+    /// far as the request is not closed. It takes [`MAX_REQUEUED`] at most and says how
+    /// many it took. The next pass wakes their recipients. Who may do this is for the
+    /// caller to decide.
     ///
     /// # Errors
     ///
-    /// [`Error::Validation`] for a scope that is not a project, and the store's
-    /// error.
+    /// The store's error.
     pub async fn requeue(
         store: &StoreHandle,
-        scope: &Scope,
-        request: &RequestRef,
-        recipient: usize,
+        scope_id: &str,
+        only: Option<(&str, NonZeroU32)>,
         now: UnixSeconds,
-    ) -> Result<bool, Error> {
-        project(scope)?;
-        let one = Statement::with_params(
-            "UPDATE coordination_delivery SET dead = 0, attempts = 0, due = ?5
-             WHERE scope_id = ?1 AND request_id = ?2 AND revision = ?3 AND recipient = ?4
-                 AND dead = 1 AND state = 'pending'
-                 AND EXISTS (SELECT 1 FROM coordination_request r WHERE r.scope_id = ?1
-                     AND r.request_id = ?2 AND r.revision = ?3
-                     AND r.work IN ('open', 'accepted', 'blocked', 'reported'))",
+    ) -> Result<u64, Error> {
+        let (request, revision) =
+            only.map_or(("", 0), |(request, revision)| (request, revision.get()));
+        let all = Statement::with_params(
+            "UPDATE coordination_delivery SET dead = 0, attempts = 0, due = ?4
+             WHERE scope_id = ?1 AND dead = 1
+                 AND (request_id, revision, recipient) IN (
+                     SELECT d.request_id, d.revision, d.recipient
+                     FROM coordination_delivery d
+                     JOIN coordination_request r ON r.scope_id = d.scope_id
+                         AND r.request_id = d.request_id AND r.revision = d.revision
+                     WHERE d.scope_id = ?1 AND d.dead = 1 AND d.state = 'pending'
+                         AND r.work IN ('open', 'accepted', 'blocked', 'reported')
+                         AND (?2 = '' OR (d.request_id = ?2 AND d.revision = ?3))
+                     ORDER BY d.request_id, d.revision, d.recipient LIMIT ?5)",
             vec![
-                Value::from(&ScopeId::of(scope)),
-                Value::from(request.id.as_str()),
-                Value::from(request.revision.get()),
-                Value::Integer(index(recipient)?),
+                Value::from(scope_id),
+                Value::from(request),
+                Value::from(revision),
                 Value::Integer(seconds_to_sql(now)),
+                Value::from(MAX_REQUEUED),
             ],
         );
-        let done = store.txn(vec![one]).await?;
-        Ok(done.first().is_some_and(|one| one.rows_affected == 1))
+        let done = store.txn(vec![all]).await?;
+        let taken = done.first().map_or(0, |one| one.rows_affected);
+        Ok(taken)
     }
+
+    /// How many deliveries [`CoordinationWakeups::requeue`] could take in a scope.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn dead(store: &impl ReadStore, scope_id: &str) -> Result<u64, Error> {
+        let rows: Vec<Dead> = store
+            .query_consistent(
+                "SELECT COUNT(*) AS dead FROM coordination_delivery d
+                 JOIN coordination_request r ON r.scope_id = d.scope_id
+                     AND r.request_id = d.request_id AND r.revision = d.revision
+                 WHERE d.scope_id = ?1 AND d.dead = 1 AND d.state = 'pending'
+                     AND r.work IN ('open', 'accepted', 'blocked', 'reported')",
+                vec![Value::from(scope_id)],
+            )
+            .await?;
+        rows.first().map_or(Ok(0), |row| read_count(row.dead))
+    }
+}
+
+#[derive(Deserialize)]
+struct Dead {
+    dead: i64,
 }
 
 /// A delivery whose recipients are to be woken.

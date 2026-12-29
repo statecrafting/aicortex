@@ -1,4 +1,5 @@
-//! The service that publishes what the writes staged (spec 012 D-13).
+//! The service that publishes what the writes staged (spec 012 D-13), and those that
+//! wake the recipients of coordination requests (spec 045 D-36).
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
@@ -6,13 +7,15 @@ use std::net::{SocketAddr, TcpListener};
 use std::time::{Duration, Instant};
 
 use aicortex::Aicortex;
+use aicortex::coordination_service::{tell, wake};
 use aicortex::notification_service::{BATCH, Pass, Waiting, pass, verdict, work};
+use aicortex_api::Events;
 use rahi_cli::{AppOutcome, Cell};
 use rahi_store::{
-    EncKey, EncKeys, Envelope, Listen, Notify, Outbox, Store, StoreConfig, StoreHandle,
+    EncKey, EncKeys, Envelope, Listen, Notify, Outbox, Statement, Store, StoreConfig, StoreHandle,
     StoreSecrets, TxnBuilder,
 };
-use rahi_types::Revision;
+use rahi_types::{Revision, Sub};
 use tokio::sync::watch;
 
 fn free_addr() -> SocketAddr {
@@ -223,5 +226,67 @@ async fn the_service_takes_what_piled_up_and_stops() {
     emptied(&store, Duration::from_secs(30)).await;
     stop.send(true).unwrap();
     service.await.unwrap().unwrap();
+    node.shutdown().await;
+}
+
+/// A delivery that is due is woken for by the service, the drain publishes that, and
+/// the owner of the scope gets one event that names the scope and nothing else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_due_delivery_becomes_an_event_for_the_owner_of_its_scope() {
+    let node = Fixture::migrated().await;
+    let store = node.handle();
+    let rows = [
+        "INSERT INTO scope (scope_id, owner, kind, key, created)
+         VALUES ('one', 'sub-one', 'project', 'secret-plan', 7)",
+        "INSERT INTO coordination_head (scope_id, epoch, seq) VALUES ('one', 'first', 3)",
+        "INSERT INTO coordination_request (scope_id, request_id, revision, version, conversation,
+             created_by, work, stopped, content, created, changed)
+         VALUES ('one', 'secret-request', 1, 1, 'talk', 'sub-one', 'open', 0, '{}', 1, 1)",
+        "INSERT INTO coordination_delivery (scope_id, request_id, revision, recipient, repository,
+             state, changed, due) VALUES ('one', 'secret-request', 1, 0, 'site', 'pending', 1, 1)",
+    ];
+    store.txn(rows.map(Statement::new).to_vec()).await.unwrap();
+    // A notice of another kind is not for this service, and neither is one of nobody.
+    stage(&store, 0..1).await;
+    let mut txn = TxnBuilder::new();
+    let nobody = Envelope::new("coordination", None, "two", Revision::new(1));
+    Outbox::stage(&mut txn, &nobody);
+    store.txn(txn.into_statements()).await.unwrap();
+
+    let (stop, stopped) = watch::channel(false);
+    let until = move || {
+        let mut stopped = stopped.clone();
+        async move {
+            let _ = stopped.wait_for(|stop| *stop).await;
+        }
+    };
+    let bus = Events::new();
+    let mut told = bus.subscribe();
+    let listener = Notify::new(store.clone()).listen();
+    let waking = tokio::spawn(wake(store.clone(), until.clone()));
+    let telling = tokio::spawn(tell(listener, bus, until));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Waiting::read(&store).await.unwrap().count < 3 {
+        assert!(Instant::now() < deadline, "nobody was woken");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(pass(&store).await.unwrap(), NOTHING);
+    let event = tokio::time::timeout(Duration::from_secs(10), told.recv());
+    let event = event.await.expect("an event in time").unwrap();
+    assert_eq!(
+        (event.owner, event.name),
+        (Sub::new("sub-one"), "coordination")
+    );
+    let data = serde_json::to_string(&event.data).unwrap();
+    assert_eq!(data, r#"{"scope":"one","state":"changed"}"#);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        told.try_recv().is_err(),
+        "one event, and none of the others"
+    );
+
+    stop.send(true).unwrap();
+    waking.await.unwrap().unwrap();
+    telling.await.unwrap().unwrap();
     node.shutdown().await;
 }

@@ -35,11 +35,17 @@ establishes:
   - "crates/aicortex-api/src/coordination_changes.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
+  - "apps/aicortex/src/coordination_service.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination_portable.rs"
   - "specs/045-durable-coordination-protocol/fixtures/"
 extends:
+  - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
+  - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/notifications.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "crates/aicortex-store/src/operator_reads.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "apps/aicortex/tests/operator.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: "docs/operations.md", nature: additive }
   - { spec: "011-memory-model", unit: "crates/aicortex-types/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/lib.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "crates/aicortex-store/src/migrations.rs", nature: additive }
@@ -1056,6 +1062,24 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     the scope writes one and only they read it, and because it is named by the same
     words when it is taken away. So a grant is refused when a name in it is changed by
     normalization or holds a control character.
+- **D-36 (2026-12-29, build, who is woken, by what, and starting over, B-4, D-13).**
+  - **The first wakeup is staged with the write,** in the transaction that records the
+    request, and so is that of every later step. It is published within seconds
+    (012 D-14). **The repeats of D-29** come from a service that makes a pass each
+    minute, and at once while more is due. Every node runs it.
+  - **On `GET /events`** a wakeup is the event `coordination`. It names the scope by the
+    id that the inbox shows, and no request and no kind of change. It goes to the owner
+    of the scope, and only when their token holds `coordination.read` beside the
+    `memory.read` that the stream asks for. Nobody else who holds a grant gets one:
+    they poll.
+  - **With several nodes,** a wakeup is published on the node that took it from the
+    outbox, so a stream on another node does not show it. Nothing rests on it, because
+    consumers poll.
+  - **`POST /operator/coordination/requeue`** starts over with the dead deliveries of a
+    scope, 200 at most, or with those of one revision. It takes the id of any scope,
+    and the operator's role is its only gate, as for `/dead-letters/requeue`. It
+    changes the state of deliveries and nothing else, and answers counts and the id
+    that it was given. `GET /operator/scopes` counts the dead deliveries of each scope.
   - No requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification

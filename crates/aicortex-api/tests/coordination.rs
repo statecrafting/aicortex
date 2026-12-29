@@ -824,3 +824,87 @@ async fn only_the_owner_of_the_scope_erases_a_request_over_http() {
     assert_eq!(view(&cell, "a", "inbox", "").await["requests"], json!([]));
     cell.shutdown().await;
 }
+
+/// At most 100 changes a page, however many somebody asks for, and none is left out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_has_at_most_a_hundred_changes() {
+    let cell = opened().await;
+    let start = view(&cell, "a", "inbox", "").await["position"].clone();
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &creation()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let more = [
+        "WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 130)
+         INSERT INTO coordination_event (scope_id, seq, subject, client, source, event_id, kind,
+             conversation, request_id, revision, version, work, run, original, recorded)
+         SELECT e.scope_id, n.seq, e.subject, e.client, e.source, 'more-' || n.seq, e.kind,
+             e.conversation, e.request_id, e.revision, e.version, e.work, e.run, e.original,
+             e.recorded FROM coordination_event e JOIN n WHERE e.seq = 1",
+        "UPDATE coordination_head SET seq = 130",
+    ];
+    let more = more.map(rahi_store::Statement::new).to_vec();
+    cell.store.handle().txn(more).await.unwrap();
+
+    let read = "changes?project=almanac&owner=quillfeather&consumer=main&limit=1000";
+    let from = format!("{read}&after={}", start.as_str().unwrap());
+    let (status, first) = get(&cell, "a", &from).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["changes"].as_array().unwrap().len(), 100);
+    assert_eq!(first["more"], true);
+    let from = format!("{read}&after={}", first["next"].as_str().unwrap());
+    let (_, rest) = get(&cell, "a", &from).await;
+    assert_eq!(rest["changes"].as_array().unwrap().len(), 30);
+    assert_eq!(
+        (&rest["changes"][0]["seq"], &rest["more"]),
+        (&json!(101), &json!(false))
+    );
+    cell.shutdown().await;
+}
+
+/// D-36: a wakeup reaches the stream of the scope's owner, when their token may read
+/// coordination, and nobody else's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wakeup_reaches_only_the_owner_who_may_read_coordination() {
+    use aicortex_api::events::{ApiEvent, EVENT_COORDINATION, EVENT_EMBEDDING, EventData};
+    let cell = opened().await;
+    let mut streams = Vec::new();
+    for who in [
+        Who::person("quillfeather", &["memory.read", READ]),
+        Who::person("quillfeather", &["memory.read"]),
+        Who::person("a", &["memory.read", READ]),
+    ] {
+        let stream = cell.request(Method::GET, "/api/v1/events", Some(&who));
+        let stream = stream.send().await.expect("the stream opens");
+        assert_eq!(stream.status(), StatusCode::OK);
+        streams.push(stream);
+    }
+    for (name, scope) in [
+        (EVENT_COORDINATION, scope_id()),
+        (EVENT_EMBEDDING, "personal".to_owned()),
+    ] {
+        cell.events.publish(ApiEvent {
+            owner: Sub::new("quillfeather"),
+            name,
+            data: EventData {
+                scope,
+                id: None,
+                state: "changed".to_owned(),
+                reason_code: None,
+                counts: None,
+            },
+        });
+    }
+    tokio::time::sleep(common::KEEP_ALIVE * 3).await;
+    assert_eq!(cell.hub.drain().await, 0);
+    let mut heard = Vec::new();
+    for stream in streams {
+        heard.push(stream.text().await.expect("the stream ends"));
+    }
+    let told = format!("{{\"scope\":\"{}\",\"state\":\"changed\"}}", scope_id());
+    assert!(heard[0].contains("event: coordination"), "{}", heard[0]);
+    assert!(heard[0].contains(&told), "{}", heard[0]);
+    assert!(!heard[1].contains("event: coordination"), "{}", heard[1]);
+    assert!(heard[1].contains("event: embedding"), "{}", heard[1]);
+    assert!(!heard[2].contains("event: coordination"), "{}", heard[2]);
+    assert!(!heard[2].contains("event: embedding"), "{}", heard[2]);
+    cell.shutdown().await;
+}

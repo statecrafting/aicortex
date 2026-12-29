@@ -237,7 +237,7 @@ async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
             "scope_id": "one", "owner": "sub-one", "kind": "project", "created": 7,
             "memories": { "active": 4 }, "reviews": { "quarantine": 1 },
             "runs": { "completed": 1 },
-            "dead_letters": { "embedding": 3, "extraction": 1 },
+            "dead_letters": { "embedding": 3, "extraction": 1 }, "dead_deliveries": 0,
         })
     );
     assert_eq!(first["scopes"][1]["owner"], Value::Null);
@@ -334,6 +334,90 @@ async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
     }
     let refused = requeue(&public, json!({ "scope_id": "two" })).await;
     assert_eq!(refused.0, 404);
+    node.shutdown().await.expect("the node stops");
+}
+
+/// D-36 of 045: dead deliveries of open requests are counted and put back, one
+/// revision or a whole scope, and the answers name nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_operator_puts_dead_deliveries_back() {
+    const P: &str = "0194f0a4-7c1e-7b3a-9d53-0c6f1a2b3c4d";
+    let (node, directory) = opened().await;
+    let store = node.handle();
+    let mut rows = vec![Statement::new(PLANTED[0])];
+    for (scope, request, work, dead) in [
+        ("one", P, "open", 1),
+        ("one", "second", "accepted", 1),
+        ("one", "closed", "cancelled", 1),
+        ("one", "waiting", "open", 0),
+        ("two", "elsewhere", "open", 1),
+    ] {
+        rows.push(Statement::with_params(
+            "INSERT INTO coordination_request (scope_id, request_id, revision, version,
+                 conversation, created_by, work, stopped, content, created, changed)
+             VALUES (?1, ?2, 1, 1, 'talk', 'sub', ?3, 0, '{}', 1, 1)",
+            vec![scope.into(), request.into(), work.into()],
+        ));
+        rows.push(Statement::with_params(
+            "INSERT INTO coordination_delivery (scope_id, request_id, revision, recipient,
+                 repository, state, changed, attempts, dead)
+             VALUES (?1, ?2, 1, 0, 'site', 'pending', 1, 12, ?3)",
+            vec![
+                scope.into(),
+                request.into(),
+                rahi_store::Value::Integer(dead),
+            ],
+        ));
+    }
+    store.txn(rows).await.unwrap();
+    let state = state_of(&store, directory.path()).await;
+    let env = BTreeMap::<String, String>::new();
+    let origin = served(aicortex::operator_router(state.clone(), &env)).await;
+    let url = format!("{origin}/coordination/requeue");
+
+    let (_, scopes) = get(format!("{origin}/scopes")).await;
+    let counted = scopes["scopes"].as_array().unwrap().iter();
+    let counted = counted.map(|scope| scope["dead_deliveries"].clone());
+    assert_eq!(counted.collect::<Vec<_>>(), [2, 0, 1]);
+
+    let said = |requeued: u32, dead: u32| {
+        let told = json!({ "scope_id": "one", "requeued": requeued, "limit": 200,
+            "dead_deliveries": dead });
+        (200, told)
+    };
+    let one = json!({ "scope_id": "one", "request": { "id": P, "revision": 1 } });
+    assert_eq!(post(url.clone(), one.clone()).await, said(1, 1));
+    assert_eq!(post(url.clone(), one).await, said(0, 1));
+    let newer = json!({ "scope_id": "one", "request": { "id": P, "revision": 2 } });
+    assert_eq!(post(url.clone(), newer).await, said(0, 1));
+    assert_eq!(
+        post(url.clone(), json!({ "scope_id": "one" })).await,
+        said(1, 0)
+    );
+    let (_, nowhere) = post(url.clone(), json!({ "scope_id": "nowhere" })).await;
+    assert_eq!(
+        (&nowhere["requeued"], &nowhere["dead_deliveries"]),
+        (&0.into(), &0.into())
+    );
+
+    for wrong in [
+        json!({ "scope_id": "two", "request": { "id": "elsewhere", "revision": 1 } }),
+        json!({ "scope_id": "two", "request": { "id": P } }),
+        json!({ "scope_id": "two", "recipient": 0 }),
+    ] {
+        let (status, told) = post(url.clone(), wrong).await;
+        assert!((400..500).contains(&status), "{status}");
+        assert!(!told.to_string().contains("elsewhere"), "{told}");
+    }
+    let (_, scopes) = get(format!("{origin}/scopes")).await;
+    assert_eq!(scopes["scopes"][2]["dead_deliveries"], 1);
+
+    let public = served(Aicortex::routes(state)).await;
+    let refused = post(
+        format!("{public}/coordination/requeue"),
+        json!({ "scope_id": "two" }),
+    );
+    assert_eq!(refused.await.0, 404);
     node.shutdown().await.expect("the node stops");
 }
 
@@ -590,6 +674,7 @@ const ROUTES: &[&str] = &[
     "GET /scopes",
     "GET /sources/{id}/runs/{run}",
     "GET /status",
+    "POST /coordination/requeue",
     "POST /curation/run",
     "POST /curation/{run}/undo",
     "POST /dead-letters/requeue",
