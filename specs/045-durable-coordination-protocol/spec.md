@@ -1122,7 +1122,10 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     taken over the whole body with every text in it normalized, since a detector may
     find something in any of them. The same body sent twice leaves two digests.
   - **The key is a row of the scope** and goes when the scope is erased. There is no
-    narrower erasure for it, because nothing was stored that could be erased.
+    narrower erasure for it, because nothing was stored that could be erased. A refusal
+    that is recorded only after the scope was erased gets no key.
+  - **When the record cannot be written, the answer is that error** and not the refusal,
+    as for a memory. Nothing of what was sent is stored in either case.
   - **Other refusals leave nothing,** and neither does whoever has no grant.
   - C25 and the part of C08 about the gate are shown in the store. The erasure of these
     records is not claimed (013 FR-008), and no requirement or criterion of sections 4

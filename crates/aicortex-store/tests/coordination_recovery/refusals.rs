@@ -1,7 +1,7 @@
 //! What the gate holds back is on record, and nobody can check a guess against it once
 //! its scope is erased (spec 045 D-9, D-38; 013 B-9).
 
-use aicortex_store::coordination_refusal::{KIND, material};
+use aicortex_store::coordination_refusal::{KIND, material, staged};
 use aicortex_store::{
     Authority, CoordinationReports, DecisionKeyId, DecisionKeyRepo, Denial, Eraser, Occurrence,
     Read,
@@ -108,6 +108,27 @@ async fn c25_what_was_held_back_cannot_be_confirmed_after_an_erasure() {
     for decision in &recorded {
         assert!(!confirms(&store, &scope, decision, &sent.original).await);
     }
+    node.shutdown().await;
+}
+
+/// A refusal that is recorded after its scope was erased leaves no key behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_recorded_after_an_erasure_has_no_key() {
+    let node = common::node().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    let sent = Sent::create(&scope, "q", content(&[], TOKEN));
+    let record = || staged(&scope, &sender("asker"), &sent.original, "aws", NOW).unwrap();
+    store.txn(record().into_statements()).await.unwrap();
+    assert_eq!(count(&store, "decision_key").await, 1);
+    let late = record();
+    let authority = Authority::of(scope.owner.clone());
+    Eraser::new()
+        .erase_scope(&store, &node.ledger, &scope, &authority, 100, NOW)
+        .await
+        .unwrap();
+    store.txn(late.into_statements()).await.unwrap();
+    assert_eq!(count(&store, "decision_key").await, 0);
     node.shutdown().await;
 }
 

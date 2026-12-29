@@ -8,13 +8,13 @@
 use aicortex_gate::normalize;
 use aicortex_types::Scope;
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
-use rahi_store::{StoreHandle, TxnBuilder};
+use rahi_store::{Statement, StoreHandle, TxnBuilder, Value as Sql};
 use rahi_types::{Error, UnixSeconds};
 use serde_json::{Value, json};
 
 use crate::coordination_repo::Sender;
 use crate::decision_key::DIGEST_ALGORITHM;
-use crate::{DecisionKey, DecisionKeyRepo, DecisionOutbox, ReasonCode};
+use crate::{DecisionKey, DecisionKeyRepo, DecisionOutbox, ReasonCode, ScopeId};
 
 /// The kind of the Decision.
 pub const KIND: &str = "coordination.gate.refuse";
@@ -40,7 +40,8 @@ fn normalized(value: Value) -> Value {
     }
 }
 
-/// Record that `detector` held back what `by` sent.
+/// Record that `detector` held back what `by` sent. The sender is told so only when it
+/// is on record, as for a memory.
 pub(crate) async fn record(
     store: &StoreHandle,
     scope: &Scope,
@@ -49,11 +50,34 @@ pub(crate) async fn record(
     detector: &str,
     now: UnixSeconds,
 ) -> Result<(), Error> {
+    let txn = staged(scope, by, original, detector, now)?;
+    store.txn(txn.into_statements()).await?;
+    Ok(())
+}
+
+/// The Decision and its key. The key stays only while the scope's coordination is
+/// there: a scope that was erased meanwhile gets the Decision and no key.
+///
+/// # Errors
+///
+/// [`Error::Integrity`] when `original` is no JSON; the error of making a key.
+pub fn staged(
+    scope: &Scope,
+    by: &Sender,
+    original: &[u8],
+    detector: &str,
+    now: UnixSeconds,
+) -> Result<TxnBuilder, Error> {
     let material = material(original)
         .ok_or_else(|| Error::Integrity("the gate read what is no JSON".to_owned()))?;
     let key = DecisionKey::mint()?;
     let mut txn = TxnBuilder::new();
     DecisionKeyRepo::stage(&mut txn, scope, &key, None, now);
+    txn.push(Statement::with_params(
+        "DELETE FROM decision_key WHERE scope_id = ?1 AND key_id = ?2
+             AND NOT EXISTS (SELECT 1 FROM coordination_head WHERE scope_id = ?1)",
+        vec![Sql::from(&ScopeId::of(scope)), Sql::from(key.id().as_str())],
+    ));
     let decision = Decision::new(
         DecisionId::new(format!("{KIND}-{}", uuid::Uuid::now_v7().simple())),
         DecisionKind::new(KIND),
@@ -72,6 +96,5 @@ pub(crate) async fn record(
         },
     }));
     txn.push(DecisionOutbox::stage(scope, &decision, now)?);
-    store.txn(txn.into_statements()).await?;
-    Ok(())
+    Ok(txn)
 }
