@@ -1,0 +1,358 @@
+//! `/coordination`: what waits for a caller, what it sent, and one request with its
+//! text (spec 045 B-8, D-32).
+//!
+//! What participants wrote, the names that they chose included, is normalized as
+//! 013 B-8 says and leaves only inside the envelope of 019, after its framing
+//! sentence. What is outside an envelope is an id, a number, a time, a state or an
+//! authenticated subject.
+
+use std::num::NonZeroU32;
+
+use aicortex_gate::normalize;
+use aicortex_recall::{
+    CoordinationEnvelope, FRAMING_STATEMENT, FRAMING_VERSION, frame_coordination,
+};
+use aicortex_store::{CoordinationReader, Read, RequestView, Snapshot};
+use aicortex_types::{RequestContent, RequestId, RequestRef, Scope, WorkState};
+use axum::Json;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use rahi_types::{Error, Sub, UnixSeconds};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::capture::now;
+use crate::coordination::{Refused, is_uuid, scope_of, sender};
+use crate::dto::ScopeRef;
+use crate::error::{ApiError, ApiResult};
+use crate::router::{Api, Caller};
+
+/// `GET /coordination/inbox` and `/outbox`: whose view, and which part of it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewQuery {
+    /// The project of the scope.
+    pub project: String,
+    /// Its owner; the caller when absent.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The name by which this reader confirms what it applied.
+    pub consumer: String,
+    /// Only requests to this repository.
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// Only requests whose work stands here.
+    #[serde(default)]
+    pub work: Option<String>,
+}
+
+/// `GET /coordination/requests/{id}`: which revision, in which scope.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FetchQuery {
+    /// The project of the scope.
+    pub project: String,
+    /// Its owner; the caller when absent.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The revision.
+    pub revision: NonZeroU32,
+}
+
+/// Why a request is in a view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// The caller is a recipient of it.
+    Work,
+    /// Its work is reported and the caller holds a resolver's grant. Where a person
+    /// has to decide, resolving it still asks for one (D-34).
+    Decide,
+    /// The caller wrote its current revision.
+    Sent,
+}
+
+/// Where one recipient stands.
+#[derive(Debug, Serialize)]
+pub struct DeliveryOut {
+    /// Its position in the request.
+    pub recipient: usize,
+    /// Whether the caller stands for it.
+    pub mine: bool,
+    /// The state.
+    pub state: &'static str,
+    /// Since when.
+    pub changed: UnixSeconds,
+    /// How often its recipients were woken again.
+    pub attempts: u32,
+    /// Whether nobody is woken for it any more.
+    pub dead: bool,
+}
+
+/// One revision of a request.
+#[derive(Serialize)]
+pub struct RequestOut {
+    /// Which.
+    pub request: RequestRef,
+    /// Its version.
+    pub version: u64,
+    /// Where the work stands.
+    pub work: &'static str,
+    /// Who wrote this revision.
+    pub by: Sub,
+    /// Who took the work.
+    pub assignee: Option<Sub>,
+    /// When this revision was recorded.
+    pub created: UnixSeconds,
+    /// When it last moved.
+    pub changed: UnixSeconds,
+    /// Its recipients, as far as the caller may see them.
+    pub deliveries: Vec<DeliveryOut>,
+    /// The conversation, the repositories and, when it was asked for, the content.
+    pub said: CoordinationEnvelope,
+}
+
+/// One request in a view, and why it is there.
+#[derive(Serialize)]
+pub struct ViewItem {
+    /// Why.
+    pub part: Part,
+    /// The request.
+    #[serde(flatten)]
+    pub request: RequestOut,
+}
+
+/// The inbox or the outbox.
+#[derive(Serialize)]
+pub struct ViewResponse {
+    /// The version of the framing sentence.
+    pub framing_version: u32,
+    /// The framing sentence, ahead of every envelope.
+    pub framing: &'static str,
+    /// The scope as an event has to name it.
+    pub scope: String,
+    /// The requests, in the order they were written.
+    pub requests: Vec<ViewItem>,
+    /// How many other open requests the caller may see, which this view or its
+    /// filters leave out.
+    pub omitted: usize,
+    /// The place at which all this was so.
+    pub position: String,
+}
+
+/// One request with its text.
+#[derive(Serialize)]
+pub struct FetchResponse {
+    /// The version of the framing sentence.
+    pub framing_version: u32,
+    /// The framing sentence, ahead of every envelope.
+    pub framing: &'static str,
+    /// The request.
+    #[serde(flatten)]
+    pub request: RequestOut,
+}
+
+fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
+    query
+        .map(|Query(value)| value)
+        .map_err(|_| ApiError::invalid("the query is not one this route takes"))
+}
+
+fn named(caller: &Caller, project: String, owner: Option<String>) -> ApiResult<Scope> {
+    let scope = ScopeRef {
+        kind: "project".to_owned(),
+        project: Some(project),
+        share: None,
+        owner,
+    };
+    scope_of(scope, caller.sub())
+}
+
+fn found<T>(read: Read<T>) -> Result<T, Refused> {
+    match read {
+        Read::Found(found) => Ok(found),
+        Read::Refused(denial) => Err(denial.into()),
+        Read::Reset { watermark } => Err(Refused::new(
+            StatusCode::CONFLICT,
+            "position_reset",
+            "this position cannot be read on from; a view gives a new one",
+        )
+        .with("watermark", watermark)),
+    }
+}
+
+/// The same value with every text in it normalized (013 B-8).
+fn normalized(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(normalize::text(&text)),
+        Value::Array(items) => items.into_iter().map(normalized).collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, normalized(value)))
+            .collect(),
+        other => other,
+    }
+}
+
+fn shown(view: RequestView, content: Option<&RequestContent>) -> Result<RequestOut, Error> {
+    let broken =
+        |error: serde_json::Error| Error::Integrity(format!("a request does not frame: {error}"));
+    let repositories: Vec<_> = view
+        .deliveries
+        .iter()
+        .map(|one| json!({ "recipient": one.recipient, "repository": one.repository }))
+        .collect();
+    let mut said = json!({
+        "conversation": view.conversation.as_str(),
+        "recipients": repositories,
+    });
+    if let (Some(fields), Some(content)) = (said.as_object_mut(), content) {
+        let content = serde_json::to_value(content).map_err(broken)?;
+        fields.insert("content".to_owned(), content);
+    }
+    let said = frame_coordination(view.request.id.as_str(), &normalized(said)).map_err(broken)?;
+    Ok(RequestOut {
+        version: view.version,
+        work: view.work.label(),
+        by: view.by,
+        assignee: view.assignee,
+        created: view.created,
+        changed: view.changed,
+        deliveries: view
+            .deliveries
+            .into_iter()
+            .map(|one| DeliveryOut {
+                recipient: one.recipient,
+                mine: one.mine,
+                state: one.state.label(),
+                changed: one.changed,
+                attempts: one.attempts,
+                dead: one.dead,
+            })
+            .collect(),
+        request: view.request,
+        said,
+    })
+}
+
+/// The requests of a snapshot that `part` puts into a view.
+async fn view(
+    api: &Api,
+    caller: &Caller,
+    asked: ViewQuery,
+    part: impl Fn(&RequestView, bool) -> Option<Part>,
+) -> Result<Response, Refused> {
+    let work = asked
+        .work
+        .map(|work| work.parse::<WorkState>())
+        .transpose()
+        .map_err(|_| ApiError::invalid("work is not a state of a request"))?;
+    let scope = named(caller, asked.project, asked.owner)?;
+    let by = sender(caller);
+    let read = CoordinationReader::snapshot(api.app.store(), &scope, &by, &asked.consumer).await?;
+    let Snapshot {
+        requests,
+        resolves,
+        position,
+    } = found(read)?;
+    let all = requests.len();
+    let mut shows = Vec::new();
+    for request in requests {
+        let to = |name: &String| request.deliveries.iter().any(|one| one.repository == *name);
+        let wanted = work.is_none_or(|work| request.work == work)
+            && asked.repository.as_ref().is_none_or(to);
+        if let Some(part) = part(&request, resolves).filter(|_| wanted) {
+            let request = shown(request, None)?;
+            shows.push(ViewItem { part, request });
+        }
+    }
+    let told = ViewResponse {
+        framing_version: FRAMING_VERSION,
+        framing: FRAMING_STATEMENT,
+        scope: aicortex_store::ScopeId::of(&scope).as_str().to_owned(),
+        omitted: all.saturating_sub(shows.len()),
+        requests: shows,
+        position: position.to_string(),
+    };
+    Ok(unstored(Json(told)))
+}
+
+/// An answer that no intermediary keeps.
+fn unstored(answer: impl IntoResponse) -> Response {
+    let mut response = answer.into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// `GET /coordination/inbox`: the open requests that wait for the caller, to work on
+/// or to decide.
+///
+/// # Errors
+///
+/// 400 for a malformed query, 404 without a grant in the scope.
+pub async fn inbox(
+    State(api): State<Api>,
+    caller: Caller,
+    asked: Result<Query<ViewQuery>, QueryRejection>,
+) -> Result<Response, Refused> {
+    let part = |request: &RequestView, resolves: bool| {
+        if request.deliveries.iter().any(|one| one.mine) {
+            Some(Part::Work)
+        } else {
+            (resolves && request.work == WorkState::Reported).then_some(Part::Decide)
+        }
+    };
+    view(&api, &caller, query(asked)?, part).await
+}
+
+/// `GET /coordination/outbox`: the open requests that the caller sent, and where
+/// each recipient stands.
+///
+/// # Errors
+///
+/// As [`inbox`].
+pub async fn outbox(
+    State(api): State<Api>,
+    caller: Caller,
+    asked: Result<Query<ViewQuery>, QueryRejection>,
+) -> Result<Response, Refused> {
+    let me = caller.sub().clone();
+    let part = |request: &RequestView, _| (request.by == me).then_some(Part::Sent);
+    view(&api, &caller, query(asked)?, part).await
+}
+
+/// `GET /coordination/requests/{id}`: one revision with its text. Handing it to a
+/// recipient is what delivers it (D-28).
+///
+/// # Errors
+///
+/// As [`inbox`]; 410 when what it says was erased.
+pub async fn fetch(
+    State(api): State<Api>,
+    caller: Caller,
+    Path(id): Path<String>,
+    asked: Result<Query<FetchQuery>, QueryRejection>,
+) -> Result<Response, Refused> {
+    let asked = query(asked)?;
+    let id = is_uuid(&id)
+        .then(|| RequestId::new(id).ok())
+        .flatten()
+        .ok_or_else(ApiError::request_id)?;
+    let scope = named(&caller, asked.project, asked.owner)?;
+    let request = RequestRef {
+        id,
+        revision: asked.revision,
+    };
+    let by = sender(&caller);
+    let read = CoordinationReader::fetch(api.app.store(), &scope, &by, &request, now()).await?;
+    let fetched = found(read)?;
+    Ok(unstored(Json(FetchResponse {
+        framing_version: FRAMING_VERSION,
+        framing: FRAMING_STATEMENT,
+        request: shown(fetched.view, Some(&fetched.content))?,
+    })))
+}

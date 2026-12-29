@@ -69,6 +69,16 @@ impl ApiError {
         )
     }
 
+    /// 400: a coordination request is named by something else than a UUID (045 D-31).
+    #[must_use]
+    pub fn request_id() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "request_id",
+            "a request id is a UUID in lower case, with hyphens",
+        )
+    }
+
     /// 422: the write gate refused the candidate, with its reason code.
     #[must_use]
     pub fn refused(reason: &aicortex_gate::Reason) -> Self {

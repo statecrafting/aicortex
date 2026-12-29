@@ -148,11 +148,11 @@ impl From<Error> for Refused {
 }
 
 impl Refused {
-    fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, code: &'static str, detail: impl Into<String>) -> Self {
         ApiError::new(status, code, detail).into()
     }
 
-    fn with(mut self, name: &str, value: impl Into<Value>) -> Self {
+    pub(crate) fn with(mut self, name: &str, value: impl Into<Value>) -> Self {
         self.members.insert(name.to_owned(), value.into());
         self
     }
@@ -276,7 +276,7 @@ impl From<Refusal> for Refused {
 
 /// Who asks, as the chassis authenticated it. This is the one place that says who
 /// decides in person (D-34).
-fn sender(caller: &Caller) -> Sender {
+pub(crate) fn sender(caller: &Caller) -> Sender {
     Sender {
         subject: caller.sub().clone(),
         client: caller.client_id().map(str::to_owned),
@@ -292,7 +292,7 @@ fn sender(caller: &Caller) -> Sender {
 
 /// The project scope that `named` is. Unlike every other route, this lets a caller
 /// name a scope of somebody else, because the scope's grants decide here (D-11).
-fn scope_of(named: ScopeRef, caller: &Sub) -> ApiResult<Scope> {
+pub(crate) fn scope_of(named: ScopeRef, caller: &Sub) -> ApiResult<Scope> {
     let ScopeRef {
         kind,
         project,
@@ -367,7 +367,7 @@ fn is_unknown_field(error: &serde_json::Error) -> bool {
 }
 
 /// Whether `id` is a UUID in its one written form: lower case, with hyphens.
-fn is_uuid(id: &str) -> bool {
+pub(crate) fn is_uuid(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(at, byte)| {
             if matches!(at, 8 | 13 | 18 | 23) {
@@ -391,11 +391,7 @@ fn uuids(event: &CoordinationEvent, content: Option<&RequestContent>) -> ApiResu
     {
         return Ok(());
     }
-    Err(ApiError::new(
-        StatusCode::BAD_REQUEST,
-        "request_id",
-        "a request id is a UUID in lower case, with hyphens",
-    ))
+    Err(ApiError::request_id())
 }
 
 /// What a step asks for: the event's kind says which, and only what that kind
