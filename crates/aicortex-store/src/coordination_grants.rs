@@ -13,7 +13,7 @@ use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
-use crate::coordination_fold::Refusal;
+use crate::coordination_fold::{Presence, Refusal};
 use crate::coordination_repo::{
     Denial, Head, MAX_ATTEMPTS, Sender, head, lease_key, project, stage_head,
 };
@@ -161,7 +161,7 @@ pub(crate) fn allowed(scope: &Scope, by: &Sender) -> Result<(), Denial> {
             needs: "the owner of the scope",
         }));
     }
-    if !by.interactive {
+    if by.presence < Presence::Person {
         return Err(Denial::Rule(Refusal::NeedsPerson));
     }
     Ok(())

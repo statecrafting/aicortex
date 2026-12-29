@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_store::{
-    Action, Asked, CoordinationRepo, Decided, Denial, Disposition, ScopeId, Sender, Submission,
-    Submitted,
+    Action, Asked, CoordinationRepo, Decided, Denial, Disposition, Presence, ScopeId, Sender,
+    Submission, Submitted,
 };
 use aicortex_types::{
     CoordinationEvent, CriterionId, ProjectKey, RequestContent, Scope, WorkState,
@@ -38,7 +38,7 @@ pub fn sender(subject: &str) -> Sender {
     Sender {
         subject: Sub::new(subject),
         client: None,
-        interactive: true,
+        presence: Presence::Person,
     }
 }
 

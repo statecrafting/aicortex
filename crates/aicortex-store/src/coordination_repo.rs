@@ -25,8 +25,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::coordination_fold::{
-    Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Stored, Transition,
-    dependencies_without_cycle,
+    Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Stored,
+    Transition, dependencies_without_cycle,
 };
 use crate::coordination_wakeups::FIRST_WAIT;
 use crate::scope_repo::seconds_to_sql;
@@ -48,8 +48,8 @@ pub struct Sender {
     pub subject: Sub,
     /// The client, when a token named one.
     pub client: Option<String>,
-    /// Whether a person is there. A client-credentials principal has none.
-    pub interactive: bool,
+    /// Who is behind the call.
+    pub presence: Presence,
 }
 
 /// What a submission asks for.
@@ -732,14 +732,14 @@ impl Desk<'_> {
                 .filter(|(_, one)| recipient(one.repository.as_deref().unwrap_or_default()))
                 .map(|(at, _)| at)
                 .collect(),
-            interactive: self.sender.interactive,
+            presence: self.sender.presence,
         }
     }
 
     /// The owner of the scope, there as a person. It may cancel any request (D-26)
     /// and needs a grant for everything else.
     fn owns_scope(&self) -> bool {
-        self.sender.interactive && self.sender.subject == *self.owner
+        self.sender.presence == Presence::Person && self.sender.subject == *self.owner
     }
 
     /// The grants of the sender. One that names a client is for that client alone.

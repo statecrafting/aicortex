@@ -296,7 +296,7 @@ async fn fr004_an_unreachable_scope_is_a_404_that_says_nothing() {
 }
 
 #[test]
-fn fr008_eight_scopes_and_no_family_satisfies_another() {
+fn fr008_nine_scopes_and_no_family_satisfies_another() {
     let names: Vec<&str> = ApiScope::ALL.iter().map(|scope| scope.as_str()).collect();
     assert_eq!(
         names,
@@ -308,6 +308,7 @@ fn fr008_eight_scopes_and_no_family_satisfies_another() {
             "memory.promote",
             "coordination.read",
             "coordination.write",
+            "coordination.admin",
             "credential.manage",
         ]
     );

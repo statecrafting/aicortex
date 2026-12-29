@@ -22,6 +22,19 @@ use aicortex_types::{
 use rahi_types::Sub;
 use serde::{Deserialize, Serialize};
 
+/// Who is behind a call, as far as its token tells. The order is that of what each
+/// may decide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Presence {
+    /// A client that acts as itself, with client credentials.
+    Program,
+    /// A client that somebody signed in. It works for them and does not decide for
+    /// them.
+    SignedIn,
+    /// Somebody who decides in person: signed in, with the scope for that (D-34).
+    Person,
+}
+
 /// What the store has established about who asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
@@ -35,8 +48,8 @@ pub struct Caller {
     pub may_cancel: bool,
     /// The recipients it stands for, by their position in the request.
     pub recipients: BTreeSet<usize>,
-    /// Whether a person is there. A client-credentials principal has none.
-    pub interactive: bool,
+    /// Who is behind the call.
+    pub presence: Presence,
 }
 
 /// What the caller saw.
@@ -433,8 +446,14 @@ impl RequestState {
             }
             Action::Resolve(found) => {
                 permitted(caller.resolver, "a designated resolver")?;
-                let by_machine = self.content.parts().machine_resolvable;
-                if !caller.interactive && !by_machine {
+                let needed = if self.content.needs_human() {
+                    Presence::Person
+                } else if self.content.parts().machine_resolvable {
+                    Presence::Program
+                } else {
+                    Presence::SignedIn
+                };
+                if caller.presence < needed {
                     return Err(Refusal::NeedsPerson);
                 }
                 self.still_open()?;
@@ -448,7 +467,7 @@ impl RequestState {
                     caller.owner || caller.may_cancel,
                     "the owner, or leave from the owner to cancel",
                 )?;
-                if !caller.interactive && self.content.needs_human() {
+                if caller.presence < Presence::Person && self.content.needs_human() {
                     return Err(Refusal::NeedsPerson);
                 }
                 self.still_open()?;
@@ -465,7 +484,10 @@ impl RequestState {
                 self.at_version(expected)?;
                 self.kept(&content)?;
                 // Else a program could take the criterion out and then cancel.
-                if !caller.interactive && self.content.needs_human() && !content.needs_human() {
+                if caller.presence < Presence::Person
+                    && self.content.needs_human()
+                    && !content.needs_human()
+                {
                     return Err(Refusal::NeedsPerson);
                 }
                 let at = Expected {

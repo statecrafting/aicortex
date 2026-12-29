@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use aicortex_store::{
-    Action, Caller, Disposition, Refusal, RequestState, dependencies_without_cycle,
+    Action, Caller, Disposition, Presence, Refusal, RequestState, dependencies_without_cycle,
 };
 use aicortex_types::{
     CriterionId, DeliveryState, RequestContent, RequestId, RequestRef, WorkState,
@@ -56,7 +56,7 @@ fn nobody(subject: &str) -> Caller {
         resolver: false,
         may_cancel: false,
         recipients: BTreeSet::new(),
-        interactive: true,
+        presence: Presence::Person,
     }
 }
 
@@ -384,14 +384,16 @@ fn c07_a_text_that_says_approved_decides_nothing() {
     let state =
         RequestState::create(id("q"), RequestContent::new(parts).unwrap(), &owner()).unwrap();
     assert_eq!(state.work(), WorkState::Open);
-    let program = Caller {
-        interactive: false,
-        ..resolver("ci")
-    };
-    assert_eq!(
-        act(&state, &program, Action::Resolve(found())).unwrap_err(),
-        Refusal::NeedsPerson
-    );
+    for presence in [Presence::Program, Presence::SignedIn] {
+        let caller = Caller {
+            presence,
+            ..resolver("ci")
+        };
+        assert_eq!(
+            act(&state, &caller, Action::Resolve(found())).unwrap_err(),
+            Refusal::NeedsPerson
+        );
+    }
 }
 
 #[test]
@@ -447,7 +449,7 @@ fn c15_a_circle_of_dependencies_is_refused_with_the_way_round() {
 #[test]
 fn c27_a_program_resolves_only_what_its_owner_marked_for_it() {
     let program = |caller: Caller| Caller {
-        interactive: false,
+        presence: Presence::Program,
         ..caller
     };
     let resolves = |human, machine| {
@@ -458,14 +460,29 @@ fn c27_a_program_resolves_only_what_its_owner_marked_for_it() {
     assert_eq!(resolves(false, false).unwrap_err(), Refusal::NeedsPerson);
     assert_eq!(resolves(false, true).unwrap().work(), WorkState::Resolved);
 
-    // Neither can it cancel where a person decides, or first revise that away.
+    // A client that somebody signed in works for them. It resolves where no person
+    // has to decide, and not where one has to.
+    let signed_in = |caller: Caller| Caller {
+        presence: Presence::SignedIn,
+        ..caller
+    };
+    for (human, allowed) in [(false, true), (true, false)] {
+        let state = RequestState::create(id("q"), content(human, false), &owner()).unwrap();
+        let done = act(&state, &signed_in(resolver("a")), Action::Resolve(found()));
+        assert_eq!(done.is_ok(), allowed);
+        assert!(allowed || done.unwrap_err() == Refusal::NeedsPerson);
+    }
+
+    // Neither can cancel where a person decides, or first revise that away.
     let state = RequestState::create(id("q"), content(true, false), &owner()).unwrap();
     let revise = |machine| Action::Revise(Box::new(content(false, machine)));
     for action in [Action::Cancel, revise(false)] {
-        assert_eq!(
-            act(&state, &program(owner()), action.clone()).unwrap_err(),
-            Refusal::NeedsPerson
-        );
+        for caller in [program(owner()), signed_in(owner())] {
+            assert_eq!(
+                act(&state, &caller, action.clone()).unwrap_err(),
+                Refusal::NeedsPerson
+            );
+        }
         assert!(act(&state, &owner(), action).is_ok());
     }
     // The mark is made at creation, by nobody later.

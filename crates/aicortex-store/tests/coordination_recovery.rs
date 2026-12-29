@@ -14,7 +14,7 @@ mod reading;
 
 use aicortex_store::{
     Action, Asked, Authority, CoordinationGrants, CoordinationRepo, Denial, Eraser, GrantChange,
-    GrantKey, Refusal, ScopeId, Sender, Submitted,
+    GrantKey, Presence, Refusal, ScopeId, Sender, Submitted,
 };
 use aicortex_types::{CoordinationRole, RequestContent, RequestId, Scope, WorkState};
 use common::Fixture;
@@ -454,7 +454,11 @@ async fn only_the_owner_of_the_scope_grants_and_only_as_a_person() {
     let owner = key("asker", CoordinationRole::Owner);
     let resolver = key("asker", CoordinationRole::Resolver);
     let program = Sender {
-        interactive: false,
+        presence: Presence::Program,
+        ..head_of(&scope)
+    };
+    let signed_in = Sender {
+        presence: Presence::SignedIn,
         ..head_of(&scope)
     };
     for before in [false, true] {
@@ -462,19 +466,21 @@ async fn only_the_owner_of_the_scope_grants_and_only_as_a_person() {
             let_in(&store, &scope, &owner, true).await;
         }
         let grants = count(&store, "coordination_grant").await;
-        // Not a program that signs in as the owner, not a stranger, and not one who
-        // has the owner's part in the requests and may cancel them.
-        for by in [program.clone(), sender("stranger"), sender("asker")] {
+        // Not a program or a client that the owner signed in, not a stranger, and not
+        // one who has the owner's part in the requests and may cancel them.
+        let clients = [program.clone(), signed_in.clone()];
+        let others = [sender("stranger"), sender("asker")];
+        for by in clients.iter().chain(&others) {
             let changes = [
-                CoordinationGrants::grant(&store, &scope, &by, &resolver, false, NOW).await,
-                CoordinationGrants::revoke(&store, &scope, &by, &owner, NOW).await,
+                CoordinationGrants::grant(&store, &scope, by, &resolver, false, NOW).await,
+                CoordinationGrants::revoke(&store, &scope, by, &owner, NOW).await,
             ];
             for change in changes {
                 let change = change.unwrap();
                 let GrantChange::Refused(Denial::Rule(refusal)) = &change else {
                     panic!("{by:?}: {change:?}");
                 };
-                assert_eq!(*refusal == Refusal::NeedsPerson, by == program);
+                assert_eq!(*refusal == Refusal::NeedsPerson, clients.contains(by));
             }
         }
         assert_eq!(count(&store, "coordination_grant").await, grants);
@@ -642,12 +648,14 @@ async fn who_created_a_request_owns_it_and_the_scopes_owner_may_cancel_it() {
     let owner = scope.owner.as_str();
     let denial = refused(&store, &scope, &head_of(&scope), &revise(owner)).await;
     assert!(not_permitted(&denial), "{denial:?}");
-    let program = Sender {
-        interactive: false,
-        ..head_of(&scope)
-    };
-    let denial = refused(&store, &scope, &program, &cancel(owner)).await;
-    assert_eq!(denial, Denial::NoGrant);
+    for presence in [Presence::Program, Presence::SignedIn] {
+        let client = Sender {
+            presence,
+            ..head_of(&scope)
+        };
+        let denial = refused(&store, &scope, &client, &cancel(owner)).await;
+        assert_eq!(denial, Denial::NoGrant);
+    }
     let work = recorded(&store, &scope, owner, &cancel(owner)).await;
     assert_eq!(work, WorkState::Cancelled);
 

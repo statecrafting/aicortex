@@ -2,8 +2,8 @@
 
 use aicortex_store::coordination_read::MAX_CONSUMERS;
 use aicortex_store::{
-    Changes, CoordinationReader, CoordinationWakeups, Fetched, Position, Read, RequestView,
-    Snapshot,
+    Changes, CoordinationReader, CoordinationWakeups, Fetched, Position, Presence, Read,
+    RequestView, Snapshot,
 };
 use aicortex_types::{DeliveryState, RequestRef};
 
@@ -91,7 +91,7 @@ fn scope_owner(scope: &Scope) -> Sender {
     Sender {
         subject: scope.owner.clone(),
         client: None,
-        interactive: true,
+        presence: Presence::Person,
     }
 }
 
@@ -207,10 +207,14 @@ async fn a_recipient_sees_what_is_for_its_repositories() {
     }
     // But only as a person. Nobody else is told more than that.
     let program = Sender {
-        interactive: false,
+        presence: Presence::Program,
+        ..owner.clone()
+    };
+    let signed_in = Sender {
+        presence: Presence::SignedIn,
         ..owner
     };
-    for by in [&program, &sender("nobody")] {
+    for by in [&program, &signed_in, &sender("nobody")] {
         let none = snapshot(&store, &scope, by).await;
         assert_eq!(none, Read::Refused(Denial::NoGrant));
         let none = changes(&store, &scope, by, Some(&start)).await;
