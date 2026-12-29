@@ -24,11 +24,15 @@ establishes:
   - "crates/aicortex-store/tests/repo.rs"
   - "crates/aicortex-store/tests/common/"
   - "apps/aicortex/tests/migrate.rs"
+  - "apps/aicortex/src/notification_service.rs"
+  - "apps/aicortex/tests/notifications.rs"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding.rs", nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: section, file: "docs/operations.md", anchor: "operations" }, nature: additive }
 constrains:
   - { flavor: invariant-freeze, unit: "crates/aicortex-store/src/memory_repo.rs", note: "every statement carries a scope predicate; no post-filtering" }
 summary: >
@@ -274,6 +278,23 @@ edges (017), ingest state (030), review queue (023).
   migration that shipped is edited (B-1), where the first eight were pinned
   before; a scope's id keeps its value (D-6); and a listing filtered by kind
   holds that kind alone (B-7). No requirement changes.
+- **D-13 (2026-12-29, build, publishing what a write staged, B-4).** Every write
+  stages a notice of itself in the chassis's outbox, and the application has to run
+  the loop that publishes it (`rahi://012`). Nothing ran it, so the notices stayed in
+  the table. The managed service `notifications` now runs `Outbox::drain`: when the
+  cell starts, and then each minute, for notices of every kind, until none waits.
+  - **At least once.** A notice is published and then removed. One that was not removed
+    is published again by the next pass, and with several nodes two may publish the
+    same one. It names a kind, a scope, a resource and a revision, and nothing that
+    they hold; whoever gets it reads the store, so late or twice is safe.
+  - **What piled up before** goes with the first pass.
+  - **Nobody listens for them in this product today.** `GET /events` is fed by the
+    node's own bus (020 B-6) and shows none of them. No correctness rests on them:
+    consumers read the store.
+  - **Seen from outside:** how many the last pass left, whether two passes in a row
+    left the same first one, and the passes that failed, on `/metrics`; how many wait,
+    in the preflight check `app.notifications`, which does not warn, because the table
+    keeps no time. No requirement changes.
 
 ## Verification
 

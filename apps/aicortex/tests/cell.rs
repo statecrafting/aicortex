@@ -637,6 +637,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
     expected.push("app.embedding");
     expected.push("app.graph");
     expected.push("app.decision_outbox");
+    expected.push("app.notifications");
     expected.push("app.ingest");
     expected.push("app.credentials");
     expected.push("app.egress");
@@ -656,6 +657,7 @@ fn fr003_ac3_preflight_on_an_empty_data_directory_fails_only_keys() -> Outcome {
         "app.embedding",
         "app.graph",
         "app.decision_outbox",
+        "app.notifications",
         "app.ingest",
         "app.credentials",
         "app.egress",
