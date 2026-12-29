@@ -404,6 +404,9 @@ impl CoordinationReader {
         position: &Position,
     ) -> Result<Read<Position>, Error> {
         let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
         let at = Value::Integer(count(position.seq)?);
         let found = format!(
             "SELECT json_object('id', e.request_id, 'revision', e.revision)
@@ -468,13 +471,16 @@ impl CoordinationReader {
         scope: &Scope,
         by: &Sender,
         consumer: &str,
-    ) -> Result<bool, Error> {
+    ) -> Result<Read<bool>, Error> {
         let desk = Desk::new(store, scope, by, consumer)?;
+        if let Err(denial) = checked_name("consumer", consumer) {
+            return Ok(Read::Refused(denial));
+        }
         let mut values = desk.caller();
         values.push(Value::from(consumer));
         let sql = "DELETE FROM coordination_cursor
             WHERE scope_id = ?1 AND subject = ?2 AND client = ?3 AND consumer = ?4";
-        Ok(desk.write(sql, values).await? == 1)
+        Ok(Read::Found(desk.write(sql, values).await? == 1))
     }
 
     /// Remove the events of requests that were closed before a time, with the bytes

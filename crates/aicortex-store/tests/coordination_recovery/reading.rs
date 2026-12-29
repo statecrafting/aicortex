@@ -379,14 +379,18 @@ async fn pages_and_consumers_are_bounded() {
     // Those that are there go on, and one that is forgotten makes room.
     found(named("c1").await);
     let forgotten = CoordinationReader::forget(&store, &scope, &r, "c1").await;
-    assert!(forgotten.unwrap());
+    assert_eq!(forgotten.unwrap(), Read::Found(true));
     let forgotten = CoordinationReader::forget(&store, &scope, &r, "c1").await;
-    assert!(!forgotten.unwrap());
+    assert_eq!(forgotten.unwrap(), Read::Found(false));
     found(named("one-more").await);
 
     let nameless = named(" ").await;
     let field = Denial::Contradiction { field: "consumer" };
-    assert_eq!(nameless, Read::Refused(field));
+    assert_eq!(nameless, Read::Refused(field.clone()));
+    let nameless = CoordinationReader::confirm(&store, &scope, &r, "", &at).await;
+    assert_eq!(nameless.unwrap(), Read::Refused(field.clone()));
+    let nameless = CoordinationReader::forget(&store, &scope, &r, "").await;
+    assert_eq!(nameless.unwrap(), Read::Refused(field));
     let key = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
     let withheld = named(&key).await;
     assert!(
