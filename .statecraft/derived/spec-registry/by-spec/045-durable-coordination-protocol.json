@@ -295,14 +295,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "045-durable-coordination": "48ff5a44e7fc5bc271f9e59517325d8698c98feda1f5f21bf4762d3d675235d5",
+      "045-durable-coordination": "bbb5f19150f7c2b5a699175e03b67e6985595d23ec03c3de1a08b5d69147d210",
       "1-purpose": "703e8e2e5687d730f45c17ff75d044b59da44feb9edda0bd0deedf115012f205",
       "2-territory": "bfcb5a5b75d46b1966c8f25e135aa78275659c75efed94a25f478535b807103a",
       "3-behavior": "2366a6f567acbc1fe26e16277ccd255e2a71008be260375af6ca02c0f383302f",
       "4-functional-requirements": "7e54fd991da9332da5a29f583f949781849f423f22ca3421f439c2723c2fa51a",
       "5-acceptance-criteria": "3b79e98740a4e5519efd192c44435f5a438cd9ed08f41bb0325a1c39fb226615",
       "6-out-of-scope": "f20161f9bae332c19639076249bc853e6f1b7379dc7372f804911de6303c3d38",
-      "7-resolved-decisions": "25cc464e839f67cedd3fc49df3ae25f6011f56e1408bdfd5ddb34263c5413c31",
+      "7-resolved-decisions": "6c66c19526378e1344243924a810fca32c59b344ec0bf493a00bc685d0d323d2",
       "b-1-five-concepts-remain-distinct": "08e2ee8085652ee32092a8690ec1abc98f8a7d1e6fb9a9e71bc02b850c4530b8",
       "b-10-semantic-memory-remains-a-separate-projection": "9cd875107f42d984328e819a69e95701aba013ad6b243d2f188d9261aeab6778",
       "b-11-retention-erasure-and-access-revocation": "48a18df7a9baa47e81ced111f6e5b39175f9b60b0a274506d6956732582d5b6b",
@@ -345,6 +345,6 @@
     "summary": "Generalize repository handoff packets and handbacks into a durable, scoped coordination protocol. Requests, acknowledgment, replies, evidence observations, explicit resolutions and corrections retain their identity and revision. Inbox and outbox are projections, not another broker or hash chain. The same hiqlite store holds records, recipient state and consumer cursors transactionally; chassis events only wake consumers. Statecraft-cli supplies local session and Git/provider observations and keeps execution authority. A recalled request cannot authorize an action, a session report cannot approve its own specification, and an interrupted or disconnected consumer can reconcile what it missed.\n",
     "title": "Coordinate repository work through durable requests, replies, and reconciled evidence"
   },
-  "shardHash": "45f22fe704204a6c82916358401da1c53f5dab26bd7e01fa738930f4e2848199",
+  "shardHash": "67ed05ecace41b064a53107bbdef6996e1120a7b6f7f796e6c9ae9fed7ef7f69",
   "specVersion": "1.11.0"
 }
