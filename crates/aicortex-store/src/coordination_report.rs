@@ -15,6 +15,7 @@ use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
 use crate::coordination_read::Read;
+use crate::coordination_refusal;
 use crate::coordination_repo::{
     Denial, Desk, Earlier, Grant, MAX_ATTEMPTS, Occurrence, Sender, broken, head, lease_key,
     project, read_count,
@@ -82,7 +83,8 @@ enum Ruling {
 }
 
 impl CoordinationReports {
-    /// Keep a report, once. It needs a grant in the scope, whichever.
+    /// Keep a report, once. It needs a grant in the scope, whichever. What the gate
+    /// holds back is recorded as a Decision (D-38).
     ///
     /// # Errors
     ///
@@ -102,6 +104,10 @@ impl CoordinationReports {
         lease.release().await;
         if matches!(done, Ok(Read::Refused(Denial::Limit { what: FULL, .. }))) {
             REFUSED.fetch_add(1, Ordering::Relaxed);
+        }
+        if let Ok(Read::Refused(Denial::Withheld { detector })) = &done {
+            coordination_refusal::record(store, scope, sender, sent.original, detector, now)
+                .await?;
         }
         done
     }

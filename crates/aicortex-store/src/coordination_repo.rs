@@ -28,6 +28,7 @@ use crate::coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Stored,
     Transition, dependencies_without_cycle,
 };
+use crate::coordination_refusal;
 use crate::coordination_wakeups::FIRST_WAIT;
 use crate::scope_repo::seconds_to_sql;
 use crate::{ScopeId, hex_digest};
@@ -234,7 +235,8 @@ pub enum Decided {
 pub struct CoordinationRepo;
 
 impl CoordinationRepo {
-    /// Do what `submission` asks for, once.
+    /// Do what `submission` asks for, once. What the gate holds back is recorded as a
+    /// Decision (D-38), and no other refusal leaves anything.
     ///
     /// # Errors
     ///
@@ -253,6 +255,10 @@ impl CoordinationRepo {
         let lease = store.lease(&lease_key(scope)).await?;
         let done = Self::attempts(store, scope, sender, submission, now).await;
         lease.release().await;
+        if let Ok(Submitted::Refused(Denial::Withheld { detector })) = &done {
+            let original = submission.original;
+            coordination_refusal::record(store, scope, sender, original, detector, now).await?;
+        }
         done
     }
 
