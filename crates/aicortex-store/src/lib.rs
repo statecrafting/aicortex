@@ -85,6 +85,7 @@ pub mod coordination_grants;
 pub mod coordination_read;
 pub mod coordination_repo;
 pub mod coordination_tables;
+pub mod coordination_wakeups;
 pub mod counters;
 pub mod curation_runs;
 pub mod curation_tables;
@@ -134,6 +135,7 @@ pub use coordination_read::{
 pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
 };
+pub use coordination_wakeups::{CoordinationWakeups, WakeupPass};
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{
     CURATION_POSITION_VERSION, CURATION_VERSION, CurationRepo, REVIEW_KINDS_VERSION,

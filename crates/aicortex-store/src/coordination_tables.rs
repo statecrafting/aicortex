@@ -18,6 +18,8 @@ use rahi_store::{Migration, Statement, TxnBuilder, Value};
 pub const VERSION: u32 = crate::recall_trace_table::TRACE_MEMORY_VERSION + 1;
 /// The schema version of what reading by position needs (D-28).
 pub const READING_VERSION: u32 = VERSION + 1;
+/// The schema version of what waking recipients again needs (D-29).
+pub const WAKEUP_VERSION: u32 = READING_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
 const TABLES: [&str; 8] = [
@@ -164,6 +166,26 @@ pub fn reading_migration() -> Migration {
             PRIMARY KEY (scope_id, subject, client, consumer)
         )",
     )
+}
+
+/// Add when a delivery's recipients are woken again. Without a `due`, nobody is.
+///
+/// Additive (spec 046 B-2): columns with defaults, in rows that an older binary
+/// already erases. What it writes has no `due`, so it only wakes nobody again.
+#[must_use]
+pub fn wakeup_migration() -> Migration {
+    Migration::new(
+        WAKEUP_VERSION,
+        "aicortex coordination wakeups",
+        "ALTER TABLE coordination_delivery ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE coordination_delivery ADD COLUMN due INTEGER;
+        ALTER TABLE coordination_delivery ADD COLUMN dead INTEGER NOT NULL DEFAULT 0
+            CHECK (dead IN (0, 1));
+        UPDATE coordination_delivery SET due = 0 WHERE state = 'pending';
+        CREATE INDEX coordination_delivery_due ON coordination_delivery (due)
+            WHERE state = 'pending' AND due IS NOT NULL",
+    )
+    .additive()
 }
 
 /// Remove all coordination of a scope (scope erasure, 014 B-9). The head goes
