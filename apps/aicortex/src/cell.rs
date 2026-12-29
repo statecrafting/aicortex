@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod coordination_service;
 pub mod credential_key;
 pub mod curation_service;
 pub mod decision_outbox_service;
@@ -73,7 +74,10 @@ impl Aicortex {
 pub fn operator_router(state: AppState, env: &dyn EnvReader) -> Router {
     embedding::mount(Router::new())
         .with_state(embedding::Embedding::new(state.clone(), env))
-        .merge(operator::mount(erasure_operator::mount(Router::new())).with_state(state.clone()))
+        .merge({
+            let router = erasure_operator::mount(coordination_service::mount(Router::new()));
+            operator::mount(router).with_state(state.clone())
+        })
         .merge(operator::own_runs(state, env))
 }
 
@@ -249,6 +253,7 @@ impl Cell for Aicortex {
         services.extend(graph_service::compose(&state, &shutdown)?);
         services.extend(decision_outbox_service::compose(&state, &shutdown)?);
         services.extend(notification_service::compose(&state, &shutdown)?);
+        services.extend(coordination_service::compose(&state, &shutdown, events())?);
         services.extend(promotion_expiry_service::compose(&state, &shutdown)?);
         services.extend(credential_key::compose(
             &state,

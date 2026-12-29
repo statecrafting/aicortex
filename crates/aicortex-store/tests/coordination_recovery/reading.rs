@@ -463,9 +463,19 @@ async fn pass(store: &StoreHandle, after: u64) -> (u64, u64) {
 }
 
 async fn requeue(store: &StoreHandle, scope: &Scope, request: &RequestRef) -> bool {
-    CoordinationWakeups::requeue(store, scope, request, 0, LATER)
+    let scope = ScopeId::of(scope);
+    let before = CoordinationWakeups::dead(store, scope.as_str())
         .await
-        .unwrap()
+        .unwrap();
+    let one = Some((request.id.as_str(), request.revision));
+    let done = CoordinationWakeups::requeue(store, scope.as_str(), one, LATER)
+        .await
+        .unwrap();
+    let after = CoordinationWakeups::dead(store, scope.as_str())
+        .await
+        .unwrap();
+    assert_eq!(before, after + done);
+    done == 1
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

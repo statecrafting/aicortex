@@ -136,8 +136,9 @@ pub use coordination_read::{
 };
 pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Prepared, Receipt, Sender, Submission, Submitted,
+    WAKEUP_KIND,
 };
-pub use coordination_wakeups::{CoordinationWakeups, WakeupPass};
+pub use coordination_wakeups::{CoordinationWakeups, MAX_REQUEUED, WakeupPass};
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{
     CURATION_POSITION_VERSION, CURATION_VERSION, CurationRepo, REVIEW_KINDS_VERSION,

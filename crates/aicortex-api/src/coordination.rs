@@ -367,7 +367,8 @@ fn is_unknown_field(error: &serde_json::Error) -> bool {
 }
 
 /// Whether `id` is a UUID in its one written form: lower case, with hyphens.
-pub(crate) fn is_uuid(id: &str) -> bool {
+#[must_use]
+pub fn is_uuid(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(at, byte)| {
             if matches!(at, 8 | 13 | 18 | 23) {

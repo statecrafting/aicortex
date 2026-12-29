@@ -9,7 +9,8 @@
 //! Events come from the producers that exist: capture verdicts and memory
 //! state changes (this crate), and embedding progress (the cell's worker,
 //! through [`Events`]). Curator activity and review-queue changes are
-//! published by their producing specs (034, 023) onto the same bus (D-15).
+//! published by their producing specs (034, 023) onto the same bus (D-15). The app
+//! puts the wakeups of coordination on it (045 D-36).
 //!
 //! The bus is node-local. Notify in the store is a single-reader hint stream
 //! (`rahi://012` B-3) and cannot fan out to many subscribers, so a stream
@@ -24,6 +25,7 @@ use serde::Serialize;
 use tokio::sync::broadcast;
 
 use crate::router::{Api, Caller};
+use crate::scopes::ApiScope;
 
 /// How many events the bus holds for a slow subscriber before it lags.
 pub const BUS_CAPACITY: usize = 256;
@@ -34,6 +36,11 @@ pub const EVENT_LAGGED: &str = "lagged";
 
 /// The `event` name of an embedding progress event (B-6, 015).
 pub const EVENT_EMBEDDING: &str = "embedding";
+
+/// The `event` name of a wakeup in a coordination scope (045 B-4, D-36). It names the
+/// scope by the id that the inbox shows, and only a token that may read coordination
+/// is sent one.
+pub const EVENT_COORDINATION: &str = "coordination";
 
 /// One event, as it travels the bus.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +56,8 @@ pub struct ApiEvent {
 /// The data of an event. Every field is an id, a count, a code, or a state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EventData {
-    /// The scope, by kind and key. Never the owner, which the caller knows.
+    /// The scope, by kind and key, or by its id for a wakeup. Never the owner, which
+    /// the caller knows.
     pub scope: String,
     /// The memory concerned, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -125,6 +133,7 @@ pub async fn events(State(api): State<Api>, caller: Caller) -> Response {
     };
     let mut bus = api.events.subscribe();
     let owner = caller.sub().clone();
+    let coordinates = caller.holds(ApiScope::CoordinationRead);
     tokio::spawn(async move {
         loop {
             let next = tokio::select! {
@@ -132,6 +141,7 @@ pub async fn events(State(api): State<Api>, caller: Caller) -> Response {
                 next = bus.recv() => next,
             };
             let event = match next {
+                Ok(event) if event.name == EVENT_COORDINATION && !coordinates => continue,
                 Ok(event) if event.owner == owner => {
                     let data = serde_json::to_string(&event.data).unwrap_or_default();
                     Event::new(event.name, data)

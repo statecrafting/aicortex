@@ -26,7 +26,23 @@
     ],
     "implementingPaths": [
       {
+        "path": "apps/aicortex/src/cell.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/src/coordination_service.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "apps/aicortex/tests/migrate.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/notifications.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "apps/aicortex/tests/operator.rs",
         "source": "spec-edge"
       },
       {
@@ -142,6 +158,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/operator_reads.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/coordination.rs",
         "source": "spec-edge"
       },
@@ -194,11 +214,28 @@
         "source": "spec-edge"
       },
       {
+        "path": "docs/operations.md",
+        "source": "spec-edge"
+      },
+      {
         "path": "specs/045-durable-coordination-protocol/fixtures/",
         "source": "spec-edge"
       }
     ],
     "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/src/coordination_service.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/coordination_service.rs"
+        }
+      },
       {
         "locations": [
           {
@@ -528,6 +565,19 @@
       {
         "locations": [
           {
+            "file": "apps/aicortex/src/cell.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/src/cell.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "apps/aicortex/tests/migrate.rs"
           }
         ],
@@ -536,6 +586,32 @@
         "unit": {
           "kind": "file",
           "path": "apps/aicortex/tests/migrate.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/notifications.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/notifications.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "apps/aicortex/tests/operator.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "apps/aicortex/tests/operator.rs"
         }
       },
       {
@@ -749,6 +825,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/operator_reads.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/operator_reads.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/erasure.rs"
           }
         ],
@@ -783,6 +872,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-types/src/lib.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "docs/operations.md"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "docs/operations.md"
         }
       },
       {
@@ -855,5 +957,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "faf73178ec0de660b6edca9f10d0c6ce35bcc3f1c24aaaff5afe7480b3854559"
+  "shardHash": "3675ac5417c34319431fbb849d795d8dac0de71abb4bea55efcf8924a1f282ae"
 }
