@@ -397,7 +397,8 @@ route internally with stronger privilege. The scope permissions are
 `coordination.read` and `coordination.write`, as 020 B-3 now lists them
 (020 D-2, D-12 here); owner, recipient, and resolver grants apply in
 addition to token scope. Resolving or cancelling a request whose acceptance
-names a human decision requires an interactive principal. A
+names a human decision requires an interactive principal, whose token also
+carries `coordination.admin` (amended 2026-12-29, D-34). A
 client-credentials principal resolves only a request its owner marked
 machine-resolvable at creation.
 
@@ -986,6 +987,22 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* the routes to read, to grant and to erase, so a delivery cannot
     yet be fetched over HTTP. No requirement or criterion of sections 4 and 5 is
     claimed.
+- **D-34 (2026-12-29, amendment, the owner's decision of 2026-12-29, who is a
+  person, B-8, D-12, D-26, D-30).** A person decides through a token that is not a
+  client's own (client credentials) and that carries the scope `coordination.admin`
+  (020 D-28). No native client declares that scope; the operator gives it to one
+  client in rauthy.
+  - A person is needed to resolve or cancel a request whose acceptance names a human
+    decision, to revise that decision away, to give or take a grant, to erase what a
+    request says, and for what the owner of the scope may do without a grant: cancel
+    any request and see them all.
+  - A client that somebody signed in, without that scope, works for them. It does
+    what its grants allow, and resolves a request that needs no human decision and
+    is not marked machine-resolvable. A program with client credentials still
+    resolves only what is marked for it, whatever scopes its token carries.
+  - The scope is no grant. Who has it and has no part in the scope is told nothing.
+  - The limit: whoever holds such a token decides as that person. The operator
+    chooses the client that gets the scope with that in mind.
 
 ## Verification
 

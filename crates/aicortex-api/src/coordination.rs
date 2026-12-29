@@ -9,8 +9,8 @@
 //! a request asks for.
 
 use aicortex_store::{
-    Action, Asked, CoordinationRepo, Denial, Disposition, Expected, Receipt, Refusal, Sender,
-    Submission, Submitted,
+    Action, Asked, CoordinationRepo, Denial, Disposition, Expected, Presence, Receipt, Refusal,
+    Sender, Submission, Submitted,
 };
 use aicortex_types::{
     COORDINATION_SCHEMA, COORDINATION_SPEC_VERSION, CoordinationEvent, CoordinationKind,
@@ -30,6 +30,7 @@ use crate::capture::now;
 use crate::dto::ScopeRef;
 use crate::error::{ApiError, ApiResult, PROBLEM_JSON, Problem};
 use crate::router::{Api, Caller};
+use crate::scopes::ApiScope;
 
 /// `POST /coordination/requests`: a new request.
 #[derive(Debug, Deserialize)]
@@ -273,12 +274,19 @@ impl From<Refusal> for Refused {
     }
 }
 
-/// Who asks, as the chassis authenticated it.
+/// Who asks, as the chassis authenticated it. This is the one place that says who
+/// decides in person (D-34).
 fn sender(caller: &Caller) -> Sender {
     Sender {
         subject: caller.sub().clone(),
         client: caller.client_id().map(str::to_owned),
-        interactive: !caller.is_service(),
+        presence: if caller.is_service() {
+            Presence::Program
+        } else if caller.holds(ApiScope::CoordinationAdmin) {
+            Presence::Person
+        } else {
+            Presence::SignedIn
+        },
     }
 }
 

@@ -17,6 +17,7 @@ use reqwest::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 const WRITE: &str = "coordination.write";
+const ADMIN: &str = "coordination.admin";
 const RAHI: &str = "github.com/statecrafting/rahi";
 const REQUESTS: &str = "/api/v1/coordination/requests";
 const Q: &str = "0194f0a4-7c1e-7b3a-9d53-0c6f1a2b3c4d";
@@ -319,5 +320,53 @@ async fn a_submission_out_of_shape_is_refused_by_name() {
         (422, &json!("request.id"))
     );
     assert_eq!(cell.rows("coordination_event").await, 1);
+    cell.shutdown().await;
+}
+
+/// D-34: what a person has to decide needs a token with `coordination.admin`, which
+/// a client that somebody signed in does not have by itself. The scope alone reaches
+/// no route, stands for no grant, and does not make a person of a program.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_token_for_deciding_in_person_decides_in_person() {
+    let cell = opened().await;
+    let mut body = creation();
+    body["content"]["acceptance"][0]["humanDecision"] = json!(true);
+    let (status, told) = post(&cell, REQUESTS, &person("asker"), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{told}");
+
+    let path = format!("{REQUESTS}/{Q}/transitions");
+    let found = json!({ "disposition": { "accepted": ["fixed"], "exceptions": {} } });
+    let resolve = |by: &str| sent(by, "request-resolved", Q, Some(1), &found);
+    let cancel = |by: &str| sent(by, "request-cancelled", Q, Some(1), &json!({}));
+    let needed = "interactive_principal_required";
+    let robot = Who::service("robot", &[WRITE, ADMIN]);
+    let nobody = Who::person("nobody", &[WRITE, ADMIN]);
+    for (who, body, status, code) in [
+        (person("r"), resolve("r"), 403, needed),
+        (robot, resolve("robot"), 403, needed),
+        (person("asker"), cancel("asker"), 403, needed),
+        // The owner of the scope has no grant, and needs none only as a person.
+        (
+            person("quillfeather"),
+            cancel("quillfeather"),
+            404,
+            "not_found",
+        ),
+        (nobody, cancel("nobody"), 404, "not_found"),
+    ] {
+        let (told, answer) = post(&cell, &path, &who, &body).await;
+        assert_eq!((told.as_u16(), &answer["code"]), (status, &json!(code)));
+    }
+    let alone = Who::person("r", &[ADMIN]);
+    let (status, _) = post(&cell, &path, &alone, &resolve("r")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(cell.rows("coordination_event").await, 1);
+
+    let decides = Who::person("quillfeather", &[WRITE, ADMIN]);
+    let (status, told) = post(&cell, &path, &decides, &cancel("quillfeather")).await;
+    assert_eq!(
+        (status, &told["work"]),
+        (StatusCode::OK, &json!("cancelled"))
+    );
     cell.shutdown().await;
 }

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_store::{
     Action, Asked, CoordinationEraser, CoordinationReader, CoordinationRepo, Denial, Disposition,
-    Read, Refusal, RequestErasure, Sender, Submitted,
+    Presence, Read, Refusal, RequestErasure, Sender, Submitted,
 };
 use aicortex_types::{
     CoordinationKind, CriterionId, RequestContent, RequestId, RequestRef, Scope, WorkState,
@@ -25,7 +25,7 @@ fn owner(scope: &Scope) -> Sender {
     Sender {
         subject: scope.owner.clone(),
         client: None,
-        interactive: true,
+        presence: Presence::Person,
     }
 }
 
@@ -181,12 +181,14 @@ async fn c14_an_open_request_is_cancelled_and_everyone_is_told() {
     found(fetch(&store, &scope, "a", "q").await);
 
     // Only the owner of the scope, and only as a person.
-    let program = Sender {
-        interactive: false,
-        ..owner(&scope)
-    };
     let needs_person = RequestErasure::Refused(Denial::Rule(Refusal::NeedsPerson));
-    assert_eq!(erase(&store, &scope, &program, "q").await, needs_person);
+    for presence in [Presence::Program, Presence::SignedIn] {
+        let client = Sender {
+            presence,
+            ..owner(&scope)
+        };
+        assert_eq!(erase(&store, &scope, &client, "q").await, needs_person);
+    }
     let refused_to = erase(&store, &scope, &sender("asker"), "q").await;
     assert!(
         matches!(

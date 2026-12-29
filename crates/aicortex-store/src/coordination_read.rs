@@ -24,6 +24,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::coordination_fold::Presence;
 use crate::coordination_grants::checked_name;
 use crate::coordination_repo::{
     Denial, MAX_ATTEMPTS, Sender, broken, count, project, read_count, read_json,
@@ -643,7 +644,7 @@ impl<'a> Desk<'a> {
             store,
             scope: ScopeId::of(scope),
             by,
-            owns_scope: by.interactive && by.subject == scope.owner,
+            owns_scope: by.presence == Presence::Person && by.subject == scope.owner,
             consumer,
         })
     }

@@ -1,4 +1,4 @@
-//! The eight OAuth scopes of this surface (B-3, FR-008, D-1, D-2, D-25).
+//! The nine OAuth scopes of this surface (B-3, FR-008, D-1, D-2, D-25, D-28).
 //!
 //! A scope names what a client was authorised to do on a person's behalf.
 //! The chassis's [`RequireScope`] does the refusing, into the decision chain,
@@ -32,13 +32,16 @@ pub enum ApiScope {
     CoordinationRead,
     /// Coordination submissions, transitions, and work claims (035, 045).
     CoordinationWrite,
+    /// Decide in person in a coordination scope (045 D-34). No native client
+    /// declares it.
+    CoordinationAdmin,
     /// Store, list, and delete source credentials (065 B-4).
     CredentialManage,
 }
 
 impl ApiScope {
     /// Every scope, in the order B-3 lists them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::MemoryRead,
         Self::MemoryWrite,
         Self::MemoryDelete,
@@ -46,6 +49,7 @@ impl ApiScope {
         Self::MemoryPromote,
         Self::CoordinationRead,
         Self::CoordinationWrite,
+        Self::CoordinationAdmin,
         Self::CredentialManage,
     ];
 
@@ -60,6 +64,7 @@ impl ApiScope {
             Self::MemoryPromote => "memory.promote",
             Self::CoordinationRead => "coordination.read",
             Self::CoordinationWrite => "coordination.write",
+            Self::CoordinationAdmin => "coordination.admin",
             Self::CredentialManage => "credential.manage",
         }
     }

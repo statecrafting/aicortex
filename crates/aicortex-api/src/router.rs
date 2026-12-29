@@ -291,6 +291,14 @@ impl Caller {
         self.bearer.as_ref().map(|bearer| bearer.client_id.as_str())
     }
 
+    /// Whether the token carries `scope`, beside the one that its route asks for.
+    #[must_use]
+    pub fn holds(&self, scope: ApiScope) -> bool {
+        self.bearer
+            .as_ref()
+            .is_some_and(|bearer| scope.satisfied_by(&bearer.scopes))
+    }
+
     /// Whether the subject is a client acting as itself (`rahi://025` B-4).
     #[must_use]
     pub fn is_service(&self) -> bool {

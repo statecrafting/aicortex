@@ -127,7 +127,7 @@ pub use claim_proposal_repo::ClaimProposalRepo;
 pub use claim_repo::{ClaimAppend, ClaimHistoryPage, ClaimRepo, MAX_CLAIM_PAGE_ROWS, StoredClaim};
 pub use coordination_erasure::{CoordinationEraser, RequestErasure};
 pub use coordination_fold::{
-    Action, Assignee, Caller, Disposition, Expected, Refusal, RequestState, Transition,
+    Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Transition,
     dependencies_without_cycle,
 };
 pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey};

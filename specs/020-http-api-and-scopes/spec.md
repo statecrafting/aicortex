@@ -98,7 +98,11 @@ only crate that defines a wire DTO.
   scope. A coordination scope is necessary, never sufficient: the owner,
   recipient, and resolver grants of the coordination scope still apply, and
   resolving a request whose acceptance names a human decision is refused to
-  a client-credentials token under the same rule as `memory.promote`. One
+  a client-credentials token under the same rule as `memory.promote`. A third
+  coordination scope (amended 2026-12-29, D-28), `coordination.admin`, says that
+  the token is for deciding in person: 045 asks for it, beside the scope of the
+  route, wherever a person has to decide. No native client declares it; the
+  operator gives it to one client in rauthy. One
   scope stands alone (amended 2026-12-26, D-25): `credential.manage` for the
   source credentials of 065, and no scope of another family satisfies it.
 - **B-4 (routes).** `POST /capture` (one or many candidates, returns the
@@ -148,9 +152,10 @@ only crate that defines a wire DTO.
   first response and creates no second row.
 - **FR-007.** `GET /events` delivers a keep-alive, closes on shutdown with
   the chassis's shutdown event, and carries no memory body.
-- **FR-008.** `scopes.rs` enumerates exactly the eight scopes of B-3, and a
+- **FR-008.** `scopes.rs` enumerates exactly the nine scopes of B-3, and a
   table test asserts that no scope of one family (`memory.*`, `coordination.*`,
-  `credential.*`) satisfies a requirement of another (amended 2026-12-26, D-25).
+  `credential.*`) satisfies a requirement of another (amended 2026-12-26, D-25;
+  2026-12-29, D-28).
 - **FR-009 (added 2026-10-10, 015 D-33).** With the local embedding
   provider selected and its artifacts in place, a test boots `aicortex
   serve`, captures a memory through `POST /capture`, waits for its
@@ -418,6 +423,11 @@ documents.
   compares the hits of two searches. A hit's score falls with its age in seconds,
   so the test failed when a second passed between them. Both searches now run at one
   time of the clock. No assertion and no requirement changes.
+- **D-28 (2026-12-29, amendment, the owner's decision of 2026-12-29, a scope for
+  deciding in person).** B-3 gains a ninth scope, `coordination.admin`, and FR-008
+  enumerates it. 045 D-34 says what needs it. It is asked for beside the scope of a
+  route, so a token that carries it alone reaches none of today's routes, and
+  `scopes_supported` does not list it while no route is gated on it.
 
 ## Status
 
