@@ -31,6 +31,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
+  - "crates/aicortex-api/src/coordination_changes.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
@@ -1010,9 +1011,21 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     framing sentence, with the trust class of an assertion. That holds for the names
     that they chose as well: the conversation and the repositories. Bare are only ids
     of requests, numbers, times, states and authenticated subjects.
-  - *Not yet built:* changes and confirming; filters by role, revision, due date,
+  - *Not yet built:* filters by role, revision, due date,
     blocking and producer; changed evidence and conflicts, which come with the
     intake. No requirement or criterion of sections 4 and 5 is claimed.
+- **D-33 (2026-12-29, build, catching up over HTTP, B-4, B-8).**
+  - **`GET /changes`** serves what happened after a position, or after what the
+    consumer confirmed last: 50 at a time, or as many as asked for, at most 100. A
+    position comes from the inbox, the outbox or the page before.
+  - **A position that cannot be read on from** is answered with 409, the code
+    `position_reset` and the watermark. An empty page means that nothing is new.
+  - **`POST /cursor`** confirms a position and **`DELETE /cursor`** forgets a consumer.
+    Both need only `coordination.read`: they move the caller's own cursor and nothing
+    that anybody else sees.
+  - **In a change,** the source and id of the event, its conversation and its run are
+    in the envelope, as in D-32.
+  - No requirement or criterion of sections 4 and 5 is claimed.
 - **D-34 (2026-12-29, amendment, the owner's decision of 2026-12-29, who is a
   person, B-8, D-12, D-26, D-30).** A person decides through a token that is not a
   client's own (client credentials) and that carries the scope `coordination.admin`

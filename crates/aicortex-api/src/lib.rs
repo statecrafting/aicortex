@@ -18,8 +18,8 @@
 //! - [`clients`]: `GET /clients/{name}`, the filled-in snippet for a client (022).
 //! - [`agents`]: `/working` and `/agents`, the notes between agents (035).
 //! - [`claims`]: `/claims`, the work claims agents coordinate over (035).
-//! - [`coordination`] and [`coordination_read`]: requests between sessions, the
-//!   steps they take, and the views of them (045).
+//! - [`coordination`], [`coordination_read`] and [`coordination_changes`]: requests
+//!   between sessions, the steps they take, the views of them, and catching up (045).
 //! - [`events`]: `GET /events`, the chassis-declared progress stream.
 //! - [`search`] and [`entities`]: `POST /search` (018, 025) and the entity
 //!   routes (017), staged by 020 D-3.
@@ -39,6 +39,7 @@ pub mod capture;
 pub mod claims;
 pub mod clients;
 pub mod coordination;
+pub mod coordination_changes;
 pub mod coordination_read;
 pub mod credentials;
 pub mod dto;

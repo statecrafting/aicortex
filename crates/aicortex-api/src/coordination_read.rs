@@ -154,13 +154,13 @@ pub struct FetchResponse {
     pub request: RequestOut,
 }
 
-fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
+pub(crate) fn query<T>(query: Result<Query<T>, QueryRejection>) -> ApiResult<T> {
     query
         .map(|Query(value)| value)
         .map_err(|_| ApiError::invalid("the query is not one this route takes"))
 }
 
-fn named(caller: &Caller, project: String, owner: Option<String>) -> ApiResult<Scope> {
+pub(crate) fn named(caller: &Caller, project: String, owner: Option<String>) -> ApiResult<Scope> {
     let scope = ScopeRef {
         kind: "project".to_owned(),
         project: Some(project),
@@ -170,7 +170,7 @@ fn named(caller: &Caller, project: String, owner: Option<String>) -> ApiResult<S
     scope_of(scope, caller.sub())
 }
 
-fn found<T>(read: Read<T>) -> Result<T, Refused> {
+pub(crate) fn found<T>(read: Read<T>) -> Result<T, Refused> {
     match read {
         Read::Found(found) => Ok(found),
         Read::Refused(denial) => Err(denial.into()),
@@ -184,7 +184,7 @@ fn found<T>(read: Read<T>) -> Result<T, Refused> {
 }
 
 /// The same value with every text in it normalized (013 B-8).
-fn normalized(value: Value) -> Value {
+pub(crate) fn normalized(value: Value) -> Value {
     match value {
         Value::String(text) => Value::String(normalize::text(&text)),
         Value::Array(items) => items.into_iter().map(normalized).collect(),
@@ -280,7 +280,7 @@ async fn view(
 }
 
 /// An answer that no intermediary keeps.
-fn unstored(answer: impl IntoResponse) -> Response {
+pub(crate) fn unstored(answer: impl IntoResponse) -> Response {
     let mut response = answer.into_response();
     response
         .headers_mut()

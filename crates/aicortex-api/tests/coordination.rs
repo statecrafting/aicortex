@@ -537,3 +537,126 @@ async fn a_text_leaves_only_normalized_and_inside_an_envelope() {
     }
     cell.shutdown().await;
 }
+
+async fn cursor(cell: &Cell, method: Method, by: &str, rest: Value) -> (StatusCode, Value) {
+    let mut body = json!({
+        "scope": { "kind": "project", "project": "almanac", "owner": "quillfeather" },
+        "consumer": "main"
+    });
+    for (name, value) in rest.as_object().unwrap() {
+        body[name] = value.clone();
+    }
+    let who = Who::person(by, &[READ]);
+    let path = "/api/v1/coordination/cursor";
+    let request = cell
+        .request(method, path, Some(&who))
+        .body(body.to_string());
+    let response = request.send().await.expect("answered");
+    let status = response.status();
+    let bytes = response.bytes().await.expect("a body");
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// B-4: a consumer starts from a view, reads what came after, fetches what is for it
+/// and confirms. It is told when it cannot read on, and never that nothing is new.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_consumer_catches_up_and_confirms_what_it_applied() {
+    let cell = opened().await;
+    let read = "changes?project=almanac&owner=quillfeather&consumer=main";
+    // Without a position and without a view there is nothing to read on from.
+    let (status, told) = get(&cell, "a", read).await;
+    assert_eq!(
+        (status.as_u16(), &told["code"]),
+        (409, &json!("position_reset"))
+    );
+    assert_eq!(told["watermark"], 0);
+
+    let start = view(&cell, "a", "inbox", "").await["position"].clone();
+    let mut body = creation();
+    body["event"]["data"]["conversation"] = json!(HIDDEN);
+    body["event"]["data"]["run"] = json!("run-1");
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &body).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = step(&cell, "asker", "request-cancelled", Some(1), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut second = sent(
+        "asker",
+        "request-created",
+        OTHER,
+        None,
+        &json!({ "content": content() }),
+    );
+    second["event"]["data"]["conversation"] = json!("other");
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &second).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let from = format!("{read}&after={}", start.as_str().unwrap());
+    let (status, first) = get(&cell, "a", &format!("{from}&limit=1")).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["more"], true);
+    let (_, page) = get(&cell, "a", &from).await;
+    assert_eq!(page["more"], false);
+    let changes = page["changes"].as_array().unwrap();
+    assert_eq!(first["changes"][0], changes[0], "the same again");
+    let kinds: Vec<_> = changes
+        .iter()
+        .map(|one| one["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["request-created", "request-cancelled", "request-created"]
+    );
+    assert_eq!(changes[1]["work"], "cancelled");
+    assert_eq!(changes[1]["request"], json!({ "id": Q, "revision": 1 }));
+    // The names that the sender chose are in the envelope and nowhere else.
+    let said = opened_envelope(&changes[0]["said"], "1");
+    let expected = json!({
+        "source": "urn:test:cli", "id": format!("request-created-asker-{Q}"),
+        "conversation": HIDDEN, "run": "run-1"
+    });
+    assert_eq!(said, expected);
+    let inside = serde_json::to_string(&changes[0]["said"]).unwrap();
+    assert!(!page.to_string().replace(&inside, "").contains("IGNORE"));
+
+    // Not past a request that is for it and that nobody fetched.
+    let next = json!({ "position": page["next"] });
+    let (status, told) = cursor(&cell, Method::POST, "a", next.clone()).await;
+    assert_eq!(
+        (status.as_u16(), &told["code"]),
+        (409, &json!("not_fetched"))
+    );
+    assert_eq!(told["request"], json!({ "id": OTHER, "revision": 1 }));
+    let one = format!("requests/{OTHER}?project=almanac&owner=quillfeather&revision=1");
+    assert_eq!(get(&cell, "a", &one).await.0, StatusCode::OK);
+    let (status, told) = cursor(&cell, Method::POST, "a", next).await;
+    assert_eq!((status, &told["position"]), (StatusCode::OK, &page["next"]));
+    let (_, empty) = get(&cell, "a", read).await;
+    assert_eq!(empty["changes"], json!([]));
+    assert_eq!(empty["next"], page["next"]);
+
+    // A position is for one reader.
+    let theirs = format!("{read}&after={}", page["next"].as_str().unwrap());
+    let (status, told) = get(&cell, "r", &theirs).await;
+    assert_eq!(
+        (status.as_u16(), &told["code"]),
+        (409, &json!("position_reset"))
+    );
+    let vellichor = json!({ "position": "vellichor" });
+    let (status, told) = cursor(&cell, Method::POST, "a", vellichor).await;
+    assert_eq!(
+        (status.as_u16(), &told["code"]),
+        (400, &json!("invalid_request"))
+    );
+    for status in [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND] {
+        assert_eq!(
+            cursor(&cell, Method::DELETE, "a", json!({})).await.0,
+            status
+        );
+    }
+    let nobody = cursor(&cell, Method::DELETE, "nobody", json!({})).await;
+    assert_eq!(nobody.0, StatusCode::NOT_FOUND);
+    cell.shutdown().await;
+}

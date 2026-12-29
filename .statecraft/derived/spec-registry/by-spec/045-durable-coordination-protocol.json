@@ -85,6 +85,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-api/src/coordination_changes.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-api/src/coordination_read.rs"
       },
       {
@@ -315,14 +319,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "045-durable-coordination": "7bdd11a660a6587a1a65945ca236905a76583d27cdc20065e473169791ca53d2",
+      "045-durable-coordination": "4b9c8fe623b21a24e014a317534a1b568c7bc1ac91e402663e28dba7008be39a",
       "1-purpose": "703e8e2e5687d730f45c17ff75d044b59da44feb9edda0bd0deedf115012f205",
       "2-territory": "bfcb5a5b75d46b1966c8f25e135aa78275659c75efed94a25f478535b807103a",
       "3-behavior": "e0207bc558d0c0afef242d3a798821fc93a34d6008506a423c683000b3d73239",
       "4-functional-requirements": "7e54fd991da9332da5a29f583f949781849f423f22ca3421f439c2723c2fa51a",
       "5-acceptance-criteria": "3b79e98740a4e5519efd192c44435f5a438cd9ed08f41bb0325a1c39fb226615",
       "6-out-of-scope": "f20161f9bae332c19639076249bc853e6f1b7379dc7372f804911de6303c3d38",
-      "7-resolved-decisions": "c8fc6d6335a39b2d5ffb458cab7fa0f01be44f0e14d67a6959c42fa3ee9088d5",
+      "7-resolved-decisions": "31a79a8db1b0dbd2de7553344fbc6d125442c635e706cdd021b8e9844249dd49",
       "b-1-five-concepts-remain-distinct": "08e2ee8085652ee32092a8690ec1abc98f8a7d1e6fb9a9e71bc02b850c4530b8",
       "b-10-semantic-memory-remains-a-separate-projection": "9cd875107f42d984328e819a69e95701aba013ad6b243d2f188d9261aeab6778",
       "b-11-retention-erasure-and-access-revocation": "48a18df7a9baa47e81ced111f6e5b39175f9b60b0a274506d6956732582d5b6b",
@@ -365,6 +369,6 @@
     "summary": "Generalize repository handoff packets and handbacks into a durable, scoped coordination protocol. Requests, acknowledgment, replies, evidence observations, explicit resolutions and corrections retain their identity and revision. Inbox and outbox are projections, not another broker or hash chain. The same hiqlite store holds records, recipient state and consumer cursors transactionally; chassis events only wake consumers. Statecraft-cli supplies local session and Git/provider observations and keeps execution authority. A recalled request cannot authorize an action, a session report cannot approve its own specification, and an interrupted or disconnected consumer can reconcile what it missed.\n",
     "title": "Coordinate repository work through durable requests, replies, and reconciled evidence"
   },
-  "shardHash": "046f756fa14a440cd0af3c10fe8a5cafd57a688ca895246dc6b12678b8d401f7",
+  "shardHash": "b4b6f8aca580119490b9d0389b02010754fdc245ae38da10f8ded433a7e75f7a",
   "specVersion": "1.11.0"
 }
