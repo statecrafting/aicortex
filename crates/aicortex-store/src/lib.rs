@@ -84,6 +84,7 @@ pub mod coordination_erasure;
 pub mod coordination_fold;
 pub mod coordination_grants;
 pub mod coordination_read;
+pub mod coordination_refusal;
 pub mod coordination_repo;
 pub mod coordination_report;
 pub mod coordination_tables;

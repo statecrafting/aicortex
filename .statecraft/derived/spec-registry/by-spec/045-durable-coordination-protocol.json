@@ -45,6 +45,10 @@
       },
       {
         "kind": "file",
+        "path": "crates/aicortex-store/src/coordination_refusal.rs"
+      },
+      {
+        "kind": "file",
         "path": "crates/aicortex-store/src/coordination_repo.rs"
       },
       {
@@ -74,6 +78,10 @@
       {
         "kind": "file",
         "path": "crates/aicortex-store/tests/coordination_recovery/reading.rs"
+      },
+      {
+        "kind": "file",
+        "path": "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
       },
       {
         "kind": "file",
@@ -379,14 +387,14 @@
     ],
     "risk": "critical",
     "sectionDigests": {
-      "045-durable-coordination": "87db8baf7d6da4f68428ee3d2e521bffcc8038501a9e05f24cc343043bb1b6da",
+      "045-durable-coordination": "5e448bfd27af1ff14ccd9b2df2cf726d18b3388e2f694b6bfa2c27eea204ceee",
       "1-purpose": "703e8e2e5687d730f45c17ff75d044b59da44feb9edda0bd0deedf115012f205",
       "2-territory": "bfcb5a5b75d46b1966c8f25e135aa78275659c75efed94a25f478535b807103a",
       "3-behavior": "e0207bc558d0c0afef242d3a798821fc93a34d6008506a423c683000b3d73239",
       "4-functional-requirements": "7e54fd991da9332da5a29f583f949781849f423f22ca3421f439c2723c2fa51a",
       "5-acceptance-criteria": "3b79e98740a4e5519efd192c44435f5a438cd9ed08f41bb0325a1c39fb226615",
       "6-out-of-scope": "f20161f9bae332c19639076249bc853e6f1b7379dc7372f804911de6303c3d38",
-      "7-resolved-decisions": "c2e96a55b0000542cc1203fc27177447c94c367b35c1dfe0f83d4d8e2ad8e513",
+      "7-resolved-decisions": "bf2e386abe8f60df5ed708cf42bbf8d28a39d1c8e5771af48e2fa9cecdc8f11a",
       "b-1-five-concepts-remain-distinct": "08e2ee8085652ee32092a8690ec1abc98f8a7d1e6fb9a9e71bc02b850c4530b8",
       "b-10-semantic-memory-remains-a-separate-projection": "9cd875107f42d984328e819a69e95701aba013ad6b243d2f188d9261aeab6778",
       "b-11-retention-erasure-and-access-revocation": "48a18df7a9baa47e81ced111f6e5b39175f9b60b0a274506d6956732582d5b6b",
@@ -429,6 +437,6 @@
     "summary": "Generalize repository handoff packets and handbacks into a durable, scoped coordination protocol. Requests, acknowledgment, replies, evidence observations, explicit resolutions and corrections retain their identity and revision. Inbox and outbox are projections, not another broker or hash chain. The same hiqlite store holds records, recipient state and consumer cursors transactionally; chassis events only wake consumers. Statecraft-cli supplies local session and Git/provider observations and keeps execution authority. A recalled request cannot authorize an action, a session report cannot approve its own specification, and an interrupted or disconnected consumer can reconcile what it missed.\n",
     "title": "Coordinate repository work through durable requests, replies, and reconciled evidence"
   },
-  "shardHash": "7e41413b925d981010f2312126020ae0013cea21b30081cf390bc8eab42404f6",
+  "shardHash": "2508c010c0ab413e3e257f8f869184e07ee70b4c40caf156d1dea31fb137b031",
   "specVersion": "1.11.0"
 }

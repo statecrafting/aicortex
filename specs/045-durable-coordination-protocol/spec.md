@@ -21,6 +21,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
+  - "crates/aicortex-store/src/coordination_refusal.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_report.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
@@ -29,6 +30,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reports.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
@@ -1111,6 +1113,20 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* what a report found, evidence and its assessment (B-7), conflicts,
     the Decision for a refusal (D-9) and the portable section. No requirement or
     criterion of sections 4 and 5 is claimed.
+- **D-38 (2026-12-29, build, what the gate held back is on record, B-11, D-9).**
+  - **A request, a step or a report that the gate holds back** is answered as before,
+    and leaves a Decision of the kind `coordination.gate.refuse`: who sent it, to which
+    scope, which detector it was, and a digest. No request, event, source or text is
+    named. Nothing else of it is stored.
+  - **The digest** is that of 013 B-9, under a key made for this one Decision. It is
+    taken over the whole body with every text in it normalized, since a detector may
+    find something in any of them. The same body sent twice leaves two digests.
+  - **The key is a row of the scope** and goes when the scope is erased. There is no
+    narrower erasure for it, because nothing was stored that could be erased.
+  - **Other refusals leave nothing,** and neither does whoever has no grant.
+  - C25 and the part of C08 about the gate are shown in the store. The erasure of these
+    records is not claimed (013 FR-008), and no requirement or criterion of sections 4
+    and 5 is.
 
 ## Verification
 
