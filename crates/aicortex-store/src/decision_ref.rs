@@ -170,11 +170,15 @@ pub enum ReasonCode {
     CredentialDelete,
     /// An operator held a scope to the erasure rules in force (014 B-12).
     ErasureReconcile,
+    /// The owner of a scope let a subject take part in its coordination (045 D-26).
+    CoordinationGrant,
+    /// The owner of a scope took that away (045 D-26).
+    CoordinationRevoke,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 36] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -209,6 +213,8 @@ impl ReasonCode {
         Self::CredentialReplace,
         Self::CredentialDelete,
         Self::ErasureReconcile,
+        Self::CoordinationGrant,
+        Self::CoordinationRevoke,
     ];
 
     /// The wire form a Decision carries.
@@ -249,6 +255,8 @@ impl ReasonCode {
             Self::CredentialReplace => "credential_replace",
             Self::CredentialDelete => "credential_delete",
             Self::ErasureReconcile => "erasure_reconcile",
+            Self::CoordinationGrant => "coordination_grant",
+            Self::CoordinationRevoke => "coordination_revoke",
         }
     }
 
