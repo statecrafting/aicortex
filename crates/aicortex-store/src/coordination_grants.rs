@@ -154,8 +154,8 @@ impl CoordinationGrants {
     }
 }
 
-/// Only the owner of the scope, and only as a person (D-26).
-fn allowed(scope: &Scope, by: &Sender) -> Result<(), Denial> {
+/// Only the owner of the scope, and only as a person (D-26, D-30).
+pub(crate) fn allowed(scope: &Scope, by: &Sender) -> Result<(), Denial> {
     if by.subject != scope.owner {
         return Err(Denial::Rule(Refusal::NotPermitted {
             needs: "the owner of the scope",

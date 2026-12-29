@@ -329,8 +329,9 @@ impl CoordinationReader {
         #[derive(Deserialize)]
         struct Found {
             view: RequestView,
-            content: String,
+            content: Option<String>,
             waiting: u64,
+            erased: u64,
         }
         let desk = Desk::new(store, scope, by, "")?;
         let of = [
@@ -344,9 +345,9 @@ impl CoordinationReader {
         );
         let found = format!(
             "SELECT json_object('view', {}, 'content', CAST(o.bytes AS TEXT),
-                 'waiting', r.work IN {NOT_CLOSED}
+                 'erased', r.erased IS NOT NULL, 'waiting', r.work IN {NOT_CLOSED}
                      AND EXISTS ({addressed} AND a.state = 'pending'))
-             FROM coordination_request r JOIN coordination_object o
+             FROM coordination_request r LEFT JOIN coordination_object o
                  ON o.scope_id = r.scope_id AND o.object_id = r.content
              WHERE r.scope_id = ?1 AND r.request_id = ?6 AND r.revision = ?7
                  AND ((SELECT everything FROM sees) OR EXISTS ({addressed}))",
@@ -361,12 +362,16 @@ impl CoordinationReader {
                 view,
                 content,
                 waiting,
+                erased,
             }) = seen.read()?
             else {
                 return Ok(Read::Refused(Denial::UnknownRequest));
             };
+            if erased == 1 {
+                return Ok(Read::Refused(Denial::Erased));
+            }
             if waiting == 0 {
-                let content = read_json(&content)?;
+                let content = read_json(&content.ok_or_else(broken)?)?;
                 return Ok(Read::Found(Fetched { view, content }));
             }
             // Every condition is looked at again, because this moves no head.

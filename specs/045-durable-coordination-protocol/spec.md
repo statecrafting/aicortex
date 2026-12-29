@@ -18,6 +18,7 @@ establishes:
   - "crates/aicortex-types/src/coordination_evidence.rs"
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
+  - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
@@ -28,6 +29,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_recovery.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
+  - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
@@ -932,6 +934,34 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     that an older binary erases. A request that one writes is not woken for again.
   - *Not yet built:* what starts the pass, and the operator's route. No requirement
     or criterion of sections 4 and 5 is claimed.
+- **D-30 (2026-12-29, the erasure of what one request says, B-11, C14).**
+  - **The owner's decision of 2026-12-29.** Erasing an open request also cancels it,
+    in the same transaction. Only the owner of the scope erases, as a person.
+  - **The unit is a request,** because a text is often carried from one revision to the
+    next. What every revision asks for, what a resolver found and the bytes of every
+    event go, with their digests. An object's id is random and not made from its
+    bytes, so the rows that still name it say nothing of them.
+  - **What stays goes only with the scope:** states, versions, times and subjects; and
+    what a sender chose as a name, which is the ids of the request, its conversation,
+    its events, their sources and runs, and the repositories it was addressed to. The
+    rows by which other requests wait for it stay too, and find it closed.
+  - **Nothing outside the table of texts holds one today:** a wakeup carries the scope
+    and a number, and nothing indexes or embeds coordination. A test takes every
+    table and column from the schema and looks for the texts and their digests, so a
+    copy that is added later fails it.
+  - **What others get:** a `content-erased` event in the changes, with the state the
+    request is in then. Fetching, a repeat of an old submission, a further step and
+    another request of the same id are answered with `Erased`. So an executor cannot
+    record any more that it stopped, and a cancelled request does not say that it did.
+  - **The Decision** says that a request of the scope was erased and whether that
+    cancelled it. It does not name the request, whose id is the sender's text.
+  - **A memory that was captured from a request** is a memory of its own and is erased
+    as one (B-10).
+  - **The migration is not additive** (046 B-2): an older binary would take a request
+    without its text for one that does not exist.
+  - *Not yet built:* what keeps an erased item from being imported again, which comes
+    with the intake, and the route. No requirement or criterion of sections 4 and 5 is
+    claimed.
 
 ## Verification
 
