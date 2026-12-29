@@ -122,6 +122,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/coordination_findings.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/coordination_fold.rs",
         "source": "spec-edge"
       },
@@ -174,6 +178,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/tests/common/mod.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/tests/coordination.rs",
         "source": "spec-edge"
       },
@@ -183,6 +191,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination_recovery.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery/findings.rs",
         "source": "spec-edge"
       },
       {
@@ -385,6 +397,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/coordination_findings.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/coordination_findings.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/coordination_fold.rs"
           }
         ],
@@ -523,6 +548,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/coordination_recovery.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery/findings.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/coordination_recovery/findings.rs"
         }
       },
       {
@@ -957,6 +995,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/tests/common/mod.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/common/mod.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/tests/erasure.rs"
           }
         ],
@@ -1076,5 +1127,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "8f5ee4b74e1ee75f4ee19a94906d6f3cdc0a19bdb15953f267dd56e2b7111402"
+  "shardHash": "0c0ae57818125918f7fbb7824b3a56867b38ea84af746f90c0c3e4db91e0fe9f"
 }

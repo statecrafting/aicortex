@@ -5,6 +5,7 @@
 
 use aicortex_store::{CoordinationReports, Occurrence};
 use aicortex_types::CoordinationEvent;
+use aicortex_types::coordination_finding::Finding;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -27,6 +28,9 @@ pub struct IngestRequest {
     pub scope: ScopeRef,
     /// What happened, as its sender says.
     pub event: CoordinationEvent,
+    /// What was found by it, at most 64. Each points at evidence of the event.
+    #[serde(default)]
+    pub findings: Vec<Finding>,
 }
 
 /// That a report is kept. It says nothing of work, here or elsewhere.
@@ -59,6 +63,7 @@ pub async fn ingest(
     uuids(&sent.event, None)?;
     let occurrence = Occurrence {
         event: &sent.event,
+        findings: &sent.findings,
         original: &bytes,
     };
     let by = sender(&caller);

@@ -15,6 +15,7 @@ use core::num::NonZeroU32;
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_gate::{SecretRules, normalize, secrets};
+use aicortex_types::coordination_finding::Finding;
 use aicortex_types::{
     CoordinationEvent, CoordinationKind, CoordinationParts, CoordinationRole, DeliveryState,
     RequestContent, RequestId, RequestRef, Scope, ScopeKind, WorkState,
@@ -67,6 +68,8 @@ pub enum Asked {
 pub struct Occurrence<'a> {
     /// What it says.
     pub event: &'a CoordinationEvent,
+    /// What it found. A step finds nothing.
+    pub findings: &'a [Finding],
     /// All the bytes it arrived in.
     pub original: &'a [u8],
 }
@@ -87,6 +90,7 @@ impl<'a> Submission<'a> {
     const fn occurrence(&self) -> Occurrence<'a> {
         Occurrence {
             event: self.event,
+            findings: &[],
             original: self.original,
         }
     }

@@ -77,6 +77,14 @@ impl Aspect {
             Self::SpecStatus | Self::Implementation | Self::Check | Self::Verification
         )
     }
+
+    /// Whether the commit settles it for good, so that two different values cannot
+    /// both be right, whenever they were seen. A check is of a commit and still
+    /// changes while it runs.
+    #[must_use]
+    pub const fn is_fixed(self) -> bool {
+        self.is_of_a_commit() && !matches!(self, Self::Check)
+    }
 }
 
 /// What a finding is about, by what does not change: never a display name, a branch

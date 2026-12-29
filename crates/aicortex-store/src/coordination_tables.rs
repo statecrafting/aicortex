@@ -3,7 +3,8 @@
 //! Every text that somebody wrote is in `coordination_object`: the bytes an
 //! occurrence arrived in, what a request asks for, and what a resolver found. The
 //! other tables hold names, states and numbers, so that content is erased in one
-//! place.
+//! place. `coordination_finding` is the exception: it holds what a report found, so
+//! that this outlives the report, and is erased with the request.
 //!
 //! `coordination_head` has one row for each scope that somebody was let into. Its
 //! `seq` moves with every write to the scope's coordination and its `epoch` is new
@@ -24,9 +25,11 @@ pub const WAKEUP_VERSION: u32 = READING_VERSION + 1;
 pub const ERASURE_VERSION: u32 = WAKEUP_VERSION + 1;
 /// The schema version of what counting reports needs (D-37).
 pub const REPORT_VERSION: u32 = ERASURE_VERSION + 1;
+/// The schema version of what reports found (D-40).
+pub const FINDING_VERSION: u32 = REPORT_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
-const TABLES: [&str; 8] = [
+const TABLES: [&str; 9] = [
     "coordination_head",
     "coordination_grant",
     "coordination_object",
@@ -35,6 +38,7 @@ const TABLES: [&str; 8] = [
     "coordination_dependency",
     "coordination_request",
     "coordination_cursor",
+    "coordination_finding",
 ];
 
 /// Create the coordination tables.
@@ -217,6 +221,47 @@ pub fn report_migration() -> Migration {
             WHERE version IS NULL",
     )
     .additive()
+}
+
+/// Add what reports found, and which of it stands.
+///
+/// A finding goes with its scope's head. One that came with a request also names the
+/// bytes of its report in `original` and goes with those, which the erasure of the
+/// request deletes. What removes bytes for another reason lets go of them first.
+///
+/// Not declared additive (spec 046 B-2): it is more than a table and its indexes,
+/// since it adds to what a deletion does.
+#[must_use]
+pub fn finding_migration() -> Migration {
+    Migration::new(
+        FINDING_VERSION,
+        "aicortex coordination findings",
+        "CREATE TABLE coordination_finding (
+            scope_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            place INTEGER NOT NULL,
+            request_id TEXT,
+            subject TEXT NOT NULL,
+            client TEXT NOT NULL,
+            run TEXT,
+            about TEXT NOT NULL,
+            value TEXT NOT NULL,
+            observed INTEGER NOT NULL,
+            admitted INTEGER NOT NULL CHECK (admitted IN (0, 1)),
+            stands INTEGER NOT NULL CHECK (stands IN (0, 1)),
+            finding TEXT NOT NULL,
+            original TEXT,
+            PRIMARY KEY (scope_id, seq, place),
+            FOREIGN KEY (scope_id) REFERENCES coordination_head (scope_id) ON DELETE CASCADE,
+            FOREIGN KEY (scope_id, original)
+                REFERENCES coordination_object (scope_id, object_id) ON DELETE CASCADE
+        );
+        CREATE INDEX coordination_finding_stands ON coordination_finding (scope_id, about)
+            WHERE stands = 1;
+        CREATE INDEX coordination_finding_request ON coordination_finding (scope_id, request_id);
+        CREATE INDEX coordination_finding_original ON coordination_finding (scope_id, original);
+        CREATE INDEX coordination_finding_about ON coordination_finding (scope_id, about)",
+    )
 }
 
 /// Remove all coordination of a scope (scope erasure, 014 B-9). The head goes

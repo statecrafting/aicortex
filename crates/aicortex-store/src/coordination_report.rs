@@ -8,12 +8,14 @@
 //! request or a step. Nothing makes room for more yet.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use std::collections::BTreeSet;
 
 use aicortex_types::{CoordinationKind, CoordinationRole, RequestRef, Scope, WorkState};
 use rahi_store::{StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, UnixSeconds};
 use serde::Deserialize;
 
+use crate::coordination_findings::about;
 use crate::coordination_read::Read;
 use crate::coordination_refusal;
 use crate::coordination_repo::{
@@ -24,6 +26,8 @@ use crate::{ReadStore, ScopeId};
 
 /// The most reports that one scope keeps.
 pub const MAX_REPORTS: u32 = 10_000;
+/// The most findings that one report brings.
+pub const MAX_FINDINGS: usize = 64;
 
 /// What a scope that is full is full of.
 const FULL: &str = "reports";
@@ -211,7 +215,21 @@ impl Desk<'_> {
             Earlier::Step(_) | Earlier::Other => return Ok(Err(Denial::IdentityConflict)),
             Earlier::Nothing => {}
         }
-        if let Err(denial) = self.admitted(sent, None) {
+        if sent.findings.len() > MAX_FINDINGS {
+            return Ok(Err(Denial::Limit {
+                what: "findings in a report",
+                most: MAX_FINDINGS as u64,
+            }));
+        }
+        let mut things = BTreeSet::new();
+        for finding in sent.findings {
+            let shown = finding.check_in(sent.event.payload()).is_ok();
+            if !shown || !things.insert(about(finding)?) {
+                return Ok(Err(Denial::Contradiction { field: "findings" }));
+            }
+        }
+        let said = serde_json::to_value(sent.findings).map_err(|_| broken())?;
+        if let Err(denial) = self.admitted(sent, Some(said)) {
             return Ok(Err(denial));
         }
         let kept = CoordinationReports::count(self.store, self.scope.as_str()).await?;
@@ -227,7 +245,9 @@ impl Desk<'_> {
             repeated: false,
             relation,
         };
-        Ok(Ok(Ruling::Write(self.recorded(sent, None)?, reported)))
+        let mut txn = self.recorded(sent, None)?;
+        self.stage_findings(&mut txn, sent).await?;
+        Ok(Ok(Ruling::Write(txn, reported)))
     }
 
     /// How the revision stands that a report names, for a sender that sees its

@@ -41,6 +41,7 @@ fn report(scope: &Scope, (by, id): (&str, &str), kind: &str, about: Option<(&str
 async fn record(store: &StoreHandle, scope: &Scope, by: &Sender, sent: &Sent) -> Read<Reported> {
     let occurrence = Occurrence {
         event: &sent.event,
+        findings: &[],
         original: &sent.original,
     };
     CoordinationReports::record(store, scope, by, occurrence, NOW)
