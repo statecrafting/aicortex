@@ -5,7 +5,8 @@
 //! moves. The answer says how what it is about stands, as far as its sender may see.
 //!
 //! Reports have a limit of their own, so that no number of them takes the place of a
-//! request or a step. Nothing makes room for more yet.
+//! request or a step. What counts is a report with its bytes; the line of one whose bytes
+//! are gone stays, and has a limit too (D-49).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::collections::BTreeSet;
@@ -25,13 +26,26 @@ use crate::coordination_repo::{
 use crate::coordination_settling::Settling;
 use crate::{ReadStore, ScopeId};
 
-/// The most reports that one scope keeps.
+/// The most reports that one scope keeps with the bytes they came in.
 pub const MAX_REPORTS: u32 = 10_000;
+/// The most reports that one scope has a line of, with their bytes or without.
+pub const MAX_REPORT_LINES: u32 = 100_000;
 /// The most findings that one report brings.
 pub const MAX_FINDINGS: usize = 64;
 
 /// What a scope that is full is full of.
 const FULL: &str = "reports";
+/// The same, when it is full of the lines of reports.
+const FULL_OF_LINES: &str = "lines of reports";
+
+/// How many reports a scope has. Imported history is none (D-45).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ReportCount {
+    /// Those whose bytes are there.
+    pub kept: u64,
+    /// All of them.
+    pub lines: u64,
+}
 
 /// The reports that this process refused because a scope was full.
 static REFUSED: AtomicU64 = AtomicU64::new(0);
@@ -114,7 +128,8 @@ impl CoordinationReports {
         let lease = store.lease(&lease_key(scope)).await?;
         let done = Self::attempts(store, scope, sender, Sent::Report(sent), now).await;
         lease.release().await;
-        if matches!(done, Ok(Read::Refused(Denial::Limit { what: FULL, .. }))) {
+        let full = |what| matches!(what, FULL | FULL_OF_LINES);
+        if matches!(done, Ok(Read::Refused(Denial::Limit { what, .. })) if full(what)) {
             REFUSED.fetch_add(1, Ordering::Relaxed);
         }
         if let Ok(Read::Refused(Denial::Withheld { detector })) = &done {
@@ -194,25 +209,23 @@ impl CoordinationReports {
         Ok(Read::Refused(Denial::Busy))
     }
 
-    /// How many reports a scope keeps. Imported history is none (D-45).
+    /// How many reports a scope has.
     ///
     /// # Errors
     ///
     /// The store's error.
-    pub async fn count(store: &impl ReadStore, scope_id: &str) -> Result<u64, Error> {
-        #[derive(Deserialize)]
-        struct Count {
-            count: i64,
-        }
-        let rows: Vec<Count> = store
+    pub async fn count(store: &impl ReadStore, scope_id: &str) -> Result<ReportCount, Error> {
+        let rows: Vec<ReportCount> = store
             .query_consistent(
-                "SELECT COUNT(*) AS count FROM coordination_event
-                 WHERE scope_id = ?1 AND version IS NULL AND archived = 0
-                     AND kind <> 'content-erased'",
+                "SELECT COUNT(o.object_id) AS kept, COUNT(*) AS lines
+                 FROM coordination_event e LEFT JOIN coordination_object o
+                     ON o.scope_id = e.scope_id AND o.object_id = e.original
+                 WHERE e.scope_id = ?1 AND e.version IS NULL AND e.archived = 0
+                     AND e.kind <> 'content-erased'",
                 vec![Value::from(scope_id)],
             )
             .await?;
-        read_count(rows.first().map_or(0, |row| row.count))
+        Ok(rows.into_iter().next().unwrap_or_default())
     }
 
     /// The reports that this process refused, because a scope was full, since this
@@ -270,12 +283,15 @@ impl Desk<'_> {
         if let Err(denial) = self.admitted(sent, Some(said)) {
             return Ok(Err(denial));
         }
-        let kept = CoordinationReports::count(self.store, self.scope.as_str()).await?;
-        if kept >= u64::from(MAX_REPORTS) {
-            return Ok(Err(Denial::Limit {
-                what: FULL,
-                most: u64::from(MAX_REPORTS),
-            }));
+        let count = CoordinationReports::count(self.store, self.scope.as_str()).await?;
+        for (has, most, what) in [
+            (count.kept, MAX_REPORTS, FULL),
+            (count.lines, MAX_REPORT_LINES, FULL_OF_LINES),
+        ] {
+            let most = u64::from(most);
+            if has >= most {
+                return Ok(Err(Denial::Limit { what, most }));
+            }
         }
         let Some(corrects) = self.corrects(sent).await? else {
             return Ok(Err(Denial::Contradiction {

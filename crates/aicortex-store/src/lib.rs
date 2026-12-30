@@ -148,7 +148,9 @@ pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Occurrence, Prepared, Receipt, Sender, Submission,
     Submitted, WAKEUP_KIND,
 };
-pub use coordination_report::{CoordinationReports, MAX_REPORTS, Relation, Reported};
+pub use coordination_report::{
+    CoordinationReports, MAX_REPORT_LINES, MAX_REPORTS, Relation, ReportCount, Reported,
+};
 pub use coordination_settling::{MAX_SETTLING_REASON, Settling};
 pub use coordination_wakeups::{CoordinationWakeups, MAX_REQUEUED, WakeupPass};
 pub use counters::{Counters, ScopeStats};

@@ -76,8 +76,11 @@ pub struct ScopeSummary {
     /// Coordination requests whose recipients are not woken any more (045 B-4), by
     /// delivery.
     pub dead_deliveries: u64,
-    /// Coordination reports it keeps, of the 10,000 it may (045 D-37).
+    /// Coordination reports it keeps with their bytes, of the 10,000 it may (045 D-49).
+    /// Before D-49 this was what `report_lines` is.
     pub reports: u64,
+    /// All coordination reports it has a line of, of the 100,000 it may.
+    pub report_lines: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,10 +112,12 @@ pub async fn scope_summaries(
     let mut summaries = Vec::with_capacity(rows.len());
     for row in rows {
         let counts = DeploymentCounts::of_scope(store, &row.scope_id).await?;
+        let reports = CoordinationReports::count(store, &row.scope_id).await?;
         summaries.push(ScopeSummary {
             dead_letters: DeadCounts::read(store, &row.scope_id).await?,
             dead_deliveries: CoordinationWakeups::dead(store, &row.scope_id).await?,
-            reports: CoordinationReports::count(store, &row.scope_id).await?,
+            reports: reports.kept,
+            report_lines: reports.lines,
             scope_id: row.scope_id,
             owner: (!row.owner.is_empty()).then_some(row.owner),
             kind: row.kind,

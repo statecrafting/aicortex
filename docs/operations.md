@@ -202,7 +202,8 @@ await operator("GET", "/scopes")
 ```text
 [200, {"next": null, "scopes": [{"scope_id": "...", "owner": "...", "kind": "personal", "created": 1798000000,
   "memories": {"active": 12}, "reviews": {"quarantine": 1}, "runs": {},
-  "dead_letters": {"embedding": 0, "extraction": 0}, "dead_deliveries": 0, "reports": 0}]}]
+  "dead_letters": {"embedding": 0, "extraction": 0}, "dead_deliveries": 0, "reports": 0,
+  "report_lines": 0}]}]
 ```
 
 `owner` is the id of the person at `/auth/v1/admin`; an erased scope shows none.
@@ -275,13 +276,21 @@ does not notice that either: ask whoever runs it.
 
 ## When a coordination scope takes no more reports
 
-A scope keeps 10,000 reports. After that each new one is refused with the code
-`limit_reached`, and `aicortex_coordination_reports_refused_total` rises. Requests and
-their steps go on. `reports` in [the list of scopes](#seeing-the-scopes) shows which
-scope it is.
+A scope keeps 10,000 reports with the bytes they came in. After that each new one is
+refused with the code `limit_reached`, and `aicortex_coordination_reports_refused_total`
+rises. Requests and their steps go on. `reports` in
+[the list of scopes](#seeing-the-scopes) shows which scope it is.
 
-Nothing makes room yet: reports are not removed by themselves, and there is no command
-for it.
+`reports` has changed its meaning: it counts the reports that still have their bytes, and
+it used to count all of them. Compare an older number with `report_lines`.
+
+When its owner erases a request, the reports about it lose their bytes and take no room
+any more. Nothing else makes room yet: reports are not removed by themselves, and there
+is no command for it.
+
+The line of a report stays when its bytes are gone, and a scope has at most 100,000 of
+them (`report_lines`). The refusal then names the limit `lines of reports`, and only
+erasing the scope makes room.
 
 ## Undoing a curation run
 
@@ -635,7 +644,7 @@ quarantine.
 | `aicortex_notifications_errors_total` | counter | none | passes over them that failed |
 | `aicortex_coordination_dead_total` | counter | none | coordination requests, by delivery, whose recipients are not woken any more because nobody fetched them |
 | `aicortex_coordination_wakeup_errors_total` | counter | none | passes over them that failed |
-| `aicortex_coordination_reports_refused_total` | counter | none | reports that were not kept because their scope has 10,000, brought up to date each minute |
+| `aicortex_coordination_reports_refused_total` | counter | none | reports that were not kept because their scope has 10,000 with their bytes or 100,000 lines, brought up to date each minute |
 | `aicortex_credentials_resealed_total` | counter | none | source credentials sealed again under a new key |
 | `aicortex_credentials_unopened` | gauge | none | source credentials the previous key could not open in the last pass |
 | `aicortex_credential_reseal_errors_total` | counter | none | failed passes of that |
