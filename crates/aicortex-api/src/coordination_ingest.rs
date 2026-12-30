@@ -6,6 +6,7 @@
 use aicortex_store::{CoordinationReports, Occurrence};
 use aicortex_types::CoordinationEvent;
 use aicortex_types::coordination_finding::Finding;
+use aicortex_types::coordination_handback::Handback;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -15,7 +16,7 @@ use rahi_types::UnixSeconds;
 use serde::{Deserialize, Serialize};
 
 use crate::capture::now;
-use crate::coordination::{Refused, body, scope_of, sender, uuids};
+use crate::coordination::{Refused, body, comes_with, scope_of, sender, uuids};
 use crate::coordination_read::found;
 use crate::dto::ScopeRef;
 use crate::router::{Api, Caller};
@@ -31,6 +32,10 @@ pub struct IngestRequest {
     /// What was found by it, at most 64. Each points at evidence of the event.
     #[serde(default)]
     pub findings: Vec<Finding>,
+    /// What comes back for the packet of the revision that the event names, when it reports
+    /// work.
+    #[serde(default)]
+    pub handback: Option<Handback>,
 }
 
 /// That a report is kept. It says nothing of work, here or elsewhere.
@@ -61,6 +66,7 @@ pub async fn ingest(
     let sent: IngestRequest = body(&bytes)?;
     let scope = scope_of(sent.scope, caller.sub())?;
     uuids(&sent.event, None)?;
+    comes_with(&sent.event, sent.handback.as_ref())?;
     let occurrence = Occurrence {
         event: &sent.event,
         findings: &sent.findings,

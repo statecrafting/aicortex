@@ -1,8 +1,8 @@
 //! Making room for reports: what goes, what stays, and who may (spec 045 B-11, D-50).
 
 use aicortex_store::{
-    CoordinationReports, Denial, MAX_REMOVED, MAX_REPORTS, Presence, Read, Refusal, ReportCount,
-    Room, ScopeId, Sender,
+    CoordinationReports, Denial, MAX_REMOVED, MAX_REPORTS, Occurrence, Presence, Read, Refusal,
+    ReportCount, Room, ScopeId, Sender,
 };
 use aicortex_types::Scope;
 use aicortex_types::coordination_finding::Aspect;
@@ -199,6 +199,43 @@ async fn erasing_a_request_that_is_not_held_frees_its_reports() {
     let create = Sent::create(&scope, "p", content(&[], "a fix"));
     let denial = refused(&store, &scope, &sender("asker"), &create).await;
     assert_eq!(denial, Denial::Erased);
+    node.shutdown().await;
+}
+
+/// Bytes have a row for each event that brought them. So of two reports with the very same
+/// bytes the older one loses its own, and the other keeps them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_report_keeps_bytes_that_an_older_one_had_too() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    let sent = report(&scope, ("b", "twice"), "source-observed", None);
+    let robot = Sender {
+        client: Some("robot".to_owned()),
+        ..sender("b")
+    };
+    let again = |by: Sender, at: UnixSeconds| {
+        let (store, scope, sent) = (&store, &scope, &sent);
+        async move {
+            let occurrence = Occurrence {
+                event: &sent.event,
+                findings: &[],
+                original: &sent.original,
+            };
+            let done = CoordinationReports::record(store, scope, &by, occurrence, at).await;
+            done.unwrap()
+        }
+    };
+    for (by, at) in [(sender("b"), NOW), (robot.clone(), LATER)] {
+        let done = again(by, at).await;
+        assert!(matches!(done, Read::Found(one) if !one.repeated));
+    }
+    assert_eq!(make(&store, &scope, LATER).await, (1, false));
+    let (kept, lines) = (1, 2);
+    assert_eq!(counted(&store, &scope).await, ReportCount { kept, lines });
+    assert!(matches!(again(robot, LATER).await, Read::Found(one) if one.repeated));
+    let gone = again(sender("b"), LATER).await;
+    assert!(matches!(gone, Read::Refused(Denial::IdentityConflict)));
     node.shutdown().await;
 }
 

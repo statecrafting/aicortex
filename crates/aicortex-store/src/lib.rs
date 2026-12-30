@@ -85,6 +85,7 @@ pub mod coordination_erasure;
 pub mod coordination_findings;
 pub mod coordination_fold;
 pub mod coordination_grants;
+pub mod coordination_handback;
 pub mod coordination_history;
 pub mod coordination_read;
 pub mod coordination_refusal;
@@ -140,6 +141,9 @@ pub use coordination_fold::{
     dependencies_without_cycle,
 };
 pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey, HeldGrant};
+pub use coordination_handback::{
+    HandedBack, MAX_HANDBACKS, MAX_VERIFICATIONS, Verified, WorkReport, WorkReports,
+};
 pub use coordination_history::{Archived, Claim, HistoryBatch, MAX_HISTORY, Placed};
 pub use coordination_read::{
     ANSWERS, Change, Changes, CoordinationReader, Delivery, Fetched, Moved, Position, Read,

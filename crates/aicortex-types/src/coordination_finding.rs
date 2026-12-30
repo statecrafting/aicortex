@@ -135,7 +135,7 @@ fn invalid<T>(field: &'static str, reason: &str) -> Result<T> {
     })
 }
 
-fn is_commit(id: &str) -> bool {
+pub(crate) fn is_commit(id: &str) -> bool {
     matches!(id.len(), 40 | 64)
         && id
             .bytes()

@@ -12,6 +12,7 @@ use aicortex_store::{
     Action, Asked, CoordinationRepo, Denial, Disposition, Expected, Presence, Receipt, Refusal,
     Sender, Submission, Submitted,
 };
+use aicortex_types::coordination_handback::Handback;
 use aicortex_types::{
     COORDINATION_SCHEMA, COORDINATION_SPEC_VERSION, CoordinationEvent, CoordinationKind,
     ProjectKey, RequestContent, RequestId, RequestRef, Scope,
@@ -62,6 +63,9 @@ pub struct StepRequest {
     /// What a revision asks for.
     #[serde(default)]
     pub content: Option<RequestContent>,
+    /// What comes back with a report of work.
+    #[serde(default)]
+    pub handback: Option<Handback>,
 }
 
 /// What was recorded. It says nothing of work outside this store.
@@ -400,6 +404,17 @@ pub(crate) fn uuids(event: &CoordinationEvent, content: Option<&RequestContent>)
     Err(ApiError::request_id())
 }
 
+/// Refuse a handback with an event that reports no work. It is read from the bytes of the
+/// event later, so the store has nothing else to do with it.
+pub(crate) fn comes_with(
+    event: &CoordinationEvent,
+    handback: Option<&Handback>,
+) -> Result<(), Denial> {
+    handback
+        .map_or(Ok(()), |one| one.check_in(event.payload()))
+        .map_err(|_| Denial::Contradiction { field: "handback" })
+}
+
 /// What a step asks for: the event's kind says which, and only what that kind
 /// needs may come with it.
 fn asked(kind: CoordinationKind, step: StepRequest) -> ApiResult<Asked> {
@@ -497,6 +512,7 @@ pub async fn step(
 ) -> Result<Response, Refused> {
     let sent: StepRequest = body(&bytes)?;
     uuids(&sent.event, sent.content.as_ref())?;
+    comes_with(&sent.event, sent.handback.as_ref())?;
     let scope = scope_of(sent.scope.clone(), caller.sub())?;
     let parts = sent.event.payload().parts();
     if parts

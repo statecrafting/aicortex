@@ -21,6 +21,7 @@
 //! - [`coordination`], [`coordination_read`] and [`coordination_changes`]: requests
 //!   between sessions, the steps they take, the views of them, and catching up (045).
 //! - [`coordination_packet`]: one request for one recipient, to be read elsewhere (045).
+//! - [`coordination_handback`]: what came back for a request (045).
 //! - [`coordination_admin`]: who takes part in that, and erasing a request (045).
 //! - [`events`]: `GET /events`, the chassis-declared progress stream.
 //! - [`search`] and [`entities`]: `POST /search` (018, 025) and the entity
@@ -44,6 +45,7 @@ pub mod coordination;
 pub mod coordination_admin;
 pub mod coordination_changes;
 pub mod coordination_findings;
+pub mod coordination_handback;
 pub mod coordination_ingest;
 pub mod coordination_packet;
 pub mod coordination_read;

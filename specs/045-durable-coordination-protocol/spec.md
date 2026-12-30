@@ -17,12 +17,15 @@ establishes:
   - "crates/aicortex-types/src/coordination.rs"
   - "crates/aicortex-types/src/coordination_evidence.rs"
   - "crates/aicortex-types/src/coordination_finding.rs"
+  - "crates/aicortex-types/src/coordination_handback.rs"
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-types/tests/coordination_finding.rs"
+  - "crates/aicortex-types/tests/coordination_handback.rs"
   - "crates/aicortex-store/src/coordination_attention.rs"
   - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
+  - "crates/aicortex-store/src/coordination_handback.rs"
   - "crates/aicortex-store/src/coordination_history.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_refusal.rs"
@@ -50,11 +53,13 @@ establishes:
   - "crates/aicortex-api/src/coordination_admin.rs"
   - "crates/aicortex-api/src/coordination_changes.rs"
   - "crates/aicortex-api/src/coordination_findings.rs"
+  - "crates/aicortex-api/src/coordination_handback.rs"
   - "crates/aicortex-api/src/coordination_ingest.rs"
   - "crates/aicortex-api/src/coordination_packet.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/src/coordination_settle.rs"
   - "crates/aicortex-api/tests/coordination.rs"
+  - "crates/aicortex-api/tests/coordination/handbacks.rs"
   - "crates/aicortex-api/tests/coordination/packets.rs"
   - "crates/aicortex-api/tests/coordination_packet.rs"
   - "crates/aicortex-recall/tests/coordination_lines.rs"
@@ -1382,8 +1387,8 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     that what blocks the work or what it waits for is over, and evidence that was asked
     for while no report has come. Nothing is guessed from a text.
     A finding that stands with the value `unknown` is named by its report (D-48).
-  - *Not yet built:* the handback, and B-9's import of a Markdown handoff. No requirement
-    or criterion of sections 4 and 5 is claimed.
+  - *Not yet built:* the handback (built since: D-51), and B-9's import of a Markdown
+    handoff. No requirement or criterion of sections 4 and 5 is claimed.
 - **D-48 (2026-12-30, build, the dispatch of packets, B-4, B-8, B-9, D-28).**
   - **`GET /packets`** answers the packets of one repository: one for each recipient there
     of each open request. It needs `coordination.read` and a grant. B-8 calls its list of
@@ -1448,6 +1453,41 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **The Decision** has the scope, the time that was given and the count. It names no
     report, because an id is its sender's text and no erasure reaches the chain. A call
     that removes nothing records none.
+- **D-51 (2026-12-30, build, what comes back for a packet, B-7, B-9, D-19).**
+  - **`handback` beside the event,** at `POST /ingest` and at the step `work-reported`, and
+    only with an event of that kind.
+  - **No field for the revision that it answers,** because the event names it already, and a
+    second one could contradict the first.
+  - **It keeps apart** the commit and tree that were looked at (`lookedAt`), what was
+    `inspected`, `changed`, `executed` with its outcome and the commit it ran on, `skipped`
+    with the reason, and `reported` by somebody else. What has no commit was not committed.
+    A list has at most 64 entries. A field that is none of these is refused.
+  - **It moves nothing more than its event does.** At `/ingest` that is nothing.
+  - **Nobody verifies their own work.** The handback has no field for it. The list shows as
+    `verified` what another subject reported: a finding about the same request that stands,
+    whose aspect is `verification`, whose assessment admits it and names the verifier, and
+    whose commit the handback names. The subject decides and not the verifier's name,
+    because an assessment names a program and is the word of who sent it. Without any the
+    handback is only reported.
+  - **`GET /requests/{id}/handbacks`** lists the reports of work about a request, 20 in a
+    page and 50 at most, for whoever sees the request. It needs `coordination.read`, and it
+    delivers nothing. A request that the caller does not see is answered as one that is not
+    there. All that the sender wrote is inside the envelope of 019, as in D-47.
+  - **It is in the bytes of its event and in no table.** So the erasure of the request and
+    the removal of old reports (D-50) take it too. The list then says `removed` and claims
+    no handback, because nothing is left that tells whether there was one. A step
+    keeps its bytes until it is pruned or erased.
+  - **Bytes belong to one event** (D-50). Each event has a row of its own for them, also when
+    two have the same bytes, so removing one report leaves the other whole. That one row has
+    one user holds by the two writers of `coordination_object`, which make a new id for each,
+    and not by a constraint of the schema.
+  - **What an archive brought** is shown as `archived`, and nothing counts as verified there,
+    because its subject is who imported it (D-45). An import does not check a handback, so
+    one that does not read is `unreadable`.
+  - **This form is aicortex's own** until the CLI's is frozen (D-19). It is no schema for
+    others to build on.
+  - *Not yet built:* B-9's import of a Markdown handoff, and the fixture of FR-012. No
+    requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 
@@ -1457,6 +1497,7 @@ draft; it cannot validate the absent runtime.
 
 ```verify:cli
 cargo test -p aicortex-types --locked --test coordination
+cargo test -p aicortex-types --locked --test coordination_handback
 cargo test -p aicortex-store --locked --test coordination
 cargo test -p aicortex-store --locked --test coordination_recovery
 cargo test -p aicortex-store --locked --test coordination_erasure
