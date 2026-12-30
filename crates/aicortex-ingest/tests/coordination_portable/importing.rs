@@ -488,6 +488,47 @@ async fn again_decides_nothing_where_nothing_was_erased() {
     served.cell.shutdown().await;
 }
 
+/// D-46: an import into an erased scope that stores no event leaves no Decision to have
+/// imported, although it writes that it refused. The first event that is stored does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn again_with_only_refused_events_decides_nothing() {
+    let served = served().await;
+    let (bytes, _) = served.export("quillfeather").await;
+    let store = served.cell.store.handle();
+    let mine = scope(HEIR);
+    let authority = Authority::of(mine.owner.clone()).because("subject_request");
+    let now = UnixSeconds::new(1_700_000_002);
+    let eraser = Eraser::new();
+    let erased = eraser.erase_scope(&store, &served.cell.ledger, &mine, &authority, 100, now);
+    erased.await.unwrap();
+
+    let first = |events: &mut Vec<Json>| {
+        events.retain(|event| event.get("original").is_some());
+        events.truncate(1);
+    };
+    // Put together here, so that no scanner takes it for one.
+    let secret = format!("ghp_{}", "x7Kq".repeat(9));
+    let refused = edited(&bytes, |events| {
+        first(events);
+        let text = said(&events[0]).replacen("sign-in with either form", &secret, 1);
+        assert!(text.contains(&secret));
+        say(&mut events[0], &text);
+    });
+    let (started, report) = served.import(&heir(), &refused, true).await;
+    assert_eq!(started["coordination"], "imported_again");
+    let one = json!({ "records": 1, "occurrences": 1 });
+    assert_eq!(report["notes"], json!({ "refused": one }));
+    assert_eq!(report["history"], Json::Null);
+    assert_eq!(served.count("coordination_history", HEIR).await, 0);
+    assert_eq!(decided(&store).await, Vec::<String>::new());
+
+    let (started, report) = served.import(&heir(), &edited(&bytes, first), true).await;
+    assert_eq!(started["coordination"], "imported_again");
+    assert_eq!(report["history"], 1);
+    assert_eq!(decided(&store).await.len(), 1);
+    served.cell.shutdown().await;
+}
+
 async fn decided(store: &StoreHandle) -> Vec<String> {
     #[derive(serde::Deserialize)]
     struct Row {
