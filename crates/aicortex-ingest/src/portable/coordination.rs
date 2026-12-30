@@ -115,6 +115,7 @@ const REQUESTS_SQL: &str = "SELECT r.request_id AS id, r.revision AS revision,
     WHERE r.scope_id = ?1 AND (r.request_id, r.revision) > (?3, ?4)
     ORDER BY r.request_id, r.revision LIMIT ?2";
 
+/// An event has one row of history at most: both tables have the same primary key.
 const EVENTS_SQL: &str = "SELECT e.seq AS seq, e.subject AS \"by\", e.client AS client,
         e.source AS source, e.event_id AS id, e.kind AS kind, e.conversation AS conversation,
         e.request_id AS request, e.revision AS revision, e.version AS version, e.work AS work,

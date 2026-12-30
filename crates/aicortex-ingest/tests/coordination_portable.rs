@@ -98,7 +98,12 @@ async fn post(cell: &Cell, path: &str, by: &str, body: String) -> Json {
     let response = request.body(body).send().await.unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
-    assert!(status.is_success(), "{status} {text}");
+    let wanted = if path.ends_with("/transitions") {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    assert_eq!(status, wanted, "{text}");
     serde_json::from_str(&text).unwrap()
 }
 

@@ -108,6 +108,7 @@ pub struct HistoryBatch<'a> {
 
 /// The last erasure of the whole scope, by the id of its Decision, if there was one. It is
 /// on record before it removes anything. What was in the scope cannot be recognised after.
+/// A scope has one such record at most, by its primary key: a later erasure replaces it.
 ///
 /// # Errors
 ///
