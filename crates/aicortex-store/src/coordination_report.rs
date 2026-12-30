@@ -194,7 +194,7 @@ impl CoordinationReports {
         Ok(Read::Refused(Denial::Busy))
     }
 
-    /// How many reports a scope keeps.
+    /// How many reports a scope keeps. Imported history is none (D-45).
     ///
     /// # Errors
     ///
@@ -207,7 +207,8 @@ impl CoordinationReports {
         let rows: Vec<Count> = store
             .query_consistent(
                 "SELECT COUNT(*) AS count FROM coordination_event
-                 WHERE scope_id = ?1 AND version IS NULL",
+                 WHERE scope_id = ?1 AND version IS NULL AND archived = 0
+                     AND kind <> 'content-erased'",
                 vec![Value::from(scope_id)],
             )
             .await?;

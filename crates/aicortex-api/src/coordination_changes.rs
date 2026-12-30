@@ -86,7 +86,11 @@ pub struct ChangeOut {
     pub work: Option<&'static str>,
     /// When it was recorded.
     pub recorded: UnixSeconds,
-    /// The event's own source and id, its conversation and its run.
+    /// Whether it is history from an archive, which `by` imported. Then it says nothing
+    /// of how anything stands (D-45).
+    pub archived: bool,
+    /// The event's own source and id, its conversation and its run; of history also
+    /// what the archive claims of it.
     pub said: CoordinationEnvelope,
 }
 
@@ -118,12 +122,20 @@ fn position(text: &str) -> ApiResult<Position> {
 }
 
 fn shown(change: Change) -> Result<ChangeOut, Error> {
-    let said = json!({
+    let mut said = json!({
         "source": change.event.source.as_str(),
         "id": change.event.id.as_str(),
         "conversation": change.conversation.as_str(),
         "run": change.run.as_ref().map(|run| run.as_str()),
     });
+    if let (Some(claim), Some(said)) = (&change.claim, said.as_object_mut()) {
+        let claimed = json!({
+            "by": claim.by, "client": claim.client, "seq": claim.seq,
+            "recorded": claim.recorded, "revision": claim.revision,
+            "version": claim.version, "work": claim.work.map(|work| work.label()),
+        });
+        said.insert("claimed".to_owned(), claimed);
+    }
     let said = frame_coordination(&change.seq.to_string(), &normalized(said))
         .map_err(|error| Error::Integrity(format!("a change does not frame: {error}")))?;
     Ok(ChangeOut {
@@ -134,6 +146,7 @@ fn shown(change: Change) -> Result<ChangeOut, Error> {
         version: change.version,
         work: change.work.map(|work| work.label()),
         recorded: change.recorded,
+        archived: change.archived,
         said,
     })
 }

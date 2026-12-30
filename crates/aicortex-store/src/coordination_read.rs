@@ -28,6 +28,7 @@ use serde::de::DeserializeOwned;
 
 use crate::coordination_fold::Presence;
 use crate::coordination_grants::checked_name;
+use crate::coordination_history::Claim;
 use crate::coordination_repo::{
     Denial, MAX_ATTEMPTS, Sender, broken, count, project, read_count, read_json,
 };
@@ -127,6 +128,11 @@ pub struct Change {
     pub run: Option<RunId>,
     /// When it was recorded.
     pub recorded: UnixSeconds,
+    /// Whether it is history that its sender imported (D-45).
+    #[serde(deserialize_with = "flag")]
+    pub archived: bool,
+    /// What the archive says of it, unless that was erased.
+    pub claim: Option<Claim>,
 }
 
 /// Changes in their order.
@@ -309,11 +315,16 @@ impl CoordinationReader {
                  'conversation', conversation, 'version', version, 'work', work, 'run', run,
                  'request', json(CASE WHEN request_id IS NOT NULL THEN
                      json_object('id', request_id, 'revision', revision) END),
-                 'recorded', recorded))
+                 'recorded', recorded, 'archived', archived,
+                 'claim', json((SELECT json_object('by', h.said_by, 'client', h.said_client,
+                         'seq', h.said_seq, 'recorded', h.said_recorded,
+                         'revision', h.said_revision, 'version', h.said_version,
+                         'work', h.said_work)
+                     FROM coordination_history h WHERE h.scope_id = ?1 AND h.seq = n.seq))))
              FROM (SELECT * FROM coordination_event e
                  WHERE e.scope_id = ?1 AND e.seq > COALESCE(?6, c.confirmed)
                      AND ({} OR (e.version IS NULL AND e.subject = ?2 AND e.client = ?3))
-                 ORDER BY e.seq LIMIT ?7)",
+                 ORDER BY e.seq LIMIT ?7) n",
             visible("e.request_id"),
         );
         for _ in 0..MAX_ATTEMPTS {
@@ -598,6 +609,12 @@ impl CoordinationReader {
 #[must_use]
 pub fn as_base64(bytes: &[u8]) -> String {
     STANDARD.encode(bytes)
+}
+
+/// The bytes that padded base64 stands for. `None` when `text` is none.
+#[must_use]
+pub fn from_base64(text: &str) -> Option<Vec<u8>> {
+    STANDARD.decode(text).ok()
 }
 
 /// What `found` selects for a caller that keeps no place, read with its grants. Its

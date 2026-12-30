@@ -13,6 +13,8 @@ mod common;
 mod coordination_support;
 #[path = "coordination_recovery/findings.rs"]
 mod findings;
+#[path = "coordination_recovery/history.rs"]
+mod history;
 #[path = "coordination_recovery/reading.rs"]
 mod reading;
 #[path = "coordination_recovery/refusals.rs"]

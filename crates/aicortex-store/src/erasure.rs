@@ -1925,6 +1925,7 @@ mod tests {
         "coordination_dependency",
         "coordination_event",
         "coordination_finding",
+        "coordination_history",
         "coordination_object",
         "coordination_request",
         "coordination_settlement",

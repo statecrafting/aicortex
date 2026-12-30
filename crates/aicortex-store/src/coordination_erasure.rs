@@ -6,6 +6,10 @@
 //! revision to the next. What stays names the request, says who did what and when,
 //! and points at objects that are not there. An object's id is random and not made
 //! from its bytes, so it says nothing of them.
+//!
+//! A request can be known here only from what was reported or imported of it. Then its
+//! events lose their bytes in the same way, and the event that says so keeps the id from
+//! coming back (D-45).
 
 use aicortex_types::{RequestId, Scope, WorkState};
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
@@ -46,8 +50,9 @@ pub struct CoordinationEraser;
 #[derive(Deserialize)]
 struct Newest {
     revision: i64,
-    version: i64,
-    work: String,
+    /// Where it stands, unless only events tell of it.
+    version: Option<i64>,
+    work: Option<String>,
     conversation: String,
     erased: Option<i64>,
 }
@@ -88,7 +93,7 @@ impl CoordinationEraser {
         let id = ScopeId::of(scope);
         for _ in 0..MAX_ATTEMPTS {
             let before = head(store, &id).await?;
-            let rows: Vec<Newest> = store
+            let mut rows: Vec<Newest> = store
                 .query_consistent(
                     "SELECT revision, version, work, conversation, erased
                      FROM coordination_request WHERE scope_id = ?1 AND request_id = ?2
@@ -96,6 +101,15 @@ impl CoordinationEraser {
                     vec![Value::from(&id), Value::from(request.as_str())],
                 )
                 .await?;
+            if rows.is_empty() {
+                let only_told = "SELECT MAX(revision) AS revision, NULL AS version, NULL AS work,
+                         MIN(conversation) AS conversation,
+                         MAX(CASE WHEN kind = 'content-erased' THEN recorded END) AS erased
+                     FROM coordination_event WHERE scope_id = ?1 AND request_id = ?2
+                     GROUP BY request_id";
+                let of = vec![Value::from(&id), Value::from(request.as_str())];
+                rows = store.query_consistent(only_told, of).await?;
+            }
             let answer = match (&before, rows.first()) {
                 (Some(_), Some(newest)) if newest.erased.is_none() => None,
                 (Some(_), Some(_)) => Some(RequestErasure::Unchanged),
@@ -110,8 +124,9 @@ impl CoordinationEraser {
             let (Some(at), Some(newest)) = (&before, rows.first()) else {
                 continue;
             };
-            let work: WorkState = newest.work.parse().map_err(|_| broken())?;
-            let cancelled = !work.is_terminal();
+            let work = newest.work.as_deref().map(str::parse::<WorkState>);
+            let work = work.transpose().map_err(|_| broken())?;
+            let cancelled = work.is_some_and(|work| !work.is_terminal());
             let mut txn = staged(scope, &id, at, by, request, newest, cancelled, now)?;
             stage_request_erasure(store, &mut txn, &id, request).await?;
             let Err(error) = store.txn(txn.into_statements()).await else {
@@ -137,14 +152,17 @@ fn staged(
     now: UnixSeconds,
 ) -> Result<TxnBuilder, Error> {
     let seq = before.seq.checked_add(1).ok_or_else(broken)?;
-    let version = newest
-        .version
-        .checked_add(i64::from(cancelled))
-        .ok_or_else(broken)?;
+    let version = match newest.version {
+        Some(version) => {
+            let next = version.checked_add(i64::from(cancelled));
+            Value::Integer(next.ok_or_else(broken)?)
+        }
+        None => Value::Null,
+    };
     let work = if cancelled {
-        WorkState::Cancelled.label()
+        Some(WorkState::Cancelled.label().to_owned())
     } else {
-        newest.work.as_str()
+        newest.work.clone()
     };
     let at = Value::Integer(seconds_to_sql(now));
     let mut txn = TxnBuilder::new();
@@ -172,8 +190,8 @@ fn staged(
          WHERE scope_id = ?1 AND request_id = ?2 AND revision = ?3",
         vec![
             Value::Integer(newest.revision),
-            Value::Integer(version),
-            Value::from(work),
+            version.clone(),
+            Value::from(work.clone()),
             at.clone(),
         ],
     );
@@ -195,7 +213,7 @@ fn staged(
             Value::from(uuid::Uuid::now_v7().to_string()),
             Value::from(newest.conversation.as_str()),
             Value::Integer(newest.revision),
-            Value::Integer(version),
+            version,
             Value::from(work),
             at,
         ],

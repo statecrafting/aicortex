@@ -351,6 +351,7 @@ fn serve_crosses_only_additive_versions(data_dir: &Path, ports: Ports) -> Outcom
                 | aicortex_store::coordination_tables::ERASURE_VERSION
                 | aicortex_store::coordination_tables::FINDING_VERSION
                 | aicortex_store::coordination_tables::SETTLEMENT_VERSION
+                | aicortex_store::coordination_tables::HISTORY_VERSION
                 | aicortex_store::query_capture::VERSION
                 | aicortex_store::working_repo::VERSION
                 | aicortex_store::claims_repo::VERSION
