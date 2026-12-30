@@ -967,3 +967,25 @@ async fn b7_a_listing_by_kind_holds_that_kind_alone() {
     assert_eq!(seen, facts, "newest first, and no other kind");
     fixture.shutdown().await;
 }
+
+/// D-15: a cluster of which one node has lost its port is opened again, and the nodes that
+/// wait for that one are not waited for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn d15_a_cluster_that_loses_a_port_is_opened_again() {
+    let (taken, attempts) = (std::sync::Mutex::new(None), std::sync::Mutex::new(0));
+    let opened = common::three_nodes_after(|attempt, configs| {
+        *attempts.lock().unwrap() = attempt + 1;
+        if attempt == 0 {
+            let port = configs.first().unwrap().raft_addr;
+            *taken.lock().unwrap() = Some(std::net::TcpListener::bind(port).unwrap());
+        }
+    });
+    let nodes = tokio::time::timeout(std::time::Duration::from_secs(120), opened)
+        .await
+        .expect("the attempt ends with the lost port");
+    assert!(*attempts.lock().unwrap() > 1);
+    assert_eq!(nodes.len(), 3);
+    for (store, _) in &nodes {
+        store.shutdown().await.unwrap();
+    }
+}

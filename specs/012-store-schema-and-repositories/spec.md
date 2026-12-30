@@ -305,6 +305,12 @@ edges (017), ingest state (030), review queue (023).
     cell does not count every 5 seconds. Whether something is stuck is judged between
     two such counts: a failure that is over within the minute is only in the counter
     of failed passes. No requirement changes.
+- **D-15 (2026-12-30, build, tests only, follows D-10).** A cluster of three test nodes is
+  opened again as soon as one of them has lost its port. A node opens only once its cluster
+  stands, so the other two wait without end, and the fixture waited for all three before it
+  tried again. Each attempt has its own secrets: what it leaves running is let in by no other
+  test's node. A test takes a port on purpose and gets its three nodes. No requirement or
+  acceptance criterion changes.
 
 ## Verification
 
