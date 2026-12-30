@@ -342,7 +342,7 @@
           {
             "file": "docs/operations.md",
             "span": {
-              "endLine": 633,
+              "endLine": 641,
               "startLine": 1
             }
           }
@@ -373,5 +373,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "409912004c1a710091786496da39be49681cd3b66f9023d12a1c91fca7be1e15"
+  "shardHash": "f40311c915486eb83bef31024cec4f4c2274f61fbfa82f5eabc254e91f114b13"
 }

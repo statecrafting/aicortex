@@ -280,7 +280,8 @@ impl From<Refusal> for Refused {
 
 /// Who asks, as the chassis authenticated it. This is the one place that says who
 /// decides in person (D-34).
-pub(crate) fn sender(caller: &Caller) -> Sender {
+#[must_use]
+pub fn sender(caller: &Caller) -> Sender {
     Sender {
         subject: caller.sub().clone(),
         client: caller.client_id().map(str::to_owned),

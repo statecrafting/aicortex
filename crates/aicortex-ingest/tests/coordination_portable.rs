@@ -8,6 +8,8 @@
 
 #[path = "../../aicortex-api/tests/common/mod.rs"]
 mod common;
+#[path = "coordination_portable/importing.rs"]
+mod importing;
 
 use std::collections::BTreeSet;
 use std::io::{Cursor, Read as _};
@@ -96,7 +98,7 @@ async fn post(cell: &Cell, path: &str, by: &str, body: String) -> Json {
     let response = request.body(body).send().await.unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
-    assert_eq!(status, StatusCode::CREATED, "{text}");
+    assert!(status.is_success(), "{status} {text}");
     serde_json::from_str(&text).unwrap()
 }
 
@@ -132,21 +134,26 @@ async fn report(cell: &Cell, by: &str, value: &str) -> Json {
 /// disagree, and the settlement of that.
 async fn cell() -> Cell {
     let cell = common::boot_routed(aicortex_ingest::portable::route::routes()).await;
-    open(&cell, "quillfeather").await;
+    fill(&cell).await;
+    cell
+}
+
+async fn fill(cell: &Cell) {
+    open(cell, "quillfeather").await;
     for (subject, role, repository) in [
         ("asker", "owner", ""),
         ("a", "recipient", RAHI),
         ("r", "resolver", ""),
     ] {
-        grant(&cell, "quillfeather", subject, role, repository).await;
+        grant(cell, "quillfeather", subject, role, repository).await;
     }
-    ask_for(&cell, KEPT, "sign-in with either form").await;
-    ask_for(&cell, GONE, ERASED).await;
+    ask_for(cell, KEPT, "sign-in with either form").await;
+    ask_for(cell, GONE, ERASED).await;
     let erased = erase(&cell.store.handle(), GONE).await;
     assert!(erased.is_ok());
 
-    report(&cell, "a", "draft").await;
-    report(&cell, "r", "approved").await;
+    report(cell, "a", "draft").await;
+    report(cell, "r", "approved").await;
     let evidence = json!([{ "kind": "uncommitted", "checkout": "run-1",
         "repository": "https://github.com/statecrafting/rahi" }]);
     let rest = json!({
@@ -154,13 +161,12 @@ async fn cell() -> Cell {
             "supersedes": [{ "source": "urn:test:cli", "id": "seen-by-a" }] },
         "body": {
             "subject": { "host": "github.com", "repository": "R_1", "object": "spec", "id": "045" },
-            "aspect": "spec-status", "commit": HEAD, "keep": seen(&cell, "r").await,
-            "saw": [seen(&cell, "a").await, seen(&cell, "r").await], "reason": "the file says so"
+            "aspect": "spec-status", "commit": HEAD, "keep": seen(cell, "r").await,
+            "saw": [seen(cell, "a").await, seen(cell, "r").await], "reason": "the file says so"
         }
     });
     let body = sent("r", "observation-corrected", "settles", None, &rest);
-    post(&cell, "/api/v1/coordination/findings/settle", "r", body).await;
-    cell
+    post(cell, "/api/v1/coordination/findings/settle", "r", body).await;
 }
 
 /// The number of the report that `by` made.
@@ -244,7 +250,7 @@ async fn c26_the_section_is_there_only_for_who_may_read_all_of_it() {
     for who in [&service, &owner] {
         let (_, archive) = exported(&cell, who, EXPORT).await;
         let section = archive.manifest().coordination.as_ref();
-        assert_eq!(section.unwrap().version, "1.0", "{}", who.sub);
+        assert_eq!(section.unwrap().version, "1.1", "{}", who.sub);
     }
     cell.shutdown().await;
 }

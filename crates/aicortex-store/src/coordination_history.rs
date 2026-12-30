@@ -106,17 +106,21 @@ pub struct HistoryBatch<'a> {
     txn: TxnBuilder,
 }
 
-/// Whether the whole of a scope was erased, now or before. What was in it cannot be
-/// recognised any more.
+/// The last erasure of the whole scope, by the id of its Decision, if there was one. It is
+/// on record before it removes anything. What was in the scope cannot be recognised after.
 ///
 /// # Errors
 ///
 /// The store's error.
-pub async fn was_erased(store: &StoreHandle, scope: &Scope) -> Result<bool, Error> {
-    let sql = "SELECT 1 FROM erasure_receipt WHERE scope_id = ?1 AND target = '' LIMIT 1";
+pub async fn erasure_of(store: &StoreHandle, scope: &Scope) -> Result<Option<String>, Error> {
+    #[derive(Deserialize)]
+    struct Erasure {
+        decision_id: String,
+    }
+    let sql = "SELECT decision_id FROM erasure_receipt WHERE scope_id = ?1 AND target = ''";
     let of = vec![Value::from(&ScopeId::of(scope))];
-    let rows: Vec<serde::de::IgnoredAny> = store.query_consistent(sql, of).await?;
-    Ok(!rows.is_empty())
+    let rows: Vec<Erasure> = store.query_consistent(sql, of).await?;
+    Ok(rows.into_iter().next().map(|row| row.decision_id))
 }
 
 /// How many events of an archive a scope keeps.

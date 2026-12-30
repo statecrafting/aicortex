@@ -56,7 +56,9 @@ establishes:
   - "crates/aicortex-ingest/src/sources/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination.rs"
   - "crates/aicortex-ingest/src/portable/coordination.rs"
+  - "crates/aicortex-ingest/src/portable/import_coordination.rs"
   - "crates/aicortex-ingest/tests/coordination_portable.rs"
+  - "crates/aicortex-ingest/tests/coordination_portable/importing.rs"
   - "specs/045-durable-coordination-protocol/fixtures/"
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
@@ -85,6 +87,7 @@ extends:
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/export.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/format.md", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import_route.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/mod.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/read.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/route.rs", nature: additive }
@@ -1330,6 +1333,31 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **The migration is not additive** (046 B-2): an older binary would take history for
     what was reported here.
   - No requirement or criterion of sections 4 and 5 is claimed.
+- **D-46 (2026-12-29, build, the import of the coordination section, B-8, B-11, D-10).**
+  - **Who may import it:** whoever may import into the scope, with `coordination.write` as
+    well. Without that, `left_out` counts all of the section and the rest is imported; the
+    same archive later brings the section for somebody who may.
+  - **Only the events are read,** and each becomes history (D-45). The archive's requests,
+    findings and settlements are left out and counted. So an archive opens no conflict and
+    settles none, and a request is open again only when a current owner creates it (B-8).
+    It may have its old id, because history holds none.
+  - **An event is judged by its bytes.** They have to be those that its digest names, and
+    to say what the record says. What is left out is noted by its place in the archive,
+    and the others are imported. The same archive again changes nothing, except that an
+    event beyond a bound of D-45 comes in once there is room.
+  - **After the erasure of the scope** nothing of it is recognised (B-11), so the section
+    is left out, and `coordination` in the answer that starts the import is `scope_erased`.
+    `"coordination": "again"` in the request is the fresh decision: a person makes it
+    (D-34), the answer is `imported_again`, and the first transaction that stores an event
+    records it as `coordination.import`. The ledger gets a digest of the archive's own
+    under a key that goes with the scope (D-9), and not the archive's.
+  - **`again` is about the erasure that was there when it was said.** One that comes after
+    the answer, and before the coordination is written, stops the import with `conflict`,
+    whether `again` was said or not. Where nothing was erased `again` decides nothing: the
+    answer is `imported`, as without it, and no Decision is recorded.
+  - **The section is now in version 1.1:** an event that was imported carries the archive's
+    word on it as `claimed`. Imported from there, it keeps the claim of its first archive.
+  - **C19 and C20 pass, and with them FR-010.**
 
 ## Verification
 

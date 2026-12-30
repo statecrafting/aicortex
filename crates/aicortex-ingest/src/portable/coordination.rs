@@ -12,8 +12,8 @@ use serde::de::DeserializeOwned;
 
 use super::export::{ArchiveSink, Run, int, parse, text};
 use super::{
-    BytesRecord, CoordinationEventRecord, CoordinationFindingRecord, CoordinationRequestRecord,
-    CoordinationSettlementRecord, Kind, RECORD_VERSION, RevisionRecord,
+    BytesRecord, ClaimedRecord, CoordinationEventRecord, CoordinationFindingRecord,
+    CoordinationRequestRecord, CoordinationSettlementRecord, Kind, RECORD_VERSION, RevisionRecord,
 };
 
 /// The kinds of the section, which are in the counts only when it is there.
@@ -69,6 +69,7 @@ struct EventRow {
     bytes: Option<Blob>,
     algorithm: Option<String>,
     digest: Option<String>,
+    claimed: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,8 +119,13 @@ const EVENTS_SQL: &str = "SELECT e.seq AS seq, e.subject AS \"by\", e.client AS 
         e.source AS source, e.event_id AS id, e.kind AS kind, e.conversation AS conversation,
         e.request_id AS request, e.revision AS revision, e.version AS version, e.work AS work,
         e.run AS run, e.recorded AS recorded, o.bytes AS bytes, o.algorithm AS algorithm,
-        o.digest AS digest
+        o.digest AS digest,
+        CASE WHEN h.seq IS NOT NULL THEN json_object('seq', h.said_seq, 'by', h.said_by,
+            'client', NULLIF(h.said_client, ''), 'revision', h.said_revision,
+            'version', h.said_version, 'work', h.said_work,
+            'recorded', h.said_recorded) END AS claimed
     FROM coordination_event e
+    LEFT JOIN coordination_history h ON h.scope_id = e.scope_id AND h.seq = e.seq
     LEFT JOIN coordination_object o ON o.scope_id = e.scope_id AND o.object_id = e.original
     WHERE e.scope_id = ?1 AND e.seq > ?3 ORDER BY e.seq LIMIT ?2";
 
@@ -244,6 +250,8 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
             after = vec![int(last.seq)];
             for row in rows {
                 let request = row.request.zip(row.revision);
+                let claimed = row.claimed.as_deref();
+                let claimed = claimed.map(|text| parse::<ClaimedRecord>("claim", text));
                 let record = CoordinationEventRecord {
                     schema_version: RECORD_VERSION,
                     seq: row.seq,
@@ -259,6 +267,7 @@ impl<S: ReadStore, K: ArchiveSink> Run<'_, S, K> {
                     run: row.run,
                     recorded: row.recorded,
                     original: original(row.bytes, row.algorithm, row.digest),
+                    claimed: claimed.transpose()?,
                 };
                 self.out.record(Kind::CoordinationEvents, &record).await?;
             }

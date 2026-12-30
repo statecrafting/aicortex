@@ -363,6 +363,14 @@ The coordination of a project is not in that archive. It is in one that a client
 from `POST /api/v1/scopes/project:<name>/export` with a token of the project's owner
 for `memory.read`, `coordination.read` and `coordination.admin`.
 
+An import into a project takes the coordination of an archive when its client's token
+holds `coordination.write`, and leaves it out otherwise. It becomes history: it opens no
+request and lets nobody in. A scope that was erased cannot recognise what it had, so there
+the import leaves the coordination out and answers `"coordination": "scope_erased"`. A
+person with `coordination.admin` brings it in by `"coordination": "again"` in the request.
+The answer is then `imported_again`, and the ledger records it. Where nothing was erased
+the answer is `imported`, with that word or without it.
+
 An archive is a copy. What is erased here afterwards, a memory or the texts of a
 coordination request, stays in the archives that were made before. Delete those too.
 

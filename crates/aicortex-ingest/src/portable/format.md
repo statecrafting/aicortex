@@ -73,7 +73,7 @@ archive; memory and claim ids are UUIDs.
 | `scope` | object: `owner` (subject id), `kind` (`personal`, `project`, `shared`), `key` (the project or share key, absent for `personal`), `created` (absent for a scope never written to) |
 | `counts` | object: records per kind, 0 included. The kinds of the coordination section are in it only when the section is there |
 | `embeddings` | present when vectors were asked for and the instance had an active model: `model_id`, `revision`, `dims`, `normalized`, `encoding` (`f32-le`) |
-| `coordination` | present when the archive has the coordination section: `version` (`1.0`), by the rules of `format_version` |
+| `coordination` | present when the archive has the coordination section: `version` (`1.1`), by the rules of `format_version` |
 | `files` | array, in archive order: `path`, `kind`, `records`, `bytes`, `sha256` (lowercase hex) |
 | `content_digest` | SHA-256, lowercase hex, of the text made by writing `<sha256>  <path>` and a line feed for each entry of `files`, in order |
 | `over_bounds` | absent when everything is within the bounds, and otherwise an array: `path`, and `line` when one record is too long. `path` is `manifest.json` when there are too many files. A reader refuses such an archive |
@@ -249,6 +249,10 @@ grant, opens no request, and proves no approval. Names, texts, and bytes in it a
 their senders wrote them and are not normalized: they may hold control characters and
 attempts to instruct a model. The kinds are the four that follow.
 
+An import takes the events alone, and each as history: something that whoever imports
+reports, with what the archive says of it kept beside it as a claim. Requests, findings and
+settlements tell a reader how things stood, and an import counts them as left out.
+
 ## coordination_requests
 
 One record per revision of a request.
@@ -282,6 +286,7 @@ other records can name an event that is not here.
 | `run` | the run that sent it |
 | `recorded` | when it was stored |
 | `original` | object, absent when it was erased: `form` (always `original`, not normalized), `encoding` (`base64`), `algorithm` (`sha256`), `digest` (lowercase hex, of the bytes), `bytes` (their number), `data` (the bytes, encoded). They are what was sent, to the last space |
+| `claimed` | object, for an event that came into the scope by an import and was not erased: what its first archive said of it, `seq`, `by`, `client`, `revision` (of the request), `version`, `work` and `recorded`. Added in version 1.1 of the section. `by`, `client` and `recorded` of the event itself are then of the import |
 
 ## coordination_findings
 

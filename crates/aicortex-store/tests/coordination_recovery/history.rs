@@ -1,7 +1,7 @@
 //! Imported history is kept apart from what this scope recorded, and goes with what it is
 //! about (spec 045 B-11, D-45).
 
-use aicortex_store::coordination_history::{ARCHIVE_CLIENT, kept_of, was_erased};
+use aicortex_store::coordination_history::{ARCHIVE_CLIENT, erasure_of, kept_of};
 use aicortex_store::{
     Archived, Authority, Claim, CoordinationEraser, CoordinationReader, CoordinationReports,
     Denial, Eraser, HistoryBatch, Placed, RequestErasure, ScopeId,
@@ -173,13 +173,13 @@ async fn both_erasures_reach_history() {
         claim: &one,
     };
     assert_eq!(batch.take(archived).await.unwrap(), Placed::Stored);
-    assert!(!was_erased(&store, &scope).await.unwrap());
+    assert_eq!(erasure_of(&store, &scope).await.unwrap(), None);
     let authority = Authority::of(scope.owner.clone()).because("subject_request");
     Eraser::new()
         .erase_scope(&store, &node.ledger, &scope, &authority, 100, NOW)
         .await
         .unwrap();
-    assert!(was_erased(&store, &scope).await.unwrap());
+    assert!(erasure_of(&store, &scope).await.unwrap().is_some());
     let late = store.txn(batch.into_statements().unwrap()).await;
     assert!(matches!(late, Err(Error::Conflict(_))), "{late:?}");
     for table in ["history", "object", "event", "head"] {
@@ -212,7 +212,7 @@ async fn deciding_to_import_nothing_leaves_an_erased_scope_as_it_is() {
     batch.decide_again().unwrap();
     assert!(batch.into_statements().unwrap().is_empty());
     assert_eq!(count(&store, "coordination_head").await, 0);
-    assert!(was_erased(&store, &scope).await.unwrap());
+    assert!(erasure_of(&store, &scope).await.unwrap().is_some());
 
     let mut batch = HistoryBatch::open(&store, &scope, &by, ARCHIVE, NOW)
         .await
@@ -227,7 +227,7 @@ async fn deciding_to_import_nothing_leaves_an_erased_scope_as_it_is() {
     store.txn(batch.into_statements().unwrap()).await.unwrap();
     assert_eq!(count(&store, "coordination_history").await, 1);
     // That it was erased stays on record, so the next archive needs a decision too.
-    assert!(was_erased(&store, &scope).await.unwrap());
+    assert!(erasure_of(&store, &scope).await.unwrap().is_some());
     node.shutdown().await;
 }
 
