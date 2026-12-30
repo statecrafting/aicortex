@@ -375,6 +375,11 @@ mechanics, and the verbs themselves.
     may reach and what it has called, and the capture state of the operator's own
     scopes only (041 D-6). `preflight` counts the capture of all scopes.
 
+- **D-17 (2026-12-29, build, the runbook on an upgrade of several nodes).** By the
+  owner's decision of 2026-12-29, "Upgrade" in `docs/operations.md` says that every
+  node is stopped before a version with a migration that is not additive
+  (046 B-2) is started.
+
 ## Verification
 
 ```verify:cli
