@@ -187,6 +187,48 @@ async fn both_erasures_reach_history() {
     node.shutdown().await;
 }
 
+/// D-45: to import again into an erased scope is a decision about events. With none there
+/// is none, and the scope stays without coordination.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deciding_to_import_nothing_leaves_an_erased_scope_as_it_is() {
+    let node = common::node().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    let (old, one) = (
+        Sent::create(&scope, "old", content(&[], "a fix")),
+        claim("asker"),
+    );
+    offer(&store, &scope, &[(&old, &one)]).await;
+    let authority = Authority::of(scope.owner.clone()).because("subject_request");
+    Eraser::new()
+        .erase_scope(&store, &node.ledger, &scope, &authority, 100, NOW)
+        .await
+        .unwrap();
+    let by = sender("quillfeather");
+    let mut batch = HistoryBatch::open(&store, &scope, &by, ARCHIVE, NOW)
+        .await
+        .unwrap();
+    batch.decide_again().unwrap();
+    assert!(batch.into_statements().unwrap().is_empty());
+    assert_eq!(count(&store, "coordination_head").await, 0);
+    assert!(was_erased(&store, &scope).await.unwrap());
+
+    let mut batch = HistoryBatch::open(&store, &scope, &by, ARCHIVE, NOW)
+        .await
+        .unwrap();
+    let archived = Archived {
+        event: &old.event,
+        original: &old.original,
+        claim: &one,
+    };
+    assert_eq!(batch.take(archived).await.unwrap(), Placed::Stored);
+    batch.decide_again().unwrap();
+    store.txn(batch.into_statements().unwrap()).await.unwrap();
+    assert_eq!(count(&store, "coordination_history").await, 1);
+    // That it was erased stays on record, so the next archive needs a decision too.
+    assert!(was_erased(&store, &scope).await.unwrap());
+    node.shutdown().await;
+}
+
 /// The mark of history is on the event, and its sender is whoever imported it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_sender_of_history_is_whoever_imported_it() {

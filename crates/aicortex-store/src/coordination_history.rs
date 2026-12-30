@@ -406,11 +406,15 @@ impl<'a> HistoryBatch<'a> {
 
     /// Record that a person decided to import into this scope though it was erased. The
     /// chain gets a digest of the archive's own under a key that goes with the scope.
+    /// Nothing is recorded while this batch stores no event: nothing is imported then.
     ///
     /// # Errors
     ///
     /// The error of making a key, or a Decision that does not serialize.
     pub fn decide_again(&mut self) -> Result<(), Error> {
+        if !self.stores() {
+            return Ok(());
+        }
         let key = DecisionKey::mint()?;
         DecisionKeyRepo::stage(&mut self.txn, self.scope, &key, None, self.now);
         let decision = Decision::new(
