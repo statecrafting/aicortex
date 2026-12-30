@@ -49,9 +49,12 @@ establishes:
   - "crates/aicortex-api/src/coordination_changes.rs"
   - "crates/aicortex-api/src/coordination_findings.rs"
   - "crates/aicortex-api/src/coordination_ingest.rs"
+  - "crates/aicortex-api/src/coordination_packet.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/src/coordination_settle.rs"
   - "crates/aicortex-api/tests/coordination.rs"
+  - "crates/aicortex-api/tests/coordination_packet.rs"
+  - "crates/aicortex-recall/tests/coordination_lines.rs"
   - "apps/aicortex/src/coordination_service.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination.rs"
@@ -1359,6 +1362,25 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **The section is now in version 1.1:** an event that was imported carries the archive's
     word on it as `claimed`. Imported from there, it keeps the claim of its first archive.
   - **C19 and C20 pass, and with them FR-010.**
+- **D-47 (2026-12-30, build, what a packet is, B-1, B-9, D-8).**
+  - **One packet is one revision of a request for one recipient,** with the recipient's
+    role when the request names one. It is a view of the records and never a source.
+  - **Its fields are the contract.** The Markdown beside them says the same for people,
+    and its layout is no contract.
+  - **It says that it is generated,** when, and up to which position in the scope. The same
+    records give the same packet but for that time.
+  - **What participants wrote is data.** It is normalized and stays inside the envelope of
+    019, in the Markdown too, where it is a block of code with one line for each value. No
+    text can end its line, the block or the envelope, and none is a link or a picture.
+  - **Authorization is always `none_held_here`.** This store holds and issues none (B-1),
+    and a request has no field that names one. A text that claims one is only a text.
+  - **Unknown is what the store itself cannot tell:** a baseline without a commit and tree,
+    that what blocks the work or what it waits for is over, and evidence that was asked
+    for while no report has come. Nothing is guessed from a text.
+    What was found and has the value `unknown` is left out until the route is built,
+    because the store has to supply it.
+  - *Not yet built:* the route that hands packets out, the handback, and B-9's import of a
+    Markdown handoff. No requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 
@@ -1372,6 +1394,7 @@ cargo test -p aicortex-store --locked --test coordination
 cargo test -p aicortex-store --locked --test coordination_recovery
 cargo test -p aicortex-store --locked --test coordination_erasure
 cargo test -p aicortex-api --locked --test coordination
+cargo test -p aicortex-api --locked --test coordination_packet
 cargo test -p aicortex-ingest --locked --test coordination
 cargo test -p aicortex-ingest --locked --test coordination_portable
 ```

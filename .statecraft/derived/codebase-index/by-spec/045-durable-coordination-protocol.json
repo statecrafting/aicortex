@@ -61,6 +61,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination_packet.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/coordination_read.rs",
         "source": "spec-edge"
       },
@@ -90,6 +94,10 @@
       },
       {
         "path": "crates/aicortex-api/tests/coordination.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-api/tests/coordination_packet.rs",
         "source": "spec-edge"
       },
       {
@@ -154,6 +162,10 @@
       },
       {
         "path": "crates/aicortex-recall/src/lib.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-recall/tests/coordination_lines.rs",
         "source": "spec-edge"
       },
       {
@@ -407,6 +419,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-api/src/coordination_packet.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/coordination_packet.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-api/src/coordination_read.rs"
           }
         ],
@@ -441,6 +466,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/tests/coordination.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/coordination_packet.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/coordination_packet.rs"
         }
       },
       {
@@ -511,6 +549,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-ingest/tests/coordination_portable/importing.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-recall/tests/coordination_lines.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-recall/tests/coordination_lines.rs"
         }
       },
       {
@@ -1402,5 +1453,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "0dc7737226a7c7101f380dca800081f19d0d7f5bb473058b4d34753cf5504be3"
+  "shardHash": "fc6db36334ed60a5785f8e687730f2cf4ec7c76810bb12a73622b889765f9a26"
 }
