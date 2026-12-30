@@ -315,8 +315,8 @@ spec source files are unchanged.
 ## 11. Reconciliation, September 12
 
 This section reconciles §1 to §10 and draft 045 with current source, the
-approved aicortex corpus and the revision-3 family packet
-(`repo-handoffs/10-aicortex.md`). It approves nothing, amends no approved
+approved aicortex corpus and the revision-3 family packet. It approves
+nothing, amends no approved
 spec and sends no request. The decisions it surfaces are proposals P-5 to
 P-16 in 045 §7. Sibling facts below were read from source at the named
 revisions; findings those repositories' own sessions reported were not
@@ -332,8 +332,6 @@ re-executed here.
 | hiqlite | `0.14.0` in rahi's lockfile | checkout `b91cefd` | Lock semantics read from the local checkout |
 | statecraft-cli | `128-132-realignment-rev3` | `874766b` | Drafts 126 to 132 pending; 122 and 123 approved and complete |
 | spec-spine | `main` | `0e41641` | Installed binary 0.18.0 |
-| statecraft | `014-rahi-realignment` | `afe31c3` | Drafts 015 to 017 |
-| hqgit | `main` | `4d0f9c2` | Design 02 |
 
 ### 11.2 What source confirmed and corrected
 
@@ -348,7 +346,7 @@ re-executed here.
 | CLI has no resume format to reuse | Corrected: approved spec 123's handoff capsule already folds resume context from the journal and renders it into prompts; P-15 feeds it instead of adding a second format | `members/src/orchestrator/handoff.ts` |
 | 045 B-8: import and export use a separate administrative authority of 042 | Wrong: 042 B-9 lets any `memory.read` holder export. B-8 corrected; P-10 proposes the rule | 042 B-9 |
 | The README calls every family product Apache-2.0 | Still wrong: Statecraft and hqgit declare AGPL-3.0; rahi, spec-spine, statecraft-cli and statecrafting declare Apache-2.0 | Each repository's `LICENSE` |
-| A common evidence vocabulary is pending | Still unagreed and unratified; see P-14 | CLI `specs/132-evidence-fixtures/spec.md:128`, `:133`; Statecraft 015 `incomplete`; hqgit design 02 signature validity |
+| A common evidence vocabulary is pending | Still unagreed and unratified; see P-14 | CLI `specs/132-evidence-fixtures/spec.md:128`, `:133` |
 
 The README sentence is outside 045's territory. Proposed correction, for the
 owner of that file: state that aicortex, rahi, spec-spine and statecraft-cli
@@ -441,8 +439,8 @@ implementation, and it is unaffected by whether 045 is ever approved.
 ## 12. Adoption, September 12
 
 On 2026-09-12 the maintainer adopted revision 4's aicortex decisions AI-01
-to AI-08 (grand-refactor `07-revision-4-decision-package.md` §3). Sections
-1 to 11 are kept as written. Where they call something a proposal, this
+to AI-08. Sections 1 to 11 are kept as written, except that §11's sources
+were trimmed later. Where they call something a proposal, this
 section records the outcome. A `P-n` in §8 or §11 now names the decision
 `D-n` in 045 §7 with the same number, except P-2 and P-3, which no adopted
 decision covers and which stay proposals. Adopting these decisions did not
@@ -459,7 +457,7 @@ approve 045: it stays `draft`.
 | AI-05 | P-13, P-14 | 045 `extends` (020 `events.rs` and `error.rs`, 030 `registry.rs`), B-7, D-13, D-14 |
 | AI-06 | P-15 | 045 B-12, AC-3, D-15 |
 | AI-07 | P-4, P-16 | 002 `sequencing-plan`, §5, D-4; 045 D-4, D-16 |
-| AI-08 | README licence, N2, N6 | `README.md`; 001 `establishes`, D-9; `spec-spine.toml` hashed inputs; 045 D-17; grand-refactor `analysis/spec-spine-findings-from-aicortex-2026-09-12.md` |
+| AI-08 | README licence, N2, N6 | `README.md`; 001 `establishes`, D-9; `spec-spine.toml` hashed inputs; 045 D-17 |
 
 Scenarios C23 to C28 were written as pending review: each would become an
 obligation if its proposal was accepted, or be removed if it was rejected.

@@ -1508,6 +1508,8 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
 - **D-53 (2026-12-30, the names in the dispatch fixture).** The nine-repository fixture in
   `fixtures/scenarios.md` has neutral names, and `hazel` is the site. What it expects is
   unchanged.
+- **D-54 (2026-12-30, the design document).** §11 of design document 01 lists fewer
+  sources. Nothing that this spec requires is changed.
 
 ## Verification
 
