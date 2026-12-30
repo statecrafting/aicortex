@@ -59,7 +59,7 @@ pub fn seen(scope: &Scope, (by, id): (&str, &str), at: u64, about: Option<&str>)
     sent
 }
 
-async fn send(
+pub async fn send(
     store: &StoreHandle,
     scope: &Scope,
     by: &str,
@@ -91,7 +91,7 @@ pub async fn known(store: &StoreHandle, scope: &Scope, by: &Sender) -> Vec<Known
 }
 
 /// The values that stand about the one thing that is known.
-async fn values(store: &StoreHandle, scope: &Scope, by: &str) -> Vec<String> {
+pub async fn values(store: &StoreHandle, scope: &Scope, by: &str) -> Vec<String> {
     let all = known(store, scope, &sender(by)).await;
     assert!(all.len() <= 1, "more than one thing: {all:?}");
     let findings = all.iter().flat_map(|one| &one.findings);

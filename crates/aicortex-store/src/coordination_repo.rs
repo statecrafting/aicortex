@@ -160,6 +160,8 @@ pub enum Denial {
         /// The most there may be.
         most: u64,
     },
+    /// Other findings stand about the thing than those that were settled.
+    OtherFindings,
     /// The consumer confirms more than it was served.
     NotServed,
     /// The consumer confirms past a revision that is for it and that nobody
@@ -200,6 +202,7 @@ impl fmt::Display for Denial {
             Self::Contradiction { field } => write!(f, "{field} disagrees with the rest"),
             Self::Withheld { detector } => write!(f, "the gate holds a text back: {detector}"),
             Self::Limit { what, most } => write!(f, "over the limit of {most} {what}"),
+            Self::OtherFindings => f.write_str("other findings stand about this by now"),
             Self::NotServed => f.write_str("this is beyond what the consumer was served"),
             Self::NotFetched(request) => write!(
                 f,
@@ -956,7 +959,7 @@ impl Desk<'_> {
     /// Run a query of this scope, which is always its first parameter.
     pub(crate) async fn rows<T: DeserializeOwned>(
         &self,
-        sql: &'static str,
+        sql: impl Into<std::borrow::Cow<'static, str>>,
         with: Vec<Value>,
     ) -> Result<Vec<T>, Error> {
         let mut values = vec![Value::from(self.scope)];

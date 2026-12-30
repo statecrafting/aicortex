@@ -4,7 +4,8 @@
 //! occurrence arrived in, what a request asks for, and what a resolver found. The
 //! other tables hold names, states and numbers, so that content is erased in one
 //! place. `coordination_finding` is the exception: it holds what a report found, so
-//! that this outlives the report, and is erased with the request.
+//! that this outlives the report, and is erased with the request. `coordination_settlement`
+//! holds the reason of who settled a conflict, and goes with the bytes that brought it.
 //!
 //! `coordination_head` has one row for each scope that somebody was let into. Its
 //! `seq` moves with every write to the scope's coordination and its `epoch` is new
@@ -27,9 +28,11 @@ pub const ERASURE_VERSION: u32 = WAKEUP_VERSION + 1;
 pub const REPORT_VERSION: u32 = ERASURE_VERSION + 1;
 /// The schema version of what reports found (D-40).
 pub const FINDING_VERSION: u32 = REPORT_VERSION + 1;
+/// The schema version of correcting and settling what was found (D-42).
+pub const SETTLEMENT_VERSION: u32 = FINDING_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
-const TABLES: [&str; 9] = [
+const TABLES: [&str; 10] = [
     "coordination_head",
     "coordination_grant",
     "coordination_object",
@@ -38,6 +41,7 @@ const TABLES: [&str; 9] = [
     "coordination_dependency",
     "coordination_request",
     "coordination_cursor",
+    "coordination_settlement",
     "coordination_finding",
 ];
 
@@ -261,6 +265,57 @@ pub fn finding_migration() -> Migration {
         CREATE INDEX coordination_finding_request ON coordination_finding (scope_id, request_id);
         CREATE INDEX coordination_finding_original ON coordination_finding (scope_id, original);
         CREATE INDEX coordination_finding_about ON coordination_finding (scope_id, about)",
+    )
+}
+
+/// Add who settled a conflict and which finding was kept, and what its own sender took
+/// back.
+///
+/// A settlement has a row for each finding that it was about. The rows go with the
+/// scope's head, with the bytes that brought them, and each with its finding. Each names
+/// the next one, and the last the first, so that they all go with any; and the bytes
+/// name the one that has `anchor`, so that these go too.
+///
+/// Not declared additive (spec 046 B-2): an older binary would decide what stands
+/// without these.
+#[must_use]
+pub fn settlement_migration() -> Migration {
+    Migration::new(
+        SETTLEMENT_VERSION,
+        "aicortex coordination settlements",
+        "ALTER TABLE coordination_finding ADD COLUMN withdrawn INTEGER;
+        CREATE TABLE coordination_settlement (
+            scope_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            finding_seq INTEGER NOT NULL,
+            finding_place INTEGER NOT NULL,
+            about TEXT NOT NULL,
+            kept INTEGER NOT NULL CHECK (kept IN (0, 1)),
+            reason TEXT NOT NULL,
+            original TEXT NOT NULL,
+            next_seq INTEGER NOT NULL,
+            next_place INTEGER NOT NULL,
+            anchor TEXT UNIQUE,
+            PRIMARY KEY (scope_id, seq, finding_seq, finding_place),
+            FOREIGN KEY (scope_id, seq, next_seq, next_place)
+                REFERENCES coordination_settlement (scope_id, seq, finding_seq, finding_place)
+                ON DELETE CASCADE,
+            FOREIGN KEY (scope_id) REFERENCES coordination_head (scope_id) ON DELETE CASCADE,
+            FOREIGN KEY (scope_id, original)
+                REFERENCES coordination_object (scope_id, object_id) ON DELETE CASCADE,
+            FOREIGN KEY (scope_id, finding_seq, finding_place)
+                REFERENCES coordination_finding (scope_id, seq, place) ON DELETE CASCADE
+        );
+        ALTER TABLE coordination_object ADD COLUMN settlement TEXT
+            REFERENCES coordination_settlement (anchor) ON DELETE CASCADE;
+        CREATE INDEX coordination_object_settlement ON coordination_object (settlement);
+        CREATE INDEX coordination_settlement_next
+            ON coordination_settlement (scope_id, seq, next_seq, next_place);
+        CREATE INDEX coordination_settlement_about ON coordination_settlement (scope_id, about);
+        CREATE INDEX coordination_settlement_original
+            ON coordination_settlement (scope_id, original);
+        CREATE INDEX coordination_settlement_finding
+            ON coordination_settlement (scope_id, finding_seq, finding_place)",
     )
 }
 

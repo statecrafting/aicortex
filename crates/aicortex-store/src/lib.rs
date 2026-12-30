@@ -89,6 +89,7 @@ pub mod coordination_read;
 pub mod coordination_refusal;
 pub mod coordination_repo;
 pub mod coordination_report;
+pub mod coordination_settling;
 pub mod coordination_tables;
 pub mod coordination_wakeups;
 pub mod counters;
@@ -131,7 +132,7 @@ pub use claim_proposal_repo::ClaimProposalRepo;
 pub use claim_repo::{ClaimAppend, ClaimHistoryPage, ClaimRepo, MAX_CLAIM_PAGE_ROWS, StoredClaim};
 pub use coordination_attention::{Attention, Changed, MAX_ATTENTION, attention};
 pub use coordination_erasure::{CoordinationEraser, RequestErasure};
-pub use coordination_findings::{CoordinationFindings, Known, MAX_STANDING, Standing};
+pub use coordination_findings::{CoordinationFindings, Known, MAX_STANDING, Settled, Standing};
 pub use coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Transition,
     dependencies_without_cycle,
@@ -145,6 +146,7 @@ pub use coordination_repo::{
     Submitted, WAKEUP_KIND,
 };
 pub use coordination_report::{CoordinationReports, MAX_REPORTS, Relation, Reported};
+pub use coordination_settling::{MAX_SETTLING_REASON, Settling};
 pub use coordination_wakeups::{CoordinationWakeups, MAX_REQUEUED, WakeupPass};
 pub use counters::{Counters, ScopeStats};
 pub use curation_tables::{

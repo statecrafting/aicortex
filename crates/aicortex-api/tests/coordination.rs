@@ -1124,3 +1124,93 @@ async fn fr005_c10_a_check_holds_for_its_own_head_and_no_access_is_unknown() {
     assert_eq!(inbox["conflicts"], json!([]));
     cell.shutdown().await;
 }
+
+/// B-7, B-8: a resolver settles a conflict through a route of its own, for what is known
+/// now, and nothing that is ingested settles anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resolver_settles_a_conflict_that_it_saw() {
+    let cell = opened().await;
+    for (by, value) in [("a", "draft"), ("r", "approved")] {
+        let spec = ("spec", "spec-status", value, Some(HEAD));
+        find(&cell, (by, 30, false), spec).await;
+    }
+    let conflicts = "findings?project=almanac&owner=quillfeather&conflicts=true";
+    let (_, told) = get(&cell, "r", conflicts).await;
+    let one = &told["known"][0];
+    assert_eq!(one["settled"], Value::Null);
+    let findings = one["findings"].as_array().unwrap();
+    let report = |value: &str| {
+        let is = |one: &&Value| one["value"] == value;
+        findings.iter().find(is).unwrap()["report"].clone()
+    };
+    let (lost, kept) = (report("draft"), report("approved"));
+    let label = format!("report-{}", findings[0]["report"]);
+    let said = opened_envelope(&one["said"], &label);
+    let reports = said["reports"].as_array().unwrap();
+    let loses = reports.iter().find(|one| one["report"] == lost).unwrap();
+
+    let mut body = sent("r", "observation-corrected", Q, None, &json!({}));
+    let data = body["event"]["data"].as_object_mut().unwrap();
+    data.remove("request");
+    data.insert("supersedes".to_owned(), json!([loses["event"]]));
+    let evidence = json!([{ "kind": "uncommitted", "checkout": "run-1",
+        "repository": "https://github.com/statecrafting/rahi" }]);
+    data.insert("evidence".to_owned(), evidence);
+    let rest = json!({
+        "subject": { "host": "github.com", "repository": "R_1", "object": "spec", "id": HIDDEN },
+        "aspect": "spec-status", "commit": HEAD,
+        "keep": kept, "saw": [lost, kept], "reason": HIDDEN,
+    });
+    for (key, value) in rest.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+
+    let path = "/api/v1/coordination/findings/settle";
+    let without = |key: &str| {
+        let mut body = body.clone();
+        body.as_object_mut().unwrap().remove(key);
+        body
+    };
+    let mut stale = body.clone();
+    stale["saw"] = json!([kept, 99]);
+    let reader = Who::person("r", &[READ]);
+    let before = cell.rows("coordination_event").await;
+    for (who, body, status) in [
+        (&person("nobody"), &body, 404),
+        (&reader, &body, 403),
+        (&person("r"), &without("keep"), 400),
+        (&person("r"), &stale, 409),
+    ] {
+        let (told, answer) = post(&cell, path, who, body).await;
+        assert_eq!(told.as_u16(), status, "{answer}");
+        if status == 409 {
+            assert_eq!(answer["code"], "other_findings");
+        }
+    }
+    assert_eq!(cell.rows("coordination_event").await, before);
+    assert_eq!(cell.rows("coordination_settlement").await, 0);
+
+    for (status, repeated) in [(201, false), (200, true)] {
+        let (told, answer) = post(&cell, path, &person("r"), &body).await;
+        assert_eq!(told.as_u16(), status, "{answer}");
+        assert_eq!(answer["repeated"], repeated);
+    }
+    let (_, told) = get(&cell, "r", conflicts).await;
+    assert_eq!(told["known"], json!([]));
+    let (_, told) = get(&cell, "r", &conflicts.replace("true", "false")).await;
+    let one = &told["known"][0];
+    assert_eq!(one["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(one["findings"][0]["value"], "approved");
+    assert_eq!(one["findings"][0]["after_settlement"], false);
+    assert_eq!(
+        (&one["settled"]["by"], &one["settled"]["kept"]),
+        (&json!("r"), &kept)
+    );
+    // The reason is somebody's text, and is read inside the envelope only.
+    let label = format!("report-{kept}");
+    assert_eq!(opened_envelope(&one["said"], &label)["settled"], HIDDEN);
+    let mut outside = one.clone();
+    outside["said"] = Value::Null;
+    assert!(!outside.to_string().contains(HIDDEN), "{outside}");
+    cell.shutdown().await;
+}
