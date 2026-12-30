@@ -8,6 +8,8 @@
 )]
 
 mod common;
+#[path = "coordination/handbacks.rs"]
+mod handbacks;
 #[path = "coordination/packets.rs"]
 mod packets;
 
