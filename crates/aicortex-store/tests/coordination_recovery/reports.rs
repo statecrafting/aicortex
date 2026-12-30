@@ -308,6 +308,22 @@ async fn flood(store: &StoreHandle, scope: &Scope, many: u32, bytes: bool) {
     store.txn(all.collect()).await.unwrap();
 }
 
+/// C16: a scope that is full of reports still takes a request and its steps, and a repeat
+/// of a report that is kept still gets its receipt.
+async fn goes_on(store: &StoreHandle, scope: &Scope, held: &Sent) {
+    assert!(kept(store, scope, "b", held).await.repeated);
+    let create = Sent::create(scope, "q", content(&[], "a fix"));
+    recorded(store, scope, "asker", &create).await;
+    let cancel = Sent::new(
+        scope,
+        ("asker", "cancel"),
+        ("request-cancelled", "q", Some(1)),
+        Asked::Act(Action::Cancel),
+    );
+    let work = recorded(store, scope, "asker", &cancel).await;
+    assert_eq!(work, WorkState::Cancelled);
+}
+
 /// D-49: a report whose bytes are gone takes the room of none, so the erasure of a
 /// request makes room at once. Its line stays and is counted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -324,6 +340,8 @@ async fn a_report_without_its_bytes_makes_room() {
     let what = "reports";
     let most = u64::from(MAX_REPORTS);
     let full = Denial::Limit { what, most };
+    assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
+    goes_on(&store, &scope, &about).await;
     assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
 
     let request = RequestId::new("p").unwrap();
@@ -360,5 +378,7 @@ async fn a_scope_full_of_lines_takes_no_report() {
     let full = Denial::Limit { what, most };
     assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
     assert!(CoordinationReports::take_refused() >= 1);
+    goes_on(&store, &scope, &last).await;
+    assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
     node.shutdown().await;
 }
