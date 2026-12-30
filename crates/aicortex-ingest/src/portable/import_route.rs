@@ -11,11 +11,13 @@ use std::io::BufReader;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use aicortex_api::capture::now;
+use aicortex_api::coordination::sender;
 use aicortex_api::dto::ScopeRef;
 use aicortex_api::events::{ApiEvent, EventData, Events, scope_label};
 use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
-use aicortex_store::ScopeId;
-use aicortex_types::Scope;
+use aicortex_store::coordination_history::{erasure_of, kept_of};
+use aicortex_store::{Presence, ScopeId};
+use aicortex_types::{Scope, ScopeKind};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -24,8 +26,10 @@ use axum::routing::{get, post};
 use rahi_types::{Error, Sub};
 use serde::{Deserialize, Serialize};
 
+use super::Kind;
 use super::import::{Destination, ImportError, ImportReport, import, left_out, progress};
-use super::read::verify;
+use super::import_coordination::{has_section, import_coordination};
+use super::read::{Verified, verify};
 use crate::upload::{Staging, UploadId};
 
 /// The path that starts an import, under the API prefix.
@@ -83,6 +87,16 @@ struct Imports {
 struct ImportBody {
     /// What `POST /uploads` answered for the archive.
     upload_id: String,
+    /// Import the coordination section although the scope was erased (045 D-46).
+    #[serde(default)]
+    coordination: Option<Again>,
+}
+
+/// That a person decided so.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Again {
+    Again,
 }
 
 /// What a start answers.
@@ -93,6 +107,56 @@ struct Started {
     state: &'static str,
     /// How many records of each kind the archive has that no import reads.
     left_out: BTreeMap<&'static str, u64>,
+    /// What becomes of the coordination section, when the archive has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coordination: Option<&'static str>,
+}
+
+/// What an import does with the coordination section (045 D-46).
+#[derive(Debug)]
+enum Section {
+    /// There is none that this build reads.
+    Absent,
+    /// The caller may not write coordination, or the scope has none.
+    LeftOut,
+    /// The scope was erased, and nobody said to import again.
+    ScopeErased,
+    /// Its events are imported, though the scope was erased when that is named.
+    Imported { after: Option<String> },
+}
+
+impl Section {
+    async fn of(
+        api: &Api,
+        caller: &Caller,
+        scope: &Scope,
+        archive: &Verified,
+        again: bool,
+    ) -> ApiResult<Self> {
+        let project = matches!(scope.kind, ScopeKind::Project { .. });
+        if !has_section(archive) {
+            return Ok(Self::Absent);
+        }
+        if !project || !caller.holds(ApiScope::CoordinationWrite) {
+            return Ok(Self::LeftOut);
+        }
+        let after = erasure_of(api.app.store(), scope).await?;
+        Ok(if after.is_some() && !again {
+            Self::ScopeErased
+        } else {
+            Self::Imported { after }
+        })
+    }
+
+    const fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::Absent => None,
+            Self::LeftOut => Some("left_out"),
+            Self::ScopeErased => Some("scope_erased"),
+            Self::Imported { after: None } => Some("imported"),
+            Self::Imported { after: Some(_) } => Some("imported_again"),
+        }
+    }
 }
 
 /// How often a note was made.
@@ -110,10 +174,13 @@ struct Report {
     stored: u64,
     merged: u64,
     notes: BTreeMap<&'static str, NoteCount>,
+    /// Coordination events that the scope keeps from this archive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<u64>,
 }
 
 impl Report {
-    fn new(report: ImportReport, state: &'static str) -> Self {
+    fn new(report: ImportReport, state: &'static str, history: u64) -> Self {
         let notes = report.notes.into_iter().map(|(note, noted)| {
             let count = NoteCount {
                 records: noted.records,
@@ -127,6 +194,7 @@ impl Report {
             stored: report.stored,
             merged: report.merged,
             notes: notes.collect(),
+            history: Some(history).filter(|kept| *kept > 0),
         }
     }
 }
@@ -149,6 +217,15 @@ async fn start(
     let request: ImportBody = serde_json::from_slice(body)
         .map_err(|error| ApiError::invalid(format!("the import request is malformed: {error}")))?;
     let upload = UploadId::parse(&request.upload_id).map_err(|_| ApiError::not_found())?;
+    let by = sender(caller);
+    let again = request.coordination.is_some();
+    if again && by.presence != Presence::Person {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "interactive_principal_required",
+            "a person has to decide to import coordination again",
+        ));
+    }
     let slot = imports.running.enter(caller.sub()).ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -179,13 +256,17 @@ async fn start(
 
     let digest = archive.manifest().content_digest.clone();
     slot.name(&scope, &digest);
-    let left_out = left_out(&archive).into_iter();
+    let section = Section::of(api, caller, &scope, &archive, again).await?;
+    let left_out = left_out(&archive).into_iter().filter(|(kind, _)| {
+        !matches!(section, Section::Imported { .. }) || *kind != Kind::CoordinationEvents
+    });
     let answer = Started {
         archive: digest.clone(),
         state: "running",
         left_out: left_out
             .map(|(kind, count)| (kind.label(), count))
             .collect(),
+        coordination: section.label(),
     };
     let (store, gate) = (api.app.store().clone(), Arc::clone(&api.gate));
     let (principal, events) = (caller.sub().clone(), api.events.clone());
@@ -197,11 +278,17 @@ async fn start(
             principal: &principal,
             extractor_version,
         };
-        let done = import(&store, &gate, &archive, &mut file, to, now()).await;
+        let mut done = import(&store, &gate, &archive, &mut file, to, now())
+            .await
+            .map(drop);
+        if let (Ok(()), Section::Imported { after }) = (&done, &section) {
+            let to = (&scope, &by, after.as_deref());
+            done = import_coordination(&store, &archive, &mut file, to, now()).await;
+        }
         // Its place is free before it says that it ended.
         drop(slot);
         match done {
-            Ok(_) => {
+            Ok(()) => {
                 staging.delete(&scope, &upload);
                 publish(&events, &scope, &digest, "completed", None);
             }
@@ -231,17 +318,19 @@ async fn report(
     archive: &str,
 ) -> ApiResult<Json<Report>> {
     let scope = ScopeRef::in_path(id, caller.sub())?;
-    // Asked first: an import that ends in between is then finished below.
+    // Asked first: an import that ends in between is not called stopped.
     let runs = running.runs(caller.sub(), &scope, archive);
     let (report, finished) = progress(api.app.store(), &scope, archive)
         .await?
         .ok_or_else(ApiError::not_found)?;
+    let history = kept_of(api.app.store(), &scope, archive).await?;
     let state = match (finished, runs) {
-        (true, _) => "completed",
-        (false, true) => "running",
+        // The memories can be finished and the coordination not (045 D-46).
+        (_, true) => "running",
+        (true, false) => "completed",
         (false, false) => "stopped",
     };
-    Ok(Json(Report::new(report, state)))
+    Ok(Json(Report::new(report, state, history)))
 }
 
 fn publish(

@@ -14,6 +14,7 @@ mod claims;
 mod coordination;
 pub mod export;
 pub mod import;
+pub mod import_coordination;
 mod import_graph;
 pub mod import_route;
 pub mod read;
@@ -34,7 +35,7 @@ pub const FORMAT_NAME: &str = "aicortex-archive";
 /// The format this build writes, `major.minor` (B-2).
 pub const FORMAT_VERSION: &str = "1.1";
 /// The version of the coordination section this build writes (spec 045 D-44).
-pub const COORDINATION_VERSION: &str = "1.0";
+pub const COORDINATION_VERSION: &str = "1.1";
 /// The path of the manifest, the archive's last entry.
 pub const MANIFEST_PATH: &str = "manifest.json";
 /// The schema version of every record this build writes (B-2).
@@ -257,6 +258,12 @@ records! {
         schema_version: u16, seq: u64, by: String, client?: String, source: String, id: String,
         kind: String, conversation: String, request?: RevisionRecord, version?: u64,
         work?: String, run?: String, recorded: u64, original?: BytesRecord,
+        claimed?: ClaimedRecord,
+    }
+    /// What the archive that an event was imported from said of it.
+    ClaimedRecord {
+        seq: u64, by: String, client?: String, revision?: u32, version?: u64, work?: String,
+        recorded: u64,
     }
     /// One revision of a request, by name.
     RevisionRecord { id: String, revision: u32, }

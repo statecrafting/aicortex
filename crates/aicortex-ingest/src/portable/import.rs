@@ -65,7 +65,7 @@ pub const SOURCE_SYSTEM: &str = "aicortex-archive";
 
 /// The most bytes of statements a transaction takes on, less what each opens
 /// and closes with. It is half the bound of a source's run.
-const BATCH_BYTES: usize = MAX_BATCH_BYTES / 2 - 4096;
+pub(super) const BATCH_BYTES: usize = MAX_BATCH_BYTES / 2 - 4096;
 
 /// About what an item adds to the check for erased memories.
 const GUARD_BYTES: usize = 128;
@@ -88,6 +88,8 @@ const PHASE_STATES: u32 = 2;
 const PHASE_LIFECYCLE: u32 = 3;
 pub(super) const PHASE_ENTITIES: u32 = 4;
 pub(super) const PHASE_DONE: u32 = PHASE_ENTITIES + 6;
+/// The coordination section, which comes after all else and may come later (045 D-46).
+pub(super) const PHASE_HISTORY: u32 = PHASE_DONE + 1;
 
 macro_rules! notes {
     ($($(#[$meta:meta])* $name:ident => $label:literal,)*) => {
@@ -154,6 +156,8 @@ notes! {
     VersionAdjusted => "version_adjusted",
     /// About a memory the archive does not have.
     UnknownMemory => "unknown_memory",
+    /// An event whose bytes are not those that the archive's digest names (045 D-46).
+    DigestMismatch => "digest_mismatch",
     /// Not a record this build can import.
     Malformed => "malformed",
 }
@@ -213,8 +217,9 @@ pub struct ImportReport {
     pub merged: u64,
     /// Every note that was made.
     pub notes: BTreeMap<Note, Noted>,
-    /// How many records of each kind the archive has that no import reads:
-    /// vectors, typed claims (D-40) and coordination (045 D-44).
+    /// How many records of each kind the archive has that this left out: vectors,
+    /// typed claims (D-40) and coordination, whose events are imported apart from
+    /// this (045 D-46).
     pub left_out: BTreeMap<Kind, u64>,
 }
 
@@ -338,7 +343,9 @@ pub async fn import<S: Read + Seek + Send>(
         }
         run.enter(PHASE_ENTITIES).await?;
     }
-    run.graph(archive, source).await?;
+    if run.at.phase != PHASE_HISTORY {
+        run.graph(archive, source).await?;
+    }
     let mut report = tally(store, &run.repo, digest).await?;
     report.left_out = left_out(archive);
     Ok(report)
