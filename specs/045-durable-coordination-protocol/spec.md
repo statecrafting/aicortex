@@ -1349,8 +1349,9 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     is left out, and `coordination` in the answer that starts the import is `scope_erased`.
     `"coordination": "again"` in the request is the fresh decision: a person makes it
     (D-34), the answer is `imported_again`, and the first transaction that stores an event
-    records it as `coordination.import`. The ledger gets a digest of the archive's own
-    under a key that goes with the scope (D-9), and not the archive's.
+    records it as `coordination.import`. An import that stores none records no such
+    Decision, also when it notes what it refused. The ledger gets a digest of the
+    archive's own under a key that goes with the scope (D-9), and not the archive's.
   - **`again` is about the erasure that was there when it was said.** One that comes after
     the answer, and before the coordination is written, stops the import with `conflict`,
     whether `again` was said or not. Where nothing was erased `again` decides nothing: the
