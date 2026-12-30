@@ -53,6 +53,7 @@ establishes:
   - "apps/aicortex/src/coordination_service.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination.rs"
+  - "crates/aicortex-ingest/src/portable/coordination.rs"
   - "crates/aicortex-ingest/tests/coordination_portable.rs"
   - "specs/045-durable-coordination-protocol/fixtures/"
 extends:
@@ -82,6 +83,10 @@ extends:
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/export.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/import.rs", nature: additive }
   - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/format.md", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/mod.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/read.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/src/portable/route.rs", nature: additive }
+  - { spec: "042-portability-and-migration", unit: "crates/aicortex-ingest/tests/portable.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "specs/002-memory-thesis/spec.md" }, role: context }
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: constraint }
@@ -1274,6 +1279,30 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     sees. Both take `true` or `false`, and both are shown on each request.
   - **`producer`** is the name in the event that wrote the revision. It is what a sender
     says of itself, so it filters and proves nothing, and it is not shown.
+- **D-44 (2026-12-29, build, the coordination section of an export, B-8, B-11, D-10).**
+  042 B-1 lists the kinds of its first build. The four new ones are later kinds in the
+  sense of 042 D-15, which a reader of 1.0 verifies and ignores, so nothing of 042 is
+  amended. The format is now 1.1 and the section has a version of its own, 1.0.
+  - **The section is there** when the caller holds `coordination.read` besides
+    `memory.read` and sees the whole scope as D-27 says: its owner in person, whom
+    `coordination.admin` tells from a client that works for them (D-34), or whoever has
+    an owner's or a resolver's grant. An operator's browser session carries no scopes,
+    so what it exports has no section. It names other senders by their
+    subjects, which is what seeing the whole scope shows already. Any other export
+    succeeds without it, and nothing in the archive says that there could be one. The
+    counts leave its kinds out, which a reader takes for an archive without the section.
+  - **It holds** every revision of a request, every event with the bytes that it arrived
+    in, every finding and every settlement. The bytes are labelled `original` (D-8), and
+    `format.md` says that nothing here is normalized. Findings and settlements are kinds
+    of their own, so that a reader need not know this software's events.
+  - **It leaves out** grants, deliveries, cursors, wakeups and refusals, and the text of
+    what was erased. An erasure in the scope's coordination that commits during the
+    export makes it fail, as 042 D-10 does for a memory.
+  - **An archive made before an erasure is a copy** that no erasure here reaches. The
+    runbook says so, and so does the answer to the erasure of a request:
+    `copies_remain` names what it does not reach, as C14 asks of an old export.
+  - **C26 passes.** No requirement or criterion of sections 4 and 5 is claimed.
+  - *Not yet built:* the import of the section, which `left_out` counts until then.
 
 ## Verification
 

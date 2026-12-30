@@ -1148,6 +1148,7 @@ async fn vectors_are_left_out_until_asked_for_and_name_their_model() {
     let options = ExportOptions {
         embeddings: true,
         part_bytes: 8,
+        ..ExportOptions::default()
     };
     let archive = Archive::read(&bytes_of(&node, &alice, options).await);
     assert_eq!(archive.manifest["embeddings"]["model_id"], "new-model");

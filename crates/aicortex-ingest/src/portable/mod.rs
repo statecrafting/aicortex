@@ -11,6 +11,7 @@
 //! the predecessor's adapter are later parts of the same spec.
 
 mod claims;
+mod coordination;
 pub mod export;
 pub mod import;
 mod import_graph;
@@ -31,7 +32,9 @@ pub const FORMAT: &str = include_str!("format.md");
 /// What `format` says in every manifest.
 pub const FORMAT_NAME: &str = "aicortex-archive";
 /// The format this build writes, `major.minor` (B-2).
-pub const FORMAT_VERSION: &str = "1.0";
+pub const FORMAT_VERSION: &str = "1.1";
+/// The version of the coordination section this build writes (spec 045 D-44).
+pub const COORDINATION_VERSION: &str = "1.0";
 /// The path of the manifest, the archive's last entry.
 pub const MANIFEST_PATH: &str = "manifest.json";
 /// The schema version of every record this build writes (B-2).
@@ -82,6 +85,14 @@ kinds! {
     Lifecycle => "lifecycle",
     /// [`MemoryRecord`].
     Memories => "memories",
+    /// [`CoordinationSettlementRecord`].
+    CoordinationSettlements => "coordination_settlements",
+    /// [`CoordinationFindingRecord`].
+    CoordinationFindings => "coordination_findings",
+    /// [`CoordinationEventRecord`].
+    CoordinationEvents => "coordination_events",
+    /// [`CoordinationRequestRecord`].
+    CoordinationRequests => "coordination_requests",
 }
 
 /// Declare the archive's objects. A field marked `?` is left out of the JSON
@@ -116,6 +127,7 @@ records! {
     Manifest {
         format: String, format_version: String, produced_by: Producer, exported_at: u64,
         scope: ScopeDescriptor, counts: BTreeMap<String, u64>, embeddings?: ModelDescriptor,
+        coordination?: SectionRecord,
         files: Vec<FileEntry>, content_digest: String, over_bounds?: Vec<OverBound>,
     }
     /// Something in the archive that is over a bound of the format, so that a
@@ -230,5 +242,37 @@ records! {
     EmbeddingRecord {
         schema_version: u16, memory_id: String, chunk: u32, start: u64, end: u64,
         model_id: String, revision: u32, dims: u32, normalized: bool,
+    }
+
+    /// That a section is in the archive, and in which version of its own.
+    SectionRecord { version: String, }
+    /// One revision of a request. An erased one has no text.
+    CoordinationRequestRecord {
+        schema_version: u16, id: String, revision: u32, version: u64, conversation: String,
+        by: String, work: String, assignee?: String, resolved_by?: String, erased: bool,
+        created: u64, changed: u64, content?: Json, resolution?: Json,
+    }
+    /// One event, with the bytes that it arrived in unless they were erased.
+    CoordinationEventRecord {
+        schema_version: u16, seq: u64, by: String, client?: String, source: String, id: String,
+        kind: String, conversation: String, request?: RevisionRecord, version?: u64,
+        work?: String, run?: String, recorded: u64, original?: BytesRecord,
+    }
+    /// One revision of a request, by name.
+    RevisionRecord { id: String, revision: u32, }
+    /// Bytes as somebody sent them.
+    BytesRecord {
+        form: String, encoding: String, algorithm: String, digest: String, bytes: u64,
+        data: String,
+    }
+    /// One finding of a report.
+    CoordinationFindingRecord {
+        schema_version: u16, report: u64, place: u32, request?: String, by: String,
+        client?: String, run?: String, observed: u64, admitted: bool, stands: bool,
+        corrected_by?: u64, finding: Json,
+    }
+    /// One finding that a settlement was about.
+    CoordinationSettlementRecord {
+        schema_version: u16, seq: u64, report: u64, place: u32, kept: bool, reason: String,
     }
 }

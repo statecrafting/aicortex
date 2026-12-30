@@ -818,7 +818,8 @@ async fn only_the_owner_of_the_scope_erases_a_request_over_http() {
 
     for (changed, cancelled) in [(true, true), (false, false)] {
         let done = ask(&cell, &owner, (Method::POST, &path), json!({})).await;
-        let told = json!({ "changed": changed, "cancelled": cancelled });
+        let copies = ["exported archives", "backups"];
+        let told = json!({ "changed": changed, "cancelled": cancelled, "copies_remain": copies });
         assert_eq!(done, (StatusCode::OK, told));
         assert_eq!(cell.rows("coordination_object").await, 0);
     }

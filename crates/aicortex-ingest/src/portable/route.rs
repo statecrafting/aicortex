@@ -13,6 +13,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use aicortex_api::capture::now;
+use aicortex_api::coordination_read::reads_all;
 use aicortex_api::dto::ScopeRef;
 use aicortex_api::events::{ApiEvent, EventData, Events, scope_label};
 use aicortex_api::{Api, ApiError, ApiResult, ApiRoute, ApiScope, Caller};
@@ -127,6 +128,7 @@ async fn start(
     let store = api.app.store().clone();
     let options = ExportOptions {
         embeddings: request.embeddings,
+        coordination: reads_all(api, caller, &scope).await?,
         ..ExportOptions::default()
     };
     tokio::spawn(async move {

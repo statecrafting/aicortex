@@ -121,7 +121,12 @@ pub struct RequestErased {
     pub changed: bool,
     /// Whether the request was open, and is cancelled by this.
     pub cancelled: bool,
+    /// The copies that no erasure here reaches, whether or not there are any.
+    pub copies_remain: [&'static str; 2],
 }
+
+/// What was taken out of this store before an erasure.
+const COPIES: [&str; 2] = ["exported archives", "backups"];
 
 fn changed(change: GrantChange) -> Result<Json<GrantChanged>, Refused> {
     let changed = match change {
@@ -232,5 +237,9 @@ pub async fn erase(
         RequestErasure::Unchanged => (false, false),
         RequestErasure::Refused(denial) => return Err(denial.into()),
     };
-    Ok(Json(RequestErased { changed, cancelled }))
+    Ok(Json(RequestErased {
+        changed,
+        cancelled,
+        copies_remain: COPIES,
+    }))
 }

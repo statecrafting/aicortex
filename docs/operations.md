@@ -359,6 +359,13 @@ await save("/query-capture/export", "aicortex-queries.ndjson")
 
 Both print `200`, and the browser saves the file. It is not encrypted.
 
+The coordination of a project is not in that archive. It is in one that a client gets
+from `POST /api/v1/scopes/project:<name>/export` with a token of the project's owner
+for `memory.read`, `coordination.read` and `coordination.admin`.
+
+An archive is a copy. What is erased here afterwards, a memory or the texts of a
+coordination request, stays in the archives that were made before. Delete those too.
+
 ## Changing the embedding model
 
 Vectors of two models are never compared, so a new model needs a pass over what

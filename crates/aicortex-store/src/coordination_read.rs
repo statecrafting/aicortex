@@ -19,6 +19,8 @@ use aicortex_types::{
     CaseId, CoordinationKind, CoordinationRole, DeliveryState, EventRef, RequestContent,
     RequestRef, RunId, Scope, WorkState,
 };
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rahi_store::{Statement, StoreHandle, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
@@ -264,6 +266,21 @@ impl CoordinationReader {
             }));
         }
         Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// Whether the caller sees every request of the scope: its owner, there as a person,
+    /// or whoever has an owner's or a resolver's grant. No scope but a project has any.
+    ///
+    /// # Errors
+    ///
+    /// The store's error.
+    pub async fn sees_all(store: &StoreHandle, scope: &Scope, by: &Sender) -> Result<bool, Error> {
+        if project(scope).is_err() {
+            return Ok(false);
+        }
+        let all = "SELECT 'all' FROM sees WHERE everything";
+        let seen = look_at(store, scope, by, all, vec![]).await?;
+        Ok(seen.is_ok_and(|all| all.is_some()))
     }
 
     /// What happened after `after`, or after what this consumer confirmed last. A
@@ -575,6 +592,12 @@ impl CoordinationReader {
         let done = store.txn(statements).await?;
         Ok(done.last().map_or(0, |events| events.rows_affected))
     }
+}
+
+/// The bytes of an object as text, as an archive carries them: padded base64.
+#[must_use]
+pub fn as_base64(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
 }
 
 /// What `found` selects for a caller that keeps no place, read with its grants. Its
