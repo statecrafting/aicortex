@@ -20,6 +20,7 @@ establishes:
   - "crates/aicortex-types/src/coordination_request.rs"
   - "crates/aicortex-types/tests/coordination.rs"
   - "crates/aicortex-types/tests/coordination_finding.rs"
+  - "crates/aicortex-store/src/coordination_attention.rs"
   - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
@@ -32,6 +33,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_fold.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/attention.rs"
   - "crates/aicortex-store/tests/coordination_recovery/findings.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
@@ -41,6 +43,7 @@ establishes:
   - "crates/aicortex-api/src/coordination.rs"
   - "crates/aicortex-api/src/coordination_admin.rs"
   - "crates/aicortex-api/src/coordination_changes.rs"
+  - "crates/aicortex-api/src/coordination_findings.rs"
   - "crates/aicortex-api/src/coordination_ingest.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/tests/coordination.rs"
@@ -1197,6 +1200,27 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not yet built:* a route that reads what stands, conflicts in the inbox, and their
     settling. C09, C10 and C17 are shown in the store for what is reported to it. No
     requirement or criterion of sections 4 and 5 is claimed.
+
+- **D-41 (2026-12-29, build, what is known, conflicts and changed evidence, B-7, B-8).**
+  - **`GET /findings`** answers what stands, of what the caller sees, and with
+    `conflicts=true` only what several findings contradict each other about. **`GET
+    /findings/history`** answers all that was found about one thing, the latest report
+    first. Both need `coordination.read`. B-8 calls its list of routes the minimum.
+  - **The inbox shows conflicts and changed evidence** beside the requests. They wait for
+    whoever has the request that they came with in this inbox, and a conflict also for a
+    resolver, not for everybody who may see them. At most 20 of each are named, the
+    latest first, and the rest are counted. The filters narrow only the requests.
+  - **Chosen: what changed evidence is.** B-8 does not say, and this is the build's
+    reading: the last that a request says about a thing, once something else stands
+    about it with another value. The same value seen again is no change, nor is what
+    the request itself brought.
+  - **Each finding says whether another sender or client had said the one before it,**
+    as D-40 promised. Nobody is told that of a finding that they do not see.
+  - **The names in a finding leave only inside the envelope** of 019, normalized. Outside
+    it are closed words, commit ids, times, numbers and the authenticated sender.
+  - **FR-005 is met:** C09 and C10 pass through the routes. No criterion of section 5 is
+    claimed.
+  - *Not yet built:* correcting and settling, and the other filters of B-8.
 
 ## Verification
 

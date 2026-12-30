@@ -16,10 +16,10 @@ use super::{
     coordination_support::*,
 };
 
-const HEAD: &str = "cf2907b633ab7b09b345c734e2678b1c36faf355";
+pub const HEAD: &str = "cf2907b633ab7b09b345c734e2678b1c36faf355";
 const NEXT: &str = "17ad18b3d4beb52f81b5f5252741ea0a6aa98ccb";
 
-fn found(aspect: Aspect, value: &str, commit: Option<&str>) -> Finding {
+pub fn found(aspect: Aspect, value: &str, commit: Option<&str>) -> Finding {
     let mut finding = json!({
         "subject": { "host": "github.com", "repository": "R_1", "object": "item", "id": "7" },
         "aspect": aspect.label(),
@@ -33,12 +33,12 @@ fn found(aspect: Aspect, value: &str, commit: Option<&str>) -> Finding {
     serde_json::from_value(finding).unwrap()
 }
 
-fn pull(value: &str) -> Finding {
+pub fn pull(value: &str) -> Finding {
     found(Aspect::PullRequest, value, None)
 }
 
 /// An observation by somebody at a time, about a request or about none.
-fn seen(scope: &Scope, (by, id): (&str, &str), at: u64, about: Option<&str>) -> Sent {
+pub fn seen(scope: &Scope, (by, id): (&str, &str), at: u64, about: Option<&str>) -> Sent {
     let any = Asked::Act(Action::Report);
     let mut sent = Sent::new(scope, (by, id), ("work-reported", "p", None), any);
     let mut event = serde_json::to_value(&sent.event).unwrap();
@@ -76,15 +76,15 @@ async fn send(
         .unwrap()
 }
 
-async fn keep(store: &StoreHandle, scope: &Scope, by: &str, sent: &Sent, one: Finding) -> u64 {
+pub async fn keep(store: &StoreHandle, scope: &Scope, by: &str, sent: &Sent, one: Finding) -> u64 {
     match send(store, scope, by, sent, &[one]).await {
         Read::Found(reported) => reported.seq,
         other => panic!("not kept: {other:?}"),
     }
 }
 
-async fn known(store: &StoreHandle, scope: &Scope, by: &Sender) -> Vec<Known> {
-    match CoordinationFindings::known(store, scope, by, 0, 100).await {
+pub async fn known(store: &StoreHandle, scope: &Scope, by: &Sender) -> Vec<Known> {
+    match CoordinationFindings::known(store, scope, by, false, 0, 100).await {
         Ok(Read::Found(known)) => known,
         other => panic!("not read: {other:?}"),
     }
@@ -212,6 +212,12 @@ async fn what_another_sender_replaced_is_still_shown() {
     let second = seen(&scope, ("a", "2"), 20, None);
     keep(&store, &scope, "a", &second, pull("merged")).await;
     assert_eq!(values(&store, &scope, "r").await, ["merged"]);
+    // It is told that another had said the one before, unless it does not see that one.
+    for (by, another) in [("r", true), ("a", false)] {
+        let all = known(&store, &scope, &sender(by)).await;
+        let one = all.first().unwrap().findings.first().unwrap();
+        assert_eq!(one.follows_another, another, "{by}");
+    }
     let mut histories = Vec::new();
     for by in ["r", "a"] {
         let like = pull(UNKNOWN);
@@ -289,7 +295,8 @@ async fn c13_a_finding_is_shown_to_who_sees_its_request() {
     keep(&store, &scope, "a", &own, pull("merged")).await;
     assert_eq!(values(&store, &scope, "a").await, ["merged"]);
     assert_eq!(values(&store, &scope, "r").await, ["open", "merged"]);
-    let stranger = CoordinationFindings::known(&store, &scope, &sender("nobody"), 0, 100).await;
+    let stranger =
+        CoordinationFindings::known(&store, &scope, &sender("nobody"), false, 0, 100).await;
     assert!(matches!(stranger, Ok(Read::Refused(Denial::NoGrant))));
     node.shutdown().await;
 }

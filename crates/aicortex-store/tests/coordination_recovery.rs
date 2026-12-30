@@ -7,6 +7,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "coordination_recovery/attention.rs"]
+mod attention;
 mod common;
 mod coordination_support;
 #[path = "coordination_recovery/findings.rs"]

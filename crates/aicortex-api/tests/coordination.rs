@@ -912,7 +912,6 @@ async fn a_wakeup_reaches_only_the_owner_who_may_read_coordination() {
 /// B-8, D-37: a report is kept with a receipt and moves nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_report_is_kept_and_moves_nothing_over_http() {
-    const INGEST: &str = "/api/v1/coordination/ingest";
     let cell = opened().await;
     let (status, _) = post(&cell, REQUESTS, &person("asker"), &creation()).await;
     assert_eq!(status, StatusCode::CREATED);
@@ -956,5 +955,172 @@ async fn a_report_is_kept_and_moves_nothing_over_http() {
     let (status, _) = post(&cell, INGEST, &person("a"), &more).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(cell.rows("coordination_event").await, events);
+    cell.shutdown().await;
+}
+
+const INGEST: &str = "/api/v1/coordination/ingest";
+const HEAD: &str = "cf2907b633ab7b09b345c734e2678b1c36faf355";
+const NEXT: &str = "17ad18b3d4beb52f81b5f5252741ea0a6aa98ccb";
+
+/// Report at a time what was found of an object, about request [`Q`] when `about`.
+async fn find(
+    cell: &Cell,
+    (by, at, about): (&str, u64, bool),
+    (object, aspect, value, commit): (&str, &str, &str, Option<&str>),
+) {
+    let mut finding = json!({
+        "subject": { "host": "github.com", "repository": "R_1", "object": object, "id": HIDDEN },
+        "aspect": aspect, "value": value
+    });
+    if let Some(commit) = commit {
+        finding["commit"] = json!(commit);
+    }
+    let findings = json!({ "findings": [finding] });
+    let mut body = sent(by, "source-observed", Q, None, &findings);
+    body["event"]["id"] = json!(format!("{by}-{at}-{aspect}-{value}"));
+    let data = body["event"]["data"].as_object_mut().unwrap();
+    data.insert("observedAt".to_owned(), json!(at));
+    let evidence = json!([{ "kind": "uncommitted", "checkout": "run-1",
+        "repository": "https://github.com/statecrafting/rahi" }]);
+    data.insert("evidence".to_owned(), evidence);
+    if !about {
+        data.remove("request");
+    }
+    let (status, told) = post(cell, INGEST, &person(by), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{told}");
+}
+
+/// What stands of an aspect, for `r`: each commit with its values.
+async fn stands(cell: &Cell, aspect: &str) -> Vec<(Value, Vec<Value>)> {
+    let path = "findings?project=almanac&owner=quillfeather";
+    let (status, told) = get(cell, "r", path).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let all = told["known"].as_array().unwrap().iter();
+    all.filter(|one| one["aspect"] == aspect)
+        .map(|one| {
+            let findings = one["findings"].as_array().unwrap().iter();
+            let values = findings.map(|one| one["value"].clone()).collect();
+            (one["commit"].clone(), values)
+        })
+        .collect()
+}
+
+/// FR-005, C09: a pull request that was open and is merged changes that, and nothing
+/// of the spec, the implementation or a release. What was said before can be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr005_c09_a_merge_changes_what_it_shows_and_nothing_else() {
+    let cell = opened().await;
+    let (status, _) = post(&cell, REQUESTS, &person("asker"), &creation()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    find(&cell, ("a", 10, true), ("pr", "pull-request", "open", None)).await;
+    let spec = ("spec", "spec-status", "draft", Some(HEAD));
+    find(&cell, ("a", 10, true), spec).await;
+    let later = ("pr", "pull-request", "merged", None);
+    find(&cell, ("a", 20, false), later).await;
+
+    assert_eq!(
+        stands(&cell, "pull-request").await,
+        [(Value::Null, vec![json!("merged")])]
+    );
+    assert_eq!(
+        stands(&cell, "spec-status").await,
+        [(json!(HEAD), vec![json!("draft")])]
+    );
+    let path = "findings?project=almanac&owner=quillfeather";
+    let (_, told) = get(&cell, "r", path).await;
+    assert_eq!(told["known"].as_array().unwrap().len(), 2, "{told}");
+
+    // The recipient is told that what came with its request is not so any more.
+    let inbox = view(&cell, "a", "inbox", "").await;
+    let changed = &inbox["changed"][0];
+    assert_eq!(changed["request"], Q);
+    assert_eq!(changed["was"]["findings"][0]["value"], "open");
+    assert_eq!(changed["now"]["findings"][0]["value"], "merged");
+    assert_eq!(inbox["omitted_changed"], 0);
+    assert_eq!(inbox["conflicts"], json!([]));
+    let outbox = view(&cell, "a", "outbox", "").await;
+    assert!(outbox.get("changed").is_none());
+
+    // Names that a sender chose are read inside the envelope only.
+    let label = format!("report-{}", changed["was"]["findings"][0]["report"]);
+    let said = opened_envelope(&changed["was"]["said"], &label);
+    assert_eq!(said["subject"]["id"], HIDDEN);
+    let mut outside = changed.clone();
+    outside["was"]["said"] = Value::Null;
+    outside["now"]["said"] = Value::Null;
+    assert!(!outside.to_string().contains(HIDDEN), "{outside}");
+
+    let id = HIDDEN.replace(' ', "%20");
+    let of = format!("host=github.com&repository=R_1&object=pr&id={id}&aspect=pull-request");
+    let path = format!("findings/history?project=almanac&owner=quillfeather&{of}");
+    let (status, told) = get(&cell, "r", &path).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let all = told["known"][0]["findings"].as_array().unwrap();
+    let all: Vec<_> = all
+        .iter()
+        .map(|one| (one["value"].clone(), one["stands"].clone()))
+        .collect();
+    let expected = [("merged", true), ("open", false)];
+    assert_eq!(all, expected.map(|(value, so)| (json!(value), json!(so))));
+
+    // A property of a commit without one is no question, and a stranger gets no answer.
+    let (status, _) = get(&cell, "r", &path.replace("pull-request", "check")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    for path in [path.as_str(), "findings?project=almanac&owner=quillfeather"] {
+        let (status, told) = get(&cell, "nobody", path).await;
+        assert_eq!((status.as_u16(), &told["code"]), (404, &json!("not_found")));
+    }
+    let writer = person("r");
+    let path = "/api/v1/coordination/findings?project=almanac&owner=quillfeather";
+    let answer = cell.request(Method::GET, path, Some(&writer)).send().await;
+    assert_eq!(answer.unwrap().status(), StatusCode::FORBIDDEN);
+    cell.shutdown().await;
+}
+
+/// FR-005, C10: a check holds for its own head. The pull request that cannot be read
+/// any more is unknown, which contradicts nothing. Two values of one commit do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr005_c10_a_check_holds_for_its_own_head_and_no_access_is_unknown() {
+    let cell = opened().await;
+    find(
+        &cell,
+        ("a", 10, false),
+        ("pr", "pull-request", "open", None),
+    )
+    .await;
+    let green = ("check", "check", "passed", Some(HEAD));
+    find(&cell, ("a", 10, false), green).await;
+    let next = ("check", "check", "unknown", Some(NEXT));
+    find(&cell, ("a", 20, false), next).await;
+    let lost = ("pr", "pull-request", "unknown", None);
+    find(&cell, ("a", 20, false), lost).await;
+    let mut checks = stands(&cell, "check").await;
+    checks.sort_by_key(|(commit, _)| commit.to_string());
+    let expected = [(NEXT, "unknown"), (HEAD, "passed")];
+    assert_eq!(
+        checks,
+        expected.map(|(commit, value)| (json!(commit), vec![json!(value)]))
+    );
+    assert_eq!(
+        stands(&cell, "pull-request").await,
+        [(Value::Null, vec![json!("unknown")])]
+    );
+    let conflicts = "findings?project=almanac&owner=quillfeather&conflicts=true";
+    let (_, told) = get(&cell, "r", conflicts).await;
+    assert_eq!(told["known"], json!([]));
+
+    for (by, value) in [("a", "draft"), ("r", "approved")] {
+        let spec = ("spec", "spec-status", value, Some(HEAD));
+        find(&cell, (by, 30, false), spec).await;
+    }
+    let (_, told) = get(&cell, "r", conflicts).await;
+    assert_eq!(told["known"].as_array().unwrap().len(), 1, "{told}");
+    assert_eq!(told["known"][0]["conflict"], true);
+    let inbox = view(&cell, "r", "inbox", "").await;
+    assert_eq!(inbox["conflicts"], told["known"]);
+    assert_eq!(inbox["omitted_conflicts"], 0);
+    // To the one who sent half of it, it is no conflict: the other half is not shown.
+    let inbox = view(&cell, "a", "inbox", "").await;
+    assert_eq!(inbox["conflicts"], json!([]));
     cell.shutdown().await;
 }
