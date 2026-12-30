@@ -169,7 +169,7 @@ pub async fn handbacks(
         .ok_or_else(ApiError::request_id)?;
     let scope = named(&caller, asked.project, asked.owner)?;
     if i64::try_from(asked.after).is_err() {
-        return Err(ApiError::invalid("after is no number of a report").into());
+        return Err(ApiError::invalid("after is larger than the number of any report").into());
     }
     let by = sender(&caller);
     let read = CoordinationReader::handbacks(

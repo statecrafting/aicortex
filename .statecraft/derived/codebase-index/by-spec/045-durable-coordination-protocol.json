@@ -105,6 +105,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/tests/coordination/nine.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/tests/coordination/packets.rs",
         "source": "spec-edge"
       },
@@ -524,6 +528,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/tests/coordination/handbacks.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/tests/coordination/nine.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/tests/coordination/nine.rs"
         }
       },
       {
@@ -1589,5 +1606,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "ca796b6ab5fa92842242c6735ea214c5831558cef191dfd5786fab8070b6ae9a"
+  "shardHash": "9f869333588e85e8aca96e9221f339a7178ebdb98bca8060dacb46efdf09fb56"
 }
