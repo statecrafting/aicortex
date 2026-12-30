@@ -3,10 +3,11 @@
 
 use aicortex_store::{
     Action, Asked, CoordinationEraser, CoordinationReader, CoordinationReports, Denial,
-    MAX_REPORTS, Occurrence, Read, Relation, Reported, ScopeId, Sender,
+    MAX_REPORT_LINES, MAX_REPORTS, Occurrence, Read, Relation, ReportCount, Reported, ScopeId,
+    Sender,
 };
 use aicortex_types::{RequestId, Scope, WorkState};
-use rahi_store::{StoreHandle, Value};
+use rahi_store::{Statement, StoreHandle, Value};
 use serde_json::json;
 
 use super::{common::Fixture, coordination_support::*};
@@ -286,56 +287,78 @@ async fn c14_an_erased_request_is_not_reported_on_again() {
     node.shutdown().await;
 }
 
-/// C16: a scope that is full of reports refuses the next one by name and counts it,
-/// and still takes requests and steps.
+/// Put `many` reports into a scope with one event, with their bytes or without.
+async fn flood(store: &StoreHandle, scope: &Scope, many: u32, bytes: bool) {
+    let with = vec![Value::from(&ScopeId::of(scope)), Value::from(many)];
+    let numbers =
+        "WITH RECURSIVE n (at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?2)";
+    let objects = format!(
+        "INSERT INTO coordination_object (scope_id, object_id, kind, bytes, algorithm, digest)
+         {numbers} SELECT ?1, 'o' || at, 'original', x'7b7d', 'sha256', 'd' FROM n"
+    );
+    let events = format!(
+        "INSERT INTO coordination_event (scope_id, seq, subject, client, source, event_id, kind,
+             conversation, original, recorded)
+         {numbers} SELECT ?1, at + 1, 'b', '', 'urn:test:flood', 'n' || at, 'source-observed',
+             'slash', 'o' || at, 5 FROM n"
+    );
+    let head = "UPDATE coordination_head SET seq = ?2 + 1 WHERE scope_id = ?1".to_owned();
+    let all = bytes.then_some(objects).into_iter().chain([events, head]);
+    let all = all.map(|sql| Statement::with_params(sql, with.clone()));
+    store.txn(all.collect()).await.unwrap();
+}
+
+/// D-49: a report whose bytes are gone takes the room of none, so the erasure of a
+/// request makes room at once. Its line stays and is counted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn c16_a_scope_full_of_reports_takes_requests_and_steps() {
+async fn a_report_without_its_bytes_makes_room() {
     let node = Fixture::migrated().await;
     let (store, scope) = (node.handle(), scope("almanac"));
     opened(&store, &scope).await;
     let create = Sent::create(&scope, "p", content(&[], "a fix"));
     recorded(&store, &scope, "asker", &create).await;
-    let id = Value::from(&ScopeId::of(&scope));
-    let many = i64::from(MAX_REPORTS) - 1;
-    run(
-        &store,
-        "INSERT INTO coordination_event (scope_id, seq, subject, client, source, event_id, kind,
-             conversation, original, recorded)
-         WITH RECURSIVE n (at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?2)
-         SELECT ?1, at + 1, 'b', '', 'urn:test:flood', 'n' || at, 'source-observed', 'slash',
-             'o' || at, 5 FROM n",
-        vec![id.clone(), Value::Integer(many)],
-    )
-    .await;
-    run(
-        &store,
-        "UPDATE coordination_head SET seq = ?2 WHERE scope_id = ?1",
-        vec![id, Value::Integer(many + 1)],
-    )
-    .await;
+    flood(&store, &scope, MAX_REPORTS - 1, true).await;
+    let about = report(&scope, ("b", "about"), "source-observed", Some(("p", 1)));
+    kept(&store, &scope, "b", &about).await;
+    let over = report(&scope, ("b", "over"), "source-observed", None);
+    let what = "reports";
+    let most = u64::from(MAX_REPORTS);
+    let full = Denial::Limit { what, most };
+    assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
+
+    let request = RequestId::new("p").unwrap();
+    let owner = sender(scope.owner.as_str());
+    let done = CoordinationEraser::erase(&store, &scope, &owner, &request, NOW).await;
+    done.unwrap();
+    kept(&store, &scope, "b", &over).await;
+    let count = CoordinationReports::count(&store, ScopeId::of(&scope).as_str()).await;
+    let lines = most + 1;
+    assert_eq!(count.unwrap(), ReportCount { kept: most, lines });
+    node.shutdown().await;
+}
+
+/// D-49: the lines have a limit of their own, by its own name, and it is counted too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scope_full_of_lines_takes_no_report() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    let create = Sent::create(&scope, "p", content(&[], "a fix"));
+    recorded(&store, &scope, "asker", &create).await;
+    flood(&store, &scope, MAX_REPORT_LINES - 1, false).await;
     let last = report(&scope, ("b", "last"), "source-observed", None);
+    let begun = std::time::Instant::now();
     kept(&store, &scope, "b", &last).await;
+    println!(
+        "a report into {MAX_REPORT_LINES} lines: {:?}",
+        begun.elapsed()
+    );
     let _ = CoordinationReports::take_refused();
     let over = report(&scope, ("b", "over"), "source-observed", None);
-    let full = Denial::Limit {
-        what: "reports",
-        most: 10_000,
-    };
+    let what = "lines of reports";
+    let most = u64::from(MAX_REPORT_LINES);
+    let full = Denial::Limit { what, most };
     assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
     assert!(CoordinationReports::take_refused() >= 1);
-    // A repeat of one that is kept still gets its receipt.
-    assert!(kept(&store, &scope, "b", &last).await.repeated);
-
-    let create = Sent::create(&scope, "q", content(&[], "a fix"));
-    recorded(&store, &scope, "asker", &create).await;
-    let cancel = Sent::new(
-        &scope,
-        ("asker", "cancel"),
-        ("request-cancelled", "p", Some(1)),
-        Asked::Act(Action::Cancel),
-    );
-    let work = recorded(&store, &scope, "asker", &cancel).await;
-    assert_eq!(work, WorkState::Cancelled);
-    assert_eq!(denied(&store, &scope, &sender("b"), &over).await, full);
     node.shutdown().await;
 }

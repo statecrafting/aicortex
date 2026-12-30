@@ -1133,7 +1133,8 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     version 1 is a heartbeat, so nothing is coalesced.
   - **Nothing makes room yet.** A scope that is full keeps what it has and refuses every
     further report. `GET /operator/scopes` counts the reports of each scope, so that
-    this is seen. Who may remove any, and when, is the owner's to decide.
+    this is seen. Who may remove any, and when, is the owner's to decide. (Decided on
+    2026-12-30: D-49.)
   - **The migration is additive** (046 B-2): it is an index.
   - *Not yet built:* what a report found, evidence and its assessment (B-7), conflicts,
     the Decision for a refusal (D-9) and the portable section. No requirement or
@@ -1408,6 +1409,23 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **An answer has the text of 20 requests at most.** The others are named in
     `omitted` and stay undelivered: the caller still owes the fetch of each, by `request`,
     before it uses the position.
+- **D-49 (2026-12-30, what the limit of reports counts, B-8, B-11).**
+  - **The owner's decision of 2026-12-30.** Room is made by removing the bytes of old
+    reports, and never the line that says who reported what and when. The owner of the
+    scope does it, in person: the oldest from before a time, at most 1,000 in a call, with
+    one Decision that has the count. The event of a settlement stays whole, and so do a
+    report about a request that is not closed and one under a conflict that is open. The
+    report under a finding that stands otherwise may go. The finding stays, but what its
+    evidence pointed to cannot be told any more.
+  - **The limit of 10,000 (D-37) counts the reports whose bytes are there.** So the erasure
+    of a request makes room at once, because it takes the bytes of the reports about it.
+  - **A second limit of 100,000 is for the lines,** with bytes or without. It is refused as
+    `limit_reached` with the limit `lines of reports`, and the same counter has it. Only
+    the erasure of the scope makes room there.
+  - **`GET /operator/scopes` has both:** `reports` with their bytes, and `report_lines`.
+    `reports` has changed its meaning: before this it counted every line. So a number from
+    before is compared with `report_lines`.
+  - *Not yet built:* the route that removes the bytes.
 
 ## Verification
 

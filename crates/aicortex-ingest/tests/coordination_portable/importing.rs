@@ -679,7 +679,7 @@ async fn an_edited_archive_is_judged_event_by_event() {
     let id = ScopeId::of(&scope(HEIR));
     let store = served.cell.store.handle();
     let reports = aicortex_store::CoordinationReports::count(&store, id.as_str()).await;
-    assert_eq!(reports.unwrap(), 0);
+    assert_eq!(reports.unwrap(), aicortex_store::ReportCount::default());
 
     // A scope that has as much history as it may keeps no more, until there is room.
     let one_more = edited(&bytes, |events| {

@@ -89,7 +89,7 @@ async fn history_is_kept_once_and_told_apart() {
 
     let id = ScopeId::of(&scope);
     let reports = CoordinationReports::count(&store, id.as_str()).await;
-    assert_eq!(reports.unwrap(), 0);
+    assert_eq!(reports.unwrap().lines, 0);
     assert_eq!(count(&store, "coordination_request").await, 1);
     let reader = sender("asker");
     let read = CoordinationReader::snapshot(&store, &scope, &reader, "main").await;
@@ -157,7 +157,7 @@ async fn both_erasures_reach_history() {
     assert_eq!(denial, Denial::Erased);
     let id = ScopeId::of(&scope);
     let reports = CoordinationReports::count(&store, id.as_str()).await;
-    assert_eq!(reports.unwrap(), 0);
+    assert_eq!(reports.unwrap().lines, 0);
 
     // A batch that was read before the erasure of the scope does not commit after it.
     let third = Sent::create(&scope, "third", content(&[], "a fix"));
