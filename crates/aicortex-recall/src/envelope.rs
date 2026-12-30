@@ -357,7 +357,8 @@ pub fn frame_literal(input: LiteralInput<'_>) -> Result<LiteralEnvelope, serde_j
     })
 }
 
-/// A delimited record of coordination, constructed only by [`frame_coordination`].
+/// A delimited record of coordination, constructed only by [`frame_coordination`]
+/// and [`frame_coordination_lines`].
 ///
 /// Like a [`LiteralEnvelope`] it gives out no raw text and has no framing sentence
 /// of its own: the response that holds it states that once, ahead of every envelope.
@@ -368,6 +369,16 @@ pub fn frame_literal(input: LiteralInput<'_>) -> Result<LiteralEnvelope, serde_j
 /// ```
 pub struct CoordinationEnvelope {
     text: String,
+}
+
+impl CoordinationEnvelope {
+    /// The envelope as a block of code in Markdown, so that nothing in it is a link, a
+    /// picture or a heading. No line of an envelope begins with a text that somebody
+    /// wrote, so none of them ends the block.
+    #[must_use]
+    pub fn in_markdown(&self) -> String {
+        format!("```text\n{}\n```", self.text)
+    }
 }
 
 impl Serialize for CoordinationEnvelope {
@@ -398,19 +409,82 @@ pub fn frame_coordination(
         trust_class: &'static str,
         said: &'a T,
     }
-    let plain = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'z' | b'-');
-    if label.is_empty() || !label.bytes().all(plain) {
-        return Err(serde::ser::Error::custom("this is no label of a record"));
-    }
     let record = serde_json::to_string(&Data {
         kind: "coordination",
         trust_class: aicortex_types::TrustClass::Assertion.label(),
         said,
     })?;
+    delimited(label, &escape(&record))
+}
+
+fn delimited(label: &str, record: &str) -> Result<CoordinationEnvelope, serde_json::Error> {
+    let plain = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'z' | b'-');
+    if label.is_empty() || !label.bytes().all(plain) {
+        return Err(serde::ser::Error::custom("this is no label of a record"));
+    }
     Ok(CoordinationEnvelope {
         text: format!(
-            "<<<AICORTEX_COORDINATION {label}>>>\n{}\n<<<END_AICORTEX_COORDINATION {label}>>>",
-            escape(&record)
+            "<<<AICORTEX_COORDINATION {label}>>>\n{record}\n<<<END_AICORTEX_COORDINATION {label}>>>"
         ),
     })
+}
+
+/// As [`frame_coordination`], with one line for each value, for people to read:
+/// `name: value`, where a value in a list has its position in its name.
+///
+/// Each value is JSON on one line. Besides what is escaped in every envelope, a backtick
+/// and every character that some reader takes for the end of a line are.
+///
+/// # Errors
+///
+/// As [`frame_coordination`], and for a name in `said` that is not made of letters,
+/// digits and underscores: names are the caller's, and never a text from outside.
+pub fn frame_coordination_lines(
+    label: &str,
+    said: &impl Serialize,
+) -> Result<CoordinationEnvelope, serde_json::Error> {
+    let mut lines = vec![
+        "kind: \"coordination\"".to_owned(),
+        format!(
+            "trust_class: \"{}\"",
+            aicortex_types::TrustClass::Assertion.label()
+        ),
+    ];
+    lines_of("said", &serde_json::to_value(said)?, &mut lines)?;
+    delimited(label, &lines.join("\n"))
+}
+
+fn lines_of(
+    name: &str,
+    value: &serde_json::Value,
+    lines: &mut Vec<String>,
+) -> Result<(), serde_json::Error> {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (field, value) in fields {
+                let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+                if field.is_empty() || !field.bytes().all(plain) {
+                    return Err(serde::ser::Error::custom("this is no name of a field"));
+                }
+                lines_of(&format!("{name}.{field}"), value, lines)?;
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for (at, value) in items.iter().enumerate() {
+                lines_of(&format!("{name}[{at}]"), value, lines)?;
+            }
+        }
+        value => {
+            let mut line = format!("{name}: ");
+            for one in escape(&serde_json::to_string(value)?).chars() {
+                if one == '`' || one.is_control() || matches!(one, '\u{2028}' | '\u{2029}') {
+                    line.push_str(&format!("\\u{:04x}", u32::from(one)));
+                } else {
+                    line.push(one);
+                }
+            }
+            lines.push(line);
+        }
+    }
+    Ok(())
 }
