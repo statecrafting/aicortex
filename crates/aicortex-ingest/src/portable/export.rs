@@ -31,13 +31,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
+use super::coordination::KINDS as SECTION;
 use super::read::{MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_LINE_BYTES};
 use super::{
-    ActorRecord, ContradictionRecord, ConversationRecord, EdgeRecord, EntityMergeRecord,
-    EntityRecord, ExtractorRecord, FORMAT_NAME, FORMAT_VERSION, FileEntry, ImportanceRecord, Kind,
-    LifecycleRecord, MANIFEST_PATH, Manifest, MediaRecord, MemoryRecord, MentionRecord,
-    ModelDescriptor, Origin, OverBound, OverrideRecord, Producer, ProvenanceRecord, RECORD_VERSION,
-    ScopeDescriptor, SourceRecord, TrustRecord,
+    ActorRecord, COORDINATION_VERSION, ContradictionRecord, ConversationRecord, EdgeRecord,
+    EntityMergeRecord, EntityRecord, ExtractorRecord, FORMAT_NAME, FORMAT_VERSION, FileEntry,
+    ImportanceRecord, Kind, LifecycleRecord, MANIFEST_PATH, Manifest, MediaRecord, MemoryRecord,
+    MentionRecord, ModelDescriptor, Origin, OverBound, OverrideRecord, Producer, ProvenanceRecord,
+    RECORD_VERSION, ScopeDescriptor, SectionRecord, SourceRecord, TrustRecord,
 };
 use crate::adapter::BoxFuture;
 
@@ -79,6 +80,9 @@ impl ArchiveSink for tokio::sync::mpsc::Sender<Vec<u8>> {
 pub struct ExportOptions {
     /// Include the active model's vectors (B-3, D-1). Off by default.
     pub embeddings: bool,
+    /// Include the scope's coordination (spec 045 D-44). Off by default. The caller has
+    /// decided that whoever asks may see the whole of it.
+    pub coordination: bool,
     /// The size at which a file is ended and the next one begun.
     pub part_bytes: usize,
 }
@@ -87,6 +91,7 @@ impl Default for ExportOptions {
     fn default() -> Self {
         Self {
             embeddings: false,
+            coordination: false,
             part_bytes: DEFAULT_PART_BYTES,
         }
     }
@@ -115,9 +120,10 @@ pub async fn export<S: ReadStore, K: ArchiveSink>(
         store,
         scope,
         id: ScopeId::of(scope),
-        out: Archive::new(sink, options.part_bytes),
+        out: Archive::new(sink, options),
     };
     let before = run.erased().await?;
+    let coordination = run.coordination_erased().await?;
     let created = run.created().await?;
     run.graph().await?;
     run.claims().await?;
@@ -126,10 +132,14 @@ pub async fn export<S: ReadStore, K: ArchiveSink>(
     } else {
         None
     };
+    if options.coordination {
+        run.coordination().await?;
+    }
     run.merged_captures().await?;
     run.memories().await?;
     run.out.finish_parts().await?;
-    if run.erased().await? != before {
+    let same = !options.coordination || run.coordination_erased().await? == coordination;
+    if !same || run.erased().await? != before {
         return Err(Error::Conflict(
             "something in this scope was erased while it was exported; export it again".to_owned(),
         ));
@@ -140,7 +150,10 @@ pub async fn export<S: ReadStore, K: ArchiveSink>(
         key: scope.kind.key().map(str::to_owned),
         created,
     };
-    run.out.finish(scope, embeddings, now).await
+    let coordination = options.coordination.then(|| SectionRecord {
+        version: COORDINATION_VERSION.to_owned(),
+    });
+    run.out.finish(scope, embeddings, coordination, now).await
 }
 
 /// One kind's unfinished file.
@@ -163,18 +176,20 @@ pub(super) struct Archive<'a, K> {
 }
 
 impl<'a, K: ArchiveSink> Archive<'a, K> {
-    fn new(sink: &'a mut K, part_bytes: usize) -> Self {
+    fn new(sink: &'a mut K, options: &ExportOptions) -> Self {
         Self {
             sink,
             tar: tar::Builder::new(Vec::new()),
             parts: BTreeMap::new(),
+            // Nothing says that a section could be there which is not.
             counts: Kind::ALL
                 .iter()
+                .filter(|kind| options.coordination || !SECTION.contains(kind))
                 .map(|kind| (kind.label().to_owned(), 0))
                 .collect(),
             files: Vec::new(),
             over_bounds: Vec::new(),
-            part_bytes,
+            part_bytes: options.part_bytes,
         }
     }
 
@@ -269,6 +284,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
         mut self,
         scope: ScopeDescriptor,
         embeddings: Option<ModelDescriptor>,
+        coordination: Option<SectionRecord>,
         now: UnixSeconds,
     ) -> Result<Manifest, Error> {
         let mut content = Context::new(&SHA256);
@@ -302,6 +318,7 @@ impl<'a, K: ArchiveSink> Archive<'a, K> {
             scope,
             counts: std::mem::take(&mut self.counts),
             embeddings,
+            coordination,
             files: std::mem::take(&mut self.files),
             content_digest: hex(content.finish().as_ref()),
             over_bounds: Some(std::mem::take(&mut self.over_bounds))
@@ -329,7 +346,7 @@ pub(super) fn hex(bytes: &[u8]) -> String {
 pub(super) struct Run<'a, S, K> {
     pub(super) store: &'a S,
     scope: &'a Scope,
-    id: ScopeId,
+    pub(super) id: ScopeId,
     pub(super) out: Archive<'a, K>,
 }
 
@@ -895,7 +912,7 @@ mod tests {
     /// size every export uses.
     async fn written(lengths: impl IntoIterator<Item = usize>) -> (Vec<u8>, Manifest) {
         let mut bytes = Vec::new();
-        let mut out = Archive::new(&mut bytes, DEFAULT_PART_BYTES);
+        let mut out = Archive::new(&mut bytes, &ExportOptions::default());
         for length in lengths {
             let record = EntityMergeRecord {
                 schema_version: RECORD_VERSION,
@@ -911,7 +928,10 @@ mod tests {
             key: None,
             created: None,
         };
-        let manifest = out.finish(scope, None, UnixSeconds::new(1)).await.unwrap();
+        let manifest = out
+            .finish(scope, None, None, UnixSeconds::new(1))
+            .await
+            .unwrap();
         (bytes, manifest)
     }
 

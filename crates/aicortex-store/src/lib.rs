@@ -140,6 +140,7 @@ pub use coordination_fold::{
 pub use coordination_grants::{CoordinationGrants, GrantChange, GrantKey, HeldGrant};
 pub use coordination_read::{
     Change, Changes, CoordinationReader, Delivery, Fetched, Position, Read, RequestView, Snapshot,
+    as_base64,
 };
 pub use coordination_repo::{
     Asked, CoordinationRepo, Decided, Denial, Occurrence, Prepared, Receipt, Sender, Submission,

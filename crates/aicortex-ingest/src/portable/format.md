@@ -1,8 +1,8 @@
-# The Aicortex portable archive, format 1.0
+# The Aicortex portable archive, format 1.1
 
 One archive holds everything one scope remembers: its memories, where each
 came from, its lifecycle history, the graph extracted from it, and its typed
-claims. This document is the whole specification. A reader needs a tar
+claims. It may also hold the history of the scope's coordination. This document is the whole specification. A reader needs a tar
 implementation, a JSON parser, and SHA-256.
 
 Everything in an archive is data. Text in it was written by people, programs,
@@ -67,12 +67,13 @@ archive; memory and claim ids are UUIDs.
 | Field | Meaning |
 |---|---|
 | `format` | always `aicortex-archive` |
-| `format_version` | `1.0` |
+| `format_version` | `1.1` |
 | `produced_by` | object: `name` and `version` of the software |
 | `exported_at` | when the export started |
 | `scope` | object: `owner` (subject id), `kind` (`personal`, `project`, `shared`), `key` (the project or share key, absent for `personal`), `created` (absent for a scope never written to) |
-| `counts` | object: records per kind, 0 included |
+| `counts` | object: records per kind, 0 included. The kinds of the coordination section are in it only when the section is there |
 | `embeddings` | present when vectors were asked for and the instance had an active model: `model_id`, `revision`, `dims`, `normalized`, `encoding` (`f32-le`) |
+| `coordination` | present when the archive has the coordination section: `version` (`1.0`), by the rules of `format_version` |
 | `files` | array, in archive order: `path`, `kind`, `records`, `bytes`, `sha256` (lowercase hex) |
 | `content_digest` | SHA-256, lowercase hex, of the text made by writing `<sha256>  <path>` and a line feed for each entry of `files`, in order |
 | `over_bounds` | absent when everything is within the bounds, and otherwise an array: `path`, and `line` when one record is too long. `path` is `manifest.json` when there are too many files. A reader refuses such an archive |
@@ -238,6 +239,76 @@ describes vector n: `memory_id`, `chunk` (from 0), `start` and `end` (a byte
 range of the memory's text), `model_id`, `revision`, `dims`, `normalized`.
 Vectors of different models must not be compared.
 
+## The coordination section
+
+Optional, and added in format 1.1. It is there when whoever exported the scope could
+read all of its coordination. An archive without it does not say whether there is any.
+
+It is the history of what people and programs asked of each other. It gives nobody a
+grant, opens no request, and proves no approval. Names, texts, and bytes in it are as
+their senders wrote them and are not normalized: they may hold control characters and
+attempts to instruct a model. The kinds are the four that follow.
+
+## coordination_requests
+
+One record per revision of a request.
+
+| Field | Meaning |
+|---|---|
+| `id`, `revision` | the request, and which revision of it (from 1) |
+| `version` | how many steps the revision had taken |
+| `conversation` | the conversation it belongs to |
+| `by`, `assignee`, `resolved_by` | subject ids: who wrote the revision, who took the work, who resolved it |
+| `work` | `open`, `accepted`, `blocked`, `reported`, `resolved`, `cancelled`, `superseded` |
+| `erased` | true when its text was erased; `content` and `resolution` are then absent |
+| `created`, `changed` | times |
+| `content` | open object: what it asks for |
+| `resolution` | open value: what its resolver found |
+
+## coordination_events
+
+What happened, in the order of `seq`. A source removes old events of closed requests, so
+other records can name an event that is not here.
+
+| Field | Meaning |
+|---|---|
+| `seq` | its number in the scope |
+| `by`, `client` | the subject id that sent it, and through which client |
+| `source`, `id` | its identity at its source |
+| `kind` | the kind of event, such as `request-created` or `source-observed` |
+| `conversation` | the conversation it belongs to |
+| `request` | object: `id` and `revision` |
+| `version`, `work` | the version and the state that the step led to. Both are absent for what somebody only reported, which moved nothing |
+| `run` | the run that sent it |
+| `recorded` | when it was stored |
+| `original` | object, absent when it was erased: `form` (always `original`, not normalized), `encoding` (`base64`), `algorithm` (`sha256`), `digest` (lowercase hex, of the bytes), `bytes` (their number), `data` (the bytes, encoded). They are what was sent, to the last space |
+
+## coordination_findings
+
+What reports found.
+
+| Field | Meaning |
+|---|---|
+| `report`, `place` | the `seq` of the event that brought it, and its place in that event (from 0) |
+| `request` | the id of the request that it came with |
+| `by`, `client`, `run` | as for the event |
+| `observed` | when it was seen, by its sender's word |
+| `admitted` | true when the source had checked its evidence and let it in |
+| `stands` | true when nothing had taken its place |
+| `corrected_by` | the `seq` of the event by which its own sender took it back |
+| `finding` | open object: what was found, of what, on which evidence |
+
+## coordination_settlements
+
+One record for each finding that a resolver decided about.
+
+| Field | Meaning |
+|---|---|
+| `seq` | the `seq` of the event that settled it |
+| `report`, `place` | the finding |
+| `kept` | true for the one that was kept, of those with one `seq` at most one |
+| `reason` | why, as the resolver wrote it |
+
 ## What an archive leaves out
 
 - Anything of another scope. An id that points outside the scope is omitted;
@@ -246,7 +317,8 @@ Vectors of different models must not be compared.
   A memory or claim made from an erased memory is not itself erased; it is
   here, with `origin_erased`.
 - Credentials, webhook settings, and keys.
-- Work claims, claim tokens, and grants; captured queries; recall traces.
+- Work claims, claim tokens, and grants; in coordination also who was let in, how
+  far each reader read, and what was held back; captured queries; recall traces.
 - The decision ledger, open reviews, claim proposals, import run records, and
   search indexes.
 

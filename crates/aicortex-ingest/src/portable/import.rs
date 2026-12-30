@@ -214,16 +214,20 @@ pub struct ImportReport {
     /// Every note that was made.
     pub notes: BTreeMap<Note, Noted>,
     /// How many records of each kind the archive has that no import reads:
-    /// vectors and typed claims (D-40).
+    /// vectors, typed claims (D-40) and coordination (045 D-44).
     pub left_out: BTreeMap<Kind, u64>,
 }
 
 /// The kinds an import leaves out (D-40).
-const LEFT_OUT: [Kind; 4] = [
+const LEFT_OUT: [Kind; 8] = [
     Kind::ClaimRelations,
     Kind::ClaimRetractions,
     Kind::Claims,
     Kind::Embeddings,
+    Kind::CoordinationSettlements,
+    Kind::CoordinationFindings,
+    Kind::CoordinationEvents,
+    Kind::CoordinationRequests,
 ];
 
 /// Where an import goes, and on whose authority.

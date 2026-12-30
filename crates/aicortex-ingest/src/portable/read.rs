@@ -28,11 +28,14 @@ use ring::digest::{Context, SHA256, digest};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::coordination::KINDS as SECTION;
 use super::export::hex;
 use super::{
-    ClaimRecord, ClaimRelationRecord, ClaimRetractionRecord, ContradictionRecord, EdgeRecord,
-    EmbeddingRecord, EntityMergeRecord, EntityRecord, FORMAT_NAME, FORMAT_VERSION, Kind,
-    LifecycleRecord, MANIFEST_PATH, Manifest, MemoryRecord, MentionRecord, ProvenanceRecord,
+    ClaimRecord, ClaimRelationRecord, ClaimRetractionRecord, ContradictionRecord,
+    CoordinationEventRecord, CoordinationFindingRecord, CoordinationRequestRecord,
+    CoordinationSettlementRecord, EdgeRecord, EmbeddingRecord, EntityMergeRecord, EntityRecord,
+    FORMAT_NAME, FORMAT_VERSION, Kind, LifecycleRecord, MANIFEST_PATH, Manifest, MemoryRecord,
+    MentionRecord, ProvenanceRecord,
 };
 
 /// The longest line of an `.ndjson` file that is read.
@@ -170,6 +173,10 @@ record_kinds! {
     ProvenanceRecord => Provenance,
     LifecycleRecord => Lifecycle,
     MemoryRecord => Memories,
+    CoordinationSettlementRecord => CoordinationSettlements,
+    CoordinationFindingRecord => CoordinationFindings,
+    CoordinationEventRecord => CoordinationEvents,
+    CoordinationRequestRecord => CoordinationRequests,
 }
 
 /// Where one file's content is, and what was verified of it.
@@ -494,6 +501,10 @@ impl Pass {
             Kind::Provenance => parse::<ProvenanceRecord>(line).map(drop),
             Kind::Lifecycle => parse::<LifecycleRecord>(line).map(drop),
             Kind::Memories => parse::<MemoryRecord>(line).map(drop),
+            Kind::CoordinationSettlements => parse::<CoordinationSettlementRecord>(line).map(drop),
+            Kind::CoordinationFindings => parse::<CoordinationFindingRecord>(line).map(drop),
+            Kind::CoordinationEvents => parse::<CoordinationEventRecord>(line).map(drop),
+            Kind::CoordinationRequests => parse::<CoordinationRequestRecord>(line).map(drop),
             Kind::Embeddings => parse::<EmbeddingRecord>(line).map(|record| {
                 let model = (
                     record.model_id,
@@ -582,7 +593,11 @@ impl Pass {
             });
         }
         for (kind, count) in counts {
-            if manifest.counts.get(kind) != Some(&count) {
+            // An archive without the section does not count its kinds, and one that was
+            // written before there was a section cannot.
+            let optional = SECTION.iter().any(|one| one.label() == kind);
+            let told = manifest.counts.get(kind);
+            if told != Some(&count) && !(optional && told.is_none() && count == 0) {
                 return Err(ReadError::CountMismatch { what: shown(kind) });
             }
         }

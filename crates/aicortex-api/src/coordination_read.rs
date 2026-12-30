@@ -29,6 +29,7 @@ use crate::coordination_findings::{AttentionOut, waits};
 use crate::dto::ScopeRef;
 use crate::error::{ApiError, ApiResult};
 use crate::router::{Api, Caller};
+use crate::scopes::ApiScope;
 
 /// `GET /coordination/inbox` and `/outbox`: whose view, and which part of it.
 #[derive(Debug, Deserialize)]
@@ -238,6 +239,18 @@ pub(crate) fn found<T>(read: Read<T>) -> Result<T, Refused> {
         )
         .with("watermark", watermark)),
     }
+}
+
+/// Whether the caller may read all of a scope's coordination: its token permits reading
+/// it, and it sees the whole scope (D-27). A scope without any has none to read.
+///
+/// # Errors
+///
+/// The store's error.
+pub async fn reads_all(api: &Api, caller: &Caller, scope: &Scope) -> ApiResult<bool> {
+    let permitted = caller.holds(ApiScope::CoordinationRead);
+    let by = sender(caller);
+    Ok(permitted && CoordinationReader::sees_all(api.app.store(), scope, &by).await?)
 }
 
 /// The same value with every text in it normalized (013 B-8).
