@@ -284,9 +284,27 @@ rises. Requests and their steps go on. `reports` in
 `reports` has changed its meaning: it counts the reports that still have their bytes, and
 it used to count all of them. Compare an older number with `report_lines`.
 
-When its owner erases a request, the reports about it lose their bytes and take no room
-any more. Nothing else makes room yet: reports are not removed by themselves, and there
-is no command for it.
+Reports are not removed by themselves. The owner of the scope makes room, signed in as
+themselves with `coordination.admin`; an operator cannot do it for them:
+
+```text
+POST /api/v1/coordination/reports/remove
+{"scope": {"kind": "project", "project": "...", "owner": "..."}, "before": 1790000000}
+```
+
+```text
+{"removed": 1000, "more": true, "copies_remain": ["exported archives", "backups"]}
+```
+
+This removes the bytes of the oldest reports that were recorded before that time, 1,000 in
+a call. Repeat it while `more` is true. It cannot be undone. What a report found stays, but
+what its evidence pointed to is gone (`report_removed`). These keep their bytes: a report
+about a request that is not closed, one under a conflict that is open, and a settlement.
+So when it answers `"removed": 0` and the scope is still full, close requests or settle
+conflicts first.
+
+When the owner erases a request, the reports about it lose their bytes too and take no
+room any more.
 
 The line of a report stays when its bytes are gone, and a scope has at most 100,000 of
 them (`report_lines`). The refusal then names the limit `lines of reports`, and only

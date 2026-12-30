@@ -141,7 +141,7 @@ pub struct Standing {
     pub observed: UnixSeconds,
     /// The number of its report in the scope.
     pub report: u64,
-    /// Whether that report was removed since. The finding stands all the same; what
+    /// Whether the bytes of that report were removed since. The finding stands all the same; what
     /// it came with cannot be read any more.
     pub report_removed: bool,
     /// Whether it stands, or another took its place.
@@ -651,6 +651,8 @@ pub(crate) fn shown() -> String {
         "json_object('finding', f.finding, 'by', f.subject, 'client', f.client, 'run', f.run,
              'observed', f.observed, 'report', f.seq, 'stands', f.stands,
              'removed', NOT EXISTS (SELECT 1 FROM coordination_event e
+                 JOIN coordination_object o
+                     ON o.scope_id = e.scope_id AND o.object_id = e.original
                  WHERE e.scope_id = ?1 AND e.seq = f.seq),
              'corrected', f.withdrawn IS NOT NULL,
              'event', json((SELECT json_object('source', e.source, 'id', e.event_id)

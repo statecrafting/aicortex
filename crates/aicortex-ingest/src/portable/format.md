@@ -285,7 +285,7 @@ other records can name an event that is not here.
 | `version`, `work` | the version and the state that the step led to. Both are absent for what somebody only reported, which moved nothing |
 | `run` | the run that sent it |
 | `recorded` | when it was stored |
-| `original` | object, absent when it was erased: `form` (always `original`, not normalized), `encoding` (`base64`), `algorithm` (`sha256`), `digest` (lowercase hex, of the bytes), `bytes` (their number), `data` (the bytes, encoded). They are what was sent, to the last space |
+| `original` | object, absent when it was erased or removed to make room: `form` (always `original`, not normalized), `encoding` (`base64`), `algorithm` (`sha256`), `digest` (lowercase hex, of the bytes), `bytes` (their number), `data` (the bytes, encoded). They are what was sent, to the last space |
 | `claimed` | object, for an event that came into the scope by an import and was not erased: what its first archive said of it, `seq`, `by`, `client`, `revision` (of the request), `version`, `work` and `recorded`. Added in version 1.1 of the section. `by`, `client` and `recorded` of the event itself are then of the import |
 
 ## coordination_findings

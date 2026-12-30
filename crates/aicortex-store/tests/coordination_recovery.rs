@@ -21,6 +21,8 @@ mod reading;
 mod refusals;
 #[path = "coordination_recovery/reports.rs"]
 mod reports;
+#[path = "coordination_recovery/room.rs"]
+mod room;
 #[path = "coordination_recovery/settling.rs"]
 mod settling;
 

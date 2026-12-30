@@ -5,7 +5,8 @@
 //! no program, is checked in the store.
 
 use aicortex_store::{
-    CoordinationEraser, CoordinationGrants, GrantChange, GrantKey, RequestErasure,
+    CoordinationEraser, CoordinationGrants, CoordinationReports, GrantChange, GrantKey,
+    RequestErasure, Room,
 };
 use aicortex_types::{CoordinationRole, RequestId};
 use axum::Json;
@@ -79,6 +80,27 @@ pub struct RevokeRequest {
 pub struct EraseRequest {
     /// The project scope.
     pub scope: ScopeRef,
+}
+
+/// `POST /coordination/reports/remove`: from before when.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveRequest {
+    /// The project scope.
+    pub scope: ScopeRef,
+    /// Only what was recorded before this time.
+    pub before: UnixSeconds,
+}
+
+/// How much room was made.
+#[derive(Serialize)]
+pub struct ReportsRemoved {
+    /// How many reports lost the bytes they came in, at most 1,000.
+    pub removed: u64,
+    /// Whether there are more from before that time.
+    pub more: bool,
+    /// The copies that this does not reach, whether or not there are any.
+    pub copies_remain: [&'static str; 2],
 }
 
 /// One part that a subject has.
@@ -242,4 +264,28 @@ pub async fn erase(
         cancelled,
         copies_remain: COPIES,
     }))
+}
+
+/// `POST /coordination/reports/remove`: 200, and how many of the oldest reports lost the
+/// bytes they came in (D-50). Their lines and what they found stay.
+///
+/// # Errors
+///
+/// 403 for anybody but the owner of the scope in person.
+pub async fn remove_reports(
+    State(api): State<Api>,
+    caller: Caller,
+    bytes: Bytes,
+) -> Result<Json<ReportsRemoved>, Refused> {
+    let sent: RemoveRequest = body(&bytes)?;
+    let scope = scope_of(sent.scope, caller.sub())?;
+    let (store, by) = (api.app.store(), sender(&caller));
+    match CoordinationReports::make_room(store, &scope, &by, sent.before, now()).await? {
+        Room::Made { removed, more } => Ok(Json(ReportsRemoved {
+            removed,
+            more,
+            copies_remain: COPIES,
+        })),
+        Room::Refused(denial) => Err(denial.into()),
+    }
 }

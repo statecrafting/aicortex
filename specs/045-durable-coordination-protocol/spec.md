@@ -28,6 +28,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_refusal.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
   - "crates/aicortex-store/src/coordination_report.rs"
+  - "crates/aicortex-store/src/coordination_room.rs"
   - "crates/aicortex-store/src/coordination_tables.rs"
   - "crates/aicortex-store/src/coordination_wakeups.rs"
   - "crates/aicortex-store/src/coordination_findings.rs"
@@ -42,6 +43,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
   - "crates/aicortex-store/tests/coordination_recovery/settling.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reports.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/room.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
   - "crates/aicortex-api/src/coordination.rs"
@@ -1425,7 +1427,27 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **`GET /operator/scopes` has both:** `reports` with their bytes, and `report_lines`.
     `reports` has changed its meaning: before this it counted every line. So a number from
     before is compared with `report_lines`.
-  - *Not yet built:* the route that removes the bytes.
+  - The route that removes the bytes is D-50.
+- **D-50 (2026-12-30, the route that makes room for reports, B-11).**
+  - **`POST /coordination/reports/remove`** with the scope and `before`, a time. It removes
+    what D-49 lets go, by when this store recorded it and not by when anything was seen.
+    It answers how many went, whether there are more, and where copies remain.
+  - **Whose:** the owner of the scope in person, with `coordination.admin`, as for the
+    erasure of a request (D-30).
+  - **A report about a request that this store does not hold may go** (the owner's decision
+    of 2026-12-30). Nothing here tells whether that request is closed. The price: the request
+    can still arrive and open, with what the report found, and the evidence in the report's
+    bytes is then gone. `before` is the protection: a time far enough back leaves a late
+    request the time to arrive.
+  - **What a finding says afterwards:** `report_removed`, which now means that the bytes
+    are gone and no longer that the line is.
+  - **The same report sent again** is refused as `identity_conflict`, because its bytes can
+    no longer be compared (D-25). It is not kept as a new one.
+  - **An export** has the event without `original`, as after an erasure, and an import counts
+    it under `erased` and leaves it out.
+  - **The Decision** has the scope, the time that was given and the count. It names no
+    report, because an id is its sender's text and no erasure reaches the chain. A call
+    that removes nothing records none.
 
 ## Verification
 

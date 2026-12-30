@@ -95,7 +95,7 @@ pub struct FindingOut {
     pub observed: UnixSeconds,
     /// The number of its report in the scope.
     pub report: u64,
-    /// Whether that report is gone.
+    /// Whether the bytes of that report are gone, and with them what its evidence was.
     pub report_removed: bool,
     /// Whether another sender or client had said the one before it.
     pub follows_another: bool,

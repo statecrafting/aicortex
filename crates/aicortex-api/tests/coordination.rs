@@ -1287,3 +1287,39 @@ async fn the_filters_of_b8_narrow_a_view_and_count_the_rest() {
     }
     cell.shutdown().await;
 }
+
+/// D-50: the owner of the scope makes room, in person, and is told what went.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_owner_of_the_scope_removes_the_bytes_of_reports() {
+    let cell = opened().await;
+    find(
+        &cell,
+        ("a", 10, false),
+        ("pr", "pull-request", "open", None),
+    )
+    .await;
+    assert_eq!(cell.rows("coordination_object").await, 1);
+    let path = (Method::POST, "reports/remove");
+    let before = json!({ "before": 4_000_000_000_u64 });
+    for who in [
+        Who::service("quillfeather", &[ADMIN]),
+        Who::person("a", &[ADMIN]),
+        Who::person("quillfeather", &[READ, WRITE]),
+    ] {
+        let (status, _) = ask(&cell, &who, path.clone(), before.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let owner = Who::person("quillfeather", &[ADMIN]);
+    let (status, _) = ask(&cell, &owner, path.clone(), json!({})).await;
+    assert!(status.is_client_error());
+    assert_eq!(cell.rows("coordination_object").await, 1);
+    for removed in [1, 0] {
+        let done = ask(&cell, &owner, path.clone(), before.clone()).await;
+        let copies = ["exported archives", "backups"];
+        let told = json!({ "removed": removed, "more": false, "copies_remain": copies });
+        assert_eq!(done, (StatusCode::OK, told));
+        assert_eq!(cell.rows("coordination_object").await, 0);
+    }
+    assert_eq!(cell.rows("coordination_event").await, 1);
+    cell.shutdown().await;
+}

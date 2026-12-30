@@ -90,6 +90,7 @@ pub mod coordination_read;
 pub mod coordination_refusal;
 pub mod coordination_repo;
 pub mod coordination_report;
+pub mod coordination_room;
 pub mod coordination_settling;
 pub mod coordination_tables;
 pub mod coordination_wakeups;
@@ -151,6 +152,7 @@ pub use coordination_repo::{
 pub use coordination_report::{
     CoordinationReports, MAX_REPORT_LINES, MAX_REPORTS, Relation, ReportCount, Reported,
 };
+pub use coordination_room::{MAX_REMOVED, Room};
 pub use coordination_settling::{MAX_SETTLING_REASON, Settling};
 pub use coordination_wakeups::{CoordinationWakeups, MAX_REQUEUED, WakeupPass};
 pub use counters::{Counters, ScopeStats};
