@@ -60,6 +60,7 @@ establishes:
   - "crates/aicortex-api/src/coordination_settle.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "crates/aicortex-api/tests/coordination/handbacks.rs"
+  - "crates/aicortex-api/tests/coordination/nine.rs"
   - "crates/aicortex-api/tests/coordination/packets.rs"
   - "crates/aicortex-api/tests/coordination_packet.rs"
   - "crates/aicortex-recall/tests/coordination_lines.rs"
@@ -1487,8 +1488,23 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     one that does not read is `unreadable`.
   - **This form is aicortex's own** until the CLI's is frozen (D-19). It is no schema for
     others to build on.
-  - *Not yet built:* B-9's import of a Markdown handoff, and the fixture of FR-012. No
-    requirement or criterion of sections 4 and 5 is claimed.
+  - The fixture of FR-012 is D-52.
+  - *Not yet built:* B-9's import of a Markdown handoff. No requirement or criterion of
+    sections 4 and 5 is claimed.
+- **D-52 (2026-12-30, build, FR-012 is claimed).**
+  - **The test is `fr012_nine_repositories_are_asked_again_only_for_what_changed`,** over
+    HTTP, with the nine requests of `fixtures/scenarios.md` under made-up names.
+  - **The first dispatch** has nine packets, and each request that is sent twice is one.
+    Ten handbacks come back, two of them from the site.
+  - **The second** has two: the site, because a provider's observation about its request
+    moved it (D-48), and the one recipient that did not answer. The site's own second
+    handback does not ask it again.
+  - **An owner's decision** makes a second revision for three. The third dispatch has those
+    three, only their deliveries start over, and the other six are unchanged.
+  - **The approval that a handback tells of changes no authority.** Every packet says
+    `none_held_here`, the grants are what they were, no request moved, and what stands is
+    what was said: the record is approved at a commit of the branch, its implementation is
+    `n-a` and the pull request is open. Nothing is merged, released, deployed or verified.
 
 ## Verification
 
