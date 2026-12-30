@@ -77,7 +77,7 @@ fn render(view: &RequestView, asked: Value, to: usize, at: u64) -> Result<Packet
         generated: UnixSeconds::new(at),
         position: &position,
     };
-    Packet::render(issue, view, &content, to)
+    Packet::render(issue, view, &content, to, &[])
 }
 
 fn fields(packet: &Packet) -> Value {

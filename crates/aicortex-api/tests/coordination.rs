@@ -8,6 +8,8 @@
 )]
 
 mod common;
+#[path = "coordination/packets.rs"]
+mod packets;
 
 use aicortex_store::ScopeId;
 use aicortex_types::{ProjectKey, Scope};
@@ -1130,6 +1132,26 @@ async fn fr005_c10_a_check_holds_for_its_own_head_and_no_access_is_unknown() {
     cell.shutdown().await;
 }
 
+/// The body by which `r` keeps the report `kept` and not `lost`, whose event is given.
+fn settlement(event: &Value, lost: &Value, kept: &Value) -> Value {
+    let mut body = sent("r", "observation-corrected", Q, None, &json!({}));
+    let data = body["event"]["data"].as_object_mut().unwrap();
+    data.remove("request");
+    data.insert("supersedes".to_owned(), json!([event]));
+    let evidence = json!([{ "kind": "uncommitted", "checkout": "run-1",
+        "repository": "https://github.com/statecrafting/rahi" }]);
+    data.insert("evidence".to_owned(), evidence);
+    let rest = json!({
+        "subject": { "host": "github.com", "repository": "R_1", "object": "spec", "id": HIDDEN },
+        "aspect": "spec-status", "commit": HEAD,
+        "keep": kept, "saw": [lost, kept], "reason": HIDDEN,
+    });
+    for (key, value) in rest.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    body
+}
+
 /// B-7, B-8: a resolver settles a conflict through a route of its own, for what is known
 /// now, and nothing that is ingested settles anything.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1154,21 +1176,7 @@ async fn a_resolver_settles_a_conflict_that_it_saw() {
     let reports = said["reports"].as_array().unwrap();
     let loses = reports.iter().find(|one| one["report"] == lost).unwrap();
 
-    let mut body = sent("r", "observation-corrected", Q, None, &json!({}));
-    let data = body["event"]["data"].as_object_mut().unwrap();
-    data.remove("request");
-    data.insert("supersedes".to_owned(), json!([loses["event"]]));
-    let evidence = json!([{ "kind": "uncommitted", "checkout": "run-1",
-        "repository": "https://github.com/statecrafting/rahi" }]);
-    data.insert("evidence".to_owned(), evidence);
-    let rest = json!({
-        "subject": { "host": "github.com", "repository": "R_1", "object": "spec", "id": HIDDEN },
-        "aspect": "spec-status", "commit": HEAD,
-        "keep": kept, "saw": [lost, kept], "reason": HIDDEN,
-    });
-    for (key, value) in rest.as_object().unwrap() {
-        body[key] = value.clone();
-    }
+    let body = settlement(&loses["event"], &lost, &kept);
 
     let path = "/api/v1/coordination/findings/settle";
     let without = |key: &str| {
