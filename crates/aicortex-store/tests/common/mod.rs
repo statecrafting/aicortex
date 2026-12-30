@@ -187,41 +187,63 @@ async fn open_at(leaf: &str, what: &str, place: impl Fn(&Path, &StoreConfig)) ->
 
 /// Three nodes that are one cluster, each with its own directory.
 pub async fn three_nodes() -> Vec<(Store, tempfile::TempDir)> {
+    three_nodes_after(|_, _| {}).await
+}
+
+/// `three_nodes`, with `before` run on the number and the configurations of each attempt.
+///
+/// A node opens only once its cluster stands. When one of them loses its port, the others
+/// wait for it without end, so the first loss ends the attempt for all three.
+pub async fn three_nodes_after(
+    before: impl Fn(usize, &[StoreConfig]),
+) -> Vec<(Store, tempfile::TempDir)> {
     let mut last = None;
-    for _ in 0..OPEN_ATTEMPTS {
+    for attempt in 0..OPEN_ATTEMPTS {
         let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
         let mut configs: Vec<_> = dirs
             .iter()
             .map(|dir| config(&dir.path().join("hiqlite")))
             .collect();
-        for (id, cfg) in (1..).zip(&mut configs) {
-            cfg.node_id = id;
-        }
-        let peers: Vec<_> = configs
-            .iter()
-            .map(|cfg| Peer {
-                id: cfg.node_id,
+        let peers: Vec<_> = (1..)
+            .zip(&configs)
+            .map(|(id, cfg)| Peer {
+                id,
                 raft_addr: cfg.raft_addr.to_string(),
                 api_addr: cfg.api_addr.to_string(),
             })
             .collect();
-        let opening: Vec<_> = configs
-            .into_iter()
-            .map(|mut cfg| {
-                cfg.nodes.clone_from(&peers);
-                tokio::spawn(async move { Store::open(&cfg).await })
-            })
-            .collect();
+        // What an attempt leaves running asks at its old ports until the test ends. No node
+        // of another cluster that has one of them by then lets it in.
+        let own = dirs.first().unwrap().path().display().to_string();
+        for (id, cfg) in (1..).zip(&mut configs) {
+            cfg.node_id = id;
+            cfg.nodes.clone_from(&peers);
+            cfg.secrets.secret_raft.push_str(&own);
+            cfg.secrets.secret_api.push_str(&own);
+        }
+        before(attempt, &configs);
+        let mut opening = tokio::task::JoinSet::new();
+        for cfg in configs {
+            opening.spawn(async move { (cfg.node_id, Store::open(&cfg).await) });
+        }
         let mut stores = Vec::new();
-        for one in opening {
-            match one.await.unwrap() {
-                Ok(store) => stores.push(store),
-                Err(error) if lost_its_port(&error) => last = Some(error),
-                Err(error) => panic!("three nodes open: {error}"),
+        while let Some(one) = opening.join_next().await {
+            match one.unwrap() {
+                (id, Ok(store)) => stores.push((id, store)),
+                (_, Err(error)) if lost_its_port(&error) => {
+                    last = Some(error);
+                    break;
+                }
+                (_, Err(error)) => panic!("three nodes open: {error}"),
             }
         }
         if stores.len() == 3 {
-            return stores.into_iter().zip(dirs).collect();
+            stores.sort_by_key(|(id, _)| *id);
+            return stores
+                .into_iter()
+                .map(|(_, store)| store)
+                .zip(dirs)
+                .collect();
         }
     }
     panic!("no three nodes: {}", last.unwrap())
