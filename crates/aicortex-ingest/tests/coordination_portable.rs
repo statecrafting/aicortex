@@ -375,3 +375,43 @@ async fn an_erasure_in_the_coordination_fails_an_export_that_has_it() {
     }
     cell.shutdown().await;
 }
+
+/// B-11, C14: what a report found about a request leaves the archive with the request.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_found_about_an_erased_request_is_not_in_the_archive() {
+    const NAMED: &str = "vellichor-7";
+    let cell = common::boot_routed(aicortex_ingest::portable::route::routes()).await;
+    open(&cell, "quillfeather").await;
+    grant(&cell, "quillfeather", "asker", "owner", "").await;
+    grant(&cell, "quillfeather", "a", "recipient", RAHI).await;
+    ask_for(&cell, GONE, "sign-in with either form").await;
+    let rest = json!({
+        "data": { "evidence": [{ "kind": "uncommitted", "checkout": "run-1",
+            "repository": "https://github.com/statecrafting/rahi" }] },
+        "body": { "findings": [{
+            "subject": { "host": "github.com", "repository": "R_1", "object": "spec", "id": NAMED },
+            "aspect": "spec-status", "value": "draft", "commit": HEAD
+        }] }
+    });
+    let body = sent("a", "source-observed", "seen-by-a", Some(GONE), &rest);
+    post(&cell, "/api/v1/coordination/ingest", "a", body).await;
+
+    let scopes = &["memory.read", "coordination.read", "coordination.admin"];
+    let owner = Who::person("quillfeather", scopes);
+    for erased in [false, true] {
+        if erased {
+            erase(&cell.store.handle(), GONE).await.unwrap();
+        }
+        let (bytes, archive) = exported(&cell, &owner, EXPORT).await;
+        let findings: Vec<CoordinationFindingRecord> = records(&archive, &bytes);
+        assert_eq!(findings.is_empty(), erased, "{findings:?}");
+        assert_eq!(holds(&bytes, NAMED), !erased);
+        let events: Vec<CoordinationEventRecord> = records(&archive, &bytes);
+        assert!(
+            events
+                .iter()
+                .all(|event| event.original.is_none() == erased)
+        );
+    }
+    cell.shutdown().await;
+}

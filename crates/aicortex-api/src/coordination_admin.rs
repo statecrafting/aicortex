@@ -125,7 +125,7 @@ pub struct RequestErased {
     pub copies_remain: [&'static str; 2],
 }
 
-/// What was taken out of this store before an erasure.
+/// Where copies remain after an erasure here, which reaches neither.
 const COPIES: [&str; 2] = ["exported archives", "backups"];
 
 fn changed(change: GrantChange) -> Result<Json<GrantChanged>, Refused> {
