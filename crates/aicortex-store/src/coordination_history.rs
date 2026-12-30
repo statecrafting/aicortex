@@ -449,6 +449,8 @@ impl<'a> HistoryBatch<'a> {
             return Ok(Vec::new());
         }
         let mut txn = TxnBuilder::new();
+        // A refusal alone makes the head too, with no event: its key is kept only while
+        // the scope has one (D-38).
         stage_head_by(&mut txn, &self.id, self.head.as_ref(), self.stored)?;
         let mut statements = txn.into_statements();
         statements.extend(self.txn.into_statements());

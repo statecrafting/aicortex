@@ -13,6 +13,8 @@ use rahi_types::Error;
 use super::{common, coordination_support::*};
 
 const ARCHIVE: &str = "0f";
+/// What the gate holds back. In two parts, so that no scanner takes it for a real one.
+const TOKEN: &str = concat!("AKIA", "4QD7XZLM2VNBKTRW");
 
 fn claim(by: &str) -> Claim {
     Claim {
@@ -226,6 +228,30 @@ async fn deciding_to_import_nothing_leaves_an_erased_scope_as_it_is() {
     assert_eq!(count(&store, "coordination_history").await, 1);
     // That it was erased stays on record, so the next archive needs a decision too.
     assert!(was_erased(&store, &scope).await.unwrap());
+    node.shutdown().await;
+}
+
+/// D-38, D-45: what the gate holds back can be checked against its record, also when it is
+/// all that came. Its key needs the scope's head, which is there with no event.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_alone_keeps_its_key() {
+    let node = common::node().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    let held = Sent::create(&scope, "held", content(&[], TOKEN));
+    let placed = offer(&store, &scope, &[(&held, &claim("asker"))]).await;
+    assert_eq!(placed, [Placed::Withheld]);
+    for (table, rows) in [
+        ("decision_outbox", 1),
+        ("decision_key", 1),
+        ("coordination_event", 0),
+        ("coordination_history", 0),
+        ("coordination_object", 0),
+    ] {
+        assert_eq!(count(&store, table).await, rows, "{table}");
+    }
+    let old = Sent::create(&scope, "old", content(&[], "a fix"));
+    let placed = offer(&store, &scope, &[(&old, &claim("asker"))]).await;
+    assert_eq!(placed, [Placed::Stored]);
     node.shutdown().await;
 }
 
