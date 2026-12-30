@@ -41,13 +41,13 @@ fn corrects(mut sent: Sent, by: &str, named: &[&str]) -> Sent {
 }
 
 /// A decision of `r` in the order of its id: which report is kept of those it saw.
-struct Decision {
-    sent: Sent,
+pub struct Decision {
+    pub sent: Sent,
     keep: Option<u64>,
     saw: BTreeSet<u64>,
 }
 
-fn decision(scope: &Scope, id: &str, keep: u64, saw: &[u64], loses: &str) -> Decision {
+pub fn decision(scope: &Scope, id: &str, keep: u64, saw: &[u64], loses: &str) -> Decision {
     Decision {
         sent: corrects(seen(scope, ("r", id), 50, None), "r", &[loses]),
         keep: Some(keep),
@@ -55,7 +55,7 @@ fn decision(scope: &Scope, id: &str, keep: u64, saw: &[u64], loses: &str) -> Dec
     }
 }
 
-async fn settle(
+pub async fn settle(
     store: &StoreHandle,
     scope: &Scope,
     by: &Sender,
@@ -75,7 +75,7 @@ async fn settle(
 }
 
 /// `r` says draft and `a` says approved of one commit, each about a request or none.
-async fn conflict(store: &StoreHandle, scope: &Scope, about: Option<&str>) -> (u64, u64) {
+pub async fn conflict(store: &StoreHandle, scope: &Scope, about: Option<&str>) -> (u64, u64) {
     let sent = seen(scope, ("r", "draft"), 10, None);
     let draft = keep(store, scope, "r", &sent, spec("draft")).await;
     let sent = seen(scope, ("a", "approved"), 20, about);

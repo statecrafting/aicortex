@@ -178,11 +178,13 @@ pub enum ReasonCode {
     CoordinationErase,
     /// Its owner imported coordination history into a scope that was erased (045 B-11).
     CoordinationImport,
+    /// The owner of a scope removed the bytes of old coordination reports (045 D-50).
+    CoordinationRoom,
 }
 
 impl ReasonCode {
     /// Every code, in declaration order.
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::SecretDetected,
         Self::TooLarge,
         Self::EmptyAfterNormalization,
@@ -221,6 +223,7 @@ impl ReasonCode {
         Self::CoordinationRevoke,
         Self::CoordinationErase,
         Self::CoordinationImport,
+        Self::CoordinationRoom,
     ];
 
     /// The wire form a Decision carries.
@@ -265,6 +268,7 @@ impl ReasonCode {
             Self::CoordinationRevoke => "coordination_revoke",
             Self::CoordinationErase => "coordination_erase",
             Self::CoordinationImport => "coordination_import",
+            Self::CoordinationRoom => "coordination_room",
         }
     }
 

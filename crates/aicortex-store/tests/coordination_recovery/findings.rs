@@ -372,7 +372,7 @@ const DELETES: [&str; 2] = [
 ];
 
 /// The findings in the node's own copy, once it has `expected` of them.
-async fn own_copy(store: &StoreHandle, expected: i64) {
+pub async fn own_copy(store: &StoreHandle, expected: i64) {
     #[derive(serde::Deserialize)]
     struct Count {
         count: i64,

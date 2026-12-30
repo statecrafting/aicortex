@@ -483,6 +483,14 @@ pub fn router_with(api: Api) -> Router {
             ),
         )
         .route(
+            "/coordination/reports/remove",
+            scoped(
+                ApiScope::CoordinationAdmin,
+                k,
+                post(coordination_admin::remove_reports),
+            ),
+        )
+        .route(
             "/coordination/ingest",
             scoped(
                 ApiScope::CoordinationWrite,

@@ -13,7 +13,12 @@ use serde_json::json;
 use super::{common::Fixture, coordination_support::*};
 
 /// A report of `kind` about a revision of a request, or about none.
-fn report(scope: &Scope, (by, id): (&str, &str), kind: &str, about: Option<(&str, u32)>) -> Sent {
+pub fn report(
+    scope: &Scope,
+    (by, id): (&str, &str),
+    kind: &str,
+    about: Option<(&str, u32)>,
+) -> Sent {
     let any = Asked::Act(Action::Report);
     let mut sent = Sent::new(scope, (by, id), ("work-reported", "p", None), any);
     let mut event = serde_json::to_value(&sent.event).unwrap();
@@ -50,7 +55,7 @@ async fn record(store: &StoreHandle, scope: &Scope, by: &Sender, sent: &Sent) ->
         .unwrap()
 }
 
-async fn kept(store: &StoreHandle, scope: &Scope, by: &str, sent: &Sent) -> Reported {
+pub async fn kept(store: &StoreHandle, scope: &Scope, by: &str, sent: &Sent) -> Reported {
     match record(store, scope, &sender(by), sent).await {
         Read::Found(reported) => reported,
         other => panic!("not kept: {other:?}"),
@@ -288,7 +293,7 @@ async fn c14_an_erased_request_is_not_reported_on_again() {
 }
 
 /// Put `many` reports into a scope with one event, with their bytes or without.
-async fn flood(store: &StoreHandle, scope: &Scope, many: u32, bytes: bool) {
+pub async fn flood(store: &StoreHandle, scope: &Scope, many: u32, bytes: bool) {
     let with = vec![Value::from(&ScopeId::of(scope)), Value::from(many)];
     let numbers =
         "WITH RECURSIVE n (at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < ?2)";

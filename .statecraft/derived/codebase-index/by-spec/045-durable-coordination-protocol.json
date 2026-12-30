@@ -213,6 +213,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/coordination_room.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/coordination_settling.rs",
         "source": "spec-edge"
       },
@@ -282,6 +286,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery/room.rs",
         "source": "spec-edge"
       },
       {
@@ -714,6 +722,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/coordination_room.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/coordination_room.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/coordination_settling.rs"
           }
         ],
@@ -865,6 +886,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery/room.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/coordination_recovery/room.rs"
         }
       },
       {
@@ -1470,5 +1504,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "5e8eb0ba605906defda88f64835e6699152fab39967f84535acbedcb72e7d38b"
+  "shardHash": "610ecb5d38c85b21676b8fd1981a69776025dafbf4e9eb0ce3a46b3bc97a24d4"
 }

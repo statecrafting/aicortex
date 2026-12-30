@@ -247,6 +247,47 @@ async fn c19_the_bytes_and_their_origin_survive_the_round() {
     served.cell.shutdown().await;
 }
 
+/// 045 D-50: a scope is exported and imported after the bytes of its reports are removed.
+/// The archive has their lines and all that they found, and nothing else is missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reports_without_their_bytes_are_exported_and_not_imported() {
+    let served = served().await;
+    let owner = Who::person("quillfeather", DECIDES);
+    let (bytes, archive) = served.export(&owner.sub).await;
+    let mut before: Vec<CoordinationEventRecord> = records(&archive, &bytes);
+    let findings: Vec<CoordinationFindingRecord> = records(&archive, &bytes);
+    let settled: Vec<CoordinationSettlementRecord> = records(&archive, &bytes);
+
+    let body = json!({ "before": 4_000_000_000_u64, "scope":
+        { "kind": "project", "project": "almanac", "owner": "quillfeather" } });
+    let path = "/api/v1/coordination/reports/remove";
+    let (status, done) = served.json(Method::POST, path, &owner, Some(body)).await;
+    assert_eq!((status, &done["removed"]), (StatusCode::OK, &json!(2)));
+
+    let (bytes, archive) = served.export(&owner.sub).await;
+    let after: Vec<CoordinationEventRecord> = records(&archive, &bytes);
+    for event in &mut before {
+        if event.kind == "source-observed" {
+            assert!(event.original.take().is_some());
+        }
+    }
+    let plain = |all: &[CoordinationEventRecord]| serde_json::to_value(all).unwrap();
+    assert_eq!(plain(&after), plain(&before));
+    let same: Vec<CoordinationFindingRecord> = records(&archive, &bytes);
+    assert_eq!(format!("{same:?}"), format!("{findings:?}"));
+    let same: Vec<CoordinationSettlementRecord> = records(&archive, &bytes);
+    assert_eq!(format!("{same:?}"), format!("{settled:?}"));
+
+    // What has no bytes is counted and left out; the rest arrives.
+    let (_, report) = served.import(&heir(), &bytes, false).await;
+    let whole = told(&after).len();
+    let gone = after.len() - whole;
+    assert_eq!(report["history"], whole);
+    let none = json!({ "erased": { "records": gone, "occurrences": gone } });
+    assert_eq!(report["notes"], none);
+    served.cell.shutdown().await;
+}
+
 /// C20: an archive with a resolved request, senders and settled findings gives nobody
 /// anything. It is shown as history, and a current owner can still ask for the same.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
