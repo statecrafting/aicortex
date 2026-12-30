@@ -22,6 +22,7 @@ use crate::coordination_repo::{
     Denial, Desk, Earlier, Grant, MAX_ATTEMPTS, Occurrence, Sender, broken, head, lease_key,
     project, read_count,
 };
+use crate::coordination_settling::Settling;
 use crate::{ReadStore, ScopeId};
 
 /// The most reports that one scope keeps.
@@ -81,7 +82,14 @@ pub struct Reported {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoordinationReports;
 
-enum Ruling {
+/// What comes to be recorded beside the steps.
+#[derive(Clone, Copy)]
+enum Sent<'a> {
+    Report(Occurrence<'a>),
+    Settling(Settling<'a>),
+}
+
+pub(crate) enum Ruling {
     Write(TxnBuilder, Reported),
     Repeat(Reported),
 }
@@ -104,7 +112,7 @@ impl CoordinationReports {
     ) -> Result<Read<Reported>, Error> {
         project(scope)?;
         let lease = store.lease(&lease_key(scope)).await?;
-        let done = Self::attempts(store, scope, sender, sent, now).await;
+        let done = Self::attempts(store, scope, sender, Sent::Report(sent), now).await;
         lease.release().await;
         if matches!(done, Ok(Read::Refused(Denial::Limit { what: FULL, .. }))) {
             REFUSED.fetch_add(1, Ordering::Relaxed);
@@ -116,11 +124,36 @@ impl CoordinationReports {
         done
     }
 
+    /// Settle a conflict (B-7, D-42): of the findings that stand about one thing, one
+    /// is kept, or none. It needs a resolver's grant, and a person where a request that one of
+    /// them came with names a human decision.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::record`].
+    pub async fn settle(
+        store: &StoreHandle,
+        scope: &Scope,
+        sender: &Sender,
+        settling: Settling<'_>,
+        now: UnixSeconds,
+    ) -> Result<Read<Reported>, Error> {
+        project(scope)?;
+        let lease = store.lease(&lease_key(scope)).await?;
+        let done = Self::attempts(store, scope, sender, Sent::Settling(settling), now).await;
+        lease.release().await;
+        if let Ok(Read::Refused(Denial::Withheld { detector })) = &done {
+            let original = settling.original;
+            coordination_refusal::record(store, scope, sender, original, detector, now).await?;
+        }
+        done
+    }
+
     async fn attempts(
         store: &StoreHandle,
         scope: &Scope,
         sender: &Sender,
-        sent: Occurrence<'_>,
+        sent: Sent<'_>,
         now: UnixSeconds,
     ) -> Result<Read<Reported>, Error> {
         let id = ScopeId::of(scope);
@@ -136,7 +169,11 @@ impl CoordinationReports {
                 sender,
                 now,
             };
-            let answer = match desk.report(sent).await? {
+            let ruling = match sent {
+                Sent::Report(sent) => desk.report(sent).await?,
+                Sent::Settling(settling) => desk.settle(settling).await?,
+            };
+            let answer = match ruling {
                 Ok(Ruling::Write(txn, reported)) => {
                     let Err(error) = store.txn(txn.into_statements()).await else {
                         return Ok(Read::Found(reported));
@@ -239,15 +276,57 @@ impl Desk<'_> {
                 most: u64::from(MAX_REPORTS),
             }));
         }
-        let reported = Reported {
+        let Some(corrects) = self.corrects(sent).await? else {
+            return Ok(Err(Denial::Contradiction {
+                field: "supersedes",
+            }));
+        };
+        let mut txn = self.recorded(sent, None)?;
+        self.stage_findings(&mut txn, sent, &corrects).await?;
+        Ok(Ok(Ruling::Write(txn, self.reported(relation)?)))
+    }
+
+    pub(crate) fn reported(&self, relation: Relation) -> Result<Reported, Error> {
+        Ok(Reported {
             seq: read_count(self.seq()?)?,
             recorded: self.now,
             repeated: false,
             relation,
-        };
-        let mut txn = self.recorded(sent, None)?;
-        self.stage_findings(&mut txn, sent).await?;
-        Ok(Ok(Ruling::Write(txn, reported)))
+        })
+    }
+
+    /// The numbers of the reports whose findings this one corrects. `None` when it
+    /// names one that is not the sender's own, which is no different from none.
+    async fn corrects(&self, sent: Occurrence<'_>) -> Result<Option<BTreeSet<i64>>, Error> {
+        #[derive(Deserialize)]
+        struct Own {
+            seq: i64,
+        }
+        let parts = sent.event.payload().parts();
+        let mut corrects = BTreeSet::new();
+        // Without findings it is history, and corrects nothing here.
+        if parts.kind != CoordinationKind::ObservationCorrected || sent.findings.is_empty() {
+            return Ok(Some(corrects));
+        }
+        for named in &parts.supersedes {
+            let own: Vec<Own> = self
+                .rows(
+                    "SELECT seq FROM coordination_event WHERE scope_id = ?1 AND subject = ?2
+                         AND client = ?3 AND source = ?4 AND event_id = ?5 AND version IS NULL",
+                    vec![
+                        Value::from(self.sender.subject.as_str()),
+                        Value::from(self.client()),
+                        Value::from(named.source.as_str()),
+                        Value::from(named.id.as_str()),
+                    ],
+                )
+                .await?;
+            let Some(own) = own.first() else {
+                return Ok(None);
+            };
+            corrects.insert(own.seq);
+        }
+        Ok(Some(corrects))
     }
 
     /// How the revision stands that a report names, for a sender that sees its

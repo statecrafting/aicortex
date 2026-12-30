@@ -101,10 +101,11 @@ pub async fn attention(
          changed AS (
              SELECT f.* FROM waiting w JOIN coordination_finding f
                  ON f.scope_id = ?1 AND f.request_id = w.request_id
-             WHERE f.stands = 0
+             WHERE f.stands = 0 AND f.withdrawn IS NULL
                  AND NOT EXISTS (SELECT 1 FROM coordination_finding n
                      WHERE n.scope_id = ?1 AND n.about = f.about
-                         AND n.request_id = f.request_id AND (n.stands = 1
+                         AND n.request_id = f.request_id AND n.withdrawn IS NULL
+                         AND (n.stands = 1
                              OR (n.observed, n.seq, n.place) > (f.observed, f.seq, f.place)))
                  AND EXISTS (SELECT 1 FROM coordination_finding g
                      WHERE g.scope_id = ?1 AND g.about = f.about AND g.stands = 1 AND {sees_g})

@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aicortex_types::coordination_finding::{Admission, Aspect, Finding, UNKNOWN};
-use aicortex_types::{RequestId, Scope};
+use aicortex_types::{EventRef, RequestId, Scope};
 use rahi_store::{Statement, StoreHandle, TxnBuilder, Value};
 use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
@@ -92,8 +92,22 @@ pub fn verdict(there: &Weighed, comes: &Weighed) -> Verdict {
 /// Which findings about one thing stand, given in the order they came, by position.
 #[must_use]
 pub fn standing(all: &[Weighed]) -> BTreeSet<usize> {
+    standing_settled(all, &[])
+}
+
+/// As [`standing`], where somebody settled what stood. Each settlement says how many
+/// findings had come before it, and which of them it kept. That one alone stands then, or
+/// none, and what comes later is weighed against it as against any other.
+#[must_use]
+pub fn standing_settled(all: &[Weighed], settled: &[(usize, Option<usize>)]) -> BTreeSet<usize> {
     let mut stand: BTreeSet<usize> = BTreeSet::new();
+    let settle = |stand: &mut BTreeSet<usize>, at: usize| {
+        for (_, kept) in settled.iter().filter(|(before, _)| *before == at) {
+            *stand = kept.iter().copied().collect();
+        }
+    };
     for (at, comes) in all.iter().enumerate() {
+        settle(&mut stand, at);
         let against: Vec<_> = stand
             .iter()
             .filter_map(|old| all.get(*old).map(|there| (*old, verdict(there, comes))))
@@ -108,6 +122,7 @@ pub fn standing(all: &[Weighed]) -> BTreeSet<usize> {
         }
         stand.insert(at);
     }
+    settle(&mut stand, all.len());
     stand
 }
 
@@ -134,6 +149,30 @@ pub struct Standing {
     /// Whether the last one before it, of those that no longer stand and that the
     /// caller sees, came from another sender or another client.
     pub follows_another: bool,
+    /// Whether its own sender took it back.
+    pub corrected: bool,
+    /// The identity of its report, while that is there.
+    pub event: Option<EventRef>,
+    /// Who settled last what stands about this thing. Nobody is told of a settlement
+    /// about a finding that they do not see.
+    pub settled: Option<Settled>,
+}
+
+/// That somebody decided which of several findings is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settled {
+    /// Its number in the scope. A finding with a higher one came after it.
+    pub seq: u64,
+    /// Who decided.
+    pub by: Sub,
+    /// Through which client.
+    pub client: Option<String>,
+    /// When.
+    pub at: UnixSeconds,
+    /// The number of the report whose finding was kept, if one was.
+    pub kept: Option<u64>,
+    /// Why.
+    pub reason: String,
 }
 
 /// What is known about one thing.
@@ -144,6 +183,12 @@ pub struct Known {
 }
 
 impl Known {
+    /// Who settled last what stands about it.
+    #[must_use]
+    pub fn settled(&self) -> Option<&Settled> {
+        self.findings.first().and_then(|one| one.settled.as_ref())
+    }
+
     /// Whether there is a conflict among what the caller sees.
     #[must_use]
     pub fn is_conflict(&self) -> bool {
@@ -153,14 +198,61 @@ impl Known {
 
 /// A row of the table, as far as the rule needs it.
 #[derive(Clone, Debug, Deserialize)]
-struct Row {
-    seq: i64,
-    place: i64,
+pub(crate) struct Row {
+    pub(crate) seq: i64,
+    pub(crate) place: i64,
     about: String,
     value: String,
     observed: i64,
     admitted: i64,
     stands: i64,
+    /// Whether what had taken it back goes, so that it counts again.
+    #[serde(default)]
+    restored: i64,
+}
+
+/// Which finding a settlement kept, if any, as far as the rule needs it.
+#[derive(Debug, Deserialize)]
+struct KeptRow {
+    seq: i64,
+    about: String,
+    finding_seq: Option<i64>,
+    finding_place: Option<i64>,
+}
+
+/// What a [`KeptRow`] reads of the settlement `s`, of which it groups the rows.
+const KEPT: &str = "s.seq, s.about,
+     MAX(CASE WHEN s.kept = 1 THEN s.finding_seq END) AS finding_seq,
+     MAX(CASE WHEN s.kept = 1 THEN s.finding_place END) AS finding_place";
+
+/// Which of the findings about one thing stand. They are in their order, and so are
+/// the settlements; one that kept a finding that is not among them counts for nothing.
+fn decided(rows: &[&Row], settled: &[KeptRow]) -> Result<BTreeSet<usize>, Error> {
+    let weighed: Vec<Weighed> = rows
+        .iter()
+        .map(|row| row.weighed())
+        .collect::<Result<_, _>>()?;
+    let settled: Vec<_> = settled
+        .iter()
+        .filter_map(|one| {
+            let kept = match one.finding_seq.zip(one.finding_place) {
+                Some(kept) => Some(rows.iter().position(|row| (row.seq, row.place) == kept)?),
+                None => None,
+            };
+            Some((rows.iter().filter(|row| row.seq < one.seq).count(), kept))
+        })
+        .collect();
+    Ok(standing_settled(&weighed, &settled))
+}
+
+/// The rows whose flag `stand` changes, with the new one.
+fn changed<'r>(
+    rows: &'r [&'r Row],
+    stand: &'r BTreeSet<usize>,
+) -> impl Iterator<Item = (&'r Row, bool)> {
+    let all = rows.iter().enumerate();
+    all.map(|(at, row)| (*row, stand.contains(&at)))
+        .filter(|(row, stands)| (row.stands == 1) != *stands)
 }
 
 impl Row {
@@ -194,11 +286,79 @@ pub(crate) fn about(finding: &Finding) -> Result<String, Error> {
 }
 
 impl Desk<'_> {
+    /// The findings that stand about one thing.
+    pub(crate) async fn stand_about(&self, about: &str) -> Result<Vec<Row>, Error> {
+        self.rows(
+            "SELECT seq, place, about, value, observed, admitted, stands
+             FROM coordination_finding
+             WHERE scope_id = ?1 AND about = ?2 AND stands = 1 ORDER BY seq, place",
+            vec![Value::from(about)],
+        )
+        .await
+    }
+
+    /// Take back what the sender's own reports `corrects` said about the thing that
+    /// `comes` is about, and decide anew. `None` when they said nothing of it.
+    async fn stage_correction(
+        &self,
+        txn: &mut TxnBuilder,
+        corrects: &BTreeSet<i64>,
+        comes: &Row,
+    ) -> Result<Option<bool>, Error> {
+        if corrects.is_empty() {
+            return Ok(None);
+        }
+        let of = || vec![Value::from(comes.about.as_str())];
+        let rows: Vec<Row> = self
+            .rows(
+                "SELECT seq, place, about, value, observed, admitted, stands
+                 FROM coordination_finding
+                 WHERE scope_id = ?1 AND about = ?2 AND withdrawn IS NULL ORDER BY seq, place",
+                of(),
+            )
+            .await?;
+        let (back, left): (Vec<&Row>, Vec<&Row>) =
+            rows.iter().partition(|row| corrects.contains(&row.seq));
+        if back.is_empty() {
+            return Ok(None);
+        }
+        for row in back {
+            txn.push(Statement::with_params(
+                "UPDATE coordination_finding SET withdrawn = ?4, stands = 0
+                 WHERE scope_id = ?1 AND seq = ?2 AND place = ?3",
+                vec![
+                    Value::from(self.scope),
+                    Value::Integer(row.seq),
+                    Value::Integer(row.place),
+                    Value::Integer(comes.seq),
+                ],
+            ));
+        }
+        let settled: Vec<KeptRow> = self
+            .rows(
+                format!(
+                    "SELECT {KEPT} FROM coordination_settlement s
+                     WHERE s.scope_id = ?1 AND s.about = ?2 GROUP BY s.seq, s.about ORDER BY s.seq"
+                ),
+                of(),
+            )
+            .await?;
+        let mut all = left;
+        all.push(comes);
+        let stand = decided(&all, &settled)?;
+        let stands = stand.contains(&all.len().saturating_sub(1));
+        let others = changed(&all, &stand).filter(|(row, _)| row.seq != comes.seq);
+        stage_flags(txn, self.scope, others);
+        Ok(Some(stands))
+    }
+
     /// Stage the findings of the report that is being recorded, and which stand.
+    /// `corrects` are the numbers of the sender's own reports that it corrects.
     pub(crate) async fn stage_findings(
         &self,
         txn: &mut TxnBuilder,
         sent: Occurrence<'_>,
+        corrects: &BTreeSet<i64>,
     ) -> Result<(), Error> {
         let parts = sent.event.payload().parts();
         let seq = self.seq()?;
@@ -209,35 +369,18 @@ impl Desk<'_> {
             let comes = Row {
                 seq,
                 place: index(place)?,
-                about: about.clone(),
+                about,
                 value: said.value.clone(),
                 // Nobody has seen anything after now.
                 observed: seconds_to_sql(parts.observed_at.min(self.now)),
                 admitted: i64::from(admission == Some(Admission::Admit)),
                 stands: 0,
+                restored: 0,
             };
-            let mut rows: Vec<Row> = self
-                .rows(
-                    "SELECT seq, place, about, value, observed, admitted, stands
-                     FROM coordination_finding
-                     WHERE scope_id = ?1 AND about = ?2 AND stands = 1 ORDER BY seq, place",
-                    vec![Value::from(about)],
-                )
-                .await?;
-            // Those that stand do so against each other. Only the new one is weighed.
-            let mut stands = true;
-            let mut replaced = Vec::new();
-            for there in &rows {
-                match verdict(&there.weighed()?, &comes.weighed()?) {
-                    Verdict::Earlier => stands = false,
-                    Verdict::Later => replaced.push((there.seq, there.place)),
-                    Verdict::Both => {}
-                }
-            }
-            if stands {
-                rows.retain(|there| replaced.contains(&(there.seq, there.place)));
-                stage_flags(txn, self.scope, rows.iter().map(|one| (one, false)));
-            }
+            let stands = match self.stage_correction(txn, corrects, &comes).await? {
+                Some(stands) => stands,
+                None => self.stage_replaced(txn, &comes).await?,
+            };
             txn.push(Statement::with_params(
                 "INSERT INTO coordination_finding (scope_id, seq, place, request_id, subject,
                      client, run, about, value, observed, admitted, stands, finding, original)
@@ -263,16 +406,33 @@ impl Desk<'_> {
         }
         Ok(())
     }
+
+    /// Stage which findings the new one takes the place of, and say whether it stands.
+    /// Those that stand do so against each other, so only the new one is weighed.
+    async fn stage_replaced(&self, txn: &mut TxnBuilder, comes: &Row) -> Result<bool, Error> {
+        let rows = self.stand_about(&comes.about).await?;
+        let mut replaced = Vec::new();
+        for there in &rows {
+            match verdict(&there.weighed()?, &comes.weighed()?) {
+                Verdict::Earlier => return Ok(false),
+                Verdict::Later => replaced.push((there, false)),
+                Verdict::Both => {}
+            }
+        }
+        stage_flags(txn, self.scope, replaced.into_iter());
+        Ok(true)
+    }
 }
 
-fn stage_flags<'r>(
+/// Stage which rows stand.
+pub(crate) fn stage_flags<'r>(
     txn: &mut TxnBuilder,
     scope: &ScopeId,
     rows: impl Iterator<Item = (&'r Row, bool)>,
 ) {
     for (row, stands) in rows {
         txn.push(Statement::with_params(
-            "UPDATE coordination_finding SET stands = ?4
+            "UPDATE coordination_finding SET stands = ?4, withdrawn = NULL
              WHERE scope_id = ?1 AND seq = ?2 AND place = ?3",
             vec![
                 Value::from(scope),
@@ -295,12 +455,32 @@ pub(crate) async fn stage_request_erasure(
     let of = vec![Value::from(scope), Value::from(request.as_str())];
     let left: Vec<Row> = store
         .query_consistent(
-            "SELECT seq, place, about, value, observed, admitted, stands
+            "SELECT seq, place, about, value, observed, admitted, stands,
+                 withdrawn IS NOT NULL AS restored
              FROM coordination_finding
              WHERE scope_id = ?1 AND request_id IS NOT ?2 AND about IN (
                  SELECT about FROM coordination_finding
                  WHERE scope_id = ?1 AND request_id = ?2)
+                 AND (withdrawn IS NULL OR withdrawn IN (SELECT seq FROM coordination_finding
+                     WHERE scope_id = ?1 AND request_id = ?2))
              ORDER BY about, seq, place",
+            of.clone(),
+        )
+        .await?;
+    // The schema removes a settlement with any of the findings that it was about.
+    let mut settled: Vec<KeptRow> = store
+        .query_consistent(
+            format!(
+                "SELECT {KEPT} FROM coordination_settlement s
+                 WHERE s.scope_id = ?1 AND s.about IN (
+                         SELECT about FROM coordination_finding
+                         WHERE scope_id = ?1 AND request_id = ?2)
+                     AND NOT EXISTS (SELECT 1 FROM coordination_settlement t
+                         JOIN coordination_finding f ON f.scope_id = t.scope_id
+                             AND f.seq = t.finding_seq AND f.place = t.finding_place
+                         WHERE t.scope_id = ?1 AND t.seq = s.seq AND f.request_id = ?2)
+                 GROUP BY s.seq, s.about ORDER BY s.seq"
+            ),
             of.clone(),
         )
         .await?;
@@ -312,18 +492,12 @@ pub(crate) async fn stage_request_erasure(
     for row in &left {
         things.entry(&row.about).or_default().push(row);
     }
-    for rows in things.into_values() {
-        let weighed: Vec<Weighed> = rows
-            .iter()
-            .map(|row| row.weighed())
-            .collect::<Result<_, _>>()?;
-        let stand = standing(&weighed);
-        let changed = rows
-            .into_iter()
-            .enumerate()
-            .map(|(at, row)| (row, stand.contains(&at)))
-            .filter(|(row, stands)| (row.stands == 1) != *stands);
-        stage_flags(txn, scope, changed);
+    for (about, rows) in things {
+        let here = settled.extract_if(.., |one| one.about == about);
+        let stand = decided(&rows, &here.collect::<Vec<_>>())?;
+        let restored = rows.iter().enumerate().filter(|(_, row)| row.restored == 1);
+        let restored = restored.map(|(at, row)| (*row, stand.contains(&at)));
+        stage_flags(txn, scope, changed(&rows, &stand).chain(restored));
     }
     Ok(())
 }
@@ -430,6 +604,19 @@ pub(crate) struct Shown {
     removed: u64,
     stands: u64,
     another: u64,
+    corrected: u64,
+    event: Option<EventRef>,
+    settled: Option<ShownSettled>,
+}
+
+#[derive(Deserialize)]
+struct ShownSettled {
+    seq: u64,
+    by: Sub,
+    client: String,
+    at: UnixSeconds,
+    kept: Option<u64>,
+    reason: String,
 }
 
 impl Shown {
@@ -444,6 +631,16 @@ impl Shown {
             report_removed: self.removed == 1,
             stands: self.stands == 1,
             follows_another: self.another == 1,
+            corrected: self.corrected == 1,
+            event: self.event,
+            settled: self.settled.map(|one| Settled {
+                seq: one.seq,
+                by: one.by,
+                client: Some(one.client).filter(|client| !client.is_empty()),
+                at: one.at,
+                kept: one.kept,
+                reason: one.reason,
+            }),
         })
     }
 }
@@ -455,11 +652,28 @@ pub(crate) fn shown() -> String {
              'observed', f.observed, 'report', f.seq, 'stands', f.stands,
              'removed', NOT EXISTS (SELECT 1 FROM coordination_event e
                  WHERE e.scope_id = ?1 AND e.seq = f.seq),
+             'corrected', f.withdrawn IS NOT NULL,
+             'event', json((SELECT json_object('source', e.source, 'id', e.event_id)
+                 FROM coordination_event e WHERE e.scope_id = ?1 AND e.seq = f.seq)),
+             'settled', json((SELECT json_object('seq', s.seq, 'by', e.subject,
+                     'client', e.client, 'at', e.recorded, 'reason', s.reason,
+                     'kept', CASE WHEN s.kept = 1 THEN s.finding_seq END)
+                 FROM coordination_settlement s
+                 JOIN coordination_event e ON e.scope_id = s.scope_id AND e.seq = s.seq
+                 WHERE s.scope_id = ?1 AND s.about = f.about AND NOT EXISTS (
+                     SELECT 1 FROM coordination_settlement t JOIN coordination_finding x
+                         ON x.scope_id = t.scope_id AND x.seq = t.finding_seq
+                             AND x.place = t.finding_place
+                     WHERE t.scope_id = ?1 AND t.seq = s.seq
+                         AND (NOT {} OR (t.kept = 1 AND x.withdrawn IS NOT NULL)))
+                 ORDER BY s.seq DESC, s.kept DESC LIMIT 1)),
              'another', COALESCE((SELECT p.subject <> f.subject OR p.client <> f.client
                  FROM coordination_finding p
-                 WHERE p.scope_id = ?1 AND p.about = f.about AND p.stands = 0 AND {}
+                 WHERE p.scope_id = ?1 AND p.about = f.about AND p.stands = 0
+                     AND p.withdrawn IS NULL AND {}
                      AND (p.observed, p.seq, p.place) < (f.observed, f.seq, f.place)
                  ORDER BY p.observed DESC, p.seq DESC, p.place DESC LIMIT 1), 0))",
+        seen("x"),
         seen("p")
     )
 }

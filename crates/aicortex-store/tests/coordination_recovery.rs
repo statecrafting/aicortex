@@ -19,6 +19,8 @@ mod reading;
 mod refusals;
 #[path = "coordination_recovery/reports.rs"]
 mod reports;
+#[path = "coordination_recovery/settling.rs"]
+mod settling;
 
 use aicortex_store::{
     Action, Asked, Authority, CoordinationGrants, CoordinationRepo, Denial, Eraser, GrantChange,

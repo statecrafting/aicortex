@@ -197,6 +197,10 @@ impl From<Denial> for Refused {
             Denial::Limit { what, most } => wrong("limit_reached", "over a limit")
                 .with("limit", what)
                 .with("most", most),
+            Denial::OtherFindings => conflict(
+                "other_findings",
+                "other findings stand about this by now; look again",
+            ),
             Denial::NotServed => {
                 conflict("not_served", "this is beyond what the consumer was served")
             }

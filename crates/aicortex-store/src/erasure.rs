@@ -1927,6 +1927,7 @@ mod tests {
         "coordination_finding",
         "coordination_object",
         "coordination_request",
+        "coordination_settlement",
         // Exist only beside a curation run.
         "curation_action",
         "curation_held_plan",

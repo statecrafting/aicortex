@@ -24,7 +24,7 @@ use serde_json::json;
 
 use crate::coordination::{Refused, sender};
 use crate::coordination_read::{found, named, normalized, query, unstored};
-use crate::error::ApiError;
+use crate::error::{ApiError, ApiResult};
 use crate::router::{Api, Caller};
 
 /// How many a page has when the caller names no number.
@@ -99,6 +99,25 @@ pub struct FindingOut {
     pub report_removed: bool,
     /// Whether another sender or client had said the one before it.
     pub follows_another: bool,
+    /// Whether its own sender took it back.
+    pub corrected: bool,
+    /// Whether it came after the settlement that is shown.
+    pub after_settlement: bool,
+}
+
+/// That a resolver settled what stands.
+#[derive(Serialize)]
+pub struct SettledOut {
+    /// Its number in the scope.
+    pub seq: u64,
+    /// Who.
+    pub by: Sub,
+    /// Through which client.
+    pub client: Option<String>,
+    /// When.
+    pub at: UnixSeconds,
+    /// The report whose finding was kept, if one was.
+    pub kept: Option<u64>,
 }
 
 /// What is known about one thing, or was.
@@ -110,9 +129,12 @@ pub struct KnownOut {
     pub commit: Option<String>,
     /// Whether several stand that contradict each other.
     pub conflict: bool,
+    /// The last settlement, for who sees all that it was about. A conflict that it does not end was opened after it.
+    pub settled: Option<SettledOut>,
     /// The findings.
     pub findings: Vec<FindingOut>,
-    /// The subject, and by report the run, the evidence and its assessment.
+    /// The subject, the reason of the settlement, and by report its source and id, the
+    /// run, the evidence and its assessment.
     pub said: CoordinationEnvelope,
 }
 
@@ -163,19 +185,32 @@ fn thing(all: Vec<Standing>) -> Result<KnownOut, Error> {
             let said = one.finding.parts();
             json!({
                 "report": one.report,
+                "event": one.event,
                 "run": one.run,
                 "evidence": said.evidence,
                 "assessment": said.assessment,
             })
         })
         .collect();
-    let said = normalized(json!({ "subject": parts.subject, "reports": reports }));
+    let settled = first.settled.clone();
+    let said = normalized(json!({
+        "subject": parts.subject,
+        "settled": settled.as_ref().map(|one| &one.reason),
+        "reports": reports,
+    }));
     let said = frame_coordination(&format!("report-{}", first.report), &said)
         .map_err(|error| Error::Integrity(format!("a finding does not frame: {error}")))?;
     Ok(KnownOut {
         aspect: parts.aspect.label(),
         commit: parts.commit.clone(),
         conflict: all.iter().filter(|one| one.stands).count() > 1,
+        settled: settled.as_ref().map(|one| SettledOut {
+            seq: one.seq,
+            by: one.by.clone(),
+            client: one.client.clone(),
+            at: one.at,
+            kept: one.kept,
+        }),
         said,
         findings: all
             .into_iter()
@@ -188,6 +223,8 @@ fn thing(all: Vec<Standing>) -> Result<KnownOut, Error> {
                 report: one.report,
                 report_removed: one.report_removed,
                 follows_another: one.follows_another,
+                corrected: one.corrected,
+                after_settlement: settled.as_ref().is_some_and(|it| one.report > it.seq),
             })
             .collect(),
     })
@@ -227,6 +264,23 @@ fn page(known: Vec<KnownOut>) -> Response {
     }))
 }
 
+/// A finding that says nothing, about what others are about.
+pub(crate) fn like(
+    subject: FindingSubject,
+    aspect: Aspect,
+    commit: Option<String>,
+) -> ApiResult<Finding> {
+    Finding::new(FindingParts {
+        subject,
+        aspect,
+        value: UNKNOWN.to_owned(),
+        commit,
+        evidence: vec![],
+        assessment: None,
+    })
+    .map_err(|_| ApiError::invalid("nothing can be found about such a subject"))
+}
+
 /// `GET /coordination/findings`: what stands, of what the caller sees.
 ///
 /// # Errors
@@ -264,20 +318,13 @@ pub async fn history(
 ) -> Result<Response, Refused> {
     let asked = query(asked)?;
     let scope = named(&caller, asked.project, asked.owner)?;
-    let like = Finding::new(FindingParts {
-        subject: FindingSubject {
-            host: asked.host,
-            repository: asked.repository,
-            object: asked.object,
-            id: asked.id,
-        },
-        aspect: asked.aspect,
-        value: UNKNOWN.to_owned(),
-        commit: asked.commit,
-        evidence: vec![],
-        assessment: None,
-    })
-    .map_err(|_| ApiError::invalid("nothing can be found about such a subject"))?;
+    let subject = FindingSubject {
+        host: asked.host,
+        repository: asked.repository,
+        object: asked.object,
+        id: asked.id,
+    };
+    let like = like(subject, asked.aspect, asked.commit)?;
     let by = sender(&caller);
     let read = CoordinationFindings::history(
         api.app.store(),

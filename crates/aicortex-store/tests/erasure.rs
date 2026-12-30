@@ -2088,6 +2088,12 @@ const ARRIVES_BESIDE: &[(&str, &str, &str)] = &[
         "'o', 'original', CAST('vellichor marmalade' AS BLOB), 'sha256', 'd', $1",
     ),
     (
+        "coordination_settlement",
+        "seq, finding_seq, finding_place, next_seq, next_place, about, kept, reason, original,
+         scope_id",
+        "2, 1, 0, 1, 0, 'vellichor marmalade', 1, 'vellichor marmalade', 'o', $1",
+    ),
+    (
         "coordination_event",
         "seq, subject, client, source, event_id, kind, conversation, request_id, revision,
          version, work, original, recorded, scope_id",

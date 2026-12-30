@@ -70,6 +70,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-api/src/coordination_settle.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-api/src/error.rs",
         "source": "spec-edge"
       },
@@ -158,6 +162,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-store/src/coordination_settling.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "crates/aicortex-store/src/coordination_tables.rs",
         "source": "spec-edge"
       },
@@ -219,6 +227,10 @@
       },
       {
         "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs",
+        "source": "spec-edge"
+      },
+      {
+        "path": "crates/aicortex-store/tests/coordination_recovery/settling.rs",
         "source": "spec-edge"
       },
       {
@@ -364,6 +376,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-api/src/coordination_read.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-api/src/coordination_settle.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-api/src/coordination_settle.rs"
         }
       },
       {
@@ -526,6 +551,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-store/src/coordination_settling.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/src/coordination_settling.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "crates/aicortex-store/src/coordination_tables.rs"
           }
         ],
@@ -651,6 +689,19 @@
         "unit": {
           "kind": "file",
           "path": "crates/aicortex-store/tests/coordination_recovery/reports.rs"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "crates/aicortex-store/tests/coordination_recovery/settling.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "establishes",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-store/tests/coordination_recovery/settling.rs"
         }
       },
       {
@@ -1178,5 +1229,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "add90f0bd1b85a8b8e4603b1c63710fdce9211a1577b57177137597229d4ead2"
+  "shardHash": "9ae710a3aaabc9ac46f5c81e2129f4790914e4d001df0bf7523146f384c03839"
 }

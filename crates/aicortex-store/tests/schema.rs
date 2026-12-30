@@ -117,6 +117,7 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
         "coordination_dependency",
         "coordination_cursor",
         "coordination_finding",
+        "coordination_settlement",
     ] {
         assert!(
             names.contains(&expected),
@@ -162,7 +163,7 @@ async fn b2_the_tables_and_indexes_are_the_ones_the_spec_names() {
 /// `decision_key` is one of them (spec 013 B-9): a key is an object of
 /// somebody's scope, and a read that could reach across scopes would be a way
 /// to confirm another subject's refusal digests.
-const SCOPED_TABLES: [&str; 40] = [
+const SCOPED_TABLES: [&str; 41] = [
     "memory",
     "memory_derivation",
     "provenance",
@@ -203,6 +204,7 @@ const SCOPED_TABLES: [&str; 40] = [
     "coordination_dependency",
     "coordination_cursor",
     "coordination_finding",
+    "coordination_settlement",
 ];
 
 /// The predicate column every such statement must name.

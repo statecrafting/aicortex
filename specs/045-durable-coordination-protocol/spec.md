@@ -31,12 +31,14 @@ establishes:
   - "crates/aicortex-store/src/coordination_wakeups.rs"
   - "crates/aicortex-store/src/coordination_findings.rs"
   - "crates/aicortex-store/src/coordination_fold.rs"
+  - "crates/aicortex-store/src/coordination_settling.rs"
   - "crates/aicortex-store/tests/coordination.rs"
   - "crates/aicortex-store/tests/coordination_recovery.rs"
   - "crates/aicortex-store/tests/coordination_recovery/attention.rs"
   - "crates/aicortex-store/tests/coordination_recovery/findings.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/settling.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reports.rs"
   - "crates/aicortex-store/tests/coordination_erasure.rs"
   - "crates/aicortex-store/tests/coordination_support/mod.rs"
@@ -46,6 +48,7 @@ establishes:
   - "crates/aicortex-api/src/coordination_findings.rs"
   - "crates/aicortex-api/src/coordination_ingest.rs"
   - "crates/aicortex-api/src/coordination_read.rs"
+  - "crates/aicortex-api/src/coordination_settle.rs"
   - "crates/aicortex-api/tests/coordination.rs"
   - "apps/aicortex/src/coordination_service.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
@@ -1221,6 +1224,38 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **FR-005 is met:** C09 and C10 pass through the routes. No criterion of section 5 is
     claimed.
   - *Not yet built:* correcting and settling, and the other filters of B-8.
+- **D-42 (2026-12-29, build, correcting and settling, B-7, B-8, B-11).** Who may do
+  which is the owner's decision of 2026-12-29: a sender corrects its own report, a
+  resolver settles any, with a reason, both as events, and nothing is overwritten.
+  - **Correcting one's own** goes through `POST /ingest` with `observation-corrected`.
+    Its findings take the place of what the same subject and client said about the same
+    thing in the events that it supersedes, whatever time either was seen. One that
+    brings findings and names an event that is not the sender's own is refused in the
+    same words as one that names an event nobody sent. Without findings it is recorded
+    and corrects nothing, as before.
+  - **Settling is a route of its own, `POST /coordination/findings/settle`.** B-8 calls
+    its list the minimum, and forbids that an occurrence from outside settles anything.
+    It takes an `observation-corrected` event about no request, which finding is kept,
+    or that none is, a reason of at most 2,000 bytes, and the reports of all the
+    findings that the resolver saw standing. When others stand by now it answers 409
+    and writes nothing. The event supersedes only reports whose finding is not kept.
+  - **It needs a resolver's grant and `coordination.write`.** Where a request that one of
+    those findings came with names a human decision, in any of its revisions, it needs a
+    person, by the token of D-34.
+  - **What comes later is weighed against the finding that was kept.** The value that
+    lost, reported again, opens the conflict again. The views say who settled last,
+    when and which was kept, and of each finding whether it came after that. The reason
+    leaves only inside the envelope of 019. Where none was kept, the thing is unknown:
+    it is not among what is known, and its history has the settlement. Nobody is told of
+    a settlement about a finding that they do not see.
+  - **An erasure takes a settlement with any finding that it was about,** with its
+    reason and the bytes that brought it, and takes back a correction that it erases.
+    What is left is decided as if these had never come. The schema itself removes the
+    settlement and those bytes with the scope, and with any of those findings, whatever
+    statement deletes these.
+  - **Schema version 42 is not declared additive** (046 B-2), because what stands depends
+    on it.
+  - *Not yet built:* the other filters of B-8.
 
 ## Verification
 

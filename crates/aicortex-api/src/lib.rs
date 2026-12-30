@@ -45,6 +45,7 @@ pub mod coordination_changes;
 pub mod coordination_findings;
 pub mod coordination_ingest;
 pub mod coordination_read;
+pub mod coordination_settle;
 pub mod credentials;
 pub mod dto;
 pub mod entities;
