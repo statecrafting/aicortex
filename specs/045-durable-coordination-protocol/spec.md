@@ -1505,6 +1505,9 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     `none_held_here`, the grants are what they were, no request moved, and what stands is
     what was said: the record is approved at a commit of the branch, its implementation is
     `n-a` and the pull request is open. Nothing is merged, released, deployed or verified.
+- **D-53 (2026-12-30, the names in the dispatch fixture).** The nine-repository fixture in
+  `fixtures/scenarios.md` has neutral names, and `hazel` is the site. What it expects is
+  unchanged.
 
 ## Verification
 

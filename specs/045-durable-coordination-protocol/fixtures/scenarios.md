@@ -32,9 +32,9 @@ All timestamps, request IDs and event IDs below are illustrative.
 
 ## Nine-repository dispatch fixture
 
-Use one case with nine requests for grand-refactor, Rahi, spec-spine,
-statecraft-cli, Statecraft, hqgit, statecrafting, site and profile. Every
-request has revision 1, an explicit owner/recipient, baseline and acceptance.
+Use one case with nine requests for acorn, birch, cedar, daisy, elder, fern,
+gorse, hazel and iris, where hazel is the site. Every request has revision 1,
+an explicit owner/recipient, baseline and acceptance.
 Feed one handback per request. Each handback is an assertion until its
 individual evidence is assessed. Deliver a second site handback indicating
 a branch-local approval of a record with implementation n-a, plus a
