@@ -1387,8 +1387,9 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     that what blocks the work or what it waits for is over, and evidence that was asked
     for while no report has come. Nothing is guessed from a text.
     A finding that stands with the value `unknown` is named by its report (D-48).
-  - *Not yet built:* the handback (built since: D-51), and B-9's import of a Markdown
-    handoff. No requirement or criterion of sections 4 and 5 is claimed.
+  - The handback is D-51.
+  - *Not yet built:* B-9's import of a Markdown handoff. No requirement or criterion of
+    sections 4 and 5 is claimed.
 - **D-48 (2026-12-30, build, the dispatch of packets, B-4, B-8, B-9, D-28).**
   - **`GET /packets`** answers the packets of one repository: one for each recipient there
     of each open request. It needs `coordination.read` and a grant. B-8 calls its list of
