@@ -13,7 +13,7 @@ use aicortex_recall::{
     CoordinationEnvelope, FRAMING_STATEMENT, FRAMING_VERSION, frame_coordination,
 };
 use aicortex_store::{CoordinationReader, Read, RequestView, Snapshot, attention};
-use aicortex_types::{RequestContent, RequestId, RequestRef, Scope, WorkState};
+use aicortex_types::{CoordinationRole, RequestContent, RequestId, RequestRef, Scope, WorkState};
 use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -47,6 +47,40 @@ pub struct ViewQuery {
     /// Only requests whose work stands here.
     #[serde(default)]
     pub work: Option<String>,
+    /// Only requests that are here for the caller in this role.
+    #[serde(default)]
+    pub role: Option<CoordinationRole>,
+    /// Only requests in this revision.
+    #[serde(default)]
+    pub revision: Option<NonZeroU32>,
+    /// Only requests that are due before this time.
+    #[serde(default)]
+    pub due: Option<UnixSeconds>,
+    /// Only requests that are blocked or wait for another, or only the others.
+    #[serde(default)]
+    pub blocked: Option<bool>,
+    /// Only requests that another one waits for, or only the others.
+    #[serde(default)]
+    pub blocking: Option<bool>,
+    /// Only requests that this tool wrote, by its own word.
+    #[serde(default)]
+    pub producer: Option<String>,
+}
+
+impl ViewQuery {
+    /// Whether every filter on the request itself lets it through.
+    fn lets(&self, work: Option<WorkState>, one: &RequestView) -> bool {
+        let to = |name: &String| one.deliveries.iter().any(|to| to.repository == *name);
+        work.is_none_or(|work| one.work == work)
+            && self.repository.as_ref().is_none_or(to)
+            && self.revision.is_none_or(|it| one.request.revision == it)
+            && self
+                .due
+                .is_none_or(|due| one.deadline.is_some_and(|by| by < due))
+            && self.blocked.is_none_or(|it| one.blocked == it)
+            && self.blocking.is_none_or(|it| one.blocking == it)
+            && (self.producer.is_none() || one.producer == self.producer)
+    }
 }
 
 /// `GET /coordination/requests/{id}`: which revision, in which scope.
@@ -73,6 +107,17 @@ pub enum Part {
     Decide,
     /// The caller wrote its current revision.
     Sent,
+}
+
+impl Part {
+    /// In which role the request is there for the caller.
+    const fn role(self) -> CoordinationRole {
+        match self {
+            Self::Work => CoordinationRole::Recipient,
+            Self::Decide => CoordinationRole::Resolver,
+            Self::Sent => CoordinationRole::Owner,
+        }
+    }
 }
 
 /// Where one recipient stands.
@@ -109,6 +154,13 @@ pub struct RequestOut {
     pub created: UnixSeconds,
     /// When it last moved.
     pub changed: UnixSeconds,
+    /// By when it asks for the result.
+    pub deadline: Option<UnixSeconds>,
+    /// Whether its work is blocked, or it waits for a request that the caller does not
+    /// see resolved.
+    pub blocked: bool,
+    /// Whether an open request that the caller sees waits for it.
+    pub blocking: bool,
     /// Its recipients, as far as the caller may see them.
     pub deliveries: Vec<DeliveryOut>,
     /// The conversation, the repositories and, when it was asked for, the content.
@@ -225,6 +277,9 @@ fn shown(view: RequestView, content: Option<&RequestContent>) -> Result<RequestO
         assignee: view.assignee,
         created: view.created,
         changed: view.changed,
+        deadline: view.deadline,
+        blocked: view.blocked,
+        blocking: view.blocking,
         deliveries: view
             .deliveries
             .into_iter()
@@ -248,14 +303,15 @@ async fn view(
     caller: &Caller,
     asked: ViewQuery,
     waits_too: bool,
-    part: impl Fn(&RequestView, bool) -> Option<Part>,
+    parts: impl Fn(&RequestView, bool) -> [Option<Part>; 2],
 ) -> Result<Response, Refused> {
     let work = asked
         .work
+        .as_ref()
         .map(|work| work.parse::<WorkState>())
         .transpose()
         .map_err(|_| ApiError::invalid("work is not a state of a request"))?;
-    let scope = named(caller, asked.project, asked.owner)?;
+    let scope = named(caller, asked.project.clone(), asked.owner.clone())?;
     let by = sender(caller);
     let read = CoordinationReader::snapshot(api.app.store(), &scope, &by, &asked.consumer).await?;
     let Snapshot {
@@ -266,10 +322,10 @@ async fn view(
     let all = requests.len();
     let mut shows = Vec::new();
     for request in requests {
-        let to = |name: &String| request.deliveries.iter().any(|one| one.repository == *name);
-        let wanted = work.is_none_or(|work| request.work == work)
-            && asked.repository.as_ref().is_none_or(to);
-        if let Some(part) = part(&request, resolves).filter(|_| wanted) {
+        let wanted = asked.lets(work, &request);
+        let mut parts = parts(&request, resolves).into_iter().flatten();
+        let part = parts.find(|part| asked.role.is_none_or(|role| part.role() == role));
+        if let Some(part) = part.filter(|_| wanted) {
             let request = shown(request, None)?;
             shows.push(ViewItem { part, request });
         }
@@ -314,11 +370,9 @@ pub async fn inbox(
     asked: Result<Query<ViewQuery>, QueryRejection>,
 ) -> Result<Response, Refused> {
     let part = |request: &RequestView, resolves: bool| {
-        if request.deliveries.iter().any(|one| one.mine) {
-            Some(Part::Work)
-        } else {
-            (resolves && request.work == WorkState::Reported).then_some(Part::Decide)
-        }
+        let mine = request.deliveries.iter().any(|one| one.mine);
+        let decides = resolves && request.work == WorkState::Reported;
+        [mine.then_some(Part::Work), decides.then_some(Part::Decide)]
     };
     view(&api, &caller, query(asked)?, true, part).await
 }
@@ -335,7 +389,7 @@ pub async fn outbox(
     asked: Result<Query<ViewQuery>, QueryRejection>,
 ) -> Result<Response, Refused> {
     let me = caller.sub().clone();
-    let part = |request: &RequestView, _| (request.by == me).then_some(Part::Sent);
+    let part = |request: &RequestView, _| [(request.by == me).then_some(Part::Sent), None];
     view(&api, &caller, query(asked)?, false, part).await
 }
 

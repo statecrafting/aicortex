@@ -575,3 +575,46 @@ async fn recipients_are_woken_again_until_somebody_fetches() {
     assert!(!requeue(&store, &x, &t).await);
     node.shutdown().await;
 }
+
+/// B-8, D-43: a request waits until what it names is resolved, and nobody learns from
+/// that how a request stands which they do not see.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_for_a_request_tells_nothing_of_one_that_is_not_seen() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    granted(&store, &scope, &as_recipient("s", SITE)).await;
+    // What waits is for `a`, and what it waits for is for another repository.
+    let other = Sent::create(&scope, "p", for_site(&content(&[], "first")));
+    recorded(&store, &scope, "asker", &other).await;
+    let waits = Sent::create(&scope, "q", content(&["p"], "then"));
+    recorded(&store, &scope, "asker", &waits).await;
+    let status = async |by: &str| {
+        let seen = found(snapshot(&store, &scope, &sender(by)).await);
+        let all = seen.requests.into_iter();
+        all.map(|one| {
+            (
+                one.request.id.as_str().to_owned(),
+                one.blocked,
+                one.blocking,
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let one = |id: &str, blocked, blocking| (id.to_owned(), blocked, blocking);
+    assert_eq!(
+        status("asker").await,
+        [one("p", false, true), one("q", true, false)]
+    );
+    assert_eq!(status("a").await, [one("q", true, false)]);
+    run(
+        &store,
+        "UPDATE coordination_request SET work = 'resolved', resolved_by = 'r', resolution = 'o'
+         WHERE scope_id = ?1 AND request_id = 'p'",
+        vec![Value::from(&ScopeId::of(&scope))],
+    )
+    .await;
+    assert_eq!(status("asker").await, [one("q", false, false)]);
+    assert_eq!(status("a").await, [one("q", true, false)]);
+    node.shutdown().await;
+}

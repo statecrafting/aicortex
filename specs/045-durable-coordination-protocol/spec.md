@@ -1256,6 +1256,24 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **Schema version 42 is not declared additive** (046 B-2), because what stands depends
     on it.
   - *Not yet built:* the other filters of B-8.
+- **D-43 (2026-12-29, build, the filters of the inbox and the outbox, B-8).** B-8 names
+  repository, role, request revision, blocking status, due state and producer. The first
+  was there, and so was the state of the work. What a filter leaves out is counted in
+  `omitted`, and the filters do not narrow conflicts and changed evidence (D-41).
+  - **`role`,** in the build's reading, is the one in which the request is there for the
+    caller: `recipient` to work on it, `resolver` to decide, `owner` for what it sent.
+    The role that a request names for a recipient is no filter, because it can be no
+    other than `recipient`.
+  - **`due`** is a time, and lets through what asks for its result before then. A
+    request without a deadline is never due.
+  - **`blocked`,** in the build's reading, is a request whose work is blocked, or that
+    waits for a revision that is not resolved. One that was cancelled or replaced will
+    not be, so waiting for it is being blocked. A revision that the caller does not see
+    counts as not resolved, whatever it is, so that the answer tells nothing of it.
+  - **`blocking`** is a request that an open one waits for, of those that the caller
+    sees. Both take `true` or `false`, and both are shown on each request.
+  - **`producer`** is the name in the event that wrote the revision. It is what a sender
+    says of itself, so it filters and proves nothing, and it is not shown.
 
 ## Verification
 

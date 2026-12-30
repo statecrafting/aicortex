@@ -176,8 +176,25 @@ pub struct RequestView {
     pub created: UnixSeconds,
     /// When it last moved.
     pub changed: UnixSeconds,
+    /// By when it asks for the result.
+    pub deadline: Option<UnixSeconds>,
+    /// What wrote this revision, by its own word.
+    pub producer: Option<String>,
+    /// Whether its work is blocked, or it waits for a request that is not resolved. One
+    /// that the caller does not see counts as not resolved, so that this tells nothing
+    /// of it.
+    #[serde(deserialize_with = "flag")]
+    pub blocked: bool,
+    /// Whether an open request that the caller sees waits for it.
+    #[serde(deserialize_with = "flag")]
+    pub blocking: bool,
     /// Its recipients. A caller that is one of them sees only its own.
     pub deliveries: Vec<Delivery>,
+}
+
+/// A truth value as SQLite has it.
+fn flag<'de, D: serde::Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    u8::deserialize(from).map(|flag| flag == 1)
 }
 
 /// Every request that the caller sees and that is not closed.
@@ -585,11 +602,40 @@ pub(crate) fn visible(id: &str) -> String {
 
 /// A [`RequestView`] of the row `r`, as JSON.
 fn view_of(r: &str) -> String {
+    let content = format!(
+        "SELECT CAST(o.bytes AS TEXT) AS said FROM coordination_object o
+         WHERE o.scope_id = ?1 AND o.object_id = {r}.content"
+    );
+    // The bytes are a sender's own, so they need not be JSON for this.
+    let producer = format!(
+        "SELECT CASE WHEN json_valid(CAST(o.bytes AS TEXT)) THEN
+             CAST(o.bytes AS TEXT) ->> '$.event.data.producer.name' END
+         FROM coordination_event e JOIN coordination_object o
+             ON o.scope_id = e.scope_id AND o.object_id = e.original
+         WHERE e.scope_id = ?1 AND e.request_id = {r}.request_id AND e.revision = {r}.revision
+             AND e.kind IN ('request-created', 'request-revised') AND e.version IS NOT NULL
+         ORDER BY e.seq LIMIT 1"
+    );
+    let (on, waiting) = (visible("w.on_request"), visible("w.request_id"));
     format!(
         "json_object('request', json_object('id', {r}.request_id, 'revision', {r}.revision),
              'version', {r}.version, 'work', {r}.work, 'conversation', {r}.conversation,
              'by', {r}.created_by, 'assignee', {r}.assignee_subject,
              'created', {r}.created, 'changed', {r}.changed,
+             'deadline', (SELECT said ->> '$.deadline' FROM ({content})),
+             'producer', ({producer}),
+             'blocked', {r}.work = 'blocked' OR EXISTS (
+                 SELECT 1 FROM coordination_dependency w WHERE w.scope_id = ?1
+                     AND w.request_id = {r}.request_id AND w.revision = {r}.revision
+                     AND NOT ({on} AND EXISTS (SELECT 1 FROM coordination_request q
+                         WHERE q.scope_id = ?1 AND q.request_id = w.on_request
+                             AND q.revision = w.on_revision AND q.work = 'resolved'))),
+             'blocking', EXISTS (
+                 SELECT 1 FROM coordination_dependency w JOIN coordination_request q
+                     ON q.scope_id = w.scope_id AND q.request_id = w.request_id
+                         AND q.revision = w.revision
+                 WHERE w.scope_id = ?1 AND w.on_request = {r}.request_id
+                     AND w.on_revision = {r}.revision AND q.work IN {NOT_CLOSED} AND {waiting}),
              'deliveries', json((SELECT json_group_array(json_object('recipient', d.recipient,
                      'repository', d.repository, 'state', d.state,
                      'mine', json(iif(d.repository IN {MY_REPOSITORIES}, 'true', 'false')), 'changed', d.changed,

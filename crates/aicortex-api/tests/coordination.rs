@@ -474,6 +474,10 @@ async fn the_inbox_and_the_outbox_show_each_caller_its_own() {
         assert_eq!(status, StatusCode::OK, "{told}");
     }
     assert_eq!(parts(&view(&cell, "r", "inbox", "").await), ["decide"]);
+    let decides = view(&cell, "r", "inbox", "&role=resolver").await;
+    assert_eq!(parts(&decides), ["decide"]);
+    let works = view(&cell, "r", "inbox", "&role=recipient").await;
+    assert_eq!(works["requests"], json!([]));
 
     let elsewhere = "inbox?project=almanac&owner=quillfeather&consumer=main";
     let (status, told) = get(&cell, "nobody", elsewhere).await;
@@ -1212,5 +1216,65 @@ async fn a_resolver_settles_a_conflict_that_it_saw() {
     let mut outside = one.clone();
     outside["said"] = Value::Null;
     assert!(!outside.to_string().contains(HIDDEN), "{outside}");
+    cell.shutdown().await;
+}
+
+/// B-8: each filter lets through what it says and counts the rest, and what a caller does
+/// not see is not told by whether something waits for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_filters_of_b8_narrow_a_view_and_count_the_rest() {
+    let cell = opened().await;
+    let mut first = creation();
+    first["content"]["deadline"] = json!(2_000);
+    let mut second = sent("asker", "request-created", OTHER, None, &json!({}));
+    second["content"] = content();
+    second["content"]["dependencies"] = json!([{ "id": Q, "revision": 1 }]);
+    second["event"]["data"]["producer"]["name"] = json!("aide");
+    for body in [&first, &second] {
+        let (status, told) = post(&cell, REQUESTS, &person("asker"), body).await;
+        assert_eq!(status, StatusCode::CREATED, "{told}");
+    }
+    for (filter, expected) in [
+        ("", vec![Q, OTHER]),
+        ("&role=resolver", vec![]),
+        ("&revision=1", vec![Q, OTHER]),
+        ("&revision=2", vec![]),
+        ("&due=2001", vec![Q]),
+        ("&due=2000", vec![]),
+        ("&blocked=true", vec![OTHER]),
+        ("&blocked=false", vec![Q]),
+        ("&blocking=true", vec![Q]),
+        ("&blocking=false", vec![OTHER]),
+        ("&producer=aide", vec![OTHER]),
+        ("&producer=statecraft-cli&blocking=true", vec![Q]),
+    ] {
+        for (by, which) in [("a", "inbox"), ("asker", "outbox")] {
+            let told = view(&cell, by, which, filter).await;
+            let shown = told["requests"].as_array().unwrap();
+            let ids: Vec<_> = shown.iter().map(|one| &one["request"]["id"]).collect();
+            assert_eq!(ids, expected, "{which}{filter}");
+            assert_eq!(told["omitted"], 2 - expected.len(), "{which}{filter}");
+        }
+    }
+    for (by, which, role, shown) in [
+        ("a", "inbox", "recipient", 2),
+        ("a", "inbox", "owner", 0),
+        ("asker", "outbox", "owner", 2),
+        ("asker", "outbox", "recipient", 0),
+    ] {
+        let told = view(&cell, by, which, &format!("&role={role}")).await;
+        assert_eq!(parts(&told).len(), shown, "{which} {role}");
+        assert_eq!(told["omitted"], 2 - shown);
+    }
+    let told = view(&cell, "a", "inbox", "&due=2001").await;
+    let one = &told["requests"][0];
+    assert_eq!(
+        (&one["deadline"], &one["blocked"], &one["blocking"]),
+        (&json!(2_000), &json!(false), &json!(true))
+    );
+    for wrong in ["role=nobody", "revision=0", "due=soon", "blocked=maybe"] {
+        let path = format!("inbox?project=almanac&owner=quillfeather&consumer=main&{wrong}");
+        assert_eq!(get(&cell, "a", &path).await.0, StatusCode::BAD_REQUEST);
+    }
     cell.shutdown().await;
 }
