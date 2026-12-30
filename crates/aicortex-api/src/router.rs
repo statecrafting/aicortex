@@ -28,8 +28,8 @@ use crate::search::Search;
 use crate::status::Reach;
 use crate::{
     agents, capture, claims, clients, coordination, coordination_admin, coordination_changes,
-    coordination_findings, coordination_ingest, coordination_read, coordination_settle, entities,
-    events, memories, query_capture, search, status,
+    coordination_findings, coordination_ingest, coordination_packet, coordination_read,
+    coordination_settle, entities, events, memories, query_capture, search, status,
 };
 
 /// Where the router is mounted (B-1, B-10).
@@ -410,6 +410,14 @@ pub fn router_with(api: Api) -> Router {
                 ApiScope::CoordinationRead,
                 k,
                 get(coordination_changes::changes),
+            ),
+        )
+        .route(
+            "/coordination/packets",
+            scoped(
+                ApiScope::CoordinationRead,
+                k,
+                get(coordination_packet::packets),
             ),
         )
         .route(

@@ -53,6 +53,7 @@ establishes:
   - "crates/aicortex-api/src/coordination_read.rs"
   - "crates/aicortex-api/src/coordination_settle.rs"
   - "crates/aicortex-api/tests/coordination.rs"
+  - "crates/aicortex-api/tests/coordination/packets.rs"
   - "crates/aicortex-api/tests/coordination_packet.rs"
   - "crates/aicortex-recall/tests/coordination_lines.rs"
   - "apps/aicortex/src/coordination_service.rs"
@@ -1377,10 +1378,36 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - **Unknown is what the store itself cannot tell:** a baseline without a commit and tree,
     that what blocks the work or what it waits for is over, and evidence that was asked
     for while no report has come. Nothing is guessed from a text.
-    What was found and has the value `unknown` is left out until the route is built,
-    because the store has to supply it.
-  - *Not yet built:* the route that hands packets out, the handback, and B-9's import of a
-    Markdown handoff. No requirement or criterion of sections 4 and 5 is claimed.
+    A finding that stands with the value `unknown` is named by its report (D-48).
+  - *Not yet built:* the handback, and B-9's import of a Markdown handoff. No requirement
+    or criterion of sections 4 and 5 is claimed.
+- **D-48 (2026-12-30, build, the dispatch of packets, B-4, B-8, B-9, D-28).**
+  - **`GET /packets`** answers the packets of one repository: one for each recipient there
+    of each open request. It needs `coordination.read` and a grant. B-8 calls its list of
+    routes the minimum.
+  - **Handing a packet to a recipient delivers the request,** as `GET /requests/{id}` does,
+    and by the same function. To an owner or a resolver it delivers nothing.
+  - **With the position of the last dispatch** there is a packet only for what moved after
+    it and for what is not answered. The other open requests are listed as `unchanged`. One
+    that is in no list is closed, as in a snapshot.
+  - **The kind of an event about a request says whether it moves it,** as a step or as a
+    report, and whoever sent it. These are answers and move nothing:
+    `delivery-acknowledged`, `delivery-declined`, `work-accepted`, `work-blocked`,
+    `work-reported` and `executor-stopped`. These move it: `request-created`,
+    `request-revised`, `request-resolved`, `request-cancelled`, `source-observed`,
+    `observation-corrected` and `content-erased`. A kind that is added later moves it until
+    it is listed as an answer, so that nothing new is withheld in silence. Imported history
+    moves nothing.
+  - **A request that it waits for** moves it by a step of such a kind.
+  - **What stands about a thing that was found about it** moves it: a finding that came with
+    no answer, whatever request that names; a conflict, also when an answer opened it; and a
+    settlement, which names no request.
+  - **What a caller does not see is not told:** neither another request nor a finding, and so
+    no conflict of which it sees one half and no settlement of it (D-41, D-42).
+  - **A revision is answered** when its recipient acknowledged or declined it.
+  - **An answer has the text of 20 requests at most.** The others are named in
+    `omitted` and stay undelivered: the caller still owes the fetch of each, by `request`,
+    before it uses the position.
 
 ## Verification
 

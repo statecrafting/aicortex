@@ -15,8 +15,9 @@ use core::fmt;
 use core::str::FromStr;
 use std::collections::BTreeSet;
 
+use aicortex_types::coordination_finding::UNKNOWN;
 use aicortex_types::{
-    CaseId, CoordinationKind, CoordinationRole, DeliveryState, EventRef, RequestContent,
+    CaseId, CoordinationKind, CoordinationRole, DeliveryState, EventRef, RequestContent, RequestId,
     RequestRef, RunId, Scope, WorkState,
 };
 use base64::Engine as _;
@@ -26,6 +27,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::coordination_findings::seen as sees_finding;
 use crate::coordination_fold::Presence;
 use crate::coordination_grants::checked_name;
 use crate::coordination_history::Claim;
@@ -225,6 +227,29 @@ pub struct Fetched {
     pub content: RequestContent,
 }
 
+/// The kinds by which a recipient or its executor answers a request, as a step or as a
+/// report. They move no packet (D-48); every other kind does.
+pub const ANSWERS: [CoordinationKind; 6] = [
+    CoordinationKind::DeliveryAcknowledged,
+    CoordinationKind::DeliveryDeclined,
+    CoordinationKind::WorkAccepted,
+    CoordinationKind::WorkBlocked,
+    CoordinationKind::WorkReported,
+    CoordinationKind::ExecutorStopped,
+];
+
+/// What a dispatch has to know of an open request besides the request itself (D-48).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Moved {
+    /// Which.
+    pub request: RequestId,
+    /// Whether what it asks for, what it waits for or the evidence about it moved.
+    #[serde(deserialize_with = "flag")]
+    pub moved: bool,
+    /// The reports about it whose finding stands and has the value `unknown`.
+    pub unknown: Vec<u64>,
+}
+
 /// Reads the coordination of a scope.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CoordinationReader;
@@ -365,6 +390,84 @@ impl CoordinationReader {
             }
         }
         Ok(Read::Refused(Denial::Busy))
+    }
+
+    /// What moved after `after` in the open requests that the caller sees. Without a
+    /// position everything did.
+    ///
+    /// Every event about a request moves it but for the kinds in [`ANSWERS`], so one that
+    /// is added later does until it is named there. A step of a request that it waits for
+    /// moves it by the same rule. So does what stands about a thing that was found about
+    /// it: a finding that is no answer, a conflict, and a settlement. The caller is told
+    /// of none of these that it does not see, and imported history moves nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`CoordinationReader::snapshot`].
+    pub async fn moved(
+        store: &StoreHandle,
+        scope: &Scope,
+        by: &Sender,
+        after: Option<&Position>,
+    ) -> Result<Read<Vec<Moved>>, Error> {
+        let desk = Desk::new(store, scope, by, "")?;
+        let answers = ANSWERS.map(|kind| format!("'{kind}'")).join(", ");
+        let moves = format!("e.seq > ?6 AND e.archived = 0 AND e.kind NOT IN ({answers})");
+        let found = format!(
+            "SELECT json_group_array(json_object('request', r.request_id,
+                 'moved', ?6 IS NULL OR EXISTS (
+                     SELECT 1 FROM coordination_event e
+                     WHERE e.scope_id = ?1 AND e.request_id = r.request_id AND {moves})
+                 OR EXISTS (
+                     SELECT 1 FROM coordination_dependency w JOIN coordination_event e
+                         ON e.scope_id = w.scope_id AND e.request_id = w.on_request
+                     WHERE w.scope_id = ?1 AND w.request_id = r.request_id
+                         AND w.revision = r.revision AND e.version IS NOT NULL
+                         AND {moves} AND {})
+                 OR EXISTS (
+                     SELECT 1 FROM coordination_finding f JOIN coordination_finding n
+                         ON n.scope_id = f.scope_id AND n.about = f.about
+                     WHERE f.scope_id = ?1 AND f.request_id = r.request_id AND n.seq > ?6
+                         AND {} AND (NOT EXISTS (SELECT 1 FROM coordination_event e
+                                 WHERE e.scope_id = ?1 AND e.seq = n.seq
+                                     AND e.kind IN ({answers}))
+                             OR (n.stands = 1 AND EXISTS (SELECT 1 FROM coordination_finding o
+                                 WHERE o.scope_id = ?1 AND o.about = n.about AND o.stands = 1
+                                     AND (o.seq, o.place) <> (n.seq, n.place) AND {}))))
+                 OR EXISTS (
+                     SELECT 1 FROM coordination_finding f JOIN coordination_settlement s
+                         ON s.scope_id = f.scope_id AND s.about = f.about
+                     WHERE f.scope_id = ?1 AND f.request_id = r.request_id AND s.seq > ?6
+                         AND NOT EXISTS (SELECT 1 FROM coordination_settlement t
+                             JOIN coordination_finding x ON x.scope_id = t.scope_id
+                                 AND x.seq = t.finding_seq AND x.place = t.finding_place
+                             WHERE t.scope_id = ?1 AND t.seq = s.seq AND NOT {})),
+                 'unknown', json((SELECT json_group_array(DISTINCT f.seq)
+                     FROM coordination_finding f
+                     WHERE f.scope_id = ?1 AND f.request_id = r.request_id
+                         AND f.stands = 1 AND f.value = '{UNKNOWN}'))))
+             FROM coordination_request r
+             WHERE r.scope_id = ?1 AND r.work IN {NOT_CLOSED} AND {}",
+            visible("w.on_request"),
+            sees_finding("n"),
+            sees_finding("o"),
+            sees_finding("x"),
+            visible("r.request_id"),
+        );
+        let from = after.map(|after| count(after.seq)).transpose()?;
+        let with = vec![from.map_or(Value::Null, Value::Integer)];
+        let seen = match desk.look(&found, with).await? {
+            Ok(seen) => seen,
+            Err(denial) => return Ok(Read::Refused(denial)),
+        };
+        if after.is_some_and(|after| !seen.serves(after)) {
+            return Ok(seen.reset());
+        }
+        let mut moved: Vec<Moved> = seen.read()?.ok_or_else(broken)?;
+        for one in &mut moved {
+            one.unknown.sort_unstable();
+        }
+        Ok(Read::Found(moved))
     }
 
     /// What a revision asks for. This is what delivers it to the recipients that

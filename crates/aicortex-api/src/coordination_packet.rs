@@ -1,4 +1,4 @@
-//! A packet: what one revision of a request asks of one recipient, to be read away from
+//! `/coordination/packets`: what one revision of a request asks of one recipient, to be read away from
 //! this store (spec 045 B-9, D-47).
 //!
 //! It is a view of the records and never a source. The fields are what others may build
@@ -11,15 +11,151 @@ use aicortex_recall::{
     CoordinationEnvelope, FRAMING_STATEMENT, FRAMING_VERSION, frame_coordination,
     frame_coordination_lines,
 };
-use aicortex_store::{Position, RequestView, ScopeId};
+use aicortex_store::{CoordinationReader, Denial, Fetched, Moved, Position, RequestView, ScopeId};
 use aicortex_types::{
     CoordinationRole, DeliveryState, EvidenceRef, RequestContent, RequestRef, WorkState,
 };
+use axum::Json;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
+use axum::response::Response;
 use rahi_types::{Error, Sub, UnixSeconds};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::coordination_read::normalized;
+use crate::capture::now;
+use crate::coordination::{Refused, is_uuid, sender};
+use crate::coordination_read::{found, named, normalized, query, unstored};
+use crate::error::ApiError;
+use crate::router::{Api, Caller};
+
+/// The most requests whose text one answer has.
+pub const MAX_PACKETS: usize = 20;
+
+/// `GET /coordination/packets`: for which repository, and since when.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PacketsQuery {
+    /// The project of the scope.
+    pub project: String,
+    /// Its owner; the caller when absent.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The name by which this reader confirms what it applied.
+    pub consumer: String,
+    /// The repository that the packets are for.
+    pub repository: String,
+    /// The position of the last dispatch. Without it, every open request has a packet.
+    #[serde(default)]
+    pub after: Option<String>,
+    /// Only this request, whether it moved or not.
+    #[serde(default)]
+    pub request: Option<String>,
+}
+
+/// The packets of a dispatch, and what has none.
+#[derive(Serialize)]
+pub struct PacketsResponse {
+    /// One for each recipient of each request that moved or that is not answered.
+    pub packets: Vec<Packet>,
+    /// The open requests that are answered and did not move.
+    pub unchanged: Vec<RequestRef>,
+    /// Those that should have a packet and have none, because the answer is full. Each
+    /// is asked for by itself, before the position is used.
+    pub omitted: Vec<RequestRef>,
+    /// The place to give as `after` at the next dispatch.
+    pub position: String,
+}
+
+/// `GET /coordination/packets`: what is asked of a repository, to be read elsewhere.
+/// Handing a packet to a recipient delivers the request, as fetching it does (D-28).
+///
+/// # Errors
+///
+/// 400 for a malformed query, 404 without a grant in the scope, 409 for a position that
+/// cannot be read on from.
+pub async fn packets(
+    State(api): State<Api>,
+    caller: Caller,
+    asked: Result<Query<PacketsQuery>, QueryRejection>,
+) -> Result<Response, Refused> {
+    let asked = query(asked)?;
+    let after: Option<Position> = asked
+        .after
+        .map(|after| after.parse())
+        .transpose()
+        .map_err(|_| ApiError::invalid("after is no position"))?;
+    if asked.request.as_ref().is_some_and(|id| !is_uuid(id)) {
+        return Err(ApiError::request_id().into());
+    }
+    let scope = named(&caller, asked.project, asked.owner)?;
+    let (store, by) = (api.app.store(), sender(&caller));
+    // What moves after this and before the end is in the next dispatch too.
+    let seen = found(CoordinationReader::snapshot(store, &scope, &by, &asked.consumer).await?)?;
+    let moved = found(CoordinationReader::moved(store, &scope, &by, after.as_ref()).await?)?;
+    let (id, position) = (ScopeId::of(&scope), seen.position);
+    let issue = Issue {
+        scope: &id,
+        generated: now(),
+        position: &position,
+    };
+    let mut told = PacketsResponse {
+        packets: Vec::new(),
+        unchanged: Vec::new(),
+        omitted: Vec::new(),
+        position: position.to_string(),
+    };
+    let mut full = 0;
+    for view in seen.requests {
+        let of = |one: &&Moved| one.request == view.request.id;
+        let alone = asked.request.as_deref();
+        let other = alone.is_some_and(|id| id != view.request.id.as_str());
+        let mut mine = view.deliveries.iter();
+        if other || !mine.any(|one| one.repository == asked.repository) {
+            continue;
+        }
+        // One that is not there closed since.
+        let Some(news) = moved.iter().find(of) else {
+            continue;
+        };
+        let all = news.moved || alone.is_some();
+        let wanted: Vec<_> = view
+            .deliveries
+            .iter()
+            .filter(|one| one.repository == asked.repository && (all || unanswered(one.state)))
+            .map(|one| one.recipient)
+            .collect();
+        if wanted.is_empty() {
+            told.unchanged.push(view.request);
+            continue;
+        }
+        if full == MAX_PACKETS {
+            told.omitted.push(view.request);
+            continue;
+        }
+        let read = CoordinationReader::fetch(store, &scope, &by, &view.request, now()).await?;
+        let Fetched { view, content } = match read {
+            // It was erased, and so cancelled, since.
+            aicortex_store::Read::Refused(Denial::Erased) => continue,
+            read => found(read)?,
+        };
+        if view.work.is_terminal() {
+            continue;
+        }
+        full += 1;
+        for recipient in wanted {
+            let packet = Packet::render(issue, &view, &content, recipient, &news.unknown)?;
+            told.packets.push(packet);
+        }
+    }
+    Ok(unstored(Json(told)))
+}
+
+/// Whether a recipient has not said yet that it has the revision, or that it will not
+/// take it.
+const fn unanswered(state: DeliveryState) -> bool {
+    matches!(state, DeliveryState::Pending | DeliveryState::Delivered)
+}
 
 /// What a packet says of itself: where and when it was made.
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +189,11 @@ pub enum Unknown {
     Evidence {
         /// Its position in what the request needs.
         at: usize,
+    },
+    /// Somebody looked and could not tell. The finding stands.
+    Finding {
+        /// The number of its report in the scope.
+        report: u64,
     },
 }
 
@@ -101,6 +242,7 @@ pub struct Packet {
 
 impl Packet {
     /// Render the packet of `view` for its recipient at the position `recipient`.
+    /// `reports` are those whose finding about the request stands and is `unknown`.
     ///
     /// # Errors
     ///
@@ -111,6 +253,7 @@ impl Packet {
         view: &RequestView,
         content: &RequestContent,
         recipient: usize,
+        reports: &[u64],
     ) -> Result<Self, Error> {
         let parts = content.parts();
         let mut seen = view.deliveries.iter();
@@ -146,7 +289,7 @@ impl Packet {
             role: named.role,
             delivery: delivery.state,
             authorization: Authorization::NoneHeldHere,
-            unknown: unknown(view, content),
+            unknown: unknown(view, content, reports),
             said: frame_coordination(label, &said).map_err(broken)?,
             markdown: String::new(),
         };
@@ -204,6 +347,9 @@ impl Packet {
                         "- The evidence at `evidenceNeeded[{at}]`: no report yet."
                     )
                 }
+                Unknown::Finding { report } => {
+                    writeln!(out, "- What report {report} looked for and could not tell.")
+                }
             };
         }
         let _ = write!(
@@ -220,7 +366,7 @@ impl Packet {
     }
 }
 
-fn unknown(view: &RequestView, content: &RequestContent) -> Vec<Unknown> {
+fn unknown(view: &RequestView, content: &RequestContent, reports: &[u64]) -> Vec<Unknown> {
     let parts = content.parts();
     let mut unknown = Vec::new();
     if !matches!(parts.baseline, EvidenceRef::Git { .. }) {
@@ -236,6 +382,11 @@ fn unknown(view: &RequestView, content: &RequestContent) -> Vec<Unknown> {
         let needed = 0..parts.evidence_needed.len();
         unknown.extend(needed.map(|at| Unknown::Evidence { at }));
     }
+    unknown.extend(
+        reports
+            .iter()
+            .map(|report| Unknown::Finding { report: *report }),
+    );
     unknown
 }
 
