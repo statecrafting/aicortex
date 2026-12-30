@@ -388,11 +388,25 @@ pub(crate) fn stage_head(
     scope: &ScopeId,
     read: Option<&Head>,
 ) -> Result<(), Error> {
+    stage_head_by(txn, scope, read, 1)
+}
+
+/// The same for a write of `events` events.
+pub(crate) fn stage_head_by(
+    txn: &mut TxnBuilder,
+    scope: &ScopeId,
+    read: Option<&Head>,
+    events: i64,
+) -> Result<(), Error> {
     let Some(read) = read else {
         let epoch = uuid::Uuid::now_v7().to_string();
         txn.push(Statement::with_params(
-            "INSERT INTO coordination_head (scope_id, epoch, seq) VALUES (?1, ?2, 1)",
-            vec![Value::from(scope), Value::from(epoch)],
+            "INSERT INTO coordination_head (scope_id, epoch, seq) VALUES (?1, ?2, ?3)",
+            vec![
+                Value::from(scope),
+                Value::from(epoch),
+                Value::Integer(events),
+            ],
         ));
         return Ok(());
     };
@@ -412,7 +426,7 @@ pub(crate) fn stage_head(
         "UPDATE coordination_head SET seq = ?2 WHERE scope_id = ?1",
         vec![
             Value::from(scope),
-            Value::Integer(read.seq.checked_add(1).ok_or_else(broken)?),
+            Value::Integer(read.seq.checked_add(events).ok_or_else(broken)?),
         ],
     ));
     Ok(())
@@ -554,12 +568,9 @@ impl Desk<'_> {
         let unread = |_| Denial::Contradiction { field: "original" };
         let original = serde_json::from_slice(sent.original).map_err(unread)?;
         let event = serde_json::to_value(sent.event).map_err(unread)?;
-        let rules = SecretRules::default();
-        let held = [Some(original), said, Some(event)]
-            .iter()
-            .flatten()
-            .find_map(|value| withheld(value, &rules));
-        held.map_or(Ok(()), |detector| Err(Denial::Withheld { detector }))
+        let texts = [Some(original), said, Some(event)];
+        held_back(texts.iter().flatten())
+            .map_or(Ok(()), |detector| Err(Denial::Withheld { detector }))
     }
 
     async fn create(
@@ -814,8 +825,10 @@ impl Desk<'_> {
         };
         let rows: Vec<serde::de::IgnoredAny> = self
             .rows(
-                "SELECT erased FROM coordination_request
-                 WHERE scope_id = ?1 AND request_id = ?2 AND erased IS NOT NULL LIMIT 1",
+                "SELECT 1 FROM coordination_request
+                 WHERE scope_id = ?1 AND request_id = ?2 AND erased IS NOT NULL
+                 UNION ALL SELECT 1 FROM coordination_event
+                 WHERE scope_id = ?1 AND request_id = ?2 AND kind = 'content-erased' LIMIT 1",
                 vec![Value::from(request.id.as_str())],
             )
             .await?;
@@ -1232,6 +1245,15 @@ const fn kind_of(asked: &Asked) -> CoordinationKind {
             Action::Revise(_) => CoordinationKind::RequestRevised,
         },
     }
+}
+
+/// The detector that holds back a text anywhere in `values`.
+pub(crate) fn held_back<'v>(
+    values: impl IntoIterator<Item = &'v serde_json::Value>,
+) -> Option<String> {
+    let rules = SecretRules::default();
+    let mut values = values.into_iter();
+    values.find_map(|value| withheld(value, &rules))
 }
 
 /// The detector that holds back a text anywhere in `value`, names included.

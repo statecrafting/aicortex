@@ -23,6 +23,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_attention.rs"
   - "crates/aicortex-store/src/coordination_erasure.rs"
   - "crates/aicortex-store/src/coordination_grants.rs"
+  - "crates/aicortex-store/src/coordination_history.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_refusal.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
@@ -36,6 +37,7 @@ establishes:
   - "crates/aicortex-store/tests/coordination_recovery.rs"
   - "crates/aicortex-store/tests/coordination_recovery/attention.rs"
   - "crates/aicortex-store/tests/coordination_recovery/findings.rs"
+  - "crates/aicortex-store/tests/coordination_recovery/history.rs"
   - "crates/aicortex-store/tests/coordination_recovery/reading.rs"
   - "crates/aicortex-store/tests/coordination_recovery/refusals.rs"
   - "crates/aicortex-store/tests/coordination_recovery/settling.rs"
@@ -1303,6 +1305,31 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
     `copies_remain` names what it does not reach, as C14 asks of an old export.
   - **C26 passes.** No requirement or criterion of sections 4 and 5 is claimed.
   - *Not yet built:* the import of the section, which `left_out` counts until then.
+- **D-45 (2026-12-29, build, how imported history is kept, B-3, B-8, B-11, D-10).** The
+  import itself is D-46.
+  - **An archived event is kept as history:** an event without a version, whose sender is
+    whoever imports it, under a client name that is `archive:` and a digest of the claimed
+    sender and client, so that two claimed senders may use one source and id. It moves no
+    request, and no request, finding, settlement, grant or delivery is made of it. Its
+    bytes are those of the archive. What the archive says of its sender, time, revision,
+    version and state is a claim, in `coordination_history`.
+  - **It is known again** by its claimed sender, its source and its id, whichever archive
+    it is in and whoever imports, and also when this scope recorded it itself. With the
+    same bytes it is here already; with others it is left out.
+  - **The gate reads it** as it reads a report, and what it holds back is on record as
+    D-38 says.
+  - **Erasure.** The claim goes with the bytes of its event and with the scope's head, by
+    the schema. What a request's erasure removed is not taken again. A request that only
+    events tell of can be erased like any other: the events lose their bytes and their
+    claims, and its id does not come back.
+  - **Its own bounds:** a scope keeps 100,000 events of history and 256 MiB of their bytes.
+    The 10,000 reports of D-37 do not count them.
+  - **Told apart:** `GET /changes` marks history as `archived`, with the claim inside the
+    envelope. The mark is on the event, so it outlives an erasure. Nothing wakes anybody
+    for history, and no other view shows it.
+  - **The migration is not additive** (046 B-2): an older binary would take history for
+    what was reported here.
+  - No requirement or criterion of sections 4 and 5 is claimed.
 
 ## Verification
 

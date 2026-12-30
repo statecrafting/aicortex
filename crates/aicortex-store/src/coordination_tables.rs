@@ -12,7 +12,9 @@
 //! after an erasure. A write commits only while both are what it read.
 //!
 //! An event with a `version` is a step that this store took. One without is what
-//! somebody reported, and an observation has no request either.
+//! somebody reported, and an observation has no request either. One that is `archived` is
+//! history that somebody imported; what its archive says of it is in
+//! `coordination_history`.
 
 use rahi_store::{Migration, Statement, TxnBuilder, Value};
 
@@ -30,9 +32,11 @@ pub const REPORT_VERSION: u32 = ERASURE_VERSION + 1;
 pub const FINDING_VERSION: u32 = REPORT_VERSION + 1;
 /// The schema version of correcting and settling what was found (D-42).
 pub const SETTLEMENT_VERSION: u32 = FINDING_VERSION + 1;
+/// The schema version of imported history (D-45).
+pub const HISTORY_VERSION: u32 = SETTLEMENT_VERSION + 1;
 
 /// The tables, in the order an erasure empties them.
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 11] = [
     "coordination_head",
     "coordination_grant",
     "coordination_object",
@@ -43,6 +47,7 @@ const TABLES: [&str; 10] = [
     "coordination_cursor",
     "coordination_settlement",
     "coordination_finding",
+    "coordination_history",
 ];
 
 /// Create the coordination tables.
@@ -316,6 +321,52 @@ pub fn settlement_migration() -> Migration {
             ON coordination_settlement (scope_id, original);
         CREATE INDEX coordination_settlement_finding
             ON coordination_settlement (scope_id, finding_seq, finding_place)",
+    )
+}
+
+/// Add history that came in an archive: which events are, and what the archive says of
+/// each.
+///
+/// The mark is on the event, so that it outlives what was said. A row of
+/// `coordination_history` goes with its scope's head and with the bytes of its event.
+///
+/// Not declared additive (spec 046 B-2): an older binary would take history for what
+/// was reported to this scope.
+#[must_use]
+pub fn history_migration() -> Migration {
+    Migration::new(
+        HISTORY_VERSION,
+        "aicortex coordination history",
+        "ALTER TABLE coordination_event ADD COLUMN archived INTEGER NOT NULL DEFAULT 0
+            CHECK (archived IN (0, 1));
+        DROP INDEX coordination_event_report;
+        CREATE INDEX coordination_event_report ON coordination_event (scope_id, seq)
+            WHERE version IS NULL AND archived = 0 AND kind <> 'content-erased';
+        CREATE TABLE coordination_history (
+            scope_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            archive TEXT NOT NULL,
+            said_by TEXT NOT NULL,
+            said_client TEXT NOT NULL,
+            source TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            said_seq INTEGER NOT NULL,
+            said_recorded INTEGER NOT NULL,
+            said_revision INTEGER,
+            said_version INTEGER,
+            said_work TEXT,
+            size INTEGER NOT NULL,
+            original TEXT NOT NULL,
+            CHECK ((said_version IS NULL) = (said_work IS NULL)),
+            PRIMARY KEY (scope_id, seq),
+            FOREIGN KEY (scope_id) REFERENCES coordination_head (scope_id) ON DELETE CASCADE,
+            FOREIGN KEY (scope_id, original)
+                REFERENCES coordination_object (scope_id, object_id) ON DELETE CASCADE
+        );
+        CREATE UNIQUE INDEX coordination_history_identity
+            ON coordination_history (scope_id, said_by, said_client, source, event_id);
+        CREATE INDEX coordination_history_original ON coordination_history (scope_id, original);
+        CREATE INDEX coordination_history_size ON coordination_history (scope_id, archive, size)",
     )
 }
 
