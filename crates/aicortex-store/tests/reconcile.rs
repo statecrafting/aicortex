@@ -521,13 +521,8 @@ async fn b12_a_mapping_of_a_cascaded_memory_names_the_cascade() {
     node.shutdown().await;
 }
 
-/// B-12: more rows than one transaction covers.
-#[tokio::test(flavor = "multi_thread")]
-async fn b12_a_run_takes_as_many_transactions_as_it_needs() {
-    let node = common::node().await;
-    let scope = common::scope("sub-ada");
-    let scope_id = ScopeId::of(&scope);
-    let total = u64::from(aicortex_store::RECONCILE_BATCH) + 3;
+/// Edges that no memory states, which a run marks.
+async fn put_edges(node: &common::Node, scope_id: &ScopeId, total: u64) {
     for number in 0..total {
         let edge = format!("edge-{number}");
         let row = [
@@ -536,10 +531,127 @@ async fn b12_a_run_takes_as_many_transactions_as_it_needs() {
             ("object_literal", WORDS),
             ("status", "active"),
         ];
-        put(&node, "edge", &row).await;
+        put(node, "edge", &row).await;
     }
+}
+
+/// A run, or a panic when it does not end.
+async fn run_that_ends(
+    node: &common::Node,
+    scope: &Scope,
+) -> Result<Reconciled, rahi_types::Error> {
+    tokio::time::timeout(std::time::Duration::from_secs(60), run(node, scope))
+        .await
+        .expect("the run does not end")
+}
+
+/// B-12: more rows than one transaction covers.
+#[tokio::test(flavor = "multi_thread")]
+async fn b12_a_run_takes_as_many_transactions_as_it_needs() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    let scope_id = ScopeId::of(&scope);
+    let total = u64::from(aicortex_store::RECONCILE_BATCH) + 3;
+    put_edges(&node, &scope_id, total).await;
     let done = run(&node, &scope).await.unwrap();
     assert_eq!(done.counts.get("edges_marked"), Some(&total));
+    assert!(dry(&node, &scope).await.is_clean());
+    node.shutdown().await;
+}
+
+/// D-38: a step whose rows another run took first ends nothing. The trigger is
+/// that run: it marks the first batch after the step chose it and before the
+/// step writes.
+#[tokio::test(flavor = "multi_thread")]
+async fn d38_a_step_that_comes_too_late_does_not_end_its_part() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    let batch = aicortex_store::RECONCILE_BATCH;
+    put_edges(&node, &ScopeId::of(&scope), u64::from(batch) + 3).await;
+    let trigger = format!(
+        "CREATE TRIGGER other_run AFTER UPDATE OF ready ON erasure_receipt
+         WHEN NOT EXISTS (SELECT 1 FROM edge WHERE status = 'origin_erased') BEGIN
+            UPDATE edge SET status = 'origin_erased', object_literal = ''
+            WHERE edge_id IN (SELECT edge_id FROM edge ORDER BY edge_id LIMIT {batch}); END"
+    );
+    let trigger = vec![Statement::new(trigger)];
+    node.handle().txn(trigger).await.unwrap();
+    let done = run_that_ends(&node, &scope).await.unwrap();
+    assert_eq!(done.counts.get("edges_marked"), Some(&3));
+    let left = dry(&node, &scope).await;
+    assert!(left.is_clean(), "{left:?}");
+    node.shutdown().await;
+}
+
+/// D-38: a run whose writes do not last ends with an error, and the next one
+/// goes on under its Decision.
+#[tokio::test(flavor = "multi_thread")]
+async fn d38_a_run_that_makes_no_progress_ends() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    put_edges(&node, &ScopeId::of(&scope), 2).await;
+    let trigger = "CREATE TRIGGER undo AFTER UPDATE OF status ON edge BEGIN
+        UPDATE edge SET status = OLD.status WHERE edge_id = OLD.edge_id; END";
+    let trigger = vec![Statement::new(trigger)];
+    node.handle().txn(trigger).await.unwrap();
+    let kinds = format!(
+        "SELECT COUNT(*) AS count FROM decision_outbox
+            WHERE instr(decision, '{KIND_RECONCILE}') > 0"
+    );
+    for _ in 0..2 {
+        let error = run_that_ends(&node, &scope).await.unwrap_err();
+        assert!(matches!(error, rahi_types::Error::Integrity(_)), "{error}");
+        assert!(error.message().contains("edges_marked"), "{error}");
+        assert!(!error.message().contains("edge-"), "no id: {error}");
+        assert_eq!(count(&node, &kinds).await, 0, "it is unfinished");
+    }
+
+    let healed = vec![Statement::new("DROP TRIGGER undo")];
+    node.handle().txn(healed).await.unwrap();
+    let done = run_that_ends(&node, &scope).await.unwrap();
+    // Two edges, and the five writes of them in each of two calls.
+    assert_eq!(done.counts.get("edges_marked"), Some(&22));
+    assert_eq!(count(&node, &kinds).await, 1);
+    assert!(dry(&node, &scope).await.is_clean());
+    node.shutdown().await;
+}
+
+/// D-38: rows that a part finds and leaves as they are end it, without an error.
+#[tokio::test(flavor = "multi_thread")]
+async fn d38_rows_a_part_leaves_end_it() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    put_edges(&node, &ScopeId::of(&scope), 2).await;
+    let trigger = "CREATE TRIGGER leave BEFORE UPDATE OF status ON edge
+        WHEN OLD.edge_id = 'edge-0' BEGIN SELECT RAISE(IGNORE); END";
+    let trigger = vec![Statement::new(trigger)];
+    node.handle().txn(trigger).await.unwrap();
+    let done = run_that_ends(&node, &scope).await.unwrap();
+    assert_eq!(done.counts.get("edges_marked"), Some(&1));
+    let left = dry(&node, &scope).await;
+    assert_eq!(left.counts.get("edges_marked"), Some(&1));
+    node.shutdown().await;
+}
+
+/// D-38: rows that come back a few times are no reason to stop, also when each
+/// batch has some.
+#[tokio::test(flavor = "multi_thread")]
+async fn d38_rows_that_come_back_do_not_stop_a_run() {
+    let node = common::node().await;
+    let scope = common::scope("sub-ada");
+    let total = u64::from(aicortex_store::RECONCILE_BATCH) + 1;
+    put_edges(&node, &ScopeId::of(&scope), total).await;
+    let back = [
+        "CREATE TABLE came_back (at INTEGER PRIMARY KEY, edge_id TEXT NOT NULL)",
+        "CREATE TRIGGER back AFTER UPDATE OF status ON edge
+            WHEN (SELECT COUNT(*) FROM came_back WHERE edge_id = OLD.edge_id) < 3 BEGIN
+            INSERT INTO came_back (edge_id) VALUES (OLD.edge_id);
+            UPDATE edge SET status = OLD.status WHERE edge_id = OLD.edge_id; END",
+    ];
+    let back = back.into_iter().map(Statement::new).collect();
+    node.handle().txn(back).await.unwrap();
+    let done = run_that_ends(&node, &scope).await.unwrap();
+    assert_eq!(done.counts.get("edges_marked"), Some(&(4 * total)));
     assert!(dry(&node, &scope).await.is_clean());
     node.shutdown().await;
 }

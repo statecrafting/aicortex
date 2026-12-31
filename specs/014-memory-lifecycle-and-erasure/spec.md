@@ -877,6 +877,25 @@ which are deployment configuration.
   that nothing was written to. The receipt of a run names the scope by its id
   alone (D-34), and an erasure of the scope leaves it so. No requirement changes,
   and `implementation` stays `complete`.
+- **D-38 (2026-12-30, build).** When a part of the run of B-12 ends:
+  - A step that changes nothing does not end it. Another run can have taken its
+    rows first, so the part looks again and goes on with other rows. The same
+    rows are ones it rightly leaves.
+  - Rows that were changed and are found again five times in a row end the run
+    with an error that names the part and no id. Once is no fault, because a
+    writer can bring a row back between two steps.
+  - After that error the committed steps stay, the receipt stays open, and no
+    Decision is delivered. The next run goes on under the same Decision, and
+    stops there again while the cause remains.
+  - The counts keep every write, so the ones that did not last are in them, and
+    a count can then be too high. Nothing takes them out again: where a writer
+    brought the rows back, they were real changes.
+  - The answer of a run does not say that rows are left: `remaining` counts live
+    memories derived from an erased one. A dry run shows them.
+  - A batch of edges that is rightly left could hide later ones, because the
+    first by id are taken. Nothing makes such edges: a memory that is erased is
+    not made the source of one, and the run removes older sources first.
+  - No requirement changes, and `implementation` stays `complete`.
 
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored
