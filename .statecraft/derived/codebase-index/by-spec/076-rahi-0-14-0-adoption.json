@@ -1,0 +1,114 @@
+{
+  "mapping": {
+    "dependsOn": [
+      "074-rahi-0-13-0-adoption"
+    ],
+    "implementingPaths": [
+      {
+        "path": "Cargo.toml",
+        "source": "spec-edge"
+      },
+      {
+        "path": "deny.toml",
+        "source": "spec-edge"
+      }
+    ],
+    "resolvedUnits": [
+      {
+        "locations": [
+          {
+            "file": "Cargo.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "deny.toml"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/010-chassis-adoption-and-workspace/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/041-privacy-and-egress-boundary/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/041-privacy-and-egress-boundary/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/043-packaging-and-operations/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/043-packaging-and-operations/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/072-live-rauthy-upstream/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/072-live-rauthy-upstream/spec.md"
+        }
+      },
+      {
+        "locations": [
+          {
+            "file": "specs/074-rahi-0-13-0-adoption/spec.md"
+          }
+        ],
+        "ownership": false,
+        "sourceField": "references",
+        "unit": {
+          "kind": "file",
+          "path": "specs/074-rahi-0-13-0-adoption/spec.md"
+        }
+      }
+    ],
+    "specId": "076-rahi-0-14-0-adoption",
+    "specStatus": "draft"
+  },
+  "schemaVersion": "1.3.0",
+  "shardHash": "998aae0a38bf021f8d8314a14fcfa2a1453e72912070e644413257f6617b2d47"
+}

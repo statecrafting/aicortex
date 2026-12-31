@@ -1,0 +1,131 @@
+{
+  "record": {
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2026-12-31",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "074-rahi-0-13-0-adoption"
+    ],
+    "domain": "chassis",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "Cargo.toml"
+        }
+      },
+      {
+        "nature": "additive",
+        "spec": "010-chassis-adoption-and-workspace",
+        "unit": {
+          "kind": "file",
+          "path": "deny.toml"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "076-rahi-0-14-0-adoption",
+    "implementation": "pending",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-behavior",
+        "id": "I-1",
+        "kind": "invariant",
+        "text": "All rahi crates in the resolved tree resolve to one exact version, 0.14.0, the version the workspace pins, the runtime image is that version's, pinned by digest, and action-gate-core resolves once, at the version the workspace pins."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Every chassis-only waiver in deny.toml is re-checked against the 0.14.0 tree: removed when it no longer matches, and kept with its reason updated to name 0.14.0 when it still does."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-2",
+        "kind": "requirement",
+        "text": "The app.egress check admits the storage of a backup only when the manifest grants the service rahi-backup the host the chassis will ask for."
+      },
+      {
+        "anchor": "3-behavior",
+        "id": "R-3",
+        "kind": "requirement",
+        "text": "The operator documents say what an operator does before, right after and since this upgrade, and what limits going back."
+      }
+    ],
+    "references": [
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/010-chassis-adoption-and-workspace/spec.md"
+        }
+      },
+      {
+        "role": "constraint",
+        "unit": {
+          "kind": "file",
+          "path": "specs/041-privacy-and-egress-boundary/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/043-packaging-and-operations/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/072-live-rauthy-upstream/spec.md"
+        }
+      },
+      {
+        "role": "context",
+        "unit": {
+          "kind": "file",
+          "path": "specs/074-rahi-0-13-0-adoption/spec.md"
+        }
+      }
+    ],
+    "risk": "high",
+    "sectionDigests": {
+      "076-rahi-0-14-0-adoption": "6a4c9b8e8261ed76ab44154d4915aed071f12de89e24a3844a7224d9c5cddfb9",
+      "1-purpose": "c15682f95d1df92163ad59dbbada778f7df2136722f445c10eba85ea5e5fc94d",
+      "2-territory": "235659dc8d2d9c4e2e4902eb9d28f94619468a7b92755fbd925116406340f22d",
+      "3-behavior": "7059f37adb204284b176486bbf0efe51acb12329edf2a45066230f90b846a240",
+      "4-functional-requirements": "395a0f658f03e0c524aa4260120299ca4c18d94b5f7d548867644419731fe463",
+      "5-acceptance-criteria": "edb56bf243697a1f06f19d01ef0a9eef3f55cb8635b067bd1edbb7f84164ab52",
+      "6-out-of-scope": "854cb5372f66da568b822b77f6feed77f98e3ce3125ad258e072617ac3e3b300",
+      "7-resolved-decisions": "9fa7f01ccef80d7f6b01e04a0e754a056f753bd4653b573af0ef9749802e48bb",
+      "8-open-questions": "57c0aa4486f90903622c68aa9a2d1169f5be617383b3807c0cc3cf1e4ca48183",
+      "verification": "d29abe6041aeef9bed2907accb4025d56c57971ba353648f21c71e945bcd872d"
+    },
+    "sectionHeadings": [
+      "076: rahi 0.14.0 adoption",
+      "1. Purpose",
+      "2. Territory",
+      "3. Behavior",
+      "4. Functional requirements",
+      "5. Acceptance criteria",
+      "6. Out of scope",
+      "7. Resolved decisions",
+      "8. Open questions",
+      "Verification"
+    ],
+    "specPath": "specs/076-rahi-0-14-0-adoption/spec.md",
+    "status": "draft",
+    "summary": "The nine rahi crates are pinned at `=0.13.0` (spec 074). rahi 0.14.0 seals backups to a post-quantum key and refuses the old one until the operator replaces it, asks the manifest before a backup goes to a bucket, and stops a running process from serving a schema it does not know. This spec moves all nine pins and the runtime image in one change, makes this cell's own egress check ask what the chassis asks, writes the operator's steps down, and re-runs the supply-chain revisit of spec 010.\n",
+    "title": "Move every chassis pin and the runtime image to rahi 0.14.0 together"
+  },
+  "shardHash": "998aae0a38bf021f8d8314a14fcfa2a1453e72912070e644413257f6617b2d47",
+  "specVersion": "1.11.0"
+}
