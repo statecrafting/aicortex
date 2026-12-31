@@ -486,8 +486,8 @@ One archive holds the memories, the accounts and the keys. It is encrypted.
    ```
 
 3. Once per instance, and again after `aicortex backup rekey`, copy the key that
-   opens its archives. **Without this file no archive can be opened.** Keep it apart from the archives, as you would keep
-   a password:
+   opens its archives. **Without this file no archive can be opened.** Keep it
+   apart from the archives, as you would keep a password:
 
    ```sh
    docker compose -f docker/compose.yml cp aicortex:/data/keys/backup.key .
@@ -518,8 +518,14 @@ remove it.
    docker compose -f docker/compose.yml down
    ```
 
-3. Restore under another project name, which gives it a volume of its own. Use
-   the version of aicortex that wrote the archive:
+3. Get the version of this repository that wrote the archive, and build it. The
+   next step uses the image that was built last, whatever version is checked out:
+
+   ```sh
+   docker compose -f docker/compose.yml build
+   ```
+
+4. Restore under another project name, which gives it a volume of its own:
 
    ```sh
    docker compose -p aicortex-restored -f docker/compose.yml run --rm \
@@ -532,7 +538,7 @@ remove it.
    restore: schema compatibility was established from ...
    ```
 
-4. Start it, with the same `RAHI_PUBLIC_URL` as before:
+5. Start it, with the same `RAHI_PUBLIC_URL` as before:
 
    ```sh
    docker compose -p aicortex-restored -f docker/compose.yml up --detach
@@ -541,7 +547,7 @@ remove it.
    `curl http://localhost:8460/readyz` answers with `"status":"ready"`. People
    sign in with the accounts they had. A client may have to sign in again.
 
-5. Delete the copy of `backup.key` in `restore`.
+6. Delete the copy of `backup.key` in `restore`.
 
 What was erased after the backup was taken is back after the restore. Erase it
 again.
@@ -579,8 +585,10 @@ again.
 
 An instance that was first started on a version with rahi 0.13.0 or earlier has a
 backup key of an old kind. On a version with rahi 0.14.0 or later it serves, but
-**every backup is refused until you replace that key.** This prints `1` for an old
-key and `0` for a new one, and never the key:
+**every backup is refused until you replace that key.** The refusal names a
+`deploy/README.md`, which is not in this repository: follow the steps here.
+
+This prints `1` for an old key and `0` for a new one, and never the key:
 
 ```sh
 docker compose -f docker/compose.yml exec aicortex grep -c '^AGE-SECRET-KEY-1' /data/keys/backup.key
@@ -605,7 +613,8 @@ docker compose -f docker/compose.yml exec aicortex grep -c '^AGE-SECRET-KEY-1' /
    backup rekey: done; the archive above was opened with the new key
    ```
 
-   If it was interrupted or reports a failure, run it again. Rauthy must be
+   If it was interrupted or reports a failure, run it again, even if a plain
+   `backup` works in between: only this command proves the new key. Rauthy must be
    running; without it a backup is refused for that reason. Read the message, not
    only the exit code.
 4. Copy the new `/data/keys/backup.key` off the volume, as under

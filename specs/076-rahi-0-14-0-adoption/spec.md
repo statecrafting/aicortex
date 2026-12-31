@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-31"
 authors: ["Bartek Kus"]
-implementation: in-progress
+implementation: complete
 risk: high
 wave: 4
 depends_on:
@@ -243,6 +243,24 @@ exact service route (rahi 025). A setting that names the bucket of a backup.
     --locked` passes: 1421 passed, 0 failed, 4 ignored (AC-1).
   - *Open.* AC-3 is CI's. AC-4's run is not done, so the spec stays
     `in-progress` (D-4).
+
+- **D-7 (2026-12-31, the run of AC-4).** One throwaway instance on linux/arm64, with
+  images built from `04b39fb9` (rahi 0.13.0) and `c257c04a` (rahi 0.14.0), followed
+  `docs/operations.md`. Only the port, the image tag and the project name in
+  `docker/compose.yml` differed.
+  - *AC-4 holds.* After the upgrade the instance served and kept its data, a backup
+    refused (exit 3), `aicortex backup rekey` succeeded, and so did the next backup.
+  - *Interrupted.* Killed after the key was switched and before the proving backup
+    was done, the instance kept serving and a plain backup succeeded. The repeated
+    `rekey` took its own backup and finished. Another one after that changes nothing
+    and exits 1.
+  - *Restores.* The new archive opens with the new key on 0.14.0. With the old key it
+    is refused, and so is the old archive on 0.14.0. The old archive opens with the
+    old key on 0.13.0, once that version is built (043 D-19).
+  - *Not covered.* linux/amd64, a bucket, more than one node, a mounted secret, and
+    the image with a model.
+  - *AC-3.* The image job passed on #522 for amd64 and arm64, with the smoke test. All
+    criteria hold, so the spec is `complete`.
 
 ## 8. Open questions
 
