@@ -107,8 +107,8 @@
       }
     ],
     "specId": "076-rahi-0-14-0-adoption",
-    "specStatus": "draft"
+    "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "998aae0a38bf021f8d8314a14fcfa2a1453e72912070e644413257f6617b2d47"
+  "shardHash": "1a634294bfbb59415bb3000a461bdc2630a9ad692b6bd19043d8fcf92478a674"
 }

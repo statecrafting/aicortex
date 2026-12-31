@@ -1,7 +1,7 @@
 ---
 id: "076-rahi-0-14-0-adoption"
 title: "Move every chassis pin and the runtime image to rahi 0.14.0 together"
-status: draft
+status: approved
 kind: "tooling"
 domain: "chassis"
 created: "2026-12-31"
@@ -203,6 +203,14 @@ exact service route (rahi 025). A setting that names the bucket of a backup.
 - **D-3 (2026-12-31, two pull requests).** As 074 D-3: the approval lands
   alone, then the pins, the image, the check and the documents with the build
   record.
+
+- **D-4 (2026-12-31, approval).** The owner approves this spec by signing the
+  head of the pull request that brings it, and it lands only with that
+  signature. In front of them are D-2's facts, the operator's steps of B-5, and
+  what the approval includes beyond the pins: the egress check of B-4. AC-4's
+  upgrade run may come after the second pull request. The spec stays
+  `in-progress` until it is recorded, and the run precedes the upgrade of any
+  instance.
 
 ## 8. Open questions
 
