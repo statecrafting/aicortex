@@ -6,6 +6,7 @@
 //! work has an id of its own.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use aicortex_types::Scope;
 use rahi_ledger::{Decision, DecisionId, DecisionKind, Outcome};
@@ -17,11 +18,14 @@ use crate::query_capture::{CapturedQuery, MAX_PAGE, MAX_ROWS};
 use crate::{
     CoordinationReports, CoordinationWakeups, DecisionOutbox, DeploymentCounts,
     EMBEDDING_NAMESPACE, EMBEDDING_PROCESSOR, EXTRACTION_PROCESSOR, QueryCaptureRepo, ReadStore,
-    ReasonCode, embedding_queue_counts, extraction_processor,
+    ReasonCode, embedding_queue_counts, extraction_processor, scope_keys_after,
 };
 
 /// The most scopes, or pieces of work, in one answer.
 pub const MAX_OPERATOR_PAGE: u32 = 200;
+
+/// Scopes read at once by a walk over all of them.
+const SCOPE_PAGE: u32 = 128;
 
 /// Work given up in one scope, by what it was for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -47,11 +51,74 @@ impl DeadCounts {
 }
 
 async fn dead(store: &impl ReadStore, scope_id: &str, stage: &str) -> Result<u64, Error> {
+    dead_of(store, scope_id, stage, &format!("{stage}.r[0-9]*")).await
+}
+
+/// The dead work of one scope whose processor, a revision of `stage`, matches `glob`.
+async fn dead_of(
+    store: &impl ReadStore,
+    scope_id: &str,
+    stage: &str,
+    glob: &str,
+) -> Result<u64, Error> {
     let offset = i64::try_from(stage.len() + 3)
         .map_err(|_| Error::Integrity("processor prefix is too long".to_owned()))?;
-    let glob = format!("{stage}.r[0-9]*");
-    let queue = embedding_queue_counts(store, scope_id, EMBEDDING_NAMESPACE, &glob, offset).await?;
+    let queue = embedding_queue_counts(store, scope_id, EMBEDDING_NAMESPACE, glob, offset).await?;
     u64::try_from(queue.dead).map_err(|_| Error::Integrity("a dead count is negative".to_owned()))
+}
+
+/// The dead letters of all scopes that an operator can put back in a queue, and
+/// whether every scope was read before `budget` was spent.
+///
+/// They are the ones [`dead_letters`] lists with `can_requeue`: work of the
+/// active embedding model and of the extractor at `extractor_version`. Work of
+/// an earlier one is left out, because no operator can put it back and it can
+/// stay for as long as its memory does.
+///
+/// # Errors
+///
+/// The store's, or [`Error::Integrity`] for a negative count.
+pub async fn actionable_dead_letters(
+    store: &impl ReadStore,
+    extractor_version: u32,
+    budget: Duration,
+) -> Result<(DeadCounts, bool), Error> {
+    let started = Instant::now();
+    let active: Vec<RevisionRow> = store
+        .query(
+            "SELECT revision FROM embedding_model WHERE active = 1",
+            vec![],
+        )
+        .await?;
+    let embedding = active
+        .first()
+        .map(|model| format!("{EMBEDDING_PROCESSOR}.r{}", model.revision));
+    let extraction = extraction_processor(extractor_version);
+    let mut found = DeadCounts::default();
+    let mut after: Option<String> = None;
+    loop {
+        let page = scope_keys_after(store, after.as_deref(), SCOPE_PAGE).await?;
+        let Some(last) = page.last().cloned() else {
+            return Ok((found, true));
+        };
+        for scope_id in &page {
+            if started.elapsed() >= budget {
+                return Ok((found, false));
+            }
+            if let Some(processor) = &embedding {
+                let dead = dead_of(store, scope_id, EMBEDDING_PROCESSOR, processor).await?;
+                found.embedding = found.embedding.saturating_add(dead);
+            }
+            let dead = dead_of(store, scope_id, EXTRACTION_PROCESSOR, &extraction).await?;
+            found.extraction = found.extraction.saturating_add(dead);
+        }
+        after = Some(last);
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RevisionRow {
+    revision: i64,
 }
 
 /// One scope, for the operator.

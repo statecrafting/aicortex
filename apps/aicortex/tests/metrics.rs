@@ -215,3 +215,80 @@ async fn fr004_a_served_cell_shows_every_documented_metric_and_no_other() {
         .count();
     assert_eq!(kinds, ReviewKind::ALL.len());
 }
+
+/// One extraction given up by the running extractor in scope `one`, one by an
+/// earlier version, which nobody can put back, and an active embedding model
+/// that a cell without a provider cannot serve.
+const DEGRADED: [&str; 3] = [
+    "INSERT INTO rahi_processing (key_digest, revision, processor, processor_revision,
+        tenant, namespace, key, state, attempt, created_at)
+     VALUES ('k1', 1, 'extract.r2', 'x', 'one', 'aicortex.memory', 'm1', 'dead', 5, 1),
+            ('k2', 1, 'extract.r1', 'x', 'one', 'aicortex.memory', 'm2', 'dead', 5, 1)",
+    "INSERT INTO rahi_processing_attempt (key_digest, revision, processor,
+        processor_revision, attempt, outcome, error_class, started_at, ended_at)
+     VALUES ('k1', 1, 'extract.r2', 'x', 5, 'dead', 'failed', 1, 1)",
+    "INSERT INTO embedding_model (model_id, revision, dims, normalized, first_seen, active)
+     VALUES ('planted-model', 1, 4, 1, 1, 1)",
+];
+
+async fn plant(env: &BTreeMap<String, String>, rows: &[&'static str]) {
+    let config = rahi_types::Config::from_env(env).unwrap();
+    let secrets = rahi_ops::KeySet::of(&config).store_secrets().unwrap();
+    let config = rahi_ops::store_config(&config, env, secrets).unwrap();
+    let store = Store::open(&config).await.unwrap();
+    let planted = rows.iter().map(|sql| Statement::with_params(*sql, vec![]));
+    store.handle().txn(planted.collect()).await.unwrap();
+    store.shutdown().await.unwrap();
+}
+
+/// Serve until `/readyz` answers `wanted`, and give the metrics page of then.
+/// Every answer of a cell that serves is a 200, whatever it reports.
+async fn ready_as(env: &BTreeMap<String, String>, wanted: &str) -> String {
+    let mut cell = Running::start("serve", env);
+    let origin = env.get("RAHI_PUBLIC_URL").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut last = String::new();
+    loop {
+        if let Ok(answer) = reqwest::get(format!("{origin}/readyz")).await {
+            let status = answer.status();
+            last = answer.text().await.unwrap_or_default();
+            if last.contains("\"status\":\"ready\"") {
+                assert_eq!(status, 200, "{last}");
+            }
+            if last == wanted {
+                assert_eq!(status, 200);
+                let page = reqwest::get(format!("{origin}/metrics")).await.unwrap();
+                return page.text().await.unwrap();
+            }
+        }
+        let ended = cell.child.try_wait().unwrap();
+        assert!(ended.is_none(), "serve ended: {}", cell.said());
+        assert!(Instant::now() < deadline, "/readyz says {last}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn shows(page: &str, line: &str) {
+    assert!(page.lines().any(|shown| shown == line), "{line} in {page}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_a_degraded_cell_says_so_and_stays_ready() {
+    let (_data, env) = deployed();
+    let healthy = r#"{"ledger":"verified","status":"ready","store":"up"}"#;
+    let page = ready_as(&env, healthy).await;
+    shows(&page, "rahi_cell_readiness{check=\"dead_letters\"} 1");
+    shows(&page, "rahi_cell_readiness{check=\"embedding_model\"} 1");
+
+    // A deployment of its own: a cell that was killed leaves its store locked.
+    let (_data, env) = deployed();
+    let [work, attempt, model] = DEGRADED;
+    plant(&env, &[PLANTED[0], work, attempt, model]).await;
+    // The names and nothing else: no count, no scope and no model.
+    let degraded = r#"{"degraded":["embedding_model","dead_letters"],"ledger":"verified","status":"ready","store":"up"}"#;
+    let page = ready_as(&env, degraded).await;
+    shows(&page, "rahi_cell_readiness{check=\"dead_letters\"} 0");
+    shows(&page, "rahi_cell_readiness{check=\"embedding_model\"} 0");
+    shows(&page, "aicortex_extraction_dead_letters 1");
+    shows(&page, "aicortex_extraction_partial 0");
+}

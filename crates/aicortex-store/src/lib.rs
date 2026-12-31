@@ -274,6 +274,6 @@ pub use deployment_counts::DeploymentCounts;
 pub mod operator_reads;
 pub use operator_reads::{
     CurationRunSummary, DeadCounts, DeadLetter, KIND_QUERY_EXPORT, MAX_OPERATOR_PAGE, ScopeRuns,
-    ScopeSummary, SourceRunSummary, attempts_given_up, dead_letters, export_queries,
-    requeue_dead_letters, scope_runs, scope_summaries,
+    ScopeSummary, SourceRunSummary, actionable_dead_letters, attempts_given_up, dead_letters,
+    export_queries, requeue_dead_letters, scope_runs, scope_summaries,
 };

@@ -23,6 +23,8 @@ establishes:
   - { kind: section, file: "docs/operations.md", anchor: "operations" }
   - "apps/aicortex/src/product_metrics.rs"
   - "apps/aicortex/tests/metrics.rs"
+  - "apps/aicortex/src/readiness.rs"
+  - "apps/aicortex/tests/readiness.rs"
   - "crates/aicortex-store/src/deployment_counts.rs"
   - "crates/aicortex-api/src/verdicts.rs"
   - "crates/aicortex-api/tests/verdicts.rs"
@@ -39,6 +41,7 @@ extends:
   - { spec: "015-embedding-pipeline", unit: "crates/aicortex-embed/tests/worker.rs", nature: additive }
   - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/src/worker.rs", nature: additive }
   - { spec: "017-entities-and-typed-edges", unit: "crates/aicortex-graph/tests/worker.rs", nature: additive }
+  - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_service.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/src/embedding_fetch.rs", nature: additive }
   - { spec: "015-embedding-pipeline", unit: "apps/aicortex/tests/embedding_fetch.rs", nature: additive }
   - { spec: "018-retrieval-and-recall-trace", unit: "crates/aicortex-recall/src/recall.rs", nature: additive }
@@ -389,6 +392,33 @@ mechanics, and the verbs themselves.
   AC-4 went back to the older version as "Restore" said, and was refused: with the
   older version checked out, `compose run` still used the newer image, since both
   have one tag. The runbook now builds before it restores, and the run then passed.
+- **D-20 (2026-12-31, build, readiness).** B-6 is built on `rahi://073`: a check
+  that fails is named under `degraded`, in the log and in a gauge, and `/readyz`
+  stays 200.
+  - *Schema:* no check of the product. The chassis refuses to start on a schema it
+    may not serve, and answers 503 `schema_ahead` once a running process is behind
+    its store (`rahi://075`).
+  - *`embedding_model`:* fails when a model is active and this process cannot serve
+    it, by the rule the embedding worker binds with, or when a file of a local
+    model is absent. No active model passes: the default image has none, and
+    `preflight` warns about memories that wait for one.
+  - *`dead_letters`:* B-6 names a threshold and no number. This build takes any dead
+    letter, with no setting: `preflight` warns at one, and the runbook drains them
+    to none.
+  - Only a dead letter that an operator can put back counts (`can_requeue`): work
+    of the active embedding model and of the running extractor. Work of an earlier
+    one cannot be put back and can outlast every remedy: its extraction runs anew
+    at the running version, and a re-embedding pass skips a memory in quarantine.
+    It would hold the instance degraded with no way out. Nothing outlives its
+    memory, because an erasure removes the memory's work with it.
+  - `aicortex_embedding_dead_letters` keeps its meaning and counts the work of a
+    replaced model too, so it can be above zero while the check passes.
+    `aicortex_extraction_dead_letters` is new and counts the running extractor.
+  - `/readyz` asks for no sign-in, so the check starts no walk over the scopes. It
+    reads what a service counted last, every 30 seconds. A count that did not
+    reach every scope is a lower bound: above zero it fails, and at zero it changes
+    nothing. When no count has reached every scope for five minutes, from the start
+    on, the check fails.
 
 ## Verification
 
