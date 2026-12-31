@@ -34,6 +34,10 @@ pub(crate) const RECONCILE_TARGET: &str = "reconcile";
 /// How many memories, or review items, one transaction of a run covers.
 pub const RECONCILE_BATCH: u32 = 50;
 
+/// How often in a row the same rows can come back after they were changed
+/// (D-38). A writer can bring some back, but not all of them this often.
+const REPEATS: u32 = 5;
+
 /// `cascading` holds the target of each cascading erasure of the scope, with
 /// its Decision, and `cascaded` every memory such an erasure removed.
 const ERASURES: &str = "WITH receipt AS MATERIALIZED (
@@ -660,10 +664,8 @@ impl Eraser {
                 if part.name == ENTITY_VECTORS && !vectors {
                     continue;
                 }
-                while self
-                    .reconcile_step(store, scope, &begun.decision_id, &part)
-                    .await?
-                {}
+                self.reconcile_part(store, scope, &begun.decision_id, &part)
+                    .await?;
             }
             store
                 .txn(vec![Statement::with_params(
@@ -693,20 +695,63 @@ impl Eraser {
         })
     }
 
-    /// One transaction of `part`. False when it had nothing left to do.
-    async fn reconcile_step(
+    /// The transactions of `part`, until it finds nothing it can change (D-38).
+    ///
+    /// A step that changed nothing may only have come too late, so what is
+    /// found next decides: the same rows are ones the part rightly leaves.
+    async fn reconcile_part(
         &self,
         store: &StoreHandle,
         scope: &ScopeId,
         operation: &str,
         part: &Part,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
+        let mut last: Vec<FoundRow> = Vec::new();
+        let mut changed = false;
+        let mut repeats = 0;
+        loop {
+            let rows = Self::find(store, scope, part).await?;
+            if rows.is_empty() {
+                return Ok(());
+            }
+            if rows
+                .iter()
+                .map(|row| &row.id)
+                .eq(last.iter().map(|row| &row.id))
+            {
+                if !changed {
+                    return Ok(());
+                }
+                repeats += 1;
+                if repeats == REPEATS {
+                    return Err(Error::Integrity(format!(
+                        "the run makes no progress at {}: the same rows came back {REPEATS} \
+                         times. What it did stays, and its count of them can be too high",
+                        part.name
+                    )));
+                }
+            } else {
+                repeats = 0;
+            }
+            changed = self
+                .reconcile_step(store, scope, operation, part, &rows)
+                .await?;
+            last = rows;
+        }
+    }
+
+    /// The rows the next transaction of `part` covers.
+    async fn find(
+        store: &StoreHandle,
+        scope: &ScopeId,
+        part: &Part,
+    ) -> Result<Vec<FoundRow>, Error> {
         let batch = if part.name == RECALL_TRACES {
             traces::TRACE_BATCH
         } else {
             RECONCILE_BATCH
         };
-        let rows: Vec<FoundRow> = store
+        store
             .query_consistent(
                 format!(
                     "{ERASURES} SELECT id, (SELECT MIN(decision_id) FROM cascaded
@@ -716,10 +761,18 @@ impl Eraser {
                 ),
                 vec![Value::from(scope), Value::Integer(i64::from(batch))],
             )
-            .await?;
-        if rows.is_empty() {
-            return Ok(false);
-        }
+            .await
+    }
+
+    /// One transaction of `part`, over `rows`. False when it changed nothing.
+    async fn reconcile_step(
+        &self,
+        store: &StoreHandle,
+        scope: &ScopeId,
+        operation: &str,
+        part: &Part,
+        rows: &[FoundRow],
+    ) -> Result<bool, Error> {
         // The first statement stops a run whose lease another has taken over
         // and finished.
         let mut statements = vec![Statement::with_params(
@@ -743,7 +796,7 @@ impl Eraser {
         );
         let mut counted_at = Vec::new();
         if part.name == IMPORT_MAPPINGS {
-            for row in &rows {
+            for row in rows {
                 let mut txn = TxnBuilder::new();
                 crate::import_tables::stage_memory_erasure(
                     &mut txn,
@@ -761,7 +814,7 @@ impl Eraser {
             // The counts of the text index, in the transaction that removes
             // the postings they are of (016 B-5).
             let mut txn = TxnBuilder::new();
-            for row in &rows {
+            for row in rows {
                 crate::text_postings::stage_uncount_memory(&mut txn, scope.as_str(), &row.id, None);
             }
             statements.extend(txn.into_statements());
@@ -780,7 +833,6 @@ impl Eraser {
         }
         let results = store.txn(statements).await?;
         self.after_commit()?;
-        // A step that changed nothing would be chosen again for ever.
         Ok(counted_at.iter().any(|at| {
             results
                 .get(*at)
