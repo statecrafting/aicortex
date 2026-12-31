@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "chassis"
 created: "2026-12-31"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
@@ -228,6 +228,21 @@ exact service route (rahi 025). A setting that names the bucket of a backup.
   lists them. The pins cannot land without the image and the erasure test's list
   (D-2), so `extends` names every file of the second pull request that another spec
   owns. The dated decisions in 014, 041, 043 and 072 follow in a text-only one.
+
+- **D-6 (2026-12-31, build record, step 2).** All nine pins are `=0.14.0` and the
+  image is 0.14.0's at the digest whose provenance D-2 verified. Eight rahi crates
+  resolve once each; no member depends on the ninth, `rahi-harness` (071 D-5).
+  `action-gate-core` stays at 0.3.1 and the shipped manifest at 1.0.0.
+  - *Code.* The one product change is B-4's. `apps/aicortex` now
+    depends on `rahi-ops`, which was a dependency of its tests.
+  - *Waivers.* RUSTSEC-2026-0387 and RUSTSEC-2026-0620 are gone from `deny.toml`.
+    RUSTSEC-2026-0194, RUSTSEC-2026-0195, RUSTSEC-2026-0374 and the skip of
+    tower-http 0.6.11 stay and name 0.14.0. `cargo deny check` passes with no
+    unmatched ignore or skip (AC-2).
+  - *Tests.* Clippy with `-D warnings` is clean, and `cargo test --workspace
+    --locked` passes: 1421 passed, 0 failed, 4 ignored (AC-1).
+  - *Open.* AC-3 is CI's. AC-4's run is not done, so the spec stays
+    `in-progress` (D-4).
 
 ## 8. Open questions
 

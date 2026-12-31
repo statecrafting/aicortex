@@ -2281,6 +2281,7 @@ const OF_NO_SCOPE: &[&str] = &[
     "rahi_revocation_floor",
     "rahi_revocation_jti",
     "rahi_revocation_sub",
+    "rahi_schema_guard",
     "rahi_upgrade_transition",
     "schema_set_version",
     "schema_version",

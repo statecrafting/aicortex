@@ -485,17 +485,17 @@ One archive holds the memories, the accounts and the keys. It is encrypted.
    docker compose -f docker/compose.yml cp aicortex:/data/backups/rahi-backup-<time>.tar.age .
    ```
 
-3. Once per instance, copy the key that opens its archives. **Without this file
-   no archive can be opened.** Keep it apart from the archives, as you would keep
+3. Once per instance, and again after `aicortex backup rekey`, copy the key that
+   opens its archives. **Without this file no archive can be opened.** Keep it apart from the archives, as you would keep
    a password:
 
    ```sh
    docker compose -f docker/compose.yml cp aicortex:/data/keys/backup.key .
    ```
 
-To send the archive to object storage, declare the storage's host, set the
-settings under "Backup to object storage" in [configuration.md](configuration.md),
-and name the bucket:
+To send the archive to object storage, let the manifest reach it and set the
+settings, both under "Backup to object storage" in [configuration.md](configuration.md).
+Then name the bucket:
 
 ```sh
 docker compose -f docker/compose.yml exec aicortex aicortex backup --to s3://bucket/aicortex
@@ -553,7 +553,12 @@ again.
 
    With more than one node: **stop every node before you start a version that
    brings a migration that is not additive.** If you do not know whether it does,
-   stop every node.
+   stop every node. A node left running answers 503 from such a migration until
+   it is replaced, so choose a quiet hour.
+
+   If the instance has a key of the old kind, read
+   [The backup key of an older instance](#the-backup-key-of-an-older-instance)
+   first.
 2. Get the new version of this repository, and start it. The start applies the
    migrations:
 
@@ -569,6 +574,55 @@ again.
    The last line is that of this start. `applied: none` means that the version
    brought no migration.
 3. `curl http://localhost:8460/readyz` answers with `"status":"ready"`.
+
+### The backup key of an older instance
+
+An instance that was first started on a version with rahi 0.13.0 or earlier has a
+backup key of an old kind. On a version with rahi 0.14.0 or later it serves, but
+**every backup is refused until you replace that key.** This prints `1` for an old
+key and `0` for a new one, and never the key:
+
+```sh
+docker compose -f docker/compose.yml exec aicortex grep -c '^AGE-SECRET-KEY-1' /data/keys/backup.key
+```
+
+1. **Before the upgrade**, take a backup, and copy the archive and `backup.key` off
+   the volume, as under [Backup](#backup). Name the copy of the key so that you
+   know it as the old one. **Archives taken so far open only with that key, on the
+   version that wrote them.** Keep the key for as long as you keep them.
+
+   If you send backups to a bucket, let the manifest of the new version reach it:
+   "Backup to object storage" in [configuration.md](configuration.md).
+2. Upgrade, as above.
+3. **Right after it**, while the instance runs, replace the key. This also takes a
+   backup and opens it with the new key:
+
+   ```sh
+   docker compose -f docker/compose.yml exec aicortex aicortex backup rekey
+   ```
+
+   ```text
+   backup rekey: done; the archive above was opened with the new key
+   ```
+
+   If it was interrupted or reports a failure, run it again. Rauthy must be
+   running; without it a backup is refused for that reason. Read the message, not
+   only the exit code.
+4. Copy the new `/data/keys/backup.key` off the volume, as under
+   [Backup](#backup). Do not overwrite the copy of the old one.
+5. When you have a copy of the old key, remove it from the volume:
+
+   ```sh
+   docker compose -f docker/compose.yml exec aicortex rm /data/keys/backup.key.classic-pre-056
+   ```
+
+6. If you send backups to a bucket, send one now, and look for it there. Until
+   then the bucket holds nothing that the new key opens. It waits a minute or two,
+   because step 3 has just taken a backup.
+
+To go back, restore the archive of step 1 with the old key, on the version that
+wrote it ([Restore](#restore)). An archive taken after the upgrade opens only with
+the new key, on a version with rahi 0.14.0 or later.
 
 ## Reading the privacy state
 
