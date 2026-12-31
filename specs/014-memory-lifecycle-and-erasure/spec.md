@@ -897,6 +897,10 @@ which are deployment configuration.
     not made the source of one, and the run removes older sources first.
   - No requirement changes, and `implementation` stays `complete`.
 
+- **D-39 (2026-12-31, build, a table of the chassis).** rahi 0.14.0 adds the table
+  `rahi_schema_guard` (076 D-2). It never holds a row, so the test of D-24 lists it
+  among the tables that hold nothing of a scope. Nothing else in the test changes.
+
 - **Status (2026-12-12, the CLI fixture under rahi 0.10.2).**
   `implementation` stays `complete`; no requirement changes. The ignored
   `ac2_literal_cli_verifies_a_real_erased_fixture` (run with

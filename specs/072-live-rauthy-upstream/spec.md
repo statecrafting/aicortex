@@ -193,6 +193,10 @@ Any change to what the live tests assert.
   at the tags `v0.12.0` and `v0.13.0` (`3407ce50`): both name
   `ghcr.io/sebadob/rauthy:0.38.4` at the digest that `IMAGE` has, so B-1 holds
   with `IMAGE` unchanged. The script's comment now names 0.13.0.
+- **D-9 (2026-12-31, the pin at rahi 0.14.0).** This workspace pins rahi 0.14.0
+  (076). Its `docker/Dockerfile` names the same Rauthy as 0.13.0's, 0.38.4 at the
+  same digest, so I-1 holds with `IMAGE` unchanged. The script's comment now names
+  0.14.0.
 
 ## 8. Open questions
 
