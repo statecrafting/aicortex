@@ -14,6 +14,17 @@ depends_on:
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "Cargo.toml", nature: additive }
   - { spec: "010-chassis-adoption-and-workspace", unit: "deny.toml", nature: additive }
+  - { spec: "010-chassis-adoption-and-workspace", unit: { kind: file, path: "apps/aicortex/Cargo.toml" }, nature: additive }
+  - { spec: "014-memory-lifecycle-and-erasure", unit: { kind: file, path: "crates/aicortex-store/tests/erasure.rs" }, nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: { kind: file, path: "apps/aicortex/src/egress_status.rs" }, nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: { kind: file, path: "apps/aicortex/tests/egress_status.rs" }, nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: { kind: file, path: "crates/aicortex-api/src/status.rs" }, nature: additive }
+  - { spec: "041-privacy-and-egress-boundary", unit: { kind: file, path: "crates/aicortex-api/tests/status.rs" }, nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: file, path: "apps/aicortex/tests/configuration.rs" }, nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: file, path: "docker/Dockerfile" }, nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: file, path: "docs/configuration.md" }, nature: additive }
+  - { spec: "043-packaging-and-operations", unit: { kind: file, path: "docs/operations.md" }, nature: additive }
+  - { spec: "072-live-rauthy-upstream", unit: { kind: file, path: "scripts/live-rauthy.sh" }, nature: additive }
 references:
   - { unit: { kind: file, path: "specs/010-chassis-adoption-and-workspace/spec.md" }, role: constraint }
   - { unit: { kind: file, path: "specs/041-privacy-and-egress-boundary/spec.md" }, role: constraint }
@@ -211,6 +222,12 @@ exact service route (rahi 025). A setting that names the bucket of a backup.
   upgrade run may come after the second pull request. The spec stays
   `in-progress` until it is recorded, and the run precedes the upgrade of any
   instance.
+
+- **D-5 (2026-12-31, why the front matter lists files).** The policy guard admits a
+  dependency change together with other files only when a spec approved before it
+  lists them. The pins cannot land without the image and the erasure test's list
+  (D-2), so `extends` names every file of the second pull request that another spec
+  owns. The dated decisions in 014, 041, 043 and 072 follow in a text-only one.
 
 ## 8. Open questions
 
