@@ -114,6 +114,7 @@ Only the command `aicortex-eval contradictions` reads this. An instance never do
 | Setting | Default | Accepts | While running | Owner |
 |---|---|---|---|---|
 | `RAHI_IDP_REGISTRATION` | `token` | `open`, `token` or `off` | restart | rahi://025, 043 |
+| `RAHI_IDP_REGISTRATION_INTERVAL` | `1h` | a whole number from 1 and one of `s`, `m`, `h`, `d`, `w`, `y`: how often one address may register a client while registration is `open` | restart | rahi://062 |
 | `RAHI_RAUTHY_MODE` | `required` | `required`: rauthy runs beside the instance. `remote`: it runs elsewhere. `none`: no sign-in at all, for tests | restart | rahi://044 |
 | `RAHI_RAUTHY_ADDR` | `127.0.0.1:8080` | the address rauthy listens on | restart | rahi://010 |
 | `RAHI_RAUTHY_BIN` | `/usr/local/bin/rauthy` | the path of the rauthy program | restart | rahi://031 |
@@ -143,8 +144,27 @@ One node needs none of these.
 `aicortex backup --to s3://bucket/prefix` reads these. A backup to a directory
 needs none.
 
-The storage's host must be declared: `aicortex preflight` fails while it is not.
-Declare it under `egress` in `apps/aicortex/manifest.toml` and build again.
+The manifest must let a backup reach the storage. Without that, a backup to a
+bucket is refused before anything leaves, and `aicortex preflight` fails. Which
+host to name depends on `RAHI_BACKUP_S3_PATH_STYLE`:
+
+- `true`: the host of the endpoint, without its port.
+- `false`, the default: `<bucket>.<host of the endpoint>`, or
+  `*.<host of the endpoint>` for every bucket there. The endpoint's host alone is
+  not enough.
+
+In `apps/aicortex/manifest.toml`, put the host into the `egress` list of
+`[resources]`, add these lines, and build again:
+
+```toml
+[[capabilities]]
+id = "backup-egress"
+kind = "http.egress"
+resource = "bucket.s3.example.com"
+
+[services.rahi-backup]
+capabilities = ["backup-egress"]
+```
 
 | Setting | Default | Accepts | While running | Owner |
 |---|---|---|---|---|

@@ -8,12 +8,15 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::Arc;
 use std::time::Duration;
 
-use aicortex::egress_status::{BACKUP_ENDPOINT_ENV, BACKUP_FEATURE, features, verdict};
+use aicortex::egress_status::{BACKUP_FEATURE, features, judged_features, verdict};
 use aicortex::{Aicortex, ingest_surface};
 use aicortex_api::Feature;
+use aicortex_ingest::Registry;
 use aicortex_ingest::upload::Staging;
-use rahi_cli::{AppOutcome, Cell};
+use rahi_cli::{AppOutcome, AppVerdict, Cell};
 use rahi_kernel::Manifest;
+use rahi_ops::backup::{ENV_S3_ENDPOINT, ENV_S3_PATH_STYLE};
+use rahi_ops::preflight::Verdict;
 use rahi_store::{EncKey, EncKeys, Statement, Store, StoreConfig, StoreHandle, StoreSecrets};
 use rahi_types::UnixSeconds;
 
@@ -103,27 +106,37 @@ fn shipped() -> Manifest {
     Manifest::parse(Aicortex::MANIFEST).expect("the shipped manifest parses")
 }
 
-/// The shipped manifest with `host` declared and granted to `embedding`.
-fn granting(host: &str) -> Manifest {
+/// The shipped manifest with `host` declared and granted to `service`.
+fn granting(host: &str, service: &str) -> String {
     let grant = format!(
         "[[capabilities]]\nid = \"models\"\nkind = \"http.egress\"\nresource = \"{host}\"\n\n\
-         [services.embedding]\ncapabilities = [\"models\"]\n\n[app]\n"
+         [services.{service}]\ncapabilities = [\"models\"]\n\n[app]\n"
     );
     let text = Aicortex::MANIFEST
         .replacen("\negress = []\n", &format!("\negress = [\"{host}\"]\n"), 1)
         .replacen("[app]\n", &grant, 1);
     let manifest = Manifest::parse(&text).expect("the manifest parses");
     assert_eq!(manifest.resources.egress.len(), 1);
-    manifest
+    text
+}
+
+fn parsed(text: &str) -> Manifest {
+    Manifest::parse(text).expect("the manifest parses")
+}
+
+fn environment(env: &[(&str, &str)]) -> BTreeMap<String, String> {
+    env.iter()
+        .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
+}
+
+fn sources() -> Registry {
+    let staging = Arc::new(Staging::new(std::env::temp_dir().join("never-created")));
+    ingest_surface::registry(&staging, &shipped())
 }
 
 fn enabled(env: &[(&str, &str)]) -> Vec<Feature> {
-    let env: BTreeMap<String, String> = env
-        .iter()
-        .map(|&(key, value)| (key.to_owned(), value.to_owned()))
-        .collect();
-    let staging = Arc::new(Staging::new(std::env::temp_dir().join("never-created")));
-    features(&env, &ingest_surface::registry(&staging, &shipped())).expect("readable")
+    features(&environment(env), &sources()).expect("readable")
 }
 
 const REMOTE: [(&str, &str); 4] = [
@@ -137,6 +150,15 @@ fn feature(name: &str, host: &str) -> Feature {
     Feature {
         name: name.to_owned(),
         hosts: vec![host.to_owned()],
+        service: None,
+    }
+}
+
+/// The upload of a backup, which counts the grants of one service (076 B-4).
+fn backup_to(host: &str) -> Feature {
+    Feature {
+        service: Some("rahi-backup".to_owned()),
+        ..feature(BACKUP_FEATURE, host)
     }
 }
 
@@ -149,9 +171,10 @@ fn b3_features_that_need_a_host_are_off_by_default() {
         enabled(&REMOTE),
         [feature("remote_embedding", "models.example")]
     );
-    assert_eq!(BACKUP_ENDPOINT_ENV, rahi_ops::backup::ENV_S3_ENDPOINT);
-    let storage = [(BACKUP_ENDPOINT_ENV, "https://s3.example:9000")];
-    assert_eq!(enabled(&storage), [feature(BACKUP_FEATURE, "s3.example")]);
+    let mut storage = vec![(ENV_S3_ENDPOINT, "https://s3.example:9000")];
+    assert_eq!(enabled(&storage), [backup_to("<bucket>.s3.example")]);
+    storage.push((ENV_S3_PATH_STYLE, "true"));
+    assert_eq!(enabled(&storage), [backup_to("s3.example")]);
 
     let models = tempfile::tempdir().expect("a directory");
     let sha = "0".repeat(64);
@@ -204,12 +227,12 @@ async fn fr004_the_report_is_the_ceiling_the_features_and_the_capture_state() {
     let named = "outside the egress ceiling: remote_embedding on models.example;";
     assert!(refused.detail.starts_with(named), "{refused:?}");
 
-    let backup = [feature(BACKUP_FEATURE, "s3.example")];
+    let backup = [backup_to("s3.example")];
     let refused = verdict(&shipped(), &backup, &store, now, second).await;
     assert_eq!(refused.outcome, AppOutcome::Fail, "{refused:?}");
     let named = "outside the egress ceiling: backup_upload on s3.example;";
     assert!(refused.detail.starts_with(named), "{refused:?}");
-    let declared = granting("s3.example");
+    let declared = parsed(&granting("s3.example", "rahi-backup"));
     let passed = verdict(&declared, &backup, &store, now, second).await;
     assert_eq!(passed.outcome, AppOutcome::Pass, "{passed:?}");
 
@@ -227,7 +250,7 @@ async fn fr004_the_report_is_the_ceiling_the_features_and_the_capture_state() {
         let insert = Statement::with_params(sql, vec![]);
         store.txn(vec![insert]).await.unwrap();
     }
-    let host = granting("models.example");
+    let host = parsed(&granting("models.example", "embedding"));
     let full = verdict(&host, &remote, &store, now, second).await;
     assert_eq!(full.outcome, AppOutcome::Pass, "{}", full.detail);
     assert_eq!(
@@ -245,5 +268,67 @@ async fn fr004_the_report_is_the_ceiling_the_features_and_the_capture_state() {
 
     let cut = verdict(&host, &remote, &store, now, Duration::ZERO).await;
     assert!(cut.report.last().unwrap().contains("time budget reached"));
+    fixture.shutdown().await;
+}
+
+/// 076 FR-004: for the storage of a backup the check asks what the chassis will
+/// ask, of the service that uploads, and agrees with the chassis's own check.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fr004_076_the_storage_of_a_backup_is_judged_as_the_chassis_does() {
+    let fixture = Fixture::migrated().await;
+    let store = fixture.handle();
+    let sources = sources();
+    let (named, address) = ("https://S3.example:9000", "http://10.0.0.7:9000");
+    let mut wrong = Vec::new();
+    for (endpoint, path_style, granted, service, passes) in [
+        (named, "true", "s3.example", "rahi-backup", true),
+        (named, "1", "s3.example", "rahi-backup", true),
+        (named, "true", "*.example", "rahi-backup", true),
+        (named, "true", "cell.s3.example", "rahi-backup", false),
+        (named, "true", "*.s3.example", "rahi-backup", false),
+        (named, "true", "s3.example", "embedding", false),
+        (named, "false", "cell.s3.example", "rahi-backup", true),
+        (named, "", "cell.s3.example", "rahi-backup", true),
+        (named, "false", "*.s3.example", "rahi-backup", true),
+        (named, "false", "*.example", "rahi-backup", true),
+        (named, "false", "s3.example", "rahi-backup", false),
+        (named, "false", "others3.example", "rahi-backup", false),
+        (named, "false", "cell.s3.example", "embedding", false),
+        (address, "true", "10.0.0.7", "rahi-backup", true),
+        (address, "false", "10.0.0.7", "rahi-backup", false),
+        (address, "false", "*.0.0.7", "rahi-backup", false),
+    ] {
+        let case = format!("{endpoint} path_style={path_style:?} {granted} for {service}");
+        let data = tempfile::tempdir().expect("a directory");
+        let env = environment(&[
+            ("RAHI_PUBLIC_URL", "http://localhost:8460"),
+            ("RAHI_DATA_DIR", data.path().to_str().unwrap()),
+            (ENV_S3_ENDPOINT, endpoint),
+            (ENV_S3_PATH_STYLE, path_style),
+        ]);
+        let text = granting(granted, service);
+        let now = UnixSeconds::new(1_000);
+        let budget = Duration::from_secs(20);
+        let ours = match judged_features(&env, &sources) {
+            Ok(features) => verdict(&parsed(&text), &features, &store, now, budget).await,
+            Err(detail) => AppVerdict::fail(detail),
+        };
+        if (ours.outcome == AppOutcome::Pass) != passes {
+            wrong.push(format!("{case}: {ours:?}"));
+        }
+        // An address that cannot carry a bucket is refused by name.
+        if endpoint == address && path_style == "false" {
+            assert!(ours.detail.contains(ENV_S3_PATH_STYLE), "{case}: {ours:?}");
+        } else {
+            let line = format!("ceiling: {granted} services={service}");
+            assert!(ours.report.contains(&line), "{case}: {ours:?}");
+        }
+        let chassis = rahi_ops::preflight::run(&env, &text).await;
+        let chassis = &chassis.check("backup_egress").expect("the check").verdict;
+        if matches!(chassis, Verdict::Pass(_)) != passes {
+            wrong.push(format!("{case}: the chassis says {chassis:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     fixture.shutdown().await;
 }

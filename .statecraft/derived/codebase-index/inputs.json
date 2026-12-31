@@ -163,10 +163,10 @@
       "contentHash": "b34c9ef0d9cef5f98402bd23945b9e0b5dce93ae31eeeea6a58ef87c27a47b70"
     },
     "deny.toml": {
-      "contentHash": "a601c159f26aa3b23c2643fbf67ad7716a90e49abd2dca858c0349089669538d"
+      "contentHash": "e786464e9e2af774a96682e15f972ef106229a12d244dce8487bba4db202758e"
     },
     "docker/Dockerfile": {
-      "contentHash": "2b7cbaaf73456e7466eb60c4d2376bceaa43ebc5b00f5d4600ecb4464c9b8527"
+      "contentHash": "1ee20381f5751703f638b116bc4b73348d1c404a1cc6b5c6d715a3faad7d2436"
     },
     "docker/Dockerfile.dockerignore": {
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
@@ -226,7 +226,7 @@
       "contentHash": "d1832510d1234b247ce6247ceb10c62f7d3649e4b567bec4f63fbf7dd2e6dd05"
     },
     "scripts/live-rauthy.sh": {
-      "contentHash": "0dc9f33d543542251ca9b2dedb12921ccf835c8f96d3930bc91cf9ac4d10990f"
+      "contentHash": "2efd7f5dff6c1c46fc35e58d9c9715269f03c1694c0ed26c5a92f9ce4a42813a"
     },
     "scripts/mcp-sdk-bootstrap.mjs": {
       "contentHash": "b15d21e55aa713dbe1ca593e5a6fbec205bd531e8837230450ef1df77f07dad6"

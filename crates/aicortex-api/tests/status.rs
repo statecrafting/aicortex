@@ -58,6 +58,7 @@ async fn b7_the_status_needs_memory_read_and_reports_the_reach() {
     let feature = Feature {
         name: "remote_embedding".to_owned(),
         hosts: vec!["models.example".to_owned()],
+        service: None,
     };
     let reach = Reach::new(vec![feature], move || {
         BTreeMap::from([("models.example".to_owned(), counted.load(Ordering::SeqCst))])
@@ -214,6 +215,7 @@ capabilities = []
     let enabled = Feature {
         name: "source:x".to_owned(),
         hosts: vec!["models.example".to_owned(), "other.example".to_owned()],
+        service: None,
     };
     let seen = features(&held, &[enabled]);
     let places: Vec<bool> = seen[0].hosts.iter().map(|host| host.in_ceiling).collect();

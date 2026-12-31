@@ -116,6 +116,7 @@ fn chassis_settings() -> BTreeSet<&'static str> {
         rahi_idp::back_channel::ENV_RAUTHY_URL,
         rahi_idp::back_channel::ENV_RAUTHY_CA,
         rahi_idp::registration::ENV_REGISTRATION,
+        rahi_idp::registration::ENV_REGISTRATION_INTERVAL,
         rahi_ops::ENV_HIQ_NODES,
         rahi_ops::ENV_STORE_CLIENT,
         rahi_ops::migrate::ENV_DEPLOYMENT_REFS,

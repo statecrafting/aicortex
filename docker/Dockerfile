@@ -22,7 +22,7 @@
 # is that of the multi-architecture index, and rahi signs its provenance:
 #
 #   gh attestation verify --repo statecrafting/rahi oci://<this reference>
-ARG RAHI_RUNTIME=ghcr.io/statecrafting/rahi-runtime:0.13.0@sha256:53fcf9827affe724ae934633210662c9add52de84aef06714b9f9a887fba7f91
+ARG RAHI_RUNTIME=ghcr.io/statecrafting/rahi-runtime:0.14.0@sha256:9d7db4a0e8f4db9c61d51dacc13f32923a26fe86fd89e463276628a5cc001900
 # The compiler rust-toolchain.toml pins, on the Debian release of the runtime.
 ARG RUST_IMAGE=rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
 # `none` or `embedded`.

@@ -12,12 +12,14 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use aicortex_api::status::{self, Feature, Reach};
+use aicortex_api::status::{self, ANY_BUCKET, Feature, Reach};
 use aicortex_embed::{EmbeddingConfig, unix_now};
 use aicortex_ingest::Registry;
 use aicortex_store::{QueryCaptureRepo, ReadStore};
 use rahi_cli::{AppCheck, AppVerdict, PreflightContext};
 use rahi_kernel::{Manifest, Permit};
+use rahi_ops::backup::{ENV_S3_ENDPOINT, ENV_S3_PATH_STYLE};
+use rahi_ops::backup_egress;
 use rahi_types::{EnvReader, Error, UnixSeconds};
 
 use crate::embedding_preflight::{ViewStore, absent_artifacts};
@@ -37,9 +39,6 @@ const SCOPE_PAGE: u32 = 200;
 /// the running instance does not, so this check is where a host outside the
 /// ceiling is found (041 D-10).
 pub const BACKUP_FEATURE: &str = "backup_upload";
-
-/// The chassis's variable that names that storage.
-pub const BACKUP_ENDPOINT_ENV: &str = "RAHI_BACKUP_S3_ENDPOINT";
 
 static CALLS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
@@ -78,6 +77,7 @@ pub fn features(env: &dyn EnvReader, registry: &Registry) -> Result<Vec<Feature>
         features.push(Feature {
             name: "remote_embedding".to_owned(),
             hosts: vec![host_of(&remote.endpoint)],
+            service: None,
         });
     }
     let mut hosts: Vec<String> = absent_artifacts(&config)
@@ -89,15 +89,17 @@ pub fn features(env: &dyn EnvReader, registry: &Registry) -> Result<Vec<Feature>
         features.push(Feature {
             name: "embedding_weights_fetch".to_owned(),
             hosts,
+            service: None,
         });
     }
-    if let Some(endpoint) = env
-        .get(BACKUP_ENDPOINT_ENV)
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(endpoint) = backup_endpoint(env) {
+        // An endpoint that the chassis cannot use is still shown, and
+        // `judged_features` says what is wrong with it.
+        let host = backup_host(env).ok().flatten();
         features.push(Feature {
             name: BACKUP_FEATURE.to_owned(),
-            hosts: vec![host_of(&endpoint)],
+            hosts: vec![host.unwrap_or_else(|| format!("{ANY_BUCKET}.{}", host_of(&endpoint)))],
+            service: Some(backup_egress::SERVICE.to_owned()),
         });
     }
     for source in registry.describe() {
@@ -105,10 +107,37 @@ pub fn features(env: &dyn EnvReader, registry: &Registry) -> Result<Vec<Feature>
             features.push(Feature {
                 name: format!("source:{}", source.id),
                 hosts: source.hosts,
+                service: None,
             });
         }
     }
     Ok(features)
+}
+
+fn backup_endpoint(env: &dyn EnvReader) -> Option<String> {
+    env.get(ENV_S3_ENDPOINT).filter(|value| !value.is_empty())
+}
+
+/// The host that the chassis will ask for when a backup goes to a bucket (076
+/// B-4), by the chassis's own function. Without path-style addressing the bucket
+/// is its first part, and [`ANY_BUCKET`] stands for it.
+///
+/// # Errors
+///
+/// [`Error::Config`] when no bucket can be reached at that endpoint.
+pub fn backup_host(env: &dyn EnvReader) -> Result<Option<String>, Error> {
+    let Some(endpoint) = backup_endpoint(env) else {
+        return Ok(None);
+    };
+    // The chassis reads the setting so, and keeps its reader to itself.
+    let path_style = env
+        .get(ENV_S3_PATH_STYLE)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true") || value == "1");
+    let host = backup_egress::host_for("bucket", &endpoint, path_style)?;
+    Ok(Some(match host.strip_prefix("bucket") {
+        Some(under) if !path_style => format!("{ANY_BUCKET}{under}"),
+        _ => host,
+    }))
 }
 
 /// The host of a URL, without its credentials and port.
@@ -138,9 +167,9 @@ pub fn check() -> AppCheck {
             config.data_dir.join("uploads"),
         ));
         let registry = ingest_surface::registry(&staging, context.manifest());
-        let features = match features(context.env(), &registry) {
+        let features = match judged_features(context.env(), &registry) {
             Ok(features) => features,
-            Err(error) => return AppVerdict::fail(format!("embedding configuration: {error}")),
+            Err(detail) => return AppVerdict::fail(detail),
         };
         let store = ViewStore::new(context.store().clone());
         verdict(
@@ -152,6 +181,18 @@ pub fn check() -> AppCheck {
         )
         .await
     })
+}
+
+/// The features that the check judges.
+///
+/// # Errors
+///
+/// The detail of its failure, for a configuration that no manifest can admit.
+pub fn judged_features(env: &dyn EnvReader, registry: &Registry) -> Result<Vec<Feature>, String> {
+    let features =
+        features(env, registry).map_err(|error| format!("embedding configuration: {error}"))?;
+    backup_host(env).map_err(|error| format!("{BACKUP_FEATURE}: {error}"))?;
+    Ok(features)
 }
 
 /// The check's verdict for a manifest, the enabled features, and a store.

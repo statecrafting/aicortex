@@ -26,9 +26,15 @@ pub const MAX_SCOPES: u32 = 500;
 pub struct Feature {
     /// Its name.
     pub name: String,
-    /// The hosts it needs.
+    /// The hosts it needs. One may start with [`ANY_BUCKET`].
     pub hosts: Vec<String>,
+    /// The service whose grants count for it. With none, those of any service do.
+    pub service: Option<String>,
 }
+
+/// Stands in a host for the name of a bucket, which only the command that
+/// uploads knows (076 B-4). No host can hold it.
+pub const ANY_BUCKET: &str = "<bucket>";
 
 /// Reads the calls made to each host since the process started.
 type Calls = Arc<dyn Fn() -> BTreeMap<String, u64> + Send + Sync>;
@@ -103,6 +109,33 @@ pub fn admits(manifest: &Manifest, host: &str) -> bool {
         .any(|capability| is_egress(capability.kind) && capability.covers(capability.kind, host))
 }
 
+/// Whether the grants that count for `feature` admit `host`.
+///
+/// The name of a bucket is unknown here. A grant then counts when it is a name
+/// under the rest of the host, or a pattern that covers such names, which is how
+/// the chassis's own preflight reads it (076 B-4).
+fn admits_for(manifest: &Manifest, feature: &Feature, host: &str) -> bool {
+    let Some(service) = &feature.service else {
+        return admits(manifest, host);
+    };
+    let grants = manifest.grants();
+    let mut granted = grants
+        .get(service)
+        .into_iter()
+        .flatten()
+        .filter(|capability| capability.kind == CapabilityKind::HttpEgress);
+    match host.strip_prefix(ANY_BUCKET) {
+        Some(under) => {
+            let some_bucket = format!("bucket{under}");
+            granted.any(|capability| {
+                capability.resource.as_str().ends_with(under)
+                    || capability.covers(CapabilityKind::HttpEgress, &some_bucket)
+            })
+        }
+        None => granted.any(|capability| capability.covers(CapabilityKind::HttpEgress, host)),
+    }
+}
+
 /// One host a feature needs.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct FeatureHost {
@@ -124,15 +157,19 @@ pub struct FeatureView {
 /// The features, each host held to the ceiling of `manifest`.
 #[must_use]
 pub fn features(manifest: &Manifest, features: &[Feature]) -> Vec<FeatureView> {
-    let host = |host: &String| FeatureHost {
+    let view = |feature: &Feature, host: &String| FeatureHost {
         host: host.clone(),
-        in_ceiling: admits(manifest, host),
+        in_ceiling: admits_for(manifest, feature, host),
     };
     features
         .iter()
         .map(|feature| FeatureView {
             name: feature.name.clone(),
-            hosts: feature.hosts.iter().map(host).collect(),
+            hosts: feature
+                .hosts
+                .iter()
+                .map(|host| view(feature, host))
+                .collect(),
         })
         .collect()
 }
