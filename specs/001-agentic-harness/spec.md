@@ -779,6 +779,7 @@ edits touch differ, and `check` and `lint` pass with no corpus edit.
 The scoped migration of spec 077 regenerates this spec's managed authority
 files with statecraft-cli 0.7.2, over the 0.34.0 pin that landed first. The
 steps of `govern.yml`, `spec-dag.yml` and `corpus-attestation.yml` that install
-spec-spine get `GH_TOKEN`, which the installer now needs. Ordinary Rust code,
+spec-spine get `GH_TOKEN`, which the installer now needs, as does the one of
+`eval.yml`, which spec 040 owns. Ordinary Rust code,
 corpus attestation and spec DAG keep their acceptance. Spec 077 records the
 renderer and reviewed plan identities.

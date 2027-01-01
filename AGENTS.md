@@ -253,8 +253,8 @@ profile, never by hand.
 
 A change to the text of an approved spec needs the owner's signature (profile
 revision 53, spec 077). Exempt are the section Resolved decisions, the front
-matter keys `extends`, `establishes`, `depends_on` and `implementation`, and a
-command added to Verification. A dated Status note is not exempt, and a move to
+matter keys `extends`, `establishes`, `depends_on` and `implementation`, the
+front matter's comments and blank lines, and a command added to Verification. A dated Status note is not exempt, and a move to
 `complete` needs the signature by an older rule.
 
 ## Conventions
