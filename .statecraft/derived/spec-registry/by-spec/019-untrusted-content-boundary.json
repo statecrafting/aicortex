@@ -87,14 +87,14 @@
     "kind": "constraint",
     "risk": "critical",
     "sectionDigests": {
-      "019-the-untrusted-content-boundary": "cd93243d5d6670056f97c212a4c3723203c58131b53ad6f225d83ea7b3ca6c34",
+      "019-the-untrusted-content-boundary": "fe7ec28862ea2aeac0ec9f67f47e92cf7e981dac808787fca930cacd0d0f3d16",
       "1-purpose": "f1c38a5787b2dfde7b20d9716d3a33046fdaa22ea3b3bf3e74f9e03f55fd83c7",
       "2-territory": "e7729397531e66e976487aba288e09f6b789fd9151c4ebc4c12908fb9b3f24ff",
-      "3-behavior": "ee72f4065d657f1107bd50f88f3abf4bf9fe2ada4a18104240ae32ab43748854",
-      "4-functional-requirements": "881f853e12e41308e37ff48db2953bebd7c774f4fb887e079685fbf2b100bad8",
+      "3-behavior": "db8aac1b3e0735492db419e7ed82f2acd9648bfb9827213acf9c63ea43a66134",
+      "4-functional-requirements": "4b688c6d161821d86b777913b98f004ec25128bebeb256e3e0db9971f10bc057",
       "5-acceptance-criteria": "34fd11c1fc90a0f84c12198966656456dc2d1b594b420742f55d35e257f5ab8b",
       "6-out-of-scope": "eee8eabbf0b28703d6efc3c5774b56a6c81110d18f5422bb2323d7059ae87923",
-      "7-resolved-decisions": "498fe4eb03b9b2656e32600b40af62a6dd12a36b0e480f80ae63468939ea0e2a",
+      "7-resolved-decisions": "ca5819068aecce15a04224ed1e4be670e947855ce6c64ce32288c7f53f9e16d5",
       "verification": "1ba584f2af10f953ca7d0366e763c40267aa1ba6b399e1281781bf2fe9511b6d"
     },
     "sectionHeadings": [
@@ -133,6 +133,6 @@
     ],
     "title": "Recalled content is data: delimited, labelled, never in an instruction position"
   },
-  "shardHash": "0875e879a5556bbad25af46a8b69bfb56ff3acf182932b21e438f3dfe077d577",
+  "shardHash": "fb8fe3dedc0b12c084dc2ce10b08465d727dafc4a1da888c1084ac34f638d626",
   "specVersion": "1.11.0"
 }

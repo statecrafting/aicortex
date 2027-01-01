@@ -109,7 +109,12 @@ on the trust type, and every spec that emits content declares a
     trust class, permission, filter or ranking depends on it. It never appears
     without the id.
   - The name is stored text that someone else chose. It leaves this system only
-    inside the envelope and is escaped as the body is (B-6, B-7).
+    inside the envelope (B-6), with the delimiter escaping of B-7.
+  - Before the name is stored, every control character, line break, zero-width and
+    bidirectional control character is taken out of it. What is left is at most 128
+    characters. A longer name is not cut, because a part of it could say something
+    else: it is not stored, and neither is an empty one. Both count as no name. This
+    holds whatever the identity provider allows.
   - The name is read once, at capture, and stored with the memory. A later change
     of the name does not change the memory, and an erasure removes it with the rest.
   - A client without a name and a name that could not be read are told apart in the
@@ -139,7 +144,9 @@ on the trust type, and every spec that emits content declares a
   capture succeeds and the envelope holds the id alone.
 - **FR-007 (added 2026-12-31, D-7).** A client whose registered name is the literal
   string of FR-001, or contains a delimiter of the envelope, has that name in a
-  response only inside an envelope, escaped, and marked as the client's claim.
+  response only inside an envelope, escaped, and marked as the client's claim. A
+  name with a line break or a bidirectional control character is stored without it,
+  and a name of 129 characters is not stored.
 
 ## 5. Acceptance criteria
 
@@ -227,6 +234,7 @@ therefore does not claim.
     can copy a name that people trust. That is why the id is always beside it.
   - The framing statement (B-2) keeps its version: it already calls everything in
     the envelope untrusted data.
+  - The record keeps the name in an optional field of the actor (011 B-7, D-9).
   - 022 B-5 is met for a self-registered client when this is built.
 
 ## Verification

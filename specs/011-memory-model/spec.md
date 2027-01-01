@@ -6,7 +6,7 @@ kind: "kernel"
 domain: "memory"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: complete
+implementation: in-progress
 risk: critical
 wave: 1
 depends_on:
@@ -88,9 +88,12 @@ only on `rahi-types` and serde. It contains no I/O, no SQL, and no async.
   `Expired`, or `Erased`. Only `Active` is visible to retrieval by default.
   `Erased` rows retain the id, scope, and timestamps and nothing else: the
   body is gone, not blanked with a marker that could still carry content.
-- **B-7 (actor).** `Actor { kind: ActorKind, id: ActorId, label }` where
-  `ActorKind` is `Human`, `Agent`, `System`, or `Import`. An `Agent` actor
-  carries the client and model that produced it when known.
+- **B-7 (actor; amended 2026-12-31, D-9).** `Actor { kind: ActorKind, id: ActorId,
+  label, client_name }` where `ActorKind` is `Human`, `Agent`, `System`, or
+  `Import`. An `Agent` actor carries the client and model that produced it when
+  known. `client_name` is optional and says what was learned at capture of the name
+  the client registered with: the name, that there is none, or that it could not be
+  read. It is absent when nothing was asked.
 - **B-8 (provenance, mandatory).** `Provenance { source: SourceRef,
   captured_at, ingested_at, derived_from: Vec<MemoryId>, extractor:
   Option<ExtractorVersion> }`. `Memory::new` takes a `Provenance` by value
@@ -212,6 +215,12 @@ which are their own records (017).
 - **D-8 (2026-12-26, build, test only).** A test now holds B-1: a new memory's
   identifier is a UUIDv7, and identifiers sort by the time they were made. No
   requirement changes.
+- **D-9 (2026-12-31, amendment, the owner's decision of 2026-12-31).** The actor gets
+  the optional `client_name`, for the envelope's `client` field (019 B-8, D-7), which
+  also says what a name may contain. The field is additive: a record without it reads
+  as before and `schema_version` does not change. The name is the client's own claim
+  and no part of the actor's identity. It is built together with 019 B-8, and this
+  spec is `in-progress` until then.
 
 ## Verification
 
