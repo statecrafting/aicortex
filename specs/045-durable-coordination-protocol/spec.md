@@ -64,6 +64,7 @@ establishes:
   - "crates/aicortex-api/tests/coordination/packets.rs"
   - "crates/aicortex-api/tests/coordination/rebuild.rs"
   - "crates/aicortex-api/tests/coordination_packet.rs"
+  - "apps/aicortex/tests/coordination_live.rs"
   - "crates/aicortex-recall/tests/coordination_lines.rs"
   - "apps/aicortex/src/coordination_service.rs"
   - "crates/aicortex-ingest/src/sources/coordination.rs"
@@ -1535,6 +1536,22 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *A consumer's own checkpoint,* what it saw and the changes after it, leads to which
     requests are open and how they stand. A change has no text, no recipient and no
     finding, so it leads to no more.
+- **D-57 (2027-01-01, build, a run for AC-2).** `apps/aicortex/tests/coordination_live.rs`
+  starts the real `aicortex serve` beside a real Rauthy, which signs each token after a
+  login with PKCE. No identity is stubbed.
+  - *Shown,* with two people and a client each: request, acknowledgment, acceptance, report
+    and resolution are an event each. After the acceptance the process ended and began
+    again. The worker was away when each of two requests was written, and from its old
+    position it got every change once and in order. An acknowledgment that was sent again
+    after the restart got its first receipt.
+  - *Refused:* to accept what was not fetched, to confirm past it, and a resolution by the
+    worker.
+  - *What ran:* a debug build of commit 4b2e4d42 on macOS arm64, SHA-256
+    `de048eb71188e0d27d277787ccbb3c93f885a873b54ccb5bf8fcaf7a7cbcd09f`, and Rauthy 0.38.4 by the digest in
+    `scripts/live-rauthy.sh`. The binary and the answers are kept outside this repository.
+  - *Not shown:* the release image; a crash, since the process was stopped in order; and a
+    resolver who is not the asker, since one person owned the scope, asked and resolved.
+  - It is run by hand. Without a Rauthy it skips.
 
 ## Verification
 
