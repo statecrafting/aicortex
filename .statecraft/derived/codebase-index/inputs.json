@@ -171,6 +171,12 @@
     "docker/Dockerfile.dockerignore": {
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
     },
+    "docker/acceptance.sh": {
+      "contentHash": "8acccee0eb4d480ca0608d7a78155981596144a5a2b9c1957c15eac36ea6d451"
+    },
+    "docker/acceptance_client.py": {
+      "contentHash": "e9566e948355a24a1bcda41636844847be5fc9c7d373e22b14864fbd4bebc73a"
+    },
     "docker/compose.model.yml": {
       "contentHash": "d97ae445cacea4ba313ba5e5eaff962a9261b1b74d72f3dcfc690135de7f7acc"
     },
