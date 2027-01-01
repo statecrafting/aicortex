@@ -285,7 +285,8 @@ async fn fr001_the_route_serves_each_clients_snippet() {
         assert_eq!(body["matrix"]["verified"], row.verified, "{name}");
         assert_eq!(
             body["matrix"]["verified_on"].as_str(),
-            row.verified_on.as_deref()
+            row.verified_on.as_deref(),
+            "{name}"
         );
     }
     let unknown = cell
