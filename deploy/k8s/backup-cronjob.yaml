@@ -1,0 +1,92 @@
+# The nightly backup to object storage (B-2): the chassis's `backup` verb, run in
+# the one pod, because the archive is made from that pod's store, accounts and keys.
+# The job ends with the verb's own exit code.
+#
+# Judge a backup by a recent archive in the bucket, not by this job's status.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aicortex-backup
+---
+# It may run a command in this pod, and so read everything the pod can. It reaches
+# no other.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aicortex-backup
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["aicortex-0"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    resourceNames: ["aicortex-0"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aicortex-backup
+subjects:
+  - kind: ServiceAccount
+    name: aicortex-backup
+roleRef:
+  kind: Role
+  name: aicortex-backup
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: aicortex-backup
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: aicortex-backup
+        spec:
+          restartPolicy: Never
+          serviceAccountName: aicortex-backup
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              # The Kubernetes project's own kubectl, by the digest that
+              # rahi 0.14.0 pins. Keep its minor version within one of your
+              # cluster's.
+              image: registry.k8s.io/kubectl:v1.36.5@sha256:0667e3f3e6ef435d7cd4c16684244703ebd67314c17511c2a9f87ea44f6cdf6b
+              env:
+                - name: BACKUP_TARGET
+                  value: s3://set-me/aicortex/
+              command:
+                - kubectl
+                - exec
+                - aicortex-0
+                - -c
+                - aicortex
+                - --
+                - aicortex
+                - backup
+                - --to
+                - $(BACKUP_TARGET)
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi

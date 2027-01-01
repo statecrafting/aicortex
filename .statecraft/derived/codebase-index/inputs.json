@@ -165,6 +165,30 @@
     "deny.toml": {
       "contentHash": "e786464e9e2af774a96682e15f972ef106229a12d244dce8487bba4db202758e"
     },
+    "deploy/README.md": {
+      "contentHash": "5a8d4cff22a27eaa4ff490be471d76cf178e2356f134ae6610ca483138b639f2"
+    },
+    "deploy/k8s/backup-cronjob.yaml": {
+      "contentHash": "a632f965b27cb48956d822bebd28f6e22129f11e7353c1dc03ec49b464361421"
+    },
+    "deploy/k8s/ingress.yaml": {
+      "contentHash": "8d20be92a03bd8f6b34855a878d15467497d1904766bd6f9bee06c8bddc23cae"
+    },
+    "deploy/k8s/kustomization.yaml": {
+      "contentHash": "c3144e918b2c03a01fc1b023af584066863811b1e052fb0565a356ede494fb6e"
+    },
+    "deploy/k8s/secret.example.yaml": {
+      "contentHash": "a16e905eb94510357d801445431edb0561744f7fed37515aa385e6c22214de18"
+    },
+    "deploy/k8s/service.yaml": {
+      "contentHash": "eb5f1b0d39bba906e964bf25ffde5d8b973041f363fcbe218ab3b4b1980d7d9d"
+    },
+    "deploy/k8s/servicemonitor.yaml": {
+      "contentHash": "6cd831e5c701eeb3be8eb38cfa00c6783e168b5d2499d7bbd57d2b06405e41b6"
+    },
+    "deploy/k8s/statefulset.yaml": {
+      "contentHash": "9681a828e62ab9039a7f3ac72f7d5d34101621fe2b6ea482228e28f0f339e070"
+    },
     "docker/Dockerfile": {
       "contentHash": "1ee20381f5751703f638b116bc4b73348d1c404a1cc6b5c6d715a3faad7d2436"
     },
@@ -230,6 +254,9 @@
     },
     "scripts/eval.sh": {
       "contentHash": "d1832510d1234b247ce6247ceb10c62f7d3649e4b567bec4f63fbf7dd2e6dd05"
+    },
+    "scripts/k8s-validate.sh": {
+      "contentHash": "3016702f58624736ad772d4d16a78b4efc26d48d0de0842ae5bbf8bcd87989d5"
     },
     "scripts/live-rauthy.sh": {
       "contentHash": "2efd7f5dff6c1c46fc35e58d9c9715269f03c1694c0ed26c5a92f9ce4a42813a"
