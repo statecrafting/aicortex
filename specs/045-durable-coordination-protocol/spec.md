@@ -27,6 +27,7 @@ establishes:
   - "crates/aicortex-store/src/coordination_grants.rs"
   - "crates/aicortex-store/src/coordination_handback.rs"
   - "crates/aicortex-store/src/coordination_history.rs"
+  - "crates/aicortex-store/src/coordination_plans.rs"
   - "crates/aicortex-store/src/coordination_read.rs"
   - "crates/aicortex-store/src/coordination_refusal.rs"
   - "crates/aicortex-store/src/coordination_repo.rs"
@@ -1552,6 +1553,20 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   - *Not shown:* the release image; a crash, since the process was stopped in order; and a
     resolver who is not the asker, since one person owned the scope, asked and resolved.
   - It is run by hand. Without a Rauthy it skips.
+- **D-58 (2027-01-01, build, AC-5's indexes).** None of the 28 reads that a test
+  explains scans a whole table. Several that ask about one thing or one request walked
+  every finding or settlement of the scope, because SQLite took the order of the answer
+  for the better use of an index. They now name the index, and one join names its order.
+  No index is added: all of them came with the tables. A store without one would refuse
+  the read, and no supported store is: each gets them from the same migrations, whichever
+  schema it comes from.
+  - *Shown:* the test asks each of the 28 in a store, has SQLite explain it, and refuses a
+    scan of a table and a walk of a scope's findings or settlements. It fails for a read
+    that it did not see and for one that nobody named. The attention and what is known
+    weigh all that stands in the scope, and may walk the index of that alone.
+  - *Not explained:* the other reads of grants, wakeups, room, imported history, the head,
+    the number of reports and the beginning of an erasure, and what a statement that writes
+    reads.
 
 ## Verification
 

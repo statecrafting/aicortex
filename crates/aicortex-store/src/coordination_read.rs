@@ -31,6 +31,7 @@ use crate::coordination_findings::seen as sees_finding;
 use crate::coordination_fold::Presence;
 use crate::coordination_grants::checked_name;
 use crate::coordination_history::Claim;
+use crate::coordination_plans::ask;
 use crate::coordination_repo::{
     Denial, MAX_ATTEMPTS, Sender, broken, count, project, read_count, read_json,
 };
@@ -446,7 +447,7 @@ impl CoordinationReader {
                                  AND x.seq = t.finding_seq AND x.place = t.finding_place
                              WHERE t.scope_id = ?1 AND t.seq = s.seq AND NOT {})),
                  'unknown', json((SELECT json_group_array(DISTINCT f.seq)
-                     FROM coordination_finding f
+                     FROM coordination_finding f INDEXED BY coordination_finding_request
                      WHERE f.scope_id = ?1 AND f.request_id = r.request_id
                          AND f.stands = 1 AND f.value = '{UNKNOWN}'))))
              FROM coordination_request r
@@ -935,7 +936,7 @@ impl<'a> Desk<'a> {
         let mut values = self.caller();
         values.extend([Value::from(self.owns_scope), Value::from(self.consumer)]);
         values.extend(with);
-        let rows: Vec<Row> = self.store.query_consistent(sql, values).await?;
+        let rows: Vec<Row> = ask(self.store, sql, values).await?;
         let Some(row) = rows.into_iter().next() else {
             return Ok(Err(Denial::NoGrant));
         };

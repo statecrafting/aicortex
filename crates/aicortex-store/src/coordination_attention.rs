@@ -76,7 +76,7 @@ pub async fn attention(
     let standing = |things: &str| {
         format!(
             "json((SELECT json_group_array({one}) FROM (
-                 SELECT f.* FROM coordination_finding f
+                 SELECT f.* FROM coordination_finding f INDEXED BY coordination_finding_stands
                  WHERE f.scope_id = ?1 AND f.stands = 1 AND {sees_f} AND f.about IN ({things})
                  ORDER BY f.seq, f.place) f))"
         )
@@ -85,6 +85,7 @@ pub async fn attention(
     let now = standing("SELECT about FROM changed ORDER BY seq DESC, place LIMIT ?6");
     // Of one request only the last that it says about a thing counts, and only when
     // nothing of that request stands about it.
+    // `CROSS` has SQLite go from the requests to their findings, which are few.
     let found = format!(
         "WITH waiting (request_id) AS (
              SELECT r.request_id FROM coordination_request r
@@ -99,7 +100,7 @@ pub async fn attention(
              GROUP BY f.about HAVING COUNT(*) > 1 AND ({resolves}
                  OR SUM(f.request_id IN (SELECT request_id FROM waiting)) > 0)),
          changed AS (
-             SELECT f.* FROM waiting w JOIN coordination_finding f
+             SELECT f.* FROM waiting w CROSS JOIN coordination_finding f
                  ON f.scope_id = ?1 AND f.request_id = w.request_id
              WHERE f.stands = 0 AND f.withdrawn IS NULL
                  AND NOT EXISTS (SELECT 1 FROM coordination_finding n

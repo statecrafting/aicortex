@@ -29,6 +29,7 @@ use crate::coordination_fold::{
     Action, Assignee, Caller, Disposition, Expected, Presence, Refusal, RequestState, Stored,
     Transition, dependencies_without_cycle,
 };
+use crate::coordination_plans::ask;
 use crate::coordination_refusal;
 use crate::coordination_wakeups::FIRST_WAIT;
 use crate::scope_repo::seconds_to_sql;
@@ -977,7 +978,7 @@ impl Desk<'_> {
     ) -> Result<Vec<T>, Error> {
         let mut values = vec![Value::from(self.scope)];
         values.extend(with);
-        self.store.query_consistent(sql, values).await
+        ask(self.store, sql, values).await
     }
 
     pub(crate) fn client(&self) -> &str {

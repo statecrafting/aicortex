@@ -18,6 +18,7 @@ use rahi_types::{Error, Sub, UnixSeconds};
 use serde::Deserialize;
 
 use crate::ScopeId;
+use crate::coordination_plans::ask;
 use crate::coordination_read::{Read, look_at, visible};
 use crate::coordination_repo::{Denial, Desk, Occurrence, Sender, broken, index, read_json};
 use crate::scope_repo::seconds_to_sql;
@@ -290,7 +291,7 @@ impl Desk<'_> {
     pub(crate) async fn stand_about(&self, about: &str) -> Result<Vec<Row>, Error> {
         self.rows(
             "SELECT seq, place, about, value, observed, admitted, stands
-             FROM coordination_finding
+             FROM coordination_finding INDEXED BY coordination_finding_stands
              WHERE scope_id = ?1 AND about = ?2 AND stands = 1 ORDER BY seq, place",
             vec![Value::from(about)],
         )
@@ -312,7 +313,7 @@ impl Desk<'_> {
         let rows: Vec<Row> = self
             .rows(
                 "SELECT seq, place, about, value, observed, admitted, stands
-                 FROM coordination_finding
+                 FROM coordination_finding INDEXED BY coordination_finding_about
                  WHERE scope_id = ?1 AND about = ?2 AND withdrawn IS NULL ORDER BY seq, place",
                 of(),
             )
@@ -338,6 +339,7 @@ impl Desk<'_> {
             .rows(
                 format!(
                     "SELECT {KEPT} FROM coordination_settlement s
+                         INDEXED BY coordination_settlement_about
                      WHERE s.scope_id = ?1 AND s.about = ?2 GROUP BY s.seq, s.about ORDER BY s.seq"
                 ),
                 of(),
@@ -453,9 +455,9 @@ pub(crate) async fn stage_request_erasure(
     request: &RequestId,
 ) -> Result<(), Error> {
     let of = vec![Value::from(scope), Value::from(request.as_str())];
-    let left: Vec<Row> = store
-        .query_consistent(
-            "SELECT seq, place, about, value, observed, admitted, stands,
+    let left: Vec<Row> = ask(
+        store,
+        "SELECT seq, place, about, value, observed, admitted, stands,
                  withdrawn IS NOT NULL AS restored
              FROM coordination_finding
              WHERE scope_id = ?1 AND request_id IS NOT ?2 AND about IN (
@@ -464,14 +466,15 @@ pub(crate) async fn stage_request_erasure(
                  AND (withdrawn IS NULL OR withdrawn IN (SELECT seq FROM coordination_finding
                      WHERE scope_id = ?1 AND request_id = ?2))
              ORDER BY about, seq, place",
-            of.clone(),
-        )
-        .await?;
+        of.clone(),
+    )
+    .await?;
     // The schema removes a settlement with any of the findings that it was about.
-    let mut settled: Vec<KeptRow> = store
-        .query_consistent(
-            format!(
-                "SELECT {KEPT} FROM coordination_settlement s
+    let mut settled: Vec<KeptRow> = ask(
+        store,
+        format!(
+            "SELECT {KEPT} FROM coordination_settlement s
+                     INDEXED BY coordination_settlement_about
                  WHERE s.scope_id = ?1 AND s.about IN (
                          SELECT about FROM coordination_finding
                          WHERE scope_id = ?1 AND request_id = ?2)
@@ -480,10 +483,10 @@ pub(crate) async fn stage_request_erasure(
                              AND f.seq = t.finding_seq AND f.place = t.finding_place
                          WHERE t.scope_id = ?1 AND t.seq = s.seq AND f.request_id = ?2)
                  GROUP BY s.seq, s.about ORDER BY s.seq"
-            ),
-            of.clone(),
-        )
-        .await?;
+        ),
+        of.clone(),
+    )
+    .await?;
     txn.push(Statement::with_params(
         "DELETE FROM coordination_finding WHERE scope_id = ?1 AND request_id = ?2",
         of,
@@ -537,7 +540,8 @@ impl CoordinationFindings {
             Value::from(limit),
             Value::from(conflicts),
         ];
-        let shown = match read(store, scope, by, &which, "LIMIT -1", with).await? {
+        let which = ("coordination_finding_stands", which.as_str());
+        let shown = match read(store, scope, by, which, "LIMIT -1", with).await? {
             Ok(shown) => shown,
             Err(denial) => return Ok(Read::Refused(denial)),
         };
@@ -567,7 +571,8 @@ impl CoordinationFindings {
             Value::from(about(like)?),
         ];
         let page = "DESC LIMIT ?7 OFFSET ?6";
-        let found = read(store, scope, by, "f.about = ?8", page, with).await?;
+        let which = ("coordination_finding_about", "f.about = ?8");
+        let found = read(store, scope, by, which, page, with).await?;
         Ok(found.map_or_else(Read::Refused, Read::Found))
     }
 }
@@ -660,7 +665,7 @@ pub(crate) fn shown() -> String {
              'settled', json((SELECT json_object('seq', s.seq, 'by', e.subject,
                      'client', e.client, 'at', e.recorded, 'reason', s.reason,
                      'kept', CASE WHEN s.kept = 1 THEN s.finding_seq END)
-                 FROM coordination_settlement s
+                 FROM coordination_settlement s INDEXED BY coordination_settlement_about
                  JOIN coordination_event e ON e.scope_id = s.scope_id AND e.seq = s.seq
                  WHERE s.scope_id = ?1 AND s.about = f.about AND NOT EXISTS (
                      SELECT 1 FROM coordination_settlement t JOIN coordination_finding x
@@ -680,19 +685,19 @@ pub(crate) fn shown() -> String {
     )
 }
 
-/// The findings that a caller sees and `which` selects, in the order of their
+/// The findings that a caller sees and `which` selects by `index`, in the order of their
 /// reports, which `page` may turn round and cut.
 async fn read(
     store: &StoreHandle,
     scope: &Scope,
     by: &Sender,
-    which: &str,
+    (index, which): (&str, &str),
     page: &str,
     with: Vec<Value>,
 ) -> Result<Result<Vec<Standing>, Denial>, Error> {
     let found = format!(
         "SELECT json_group_array({}) FROM (SELECT * FROM coordination_finding f
-             WHERE f.scope_id = ?1 AND {which} AND {}
+             INDEXED BY {index} WHERE f.scope_id = ?1 AND {which} AND {}
              ORDER BY f.seq {page}) f",
         shown(),
         seen("f")

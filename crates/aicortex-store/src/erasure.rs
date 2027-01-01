@@ -1897,7 +1897,7 @@ fn span_rows(results: &[ExecuteResult], span: core::ops::Range<usize>) -> u64 {
 
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
-mod test_support;
+pub(crate) mod test_support;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
