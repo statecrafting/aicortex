@@ -366,6 +366,20 @@ server.
   now holds it with a token of a real Rauthy that names only that form, and that a
   second slash is refused. This does not show Claude Code's own sign-in: AC-2 stays
   open and every row stays `verified = false`.
+- **D-18 (2026-12-31, the owner's sign-in and decision, AC-2; B-5 is open).** The
+  owner signed in Claude Code 2.1.358 over MCP to an instance built from main at
+  `99636811`, on rahi 0.14.0, over loopback. Sign-in, capture, search and a fetch
+  framed as untrusted data worked. With Codex on its record of 2026-12-27 (D-16,
+  rahi 0.13.0, not repeated), two clients are verified, and by the owner's decision
+  both rows say so, each with its own date. AC-2 is met.
+  The same run shows that B-5 is not met for a client that registers itself. The
+  identity provider gives such a client a random id, `dyn$` and 16 characters. The
+  memory's record keeps it as the actor's label, but `search` and `fetch` show only
+  the actor's kind and the source, and the source says `aicortex-api`, because `$` is
+  not allowed in a source name. So a reader cannot tell which client captured the
+  memory, and the id alone would not say it either. The hooks are not affected:
+  each has a declared client whose id names it. This spec stays `in-progress` until
+  B-5 is met.
 
 ## Status
 
