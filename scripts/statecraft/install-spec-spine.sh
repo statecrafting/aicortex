@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rendered by Statecraft from profile github-actions-rust revision 51.
+# Rendered by Statecraft from profile github-actions-rust revision 55.
 # A managed file: `statecraft doctor` names an edit to it. Installs the exact
 # spec-spine release this repository pins into .bin, and refuses a
 # range or an absent pin rather than resolving one.
@@ -90,7 +90,11 @@ released_toolchain() {
   return 1
 }
 released_toolchain . || leave 1
-if [ -x "$bin" ] && [ "$("$bin" --version 2>/dev/null)" = "spec-spine $version" ]; then
+# Revision 54: on a runner, an engine already there is replaced. Its version is
+# no evidence of where it came from.
+runner=no
+if [ "${GITHUB_ACTIONS:-}" = true ]; then runner=yes; fi
+if [ "$runner" = no ] && [ -x "$bin" ] && [ "$("$bin" --version 2>/dev/null)" = "spec-spine $version" ]; then
   echo "spec-spine $version is already installed at $bin"
   exit 0
 fi
@@ -101,40 +105,71 @@ fi
 # Revision 49: on a runner, the released binary, admitted only by its build
 # provenance: built by spec-spine's release workflow at this version's own tag,
 # from a commit on spec-spine's main. A tag can be moved to any commit; main
-# takes only what its gate admitted. A binary that does not verify is refused. Where the release has none for this
-# machine, or it cannot be fetched, cargo builds it.
-engine=
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
-  Linux-aarch64 | Linux-arm64) triple=aarch64-unknown-linux-gnu ;;
-  *) triple= ;;
-esac
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$triple" ] && [ -n "${GH_TOKEN:-}" ] && command -v gh > /dev/null 2>&1; then
+# takes only what its gate admitted. A binary that does not verify is refused.
+# Revision 54 (spec 207): nothing else is used there. Without a verified archive
+# the job fails, and one line names the version and the reason.
+built=
+if [ "$runner" = yes ]; then
+  machine="$(uname -s)-$(uname -m)"
+  case "$machine" in
+    Linux-x86_64) triple=x86_64-unknown-linux-gnu ;;
+    Linux-aarch64 | Linux-arm64) triple=aarch64-unknown-linux-gnu ;;
+    *)
+      echo "install-spec-spine.sh: spec-spine $version cannot be installed: this runner is $machine, and spec-spine releases archives for Linux-x86_64 and Linux-aarch64 alone" >&2
+      leave 2 ;;
+  esac
+  if ! command -v gh > /dev/null 2>&1; then
+    echo "install-spec-spine.sh: spec-spine $version cannot be installed: gh is not on PATH, and it downloads and verifies the released archive" >&2
+    leave 2
+  fi
+  if [ -z "${GH_TOKEN:-}" ]; then
+    echo "install-spec-spine.sh: spec-spine $version cannot be installed: GH_TOKEN is not set, and gh needs it to download and verify the released archive" >&2
+    leave 2
+  fi
   source=statecrafting/spec-spine
   asset="spec-spine-v$version-$triple.tar.gz"
-  if (cd "$scratch" && gh release download "v$version" --repo "$source" --pattern "$asset"); then
-    if ! built=$(cd "$scratch" && gh attestation verify "$asset" --repo "$source" --signer-workflow "$source/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest'); then
-      echo "install-spec-spine.sh: $asset has no build provenance for v$version; it is not used" >&2
+  # At most five attempts, with spec 076's pauses. gh exits 1 for everything,
+  # so its own two sentences say that there is nothing to download.
+  n=1
+  until (cd "$scratch" && gh release download "v$version" --repo "$source" --pattern "$asset") > "$scratch/answer" 2>&1; do
+    rm -f "$scratch/$asset"
+    if grep -qx 'release not found' "$scratch/answer"; then
+      echo "install-spec-spine.sh: spec-spine $version cannot be installed: $source has no release v$version" >&2
       leave 4
     fi
-    case "$built" in
-      "" | *[!0-9a-f]*) on_main= ;;
-      *) on_main=$(gh api "repos/$source/compare/main...$built" --jq .status) || on_main= ;;
-    esac
-    case "$on_main" in
-      identical | behind) ;;
-      *)
-        echo "install-spec-spine.sh: $asset was built from '$built', which is not shown to be on $source's main; it is not used" >&2
-        leave 4 ;;
-    esac
-    if ! mkdir -p "$scratch/bin" || ! tar -xzf "$scratch/$asset" -C "$scratch/bin" ./spec-spine; then
-      echo "install-spec-spine.sh: could not unpack $asset" >&2
+    if grep -qx 'no assets match the file pattern' "$scratch/answer"; then
+      echo "install-spec-spine.sh: spec-spine $version cannot be installed: release v$version of $source holds no $asset" >&2
       leave 4
     fi
-    engine=released
+    why=$(sed -n '/./{p;q;}' "$scratch/answer" | LC_ALL=C tr -cd ' -~' | cut -c1-200)
+    if [ "$n" -ge 5 ]; then
+      echo "install-spec-spine.sh: spec-spine $version cannot be installed: the download of $asset failed on attempt 5 of 5 (${why:-gh said nothing})" >&2
+      leave 4
+    fi
+    pause=$((5 << (n - 1)))
+    echo "install-spec-spine.sh: the download of $asset failed on attempt $n of 5 (${why:-gh said nothing}); retrying in ${pause}s" >&2
+    sleep "$pause"
+    n=$((n + 1))
+  done
+  if ! built=$(cd "$scratch" && gh attestation verify "$asset" --repo "$source" --signer-workflow "$source/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --format json --jq '.[0].verificationResult.signature.certificate.sourceRepositoryDigest'); then
+    echo "install-spec-spine.sh: $asset has no build provenance for v$version; it is not used" >&2
+    leave 4
   fi
-fi
-if [ -z "$engine" ]; then
+  case "$built" in
+    "" | *[!0-9a-f]*) on_main= ;;
+    *) on_main=$(gh api "repos/$source/compare/main...$built" --jq .status) || on_main= ;;
+  esac
+  case "$on_main" in
+    identical | behind) ;;
+    *)
+      echo "install-spec-spine.sh: $asset was built from '$built', which is not shown to be on $source's main; it is not used" >&2
+      leave 4 ;;
+  esac
+  if ! mkdir -p "$scratch/bin" || ! tar -xzf "$scratch/$asset" -C "$scratch/bin" ./spec-spine; then
+    echo "install-spec-spine.sh: could not unpack $asset" >&2
+    leave 4
+  fi
+else
   if ! command -v cargo > /dev/null 2>&1; then
     echo "install-spec-spine.sh: cargo is not on PATH, so spec-spine $version cannot be installed" >&2
     leave 2
@@ -165,4 +200,7 @@ scratch=
 if [ "$("$bin" --version 2>/dev/null)" != "spec-spine $version" ]; then
   echo "install-spec-spine.sh: the installed $bin does not report the exact requested version" >&2
   leave 4
+fi
+if [ "$runner" = yes ]; then
+  echo "spec-spine $version installed: verified release, built from $built on main"
 fi

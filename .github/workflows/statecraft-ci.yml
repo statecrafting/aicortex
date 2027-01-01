@@ -1,5 +1,5 @@
-# Rendered by Statecraft from profile github-actions-rust revision 51
-# (identity 832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723). A managed file and a member of this
+# Rendered by Statecraft from profile github-actions-rust revision 55
+# (identity b2cba371f5e75faea4ec8010079b96014ce90a2cb127366d2bc56b6fe1d0159a). A managed file and a member of this
 # repository's authority set: an edit here changes the gate that judges every
 # pull request, and `statecraft doctor` names it. The policy the aggregate gate
 # enforces is .statecraft/setup/github-actions-rust.json, read at the base.
@@ -60,6 +60,7 @@ jobs:
     outputs:
       authority_change: ${{ steps.authority.outputs.authority_change }}
       ratification: ${{ steps.authority.outputs.ratification }}
+      approved_text: ${{ steps.authority.outputs.approved_text }}
       completion: ${{ steps.authority.outputs.completion }}
       waiver: ${{ steps.couple.outputs.waiver || steps.couple-group.outputs.waiver }}
     steps:
@@ -173,6 +174,27 @@ jobs:
             fi
           done < "${work}/changed-all"
           echo "ratification=${ratification}" >> "$GITHUB_OUTPUT"
+          # Revision 53 (spec 206): a change to an approved spec's text needs
+          # the owner exception too. The rule is ci-gate.sh's own, and only the
+          # copy at the base is asked: it reads both commits from git as data.
+          # Where that copy gives no answer (the base has none, or one older
+          # than this rule), a changed spec.md asks for the exception.
+          approved_text=false
+          git -c core.quotePath=false diff --no-renames --ignore-submodules=none --name-only "${BASE_SHA}...${HEAD_SHA}" -- ':(glob)**/spec.md' > "${work}/changed-specs"
+          if [ -s "${work}/changed-specs" ]; then
+            if git show "${BASE_SHA}:scripts/statecraft/ci-gate.sh" > "${work}/ci-gate.sh" 2>/dev/null \
+              && bash "${work}/ci-gate.sh" approved-text "$BASE_SHA" "$HEAD_SHA" > "${work}/approved-text"; then
+              if [ -s "${work}/approved-text" ]; then
+                approved_text=true
+                echo "approved text: the owner exception is required for this run:"
+                cat "${work}/approved-text"
+              fi
+            else
+              approved_text=true
+              echo "approved text: the ci-gate.sh at the base does not say whether an approved spec's text changes; the owner exception is required for this run"
+            fi
+          fi
+          echo "approved_text=${approved_text}" >> "$GITHUB_OUTPUT"
           # Revision 38 (spec 133): under the completion policy `owner`, read
           # at the base (spec 085; an absent member is `owner`), a changed
           # spec.md that becomes complete needs the owner exception too, and
@@ -1106,8 +1128,9 @@ jobs:
     # (spec 166): and under `review`, unless the review returned no-findings.
     # Revision 49: and one whose waiver covers more than dependency manifests
     # and lock files; and one whose review was skipped as oversized or
-    # transient, which spec 173 lets the owner admit.
-    if: always() && github.event_name == 'pull_request' && (needs.governance.outputs.authority_change == 'true' || needs.governance.outputs.ratification == 'true' || needs.governance.outputs.waiver == 'true' || needs.governance.outputs.completion == 'true' || (needs.governance.outputs.completion == 'review' && needs.ai-review.outputs.result != 'no-findings') || (needs.ai-review.outputs.release_candidate == 'true' && startsWith(needs.ai-review.outputs.result, 'skipped:')) || needs.ai-review.outputs.result == 'skipped:oversized' || needs.ai-review.outputs.result == 'skipped:transient' || (needs.ai-review.outputs.result == 'findings' && needs.ai-review.outputs.answered != 'true'))
+    # transient, which spec 173 lets the owner admit. Revision 53 (spec 206):
+    # and one that changes the text of an approved spec.
+    if: always() && github.event_name == 'pull_request' && (needs.governance.outputs.authority_change == 'true' || needs.governance.outputs.ratification == 'true' || needs.governance.outputs.approved_text == 'true' || needs.governance.outputs.waiver == 'true' || needs.governance.outputs.completion == 'true' || (needs.governance.outputs.completion == 'review' && needs.ai-review.outputs.result != 'no-findings') || (needs.ai-review.outputs.release_candidate == 'true' && startsWith(needs.ai-review.outputs.result, 'skipped:')) || needs.ai-review.outputs.result == 'skipped:oversized' || needs.ai-review.outputs.result == 'skipped:transient' || (needs.ai-review.outputs.result == 'findings' && needs.ai-review.outputs.answered != 'true'))
     runs-on: ubuntu-latest
     environment: statecraft-review-exception
     steps:
@@ -1116,9 +1139,10 @@ jobs:
           RESULT: ${{ needs.ai-review.outputs.result }}
           AUTHORITY_CHANGE: ${{ needs.governance.outputs.authority_change }}
           RATIFICATION: ${{ needs.governance.outputs.ratification }}
+          APPROVED_TEXT: ${{ needs.governance.outputs.approved_text }}
           COMPLETION: ${{ needs.governance.outputs.completion }}
           WAIVER: ${{ needs.governance.outputs.waiver }}
-        run: echo "owner exception approved for a pull request whose review was ${RESULT} (authority change ${AUTHORITY_CHANGE}, ratification ${RATIFICATION}, completion ${COMPLETION}, waiver ${WAIVER})"
+        run: echo "owner exception approved for a pull request whose review was ${RESULT} (authority change ${AUTHORITY_CHANGE}, ratification ${RATIFICATION}, approved text ${APPROVED_TEXT}, completion ${COMPLETION}, waiver ${WAIVER})"
 
   corpus-attestation:
     name: corpus-attestation

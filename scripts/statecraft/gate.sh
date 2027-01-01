@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rendered by Statecraft from profile github-actions-rust revision 51.
+# Rendered by Statecraft from profile github-actions-rust revision 55.
 # The one definition of this repository's gate: `make gate` and `make code`
 # run it locally, and CI runs the same script, so the two cannot drift. Only
 # the repository-local .bin/spec-spine is used; a spec-spine elsewhere
@@ -797,6 +797,27 @@ case "$MODE" in
       echo "each commit's tree is judged by the running gate.sh ($SELF), never by the commit's own copy"
     fi
     released_toolchain . || leave 1
+    # Revision 54 (spec 207): on a runner, every engine a commit pins is a
+    # verified release, installed by the installer that stands beside this copy,
+    # the base's in CI. All of them are installed here, before the first commit
+    # is judged, because judging one can run its code.
+    engines="$tmp/statecraft-engines"
+    if [ "$GATE_EACH_COMMIT" = true ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+      rm -rf "$engines"
+      for c in $commits; do
+        mkdir -p "$engines"
+        git show "$c:spec-spine.toml" > "$engines/pin.toml" 2>/dev/null || : > "$engines/pin.toml"
+        pin=$(pin_of "$engines/pin.toml")
+        if [ -z "$pin" ] || [ -d "$engines/$pin" ]; then continue; fi
+        if [ "$pin" = "$head_pin" ] && [ -x "$SS" ]; then continue; fi
+        mkdir "$engines/$pin"
+        printf '[meta]\nrequired_version = "=%s"\n' "$pin" > "$engines/$pin/spec-spine.toml"
+        if ! (cd "$engines/$pin" && sh "${STATECRAFT_INSTALL:-$(dirname "$SELF")/install-spec-spine.sh}") > "$engines/$pin/log" 2>&1; then
+          rm -rf "$engines/$pin/.bin"
+        fi
+        cat "$engines/$pin/log"
+      done
+    fi
     fail=0
     for c in $commits; do
       short=$(git rev-parse --short "$c")
@@ -833,6 +854,13 @@ case "$MODE" in
           echo "gate.sh: $short's spec-spine.toml states no exact pin, so no gate can judge it" | tee "$log" >&2
         elif [ "$pin" = "$head_pin" ] && [ -x "$SS" ]; then
           bin="$here/$SS"
+        elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+          if [ -x "$engines/$pin/$SS" ]; then
+            bin="$engines/$pin/$SS"
+          else
+            echo "gate.sh: $short pins spec-spine $pin, and no verified release of it was installed" | tee "$log" >&2
+            cat "$engines/$pin/log" >> "$log" 2>/dev/null || true
+          fi
         else
           root="$tmp/statecraft-spec-spine-$pin"
           [ -x "$root/bin/spec-spine" ] || (mkdir -p "$root/at" && cd "$root/at" && cargo install spec-spine-cli --version "=$pin" --locked --root "$root")

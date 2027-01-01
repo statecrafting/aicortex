@@ -773,3 +773,13 @@ the architect agent and `.statecraft/environment.json` name 0.33.0 until profile
 revision 54, whose statecraft-cli 0.6.1 links 0.34.0, is adopted in its own pull
 request. The shards are regenerated with 0.34.0: only those that this change's own
 edits touch differ, and `check` and `lint` pass with no corpus edit.
+
+## Revision 55 implementation record (2027-01-01)
+
+The scoped migration of spec 077 regenerates this spec's managed authority
+files with statecraft-cli 0.7.2, over the 0.34.0 pin that landed first. The
+steps of `govern.yml`, `spec-dag.yml` and `corpus-attestation.yml` that install
+spec-spine get `GH_TOKEN`, which the installer now needs, as does the one of
+`eval.yml`, which spec 040 owns. Ordinary Rust code,
+corpus attestation and spec DAG keep their acceptance. Spec 077 records the
+renderer and reviewed plan identities.

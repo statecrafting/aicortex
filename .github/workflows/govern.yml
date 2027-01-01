@@ -42,6 +42,9 @@ jobs:
             echo "has_deny=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Install spec-spine
+        # The installer downloads and verifies the release with it (profile 54).
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sh scripts/statecraft/install-spec-spine.sh
@@ -119,6 +122,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Install spec-spine
+        # The installer downloads and verifies the release with it (profile 54).
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sh scripts/statecraft/install-spec-spine.sh
