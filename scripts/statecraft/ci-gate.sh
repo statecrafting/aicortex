@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rendered by Statecraft from profile github-actions-rust revision 51.
+# Rendered by Statecraft from profile github-actions-rust revision 55.
 # The aggregate gate. It passes only when every job the TRUSTED policy names
 # as required ended the way its event requires:
 #
@@ -59,6 +59,10 @@
 # candidate whose head declares a policy neither `owner` nor the base's needs
 # the exception whatever the base's policy.
 #
+# A change to an approved spec's text needs the owner exception by the same rule
+# (revision 53, spec 206): approved_text, below, says what counts. No act taken
+# in the cell admits it.
+#
 # A waiver of the coupling check needs the owner exception by the same rule
 # (revision 49) unless every path it covers is a dependency manifest or a lock
 # file. What it covers is the engine's answer, which this gate has no engine to
@@ -109,6 +113,226 @@
 set -eEuo pipefail
 trap 'echo "ci-gate: a command failed (exit $?) at line ${LINENO}; reported as failed (4)" >&2; exit 4' ERR
 
+POLICY=.statecraft/setup/github-actions-rust.json
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# status_at <commit> <path>: the status its front matter states, or nothing.
+status_at() {
+  if git cat-file -e "$1:$2" 2> /dev/null; then
+    git show "$1:$2" > "$work/status-spec.md"
+    awk 'NR == 1 && $0 != "---" { done = 1 } NR > 1 && $0 == "---" { done = 1 }
+      !done && NR > 1 && /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+$/, ""); print; done = 1 }' \
+      "$work/status-spec.md"
+  fi
+}
+# Revision 49: plain_spec <commit> <path>: the file is absent there, or a
+# regular file whose front matter is in the one form this gate and spec-spine
+# read alike: each line at the margin is `key: value` with a plain key said
+# once, a list item, a comment or blank. YAML has other ways to say `status`,
+# and a reader of lines cannot know them all, so any other form asks for the
+# owner, as a ratification does.
+plain_spec() {
+  local entry
+  entry="$(git ls-tree --full-tree "$1" -- ":(literal)$2")"
+  case "$entry" in "") return 0 ;; "100644 blob "* | "100755 blob "*) ;; *) return 1 ;; esac
+  git show "$1:$2" > "$work/plain-spec.md"
+  awk 'NR == 1 { if ($0 != "---") bad = 1; next }
+    $0 == "---" { closed = 1; exit }
+    /\r/ { bad = 1 }
+    /^[a-z_]+:( |$)/ {
+      k = $0; sub(/:.*/, "", k); if (seen[k]++) bad = 1
+      if (k == "status" || k == "implementation") { v = $0; sub(/^[a-z_]+: */, "", v); sub(/ +$/, "", v); if (v !~ /^("[a-z-]+"|[a-z-]+|n\/a)$/) bad = 1 }
+      next
+    }
+    /^ / || /^- / || /^#/ || $0 == "" { next }
+    { bad = 1 }
+    END { exit (bad || !closed || !seen["status"]) ? 1 : 0 }' "$work/plain-spec.md"
+}
+# Revision 53 (spec 206): approved_text <base> <head>: one line for each part of
+# an approved spec's text the candidate changes. A changed spec.md counts when
+# its status at the base is approved. Both files are read from git as data. What
+# is exempt is listed and nothing else is: four front matter keys, the front
+# matter's comments and blank lines, the record sections the policy at the base
+# names, and Verification, of which each command must stand.
+approved_text() {
+  local path shown side
+  # The names come from the base alone; one that is no list of names is none.
+  if git cat-file blob "$1:$POLICY" > "$work/records-policy" 2> /dev/null; then
+    jq -r '.parameters.specRecords | if . == null then "Resolved decisions" elif type == "array" then .[] | strings else empty end' \
+      "$work/records-policy" > "$work/record-names" 2> /dev/null || : > "$work/record-names"
+  else
+    echo "Resolved decisions" > "$work/record-names"
+  fi
+  git diff -z --no-renames --ignore-submodules=none --name-only "$1...$2" > "$work/changed-z"
+  : > "$work/approved-text-paths"
+  while IFS= read -r -d '' path; do
+    case "$path" in spec.md | */spec.md) ;; *) continue ;; esac
+    if [ "$(status_at "$1" "$path")" != approved ]; then continue; fi
+    shown="$(printf '%s' "$path" | LC_ALL=C tr '\001-\037\177`<>' '?')"
+    if [ -z "$(git ls-tree --full-tree "$2" -- ":(literal)$path")" ]; then
+      printf -- '- %s: the file is gone\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
+      continue
+    fi
+    if ! plain_spec "$1" "$path" || ! plain_spec "$2" "$path"; then
+      printf -- '- %s: its front matter is not in the plain form, or it is no regular file\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
+      continue
+    fi
+    for side in "$1" "$2"; do
+      git cat-file blob "$side:$path" > "$work/text-$([ "$side" = "$1" ] && echo base || echo head)"
+    done
+    # awk stops reading a line at a NUL, so a text that holds one is not read.
+    if [ "$(cat "$work/text-base" "$work/text-head" | LC_ALL=C tr -d '\000' | wc -c)" -ne "$(cat "$work/text-base" "$work/text-head" | wc -c)" ]; then
+      printf -- '- %s: its text holds a NUL byte\n' "$shown"
+      printf '%s\n' "$shown" >> "$work/approved-text-paths"
+      continue
+    fi
+    text_changes "$work/text-base" "$work/text-head" > "$work/text-parts"
+    if [ -s "$work/text-parts" ]; then printf '%s\n' "$shown" >> "$work/approved-text-paths"; fi
+    while IFS= read -r side; do
+      printf -- '- %s: %s\n' "$shown" "$side"
+    done < "$work/text-parts"
+  done < "$work/changed-z"
+}
+
+# text_changes <base file> <head file>: each part that differs, one a line.
+#
+# A command is what spec-spine reads as one, because spec-spine runs it: its
+# section starts at the first `## Verification` and ends at the next line that
+# begins `## `, inside a code block too, and any line that begins with three
+# backquotes opens or closes a block. Everywhere else a heading inside a code
+# block is text. A second Verification section, and an indented heading, are
+# never exempt: spec-spine reads neither.
+text_changes() {
+  LC_ALL=C awk -v names="$work/record-names" '
+    function trim(s) { sub(/^[ \t\013\014\r]+/, "", s); sub(/[ \t\013\014\r]+$/, "", s); return s }
+    function clean(s) { gsub(/[\001-\037\177`<>]/, "?", s); return length(s) > 160 ? substr(s, 1, 160) "..." : s }
+    # A # inside a quoted or a block scalar is text and not a comment.
+    function scan(s,   i, c, last) {
+      last = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (quote == "\"") { if (c == "\\") i++; else if (c == quote) quote = "" }
+        else if (quote != "") { if (c == quote) { if (substr(s, i + 1, 1) == quote) i++; else quote = "" } }
+        else if (c == "#" && (i == 1 || substr(s, i - 1, 1) == " ")) return
+        else if ((c == "\"" || c == "\047") && (last == "" || index(":,[{-", last))) quote = c
+        if (c != " ") last = c
+      }
+    }
+    function add(part, s) {
+      if (!(part in known)) { known[part] = 1; parts[++np] = part }
+      text[side, part] = text[side, part] s "\n"
+    }
+    BEGIN {
+      while ((getline s < names) > 0) record[s] = 1
+      split("extends establishes depends_on implementation", k, " ")
+      for (i in k) free_key[k[i]] = 1
+    }
+    FNR == 1 {
+      side++; front = 1; key = ""; quote = ""; scalar = -1
+      part = "the text before the first section"; exempt = 0; blanks = ""
+      verification = 0; verified = 0; fence = ""; open = 0
+      next
+    }
+    front && $0 == "---" { front = 0; next }
+    front {
+      if (trim($0) == "") next
+      match($0, /^ */); indent = RLENGTH
+      if (scalar >= 0 && indent <= scalar) scalar = -1
+      if (scalar < 0 && quote == "" && substr($0, indent + 1, 1) == "#") next
+      if ($0 ~ /^[a-z_]+:( |$)/) { key = $0; sub(/:.*/, "", key); quote = "" }
+      if (!(key in free_key)) add("the front matter key " key, $0)
+      if (scalar < 0) {
+        scan($0)
+        if (quote == "" && $0 ~ / [|>][-+0-9]*[ \t]*(#.*)?$/) scalar = indent
+      }
+      next
+    }
+    {
+      margin = ($0 ~ /^## /)
+      heading = ($0 ~ /^ ? ? ?##([ \t]|$)/) && (fence == "" || fence_indent > 0 || (verification && margin))
+      if (heading) {
+        if (fence_indent > 0) fence = ""
+        name = $0; sub(/^ *##/, "", name); name = trim(name)
+        if (name ~ /^[0-9]+\. /) { sub(/^[0-9]+\. /, "", name); name = trim(name) }
+        blanks = ""
+        if (margin && name == "Verification" && !verified) { verification = 1; next }
+        if (verification) { verification = 0; verified = 1 }
+        exempt = (margin && name != "Verification" && (name in record))
+        part = "the section " clean(name)
+      } else {
+        # A code block as Markdown has it, for the headings.
+        match($0, /^ */); indent = RLENGTH; s = substr($0, indent + 1); c = substr(s, 1, 1)
+        if (indent < 4 && (c == "`" || c == "~")) {
+          n = 0; while (substr(s, n + 1, 1) == c) n++
+          s = substr(s, n + 1)
+          if (n >= 3 && fence == "" && !(c == "`" && index(s, "`"))) { fence = c; fence_length = n; fence_indent = indent }
+          else if (fence == c && n >= fence_length && trim(s) == "") fence = ""
+        }
+      }
+      if (verification) {
+        s = trim($0)
+        # Another reader may take a byte outside ASCII for white space.
+        if (index($0, "```") && $0 ~ /[\200-\377]/) unread = 1
+        if (substr(s, 1, 3) == "```") { open = !open; if (open) label = trim(substr(s, 4)) }
+        else if (open && label ~ /^verify:/ && s != "") command[side, ++count[side]] = label "\t" $0
+        next
+      }
+      if (exempt) next
+      # Blank lines that end a section are no part of it.
+      if (trim($0) == "") { blanks = blanks $0 "\n"; next }
+      add(part, blanks $0); body[side] = body[side] part "\t" blanks $0 "\n"; blanks = ""
+    }
+    END {
+      for (i = 1; i <= np; i++) if (text[1, parts[i]] != text[2, parts[i]]) { print parts[i]; if (parts[i] !~ /^the front matter/) told = 1 }
+      if (!told && body[1] != body[2]) print "the order of the sections"
+      if (unread) print "a code fence in Verification beside a character outside ASCII, which the gate does not read"
+      j = 1
+      for (i = 1; i <= count[1]; i++) {
+        while (j <= count[2] && command[2, j] != command[1, i]) j++
+        if (j++ > count[2]) { s = command[1, i]; sub(/^[^\t]*\t/, "", s); print "a Verification command changed, removed or moved: " clean(trim(s)); i = count[1] }
+      }
+    }' "$1" "$2"
+}
+
+# Revision 53 (spec 206): `ci-gate.sh approved-text <base> <head>` prints what
+# approved_text finds, and nothing else: the governance job asks it of the copy
+# at the base. A copy older than this revision has no such word and exits 3.
+if [ "${1:-}" = approved-text ]; then
+  if [ "$#" -ne 3 ] || [ -z "$2" ] || [ -z "$3" ]; then
+    echo "usage: ci-gate.sh approved-text <base> <head>" >&2
+    exit 3
+  fi
+  approved_text "$2" "$3"
+  exit 0
+fi
+
+# Revision 55 (spec 215): `ci-gate.sh owner-acts <base> <head>` prints one line,
+# a kind and a path, for each change the two commits alone show to need the
+# owner exception, and nothing else. It is this gate's own decision: the same
+# code runs, up to the point where the event, another job or the pull request's
+# body would be read, and the list is printed there. What the gate says on the
+# way goes to standard error. A base without the policy is refused (2).
+owner_acts=no
+if [ "${1:-}" = owner-acts ]; then
+  if [ "$#" -ne 3 ] || [ -z "$2" ] || [ -z "$3" ]; then
+    echo "usage: ci-gate.sh owner-acts <base> <head>" >&2
+    exit 3
+  fi
+  for side in "$2^{commit}" "$3^{commit}" "$2:$POLICY"; do
+    if ! git cat-file -e "$side" 2> /dev/null; then
+      echo "ci-gate.sh owner-acts: cannot read ${side}" >&2
+      exit 2
+    fi
+  done
+  owner_acts=yes
+  NEEDS_JSON='{}' EVENT_NAME=owner-acts BASE_SHA="$2" HEAD_SHA="$3" HEAD_REF=""
+  unset GITHUB_STEP_SUMMARY
+  exec 3>&1 1>&2
+fi
+
 for input in NEEDS_JSON EVENT_NAME HEAD_SHA; do
   if [ -z "${!input:-}" ]; then
     echo "ci-gate.sh needs ${input}" >&2
@@ -117,10 +341,6 @@ for input in NEEDS_JSON EVENT_NAME HEAD_SHA; do
 done
 BASE_SHA="${BASE_SHA:-}"
 HEAD_REF="${HEAD_REF:-}"
-
-POLICY=.statecraft/setup/github-actions-rust.json
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
 
 say() {
   printf '%s\n' "$*"
@@ -175,7 +395,7 @@ if [ "$supply_chain" = none ]; then
   say "supply-chain: off (ci.supply_chain is none in the policy at the base); no dependency check judged this change"
 fi
 
-if ! jq -e --arg e "$EVENT_NAME" '.jobs | to_entries | all(.value | has($e))' "$work/policy.json" > /dev/null; then
+if [ "$owner_acts" = no ] && ! jq -e --arg e "$EVENT_NAME" '.jobs | to_entries | all(.value | has($e))' "$work/policy.json" > /dev/null; then
   stop "the policy states no rule for event '${EVENT_NAME}'"
 fi
 
@@ -201,6 +421,7 @@ waiver="$(printf '%s' "$NEEDS_JSON" | jq -r '.governance.outputs.waiver // ""')"
 # what the base changed after the branch was cut, which is not this
 # candidate's authority change.
 authority=no
+: > "$work/touched"
 if [ "$trusted" = yes ]; then
   {
     jq -r '.files[].path, (.parameters.authored_content // empty), (.parameters.code.script // empty), (.parameters.bumpLabels // empty)' "$work/policy.json"
@@ -225,39 +446,9 @@ fi
 
 # Revision 12 (spec 024): the specs this candidate ratifies, read from the
 # two trees without spec-spine and without any job's claim.
-status_at() {
-  if git cat-file -e "$1:$2" 2> /dev/null; then
-    git show "$1:$2" > "$work/status-spec.md"
-    awk 'NR == 1 && $0 != "---" { done = 1 } NR > 1 && $0 == "---" { done = 1 }
-      !done && NR > 1 && /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+$/, ""); print; done = 1 }' \
-      "$work/status-spec.md"
-  fi
-}
-# Revision 49: plain_spec <commit> <path>: the file is absent there, or a
-# regular file whose front matter is in the one form this gate and spec-spine
-# read alike: each line at the margin is `key: value` with a plain key said
-# once, a list item, a comment or blank. YAML has other ways to say `status`,
-# and a reader of lines cannot know them all, so any other form asks for the
-# owner, as a ratification does.
-plain_spec() {
-  local entry
-  entry="$(git ls-tree --full-tree "$1" -- ":(literal)$2")"
-  case "$entry" in "") return 0 ;; "100644 blob "* | "100755 blob "*) ;; *) return 1 ;; esac
-  git show "$1:$2" > "$work/plain-spec.md"
-  awk 'NR == 1 { if ($0 != "---") bad = 1; next }
-    $0 == "---" { closed = 1; exit }
-    /\r/ { bad = 1 }
-    /^[a-z_]+:( |$)/ {
-      k = $0; sub(/:.*/, "", k); if (seen[k]++) bad = 1
-      if (k == "status" || k == "implementation") { v = $0; sub(/^[a-z_]+: */, "", v); sub(/ +$/, "", v); if (v !~ /^("[a-z-]+"|[a-z-]+|n\/a)$/) bad = 1 }
-      next
-    }
-    /^ / || /^- / || /^#/ || $0 == "" { next }
-    { bad = 1 }
-    END { exit (bad || !closed || !seen["status"]) ? 1 : 0 }' "$work/plain-spec.md"
-}
 ratification=no
 : > "$work/ratified"
+: > "$work/ratified-paths"
 case "$BASE_SHA" in
   "" | 0000000000000000000000000000000000000000) ;;
   *)
@@ -268,12 +459,27 @@ case "$BASE_SHA" in
       before="$(status_at "$BASE_SHA" "$path")"
       if [ "$after" = approved ] && [ "$before" != approved ]; then
         printf '%s (%s -> approved)\n' "$path" "${before:-absent}" >> "$work/ratified"
+        printf '%s\n' "$path" >> "$work/ratified-paths"
       elif ! plain_spec "$HEAD_SHA" "$path"; then
         printf '%s (its front matter is not in the plain form, so what it approves cannot be read)\n' "$path" >> "$work/ratified"
+        printf '%s\n' "$path" >> "$work/ratified-paths"
       fi
     done < "$work/changed-all"
     if [ -s "$work/ratified" ]; then
       ratification=yes
+    fi
+    ;;
+esac
+
+# Revision 53 (spec 206): the approved specs whose text this candidate changes.
+approved_text=no
+: > "$work/approved-text"
+case "$BASE_SHA" in
+  "" | 0000000000000000000000000000000000000000) ;;
+  *)
+    approved_text "$BASE_SHA" "$HEAD_SHA" > "$work/approved-text"
+    if [ -s "$work/approved-text" ]; then
+      approved_text=yes
     fi
     ;;
 esac
@@ -310,6 +516,7 @@ completion_policy=owner
 head_policy=owner
 policy_change=no
 : > "$work/completed"
+: > "$work/completed-paths"
 case "$BASE_SHA" in
   "" | 0000000000000000000000000000000000000000) ;;
   *)
@@ -320,6 +527,7 @@ case "$BASE_SHA" in
       before="$(implementation_at "$BASE_SHA" "$path")"
       if [ "$after" = complete ] && [ "$before" != complete ]; then
         printf '%s (%s -> complete)\n' "$path" "${before:-absent}" >> "$work/completed"
+        printf '%s\n' "$path" >> "$work/completed-paths"
       fi
     done < "$work/changed-all"
     # The policy itself (revision 47, spec 166 section 3.5): a head that
@@ -451,6 +659,30 @@ completion_line() {
   if ! grep -Eqx "Statecraft-Completion: delivery [^ ]+ commit $1" "$work/pr-body"; then return 1; fi
   shape_why=""
 }
+# Revision 55 (spec 215): the list ends here. A move to complete is on it where
+# the base's policy is `owner`, and under `delivery` where the commits do not
+# have the completion commit's shape; `review`, and the shape without its line
+# in the body, are settled by what the two commits do not say.
+if [ "$owner_acts" = yes ]; then
+  if [ -s "$work/completed-paths" ]; then
+    case "$completion_policy" in
+      owner) ;;
+      delivery)
+        fork="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+        if completion_commit "$fork" "$HEAD_SHA"; then : > "$work/completed-paths"; fi ;;
+      *) : > "$work/completed-paths" ;;
+    esac
+  fi
+  {
+    sed 's/^/authority /' "$work/touched"
+    sed 's/^/ratification /' "$work/ratified-paths"
+    sed 's/^/approved-text /' "$work/approved-text-paths"
+    sed 's/^/completion /' "$work/completed-paths"
+    if [ "$policy_change" = yes ]; then echo "completion-policy ${DECLARATION}"; fi
+  } >&3
+  exit 0
+fi
+
 delivered=no
 shape_why=""
 if [ "$completion_policy" = delivery ] && [ "$policy_change" = no ] && [ -s "$work/completed" ]; then
@@ -1111,6 +1343,14 @@ while IFS=$'\t' read -r job rule; do
       fi
       rule=required
     fi
+    # Revision 53: so is a change to an approved spec's text.
+    if [ "$approved_text" = yes ] && [ "$EVENT_NAME" = pull_request ]; then
+      if [ "$result" != success ]; then
+        block "this candidate changes the text of an approved spec and the owner exception '${job}' was not approved for this run (it ended '${result}')"
+        continue
+      fi
+      rule=required
+    fi
     # Revision 37 (spec 119): every rule above that required the exception
     # and found it approved also requires the owner's signature, below.
     if [ "$rule" = required ] && [ "$result" = success ]; then
@@ -1300,6 +1540,32 @@ if [ "$ratification" = yes ]; then
       ;;
     *)
       say "ratification: reported on ${EVENT_NAME}; it was approved on its pull request" ;;
+  esac
+fi
+
+# A change to an approved spec's text is named, and needs the same (revision 53,
+# spec 206).
+if [ "$approved_text" = yes ]; then
+  say "approved text: this candidate changes the text of an approved spec:"
+  say "$(cat "$work/approved-text")"
+  case "$EVENT_NAME" in
+    pull_request)
+      say "approved text: the owner exception is required for this run" ;;
+    merge_group)
+      if [ "$recorded" = no ] && recorded_review; then
+        recorded=yes
+      fi
+      if [ "$recorded" = yes ]; then
+        if [ "$recorded_exception" = success ]; then
+          say "approved text: admitted by the owner exception recorded for #${pr} at ${pr_head}"
+        else
+          block "the queued group changes the text of an approved spec and the owner exception recorded for #${pr} was not approved (it ended '${recorded_exception}')"
+        fi
+      fi
+      # An unread record has already blocked with its reason, as above.
+      ;;
+    *)
+      say "approved text: reported on ${EVENT_NAME}; it was approved on its pull request" ;;
   esac
 fi
 

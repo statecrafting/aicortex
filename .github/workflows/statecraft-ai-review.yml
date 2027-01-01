@@ -1,5 +1,5 @@
-# Rendered by Statecraft from profile github-actions-rust revision 51
-# (identity 832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723). A managed file and a member of this
+# Rendered by Statecraft from profile github-actions-rust revision 55
+# (identity b2cba371f5e75faea4ec8010079b96014ce90a2cb127366d2bc56b6fe1d0159a). A managed file and a member of this
 # repository's authority set. Called by statecraft-ci.yml only; it declares
 # the two credentials it may use by name (revision 8: the API key when set,
 # else the OAuth token) and is never given `secrets: inherit`.
@@ -67,7 +67,7 @@ jobs:
           EXCLUDE: '.statecraft/derived'
           RELEASE_PATTERN: 'release/*'
           CLAUDE_CLI_VERSION: '2.1.116'
-          PROFILE_IDENTITY: '832b33119b0193d584c5188042b8fa203e8303e9aee2353ce95b60fe66b5b723'
+          PROFILE_IDENTITY: 'b2cba371f5e75faea4ec8010079b96014ce90a2cb127366d2bc56b6fe1d0159a'
           REUSE_RECORDED: ${{ github.event.action == 'edited' }}
         run: |
           script="${RUNNER_TEMP}/statecraft-ai-review.sh"

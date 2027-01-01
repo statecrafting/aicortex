@@ -140,7 +140,7 @@
     ],
     "risk": "high",
     "sectionDigests": {
-      "001-agentic-engineering-harness": "c4a12bd6cf8b9215ad8cdc9880a20b7a2d4dc5d810b0b2e048c07f6128fa5928",
+      "001-agentic-engineering-harness": "e4ca02a86a77821a04bf4dff01086fb812b0f17b048cbe40e96a3dac707068bc",
       "1-purpose": "e8e79fa321ec9a5ff407990e586c2b60720314bd570c6e0461a1d327b25979e9",
       "2-territory": "5c9eee77cc5bdf8cf4cdff7e64e510aca134a5a3274b05196ab264940de1c226",
       "3-behavior": "855aee3f83879e99e8881a146a51f0b19e2eb593e1a7a1084ac4390ffb62ef97",
@@ -158,8 +158,9 @@
       "revision-29-implementation-record-2026-11-26": "75dd557523f09f24a24be65c4b13776c05bee7c6d9566d9403f414b3c0b3ab2a",
       "revision-49-implementation-record-2026-12-25": "555bd7a5fbfdb7e874838a0144f0590c17d4bb113c2a05a2cb11f644a1476267",
       "revision-51-implementation-record-2026-12-26": "ae5aa9d70a1ab9db50c13acb036fa5980c06cb48de4f764fa3986d307742cfc9",
+      "revision-55-implementation-record-2027-01-01": "ae41df4114f62b8d04913e4cb32914b4d7e42b48a9f76c4070f152348b933614",
       "spec-spine-0-33-0-ahead-of-profile-revision-51-2026-12-26": "8d3c55d159038c73d87de9627801496bc72b392ac2eb00cf3eb1b1596321c350",
-      "spec-spine-0-34-0-for-a-published-advisory-2026-12-31": "ef843b5cb7d92624f040e76e7c44d30c4eafca0501ce49c956192eb66c618596",
+      "spec-spine-0-34-0-for-a-published-advisory-2026-12-31": "66dee1efd5543561bf770e2749d968b4ca4a968852bbd2deff55412f6459d7e8",
       "verification": "a4cc373d91ba6d971ac7ad04ed912c6dad51341da8817eeec4fa1af774bcdb37"
     },
     "sectionHeadings": [
@@ -183,13 +184,14 @@
       "Revision 49 implementation record (2026-12-25)",
       "spec-spine 0.33.0 ahead of profile revision 51 (2026-12-26)",
       "Revision 51 implementation record (2026-12-26)",
-      "spec-spine 0.34.0 for a published advisory (2026-12-31)"
+      "spec-spine 0.34.0 for a published advisory (2026-12-31)",
+      "Revision 55 implementation record (2027-01-01)"
     ],
     "specPath": "specs/001-agentic-harness/spec.md",
     "status": "approved",
     "summary": "The machinery that turns the corpus into work: AGENTS.md as the cross-agent session protocol and backlog discipline, CLAUDE.md as the Claude Code overlay, six behavioral rules of which three are path-scoped, four subagents, ten skills, the reliance on Statecraft's own hooks, one Makefile that is the single definition of the gate and splits its reading half from its writing half, and a CI workflow that runs the same targets. This spec is complete on arrival: the harness exists before the first line of product code.\n",
     "title": "Agentic engineering harness: session protocol, skills, agents, hooks, and the gate"
   },
-  "shardHash": "1312465bd369dc589afe2b6ba3302ed419e48f2dcffda23fe36444ebd6cd92e9",
+  "shardHash": "53b453a9d34cda51715f96ad047d3f0a1ad02d0ead7566bb65c0a291f83147a0",
   "specVersion": "1.11.0"
 }

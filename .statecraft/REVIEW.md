@@ -1,6 +1,6 @@
 # Review guide
 
-Rendered by Statecraft from profile github-actions-rust revision 51.
+Rendered by Statecraft from profile github-actions-rust revision 55.
 A managed file, verified by digest, identical in every repository the profile
 sets up (spec 056 section 3.1). It is read by the AI review as governance
 context from the base commit, with the repository's own `REVIEW.md` beside it
@@ -45,6 +45,14 @@ not what any one repository's rules are.
    raising, report it as a `low` finding in the category `other`, worded as a
    question. This lowers no finding about the repository's own content, and
    none in the categories `security`, `authority` or `ratification`.
+8. **An owner act the gate already requires is not missing.** Where the input
+   has a section REQUIRED OWNER ACTS, each line names a change for which the
+   gate blocks the merge until the owner has signed. That such an act is
+   absent, not shown or not confirmed is not a finding, nor is it one that a
+   move to complete on the list is not in the shape that would need no act.
+   The list does not say that the change is right or that the act was given.
+   Report every other defect, a text of the candidate that claims the act, and
+   a change that seems to need an owner's act and is not on the list.
 
 ## What a finding is
 

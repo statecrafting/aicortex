@@ -1,0 +1,71 @@
+{
+  "record": {
+    "amends": [
+      "001-agentic-harness",
+      "075-statecraft-profile-51"
+    ],
+    "authors": [
+      "Bartek Kus"
+    ],
+    "created": "2027-01-01",
+    "declaresAcceptance": true,
+    "dependsOn": [
+      "001-agentic-harness",
+      "075-statecraft-profile-51"
+    ],
+    "domain": "governance",
+    "extends": [
+      {
+        "nature": "additive",
+        "spec": "040-retrieval-evaluation",
+        "unit": {
+          "kind": "file",
+          "path": ".github/workflows/eval.yml"
+        }
+      }
+    ],
+    "extraFrontmatter": {
+      "wave": 4
+    },
+    "id": "077-statecraft-profile-55",
+    "implementation": "complete",
+    "kind": "tooling",
+    "obligations": [
+      {
+        "anchor": "3-migration-contract",
+        "id": "R-1",
+        "kind": "requirement",
+        "text": "Profile revision 55 replaces revision 51 over the exact spec-spine pin =0.34.0, the ordinary Rust code gate, corpus attestation and spec DAG remain required, and the derived directory stays at .statecraft/derived/."
+      }
+    ],
+    "risk": "low",
+    "sectionDigests": {
+      "077-statecraft-profile-revision-55": "7e12baec7557d8676fe20e077f301eae9c29dc8292c83e0bc10e1f45be40a0fa",
+      "1-purpose": "a72190c257263fcc83800619eae21540622ebbf5f0febd7852ef536f1a310192",
+      "2-territory": "75c11384276044f3709346741833a2ce0d684732db438791b3caafb7e373b578",
+      "3-migration-contract": "54c1aa09dcab238610f6863fd45bb6686cbe57ba2c446100ad6407592955d1f0",
+      "4-acceptance-criteria": "ec350b0564989078140b4d87f22f257d3cce0432cca6a131d07efbb8328609ab",
+      "5-out-of-scope": "bf17539b7f6e5132e11fa6bf5c48d4987581176007041d8ecd39b6591cb53a1c",
+      "6-implementation-record": "9a3a4febaa9ae4ab444f493a42e1a4ec7467596625b7df80d396a2e58f7cebea",
+      "7-approval-basis": "02e4d2d0243788fb4821a1901d9bfc8f6c533bdeae5b8465053f8157e10e4ed3",
+      "verification": "a45999fced22d66fbdb1437ec83c5d8578ea9401959704882353f8cc85f74663"
+    },
+    "sectionHeadings": [
+      "077: Statecraft profile revision 55",
+      "1. Purpose",
+      "2. Territory",
+      "3. Migration contract",
+      "4. Acceptance criteria",
+      "5. Out of scope",
+      "6. Implementation record",
+      "7. Approval basis",
+      "Verification"
+    ],
+    "specPath": "specs/077-statecraft-profile-55/spec.md",
+    "status": "approved",
+    "summary": "Authorizes the migration from Statecraft github-actions-rust revision 51 to revision 55. The exact engine pin moved to 0.34.0 first, in its own pull request. A change to the text of an approved spec now needs the owner's signature, CI installs spec-spine only from its verified release, and no recorded setup parameter changes.\n",
+    "title": "Adopt Statecraft profile revision 55 over spec-spine 0.34.0"
+  },
+  "shardHash": "356461ff70557d690c8123cbbf909a93fe9600eaa11a486ccdf7a25df03c31a7",
+  "specVersion": "1.11.0"
+}
