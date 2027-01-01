@@ -440,6 +440,46 @@ mod tests {
         }
     }
 
+    /// How often a source calls `name`, however the call is written. A line of comment and
+    /// the definition are no call.
+    fn calls(source: &str, name: &str) -> usize {
+        let code = source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"));
+        code.map(|line| {
+            let parts: Vec<&str> = line.split(name).collect();
+            let called = |pair: &&[&str]| {
+                let (before, after) = (pair[0], pair[1]);
+                !before.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                    && !before.ends_with("fn ")
+                    && (after.starts_with('(') || after.starts_with("::<"))
+            };
+            parts.windows(2).filter(called).count()
+        })
+        .sum()
+    }
+
+    #[test]
+    fn ac5_a_call_counts_however_it_is_written() {
+        for call in [
+            "ask(store, sql, vec![]).await",
+            "    let rows: Vec<Row> = ask(",
+            "    ask::<Row>(store, sql, vec![]).await?;",
+            "    crate::coordination_plans::ask(store, sql, vec![]).await?;",
+        ] {
+            assert_eq!(calls(call, "ask"), 1, "{call}");
+        }
+        assert_eq!(calls("(ask(a).await?, ask(b).await?)", "ask"), 2);
+        for other in [
+            "    /// Goes through ask(store).",
+            "pub(crate) async fn ask(",
+            "use crate::coordination_plans::ask;",
+            "    task(one); ask_twice(two);",
+        ] {
+            assert_eq!(calls(other, "ask"), 0, "{other}");
+        }
+    }
+
     /// Whoever adds a read of coordination names it above, or says here that it is not
     /// explained.
     #[test]
@@ -458,15 +498,19 @@ mod tests {
             }
             let source = std::fs::read_to_string(file.path()).unwrap();
             let count = |piece| source.matches(piece).count();
-            // `known` and `history` share one.
-            asked +=
-                count(".rows(") + count("desk.look(&") + count("look_at(store") + count(" ask(\n");
+            asked += ["ask", "rows", "look", "look_at"]
+                .map(|name| calls(&source, name))
+                .iter()
+                .sum::<usize>();
             let direct = count(".query_consistent(") + count(".query(");
             if direct > 0 {
                 others.insert(name, direct);
             }
         }
-        assert_eq!(asked + 1, READS.len());
+        // `rows` and `look` go through `ask`, and `look_at` through `look`.
+        let passed_on = 3;
+        // `known` and `history` share one.
+        assert_eq!(asked - passed_on + 1, READS.len());
         let named = NOT_ASKED_HERE.map(|(file, count)| (file.to_owned(), count));
         assert_eq!(others, BTreeMap::from(named));
     }
