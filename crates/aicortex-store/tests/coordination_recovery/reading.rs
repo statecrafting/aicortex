@@ -107,6 +107,30 @@ fn cancel(scope: &Scope, request: &str) -> Sent {
     Sent::new(scope, ("asker", &id), what, Asked::Act(Action::Cancel))
 }
 
+/// B-8: requests are in the order they were written, also those of one second, and a
+/// revision counts from when it was written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn requests_of_one_second_are_in_the_order_they_were_written() {
+    let node = Fixture::migrated().await;
+    let (store, scope) = (node.handle(), scope("almanac"));
+    opened(&store, &scope).await;
+    for id in ["q", "p", "r"] {
+        let create = Sent::create(&scope, id, content(&[], "a fix"));
+        recorded(&store, &scope, "asker", &create).await;
+    }
+    let seen = found(snapshot(&store, &scope, &sender("asker")).await);
+    assert!(seen.requests.iter().all(|one| one.created == NOW));
+    assert_eq!(ids(&seen.requests), ["q", "p", "r"]);
+
+    let revise = Action::Revise(Box::new(content(&[], "another fix")));
+    let revise = Sent::step(&scope, "asker", "request-revised", 1, revise);
+    recorded(&store, &scope, "asker", &revise).await;
+    let seen = found(snapshot(&store, &scope, &sender("asker")).await);
+    assert!(seen.requests.iter().all(|one| one.created == NOW));
+    assert_eq!(ids(&seen.requests), ["p", "r", "q"]);
+    node.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn c04_c28_what_was_not_applied_is_served_again() {
     let node = Fixture::migrated().await;
@@ -202,7 +226,7 @@ async fn a_recipient_sees_what_is_for_its_repositories() {
     let owner = scope_owner(&scope);
     for by in [&sender("asker"), &sender("r"), &owner] {
         let seen = found(snapshot(&store, &scope, by).await);
-        assert_eq!(ids(&seen.requests), ["p", "q"], "{by:?}");
+        assert_eq!(ids(&seen.requests), ["q", "p"], "{by:?}");
         found(fetch(&store, &scope, by, ("p", 1), NOW).await);
     }
     // But only as a person. Nobody else is told more than that.

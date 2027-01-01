@@ -272,9 +272,11 @@ impl CoordinationReader {
             return Ok(Read::Refused(denial));
         }
         let found = format!(
-            "SELECT json_group_array({}) FROM coordination_request r
+            "SELECT json_group_array(json_object('view', {}, 'seq', ({})))
+             FROM coordination_request r
              WHERE r.scope_id = ?1 AND r.work IN {NOT_CLOSED} AND {}",
             view_of("r"),
+            written("r"),
             visible("r.request_id"),
         );
         for _ in 0..MAX_ATTEMPTS {
@@ -288,10 +290,11 @@ impl CoordinationReader {
                 Ok(false) => continue,
                 Err(denial) => return Ok(Read::Refused(denial)),
             }
-            let mut requests: Vec<RequestView> = seen.read()?.ok_or_else(broken)?;
-            requests.sort_by(|a, b| (a.created, &a.request).cmp(&(b.created, &b.request)));
+            let mut requests: Vec<Written> = seen.read()?.ok_or_else(broken)?;
+            // Not by the time of recording, which several share.
+            requests.sort_by_key(|one| one.seq);
             return Ok(Read::Found(Snapshot {
-                requests,
+                requests: requests.into_iter().map(|one| one.view).collect(),
                 resolves: seen.resolves,
                 position,
             }));
@@ -740,6 +743,23 @@ pub(crate) fn visible(id: &str) -> String {
         "((SELECT everything FROM sees) OR EXISTS (SELECT 1 FROM coordination_delivery v
              WHERE v.scope_id = ?1 AND v.request_id = {id}
                  AND v.repository IN {MY_REPOSITORIES}))"
+    )
+}
+
+/// One open revision, and the number of the event that wrote it. The events of an open
+/// request are never removed.
+#[derive(Deserialize)]
+struct Written {
+    view: RequestView,
+    seq: u64,
+}
+
+/// The number of the event that wrote the revision of the row `r`.
+fn written(r: &str) -> String {
+    format!(
+        "SELECT MIN(e.seq) FROM coordination_event e
+         WHERE e.scope_id = ?1 AND e.request_id = {r}.request_id AND e.revision = {r}.revision
+             AND e.kind IN ('request-created', 'request-revised') AND e.version IS NOT NULL"
     )
 }
 

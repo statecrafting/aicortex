@@ -1510,6 +1510,10 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   unchanged.
 - **D-54 (2026-12-30, the design document).** §11 of design document 01 lists fewer
   sources. Nothing that this spec requires is changed.
+- **D-55 (2026-12-31, build, the order of a view).** The requests of a view are in the
+  order of the events that wrote their current revisions. Before, they were in the order
+  of the second of recording and then of the id, so two of one second could change places.
+  Every open request has that event, because only those of closed requests are removed.
 
 ## Verification
 
