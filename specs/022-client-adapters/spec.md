@@ -32,6 +32,7 @@ extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/tests/cell.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/live.rs", nature: additive }
   - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/live.rs", nature: additive }
+  - { spec: "021-mcp-server", unit: "crates/aicortex-mcp/tests/live.rs", nature: additive }
 references:
   - { unit: { kind: file, path: "docs/design/00-lineage.md" }, role: context }
   - { unit: { kind: file, path: "specs/013-write-gate-and-redaction/spec.md" }, role: context }
@@ -358,6 +359,13 @@ server.
   access token. **Not shown:** Claude Code over MCP. Its sign-in did not complete,
   which waits on a change requested of rahi, and its capture and search were not
   tried. AC-2 stays open and every row stays `verified = false`.
+- **D-17 (2026-12-31, build, the origin with a trailing slash).** The change D-16
+  waits on is in rahi 0.14.0 (`rahi://052` D-20), which this repository runs on
+  since 076: the origin and the origin with one trailing slash are the same
+  resource. Claude Code 2.1.358 sends the second. The live test of the MCP server
+  now holds it with a token of a real Rauthy that names only that form, and that a
+  second slash is refused. This does not show Claude Code's own sign-in: AC-2 stays
+  open and every row stays `verified = false`.
 
 ## Status
 

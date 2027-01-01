@@ -110,6 +110,28 @@ async fn ac2_a_real_rauthy_token_captures_and_reads_back_through_mcp() {
     assert_eq!(forgotten["error"]["data"]["code"], "insufficient_scope");
     assert_eq!(forgotten["error"]["data"]["scope"], "memory.delete");
 
+    // A client may name the origin with a trailing slash, as Claude Code does;
+    // it is the same resource (022 D-17). The token carries that form alone.
+    let slashed = format!("{}/", live.origin);
+    let same = person_token(&live, &slashed, &["memory.read"]).await;
+    let audience = claims(&same)["aud"].clone();
+    assert!(audience.as_array().unwrap().contains(&json!(slashed)));
+    assert!(!audience.as_array().unwrap().contains(&json!(live.origin)));
+    let fetched = call(&cell, &same, "fetch", json!({ "id": id })).await;
+    assert_eq!(structured(&fetched)["framing"], FRAMING_STATEMENT);
+
+    // A second slash makes another resource.
+    let doubled = person_token(&live, &format!("{slashed}/"), &["memory.read"]).await;
+    let reply = support::post(
+        &cell,
+        "/mcp",
+        Some(&doubled),
+        &[],
+        &request(1, "ping", json!({})),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+
     // A token for another resource is refused at the transport, as a 401.
     let other = person_token(&live, "https://other-resource.invalid", &["memory.read"]).await;
     let reply = support::post(

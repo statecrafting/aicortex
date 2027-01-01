@@ -77,6 +77,10 @@
         "source": "spec-edge"
       },
       {
+        "path": "crates/aicortex-mcp/tests/live.rs",
+        "source": "spec-edge"
+      },
+      {
         "path": "spec-spine.toml",
         "source": "spec-edge"
       }
@@ -319,6 +323,19 @@
       {
         "locations": [
           {
+            "file": "crates/aicortex-mcp/tests/live.rs"
+          }
+        ],
+        "ownership": true,
+        "sourceField": "extends",
+        "unit": {
+          "kind": "file",
+          "path": "crates/aicortex-mcp/tests/live.rs"
+        }
+      },
+      {
+        "locations": [
+          {
             "file": "spec-spine.toml"
           }
         ],
@@ -360,5 +377,5 @@
     "specStatus": "approved"
   },
   "schemaVersion": "1.3.0",
-  "shardHash": "e9201ce3bf6b7a0325c8e9fcea5d56b3edafb51488eb383cd96596bfd3fa465e"
+  "shardHash": "6a3a638cab70d5563949ac564ef8f98b212ab1507d5653c22dcdf5ccb2814cd3"
 }
