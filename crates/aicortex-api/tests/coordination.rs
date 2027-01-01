@@ -14,6 +14,8 @@ mod handbacks;
 mod nine;
 #[path = "coordination/packets.rs"]
 mod packets;
+#[path = "coordination/rebuild.rs"]
+mod rebuild;
 
 use aicortex_store::ScopeId;
 use aicortex_types::{ProjectKey, Scope};

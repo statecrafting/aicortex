@@ -4,7 +4,7 @@ use super::*;
 
 const AT: &str = "handbacks?project=almanac&owner=quillfeather";
 
-fn handback() -> Value {
+pub(crate) fn handback() -> Value {
     json!({
         "lookedAt": { "kind": "git", "repository": "https://github.com/statecrafting/rahi",
             "algorithm": "sha1", "commit": HEAD, "tree": HEAD },
