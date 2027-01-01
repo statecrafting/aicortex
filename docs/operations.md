@@ -676,6 +676,35 @@ too. Every other line should say `PASS`; a `WARN` says what to look at.
 `app.egress` says `FAIL` when a setting names a host that the instance may not
 reach.
 
+## When the instance says it is degraded
+
+`GET /readyz` answers 200 with `"status": "ready"` while the instance serves. When
+something of the product needs you, the answer also names it:
+
+```text
+{"degraded":["dead_letters"],"ledger":"verified","status":"ready","store":"up"}
+```
+
+The status code stays 200, so an orchestrator does not take the instance out of
+service. The log says why, once when it starts and once when it ends, and
+`rahi_cell_readiness{check="..."}` is 0 meanwhile.
+
+- **`embedding_model`**: an embedding model is active, and this process cannot use
+  it: `AICORTEX_EMBED_*` names no model or another one, or a file of the model is
+  absent. Captures are kept, but get no vectors. Correct the settings or supply the
+  file ([Starting with an embedding model](#starting-with-an-embedding-model)), or
+  [change the model](#changing-the-embedding-model). An instance with no active
+  model is not degraded.
+- **`dead_letters`**: at least one piece of embedding or extraction work used up
+  its attempts. [Drain them](#draining-dead-letters); the name goes at the next
+  count, within a minute on most instances. Work with `"can_requeue": false` does
+  not count here, but `aicortex_embedding_dead_letters` includes that of a replaced
+  model. The name also appears when no count has reached every scope for five
+  minutes, which the log then says: see `aicortex_extraction_partial`.
+
+`"status": "schema_ahead"` with a 503 is the chassis's own: the store was migrated
+by a newer version, and this process no longer serves it.
+
 ## Metrics
 
 `GET /metrics` answers in the Prometheus text format. It asks for no sign-in, so
@@ -704,6 +733,8 @@ quarantine.
 | `aicortex_embedding_held` | gauge | none | work of a re-embedding pass that waits at its cost cap |
 | `aicortex_embedding_dead_letters` | gauge | none | embedding work that used up its attempts |
 | `aicortex_embedding_partial` | gauge | none | 1 when the last read of the four above ran out of time, so they are a lower bound |
+| `aicortex_extraction_dead_letters` | gauge | none | extraction work of the running extractor that used up its attempts, every 30 seconds |
+| `aicortex_extraction_partial` | gauge | none | 1 when the last count of it ran out of time, so it is a lower bound |
 | `aicortex_gate_verdicts_total` | counter | `verdict`, `reason` | what the write gate decided about offered memories; an admitted one has the reason `none`, and any other pair is absent until the first one |
 | `aicortex_recall_channel_seconds` | histogram | `channel` | how long each channel of a recall took; a channel that was skipped is not counted |
 | `aicortex_recall_truncated_total` | counter | none | recalls that a channel's time budget cut short |

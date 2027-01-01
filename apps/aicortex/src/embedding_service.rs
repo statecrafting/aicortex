@@ -359,6 +359,12 @@ fn serves(config: &EmbeddingConfig, active: &ModelRevision) -> bool {
     })
 }
 
+/// Whether this process can make the vectors `active` names. A remote provider
+/// is never booted, because this build links no remote transport (D-27).
+pub(crate) fn usable(config: &EmbeddingConfig, active: &ModelRevision) -> bool {
+    serves(config, active) && !matches!(config, EmbeddingConfig::Remote(_))
+}
+
 fn same_revision(left: &ModelRevision, right: &ModelRevision) -> bool {
     left.revision == right.revision
         && left.model_id == right.model_id
@@ -452,11 +458,7 @@ where
     let actor = Sub::new(WORKER_ACTOR);
     loop {
         let active = match ModelRegistry::active(&store).await {
-            Ok(Some(active))
-                if serves(&config, &active) && !matches!(config, EmbeddingConfig::Remote(_)) =>
-            {
-                Some(active)
-            }
+            Ok(Some(active)) if usable(&config, &active) => Some(active),
             Ok(_) | Err(_) => None,
         };
         let bound = match active {

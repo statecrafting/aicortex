@@ -27,6 +27,7 @@ mod operator;
 pub mod product_metrics;
 pub mod promotion_expiry_service;
 pub mod query_capture_service;
+pub mod readiness;
 pub mod search_surface;
 pub mod working_notes_service;
 
@@ -37,7 +38,7 @@ use aicortex_curate::PromotionGrant;
 use aicortex_store::OpenerGrant;
 use axum::Router;
 use rahi_cli::{AppCheck, Cell, ManagedService, ServiceShutdown};
-use rahi_edge::AppState;
+use rahi_edge::{AppState, probes::CellReadiness};
 use rahi_idp::BearerRoutes;
 use rahi_store::{Migration, MigrationSet};
 use rahi_types::{EnvReader, Error, Result};
@@ -233,6 +234,12 @@ impl Cell for Aicortex {
         ]
     }
 
+    /// What `/readyz` reports as degraded (spec 043 B-6): an active embedding
+    /// model this process cannot serve, and work that used up its attempts.
+    fn readiness_checks(state: AppState) -> Vec<CellReadiness> {
+        readiness::checks(&state, &rahi_cli::process_env())
+    }
+
     /// The embedding worker and its metrics collector as managed services
     /// (spec 015 B-2, D-25), the curation schedule (spec 034 B-1), then the
     /// extraction worker (spec 017 B-7), the
@@ -263,6 +270,7 @@ impl Cell for Aicortex {
         services.extend(working_notes_service::compose(&state, &shutdown)?);
         services.extend(query_capture_service::compose(&state, &shutdown)?);
         services.extend(product_metrics::compose(&state, &shutdown)?);
+        services.extend(readiness::compose(&state, &shutdown)?);
         Ok(services)
     }
 }

@@ -11,12 +11,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use aicortex::Aicortex;
 use aicortex_ingest::upload::Staging;
 use aicortex_store::curation_tables::{Worker, WorkerConfig};
 use aicortex_store::query_capture::CaptureSetting;
-use aicortex_store::{CurationRepo, Lifecycle, QueryCaptureRepo, ScopeId};
+use aicortex_store::{
+    CurationRepo, DeadCounts, Lifecycle, QueryCaptureRepo, ScopeId, actionable_dead_letters,
+    requeue_dead_letters,
+};
 use aicortex_types::{
     Actor, ActorId, Importance, Memory, MemoryBody, MemoryId, MemoryKind, MemoryParts, Provenance,
     Scope, SourceRef, SourceSystem, TrustClass,
@@ -337,6 +341,40 @@ async fn b3_the_operator_lists_scopes_and_puts_dead_work_back() {
     let refused = requeue(&public, json!({ "scope_id": "two" })).await;
     assert_eq!(refused.0, 404);
     node.shutdown().await.expect("the node stops");
+}
+
+/// B-6, D-20: work of a replaced model, whose memory waits in quarantine where no
+/// re-embedding pass takes it, stays in the queue's count and not in this one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn b6_only_work_that_can_be_put_back_counts_as_actionable() {
+    let (node, _directory) = opened().await;
+    let store = node.handle();
+    plant(&store).await;
+    let minute = Duration::from_secs(60);
+    let count = || actionable_dead_letters(&store, 2, minute);
+    let dead = |embedding, extraction| DeadCounts {
+        embedding,
+        extraction,
+    };
+    assert_eq!(count().await.unwrap(), (dead(3, 1), true));
+    // An extractor that has moved on, and a walk that had no time.
+    let later = actionable_dead_letters(&store, 3, minute).await.unwrap();
+    assert_eq!(later, (dead(3, 0), true));
+    let cut = actionable_dead_letters(&store, 2, Duration::ZERO).await;
+    assert_eq!(cut.unwrap(), (dead(0, 0), false));
+
+    let quarantined = "INSERT INTO memory (id, scope_id, status, kind, trust, fingerprint,
+            schema_version, body_bytes, created, updated, record)
+         VALUES ('m-a', 'one', 'quarantined', 'fact', 'assertion', 'f2', 1, 1, 1, 1, '{}')";
+    store.txn(vec![Statement::new(quarantined)]).await.unwrap();
+    for scope in ["one", "two"] {
+        requeue_dead_letters(&store, scope, 2, None, UnixSeconds::new(9))
+            .await
+            .unwrap();
+    }
+    assert_eq!(count().await.unwrap(), (dead(0, 0), true));
+    assert_eq!(DeadCounts::read(&store, "one").await.unwrap(), dead(1, 0));
+    node.shutdown().await.unwrap();
 }
 
 /// D-36 of 045: dead deliveries of open requests are counted and put back, one
