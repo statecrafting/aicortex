@@ -172,10 +172,10 @@
       "contentHash": "018cc7ff5c56148d61ff63ba927cd02e62eb698007c5b6ebe0b8ef9269a769f1"
     },
     "docker/acceptance.sh": {
-      "contentHash": "e7431ad7214a92d5fbd858fd8ee2981b7649c540f01b64dfb9a4e3a5a7387356"
+      "contentHash": "8acccee0eb4d480ca0608d7a78155981596144a5a2b9c1957c15eac36ea6d451"
     },
     "docker/acceptance_client.py": {
-      "contentHash": "fcab4c258a73133d017984dfcb4f27cfc70f952aaa989c44245dbb2f5a0eff39"
+      "contentHash": "e9566e948355a24a1bcda41636844847be5fc9c7d373e22b14864fbd4bebc73a"
     },
     "docker/compose.model.yml": {
       "contentHash": "d97ae445cacea4ba313ba5e5eaff962a9261b1b74d72f3dcfc690135de7f7acc"

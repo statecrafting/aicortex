@@ -5,8 +5,9 @@
 #   docker/acceptance.sh embedded IMAGE PYTHON       FR-005: with weights, no network
 #   docker/acceptance.sh volume IMAGE PYTHON MODEL   AC-3: the default image, no network,
 #                                                    the model's files put on the volume
-#   docker/acceptance.sh without IMAGE PYTHON        the same without the files, which must
-#                                                    not recall by meaning
+#   docker/acceptance.sh without IMAGE PYTHON        the default image as it is, no network:
+#                                                    it must NOT recall by meaning, or the
+#                                                    others show nothing
 #
 # IMAGE is built before. PYTHON is an image with python3: a container without a
 # network publishes no port, so the client runs in a second one that shares its
@@ -112,24 +113,22 @@ case "$run" in
     docker compose --project-name "$prefix" -f docker/compose.yml -f docker/compose.model.yml \
       -f "$work/image.yml" up --no-build --detach
     ;;
-  embedded) "${start[@]}" "$image" >/dev/null ;;
-  volume | without)
+  embedded | without) "${start[@]}" "$image" >/dev/null ;;
+  volume)
     name=$(pin MODEL)
     dims=$(pin MODEL_DIMS)
     weights_url=$(pin WEIGHTS_URL)
     weights=$(pin WEIGHTS_SHA256)
     vocabulary_url=$(pin VOCABULARY_URL)
     vocabulary=$(pin VOCABULARY_SHA256)
-    if [ "$run" = volume ]; then
-      # shellcheck disable=SC2016 # expanded in the container
-      docker run --pull never --name "$copy" --network none --volume "$data:/data" \
-        --volume "$model:/model:ro" --entrypoint bash "$image" -euc '
-          mkdir /data/models
-          cp /model/model.safetensors /model/tokenizer.json /data/models/
-          cd /data/models
-          printf "%s  %s\n" "$1" model.safetensors "$2" tokenizer.json | sha256sum -c -
-        ' copy "$weights" "$vocabulary"
-    fi
+    # shellcheck disable=SC2016 # expanded in the container
+    docker run --pull never --name "$copy" --network none --volume "$data:/data" \
+      --volume "$model:/model:ro" --entrypoint bash "$image" -euc '
+        mkdir /data/models
+        cp /model/model.safetensors /model/tokenizer.json /data/models/
+        cd /data/models
+        printf "%s  %s\n" "$1" model.safetensors "$2" tokenizer.json | sha256sum -c -
+      ' copy "$weights" "$vocabulary"
     "${start[@]}" \
       -e AICORTEX_EMBED_PROVIDER=local \
       -e "AICORTEX_EMBED_MODEL=$name" \

@@ -422,6 +422,24 @@ mechanics, and the verbs themselves.
     nothing. When no count has reached every scope for five minutes, from the start
     on, the check fails.
 
+- **D-21 (2026-12-31, build, capture and recall on the image).** `docker/acceptance.sh`
+  starts one throwaway instance and its client, `docker/acceptance_client.py`, goes
+  the way of any client: refused at `/mcp`, it registers itself, signs in with PKCE
+  at the instance's own rauthy, captures over MCP and searches.
+  - *What counts as recall:* the question shares no word with the memory, and the
+    vector channel ranks that memory first.
+  - *Shown,* on arm64, with the model of `docker/compose.model.yml`: AC-2, started
+    by both compose files on loopback; FR-005, the image with weights and no
+    network; AC-3, the default image with the two files on its volume and no
+    network. The instance counted no outbound call in any of them.
+  - *The counter-check:* the default image as it is, without a network, captures and
+    does not recall by meaning, and the client says so.
+  - A default image that is given the model's settings but not its files, and no
+    grant to fetch them, does not start, as 015 D-32 says.
+  - *Not shown:* amd64. AC-2's client is this script; a person's own client was
+    verified on an instance without a model (022 D-18).
+  - It is run by hand, because CI fetches no model (D-8).
+
 ## Verification
 
 ```verify:cli

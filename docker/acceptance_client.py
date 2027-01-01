@@ -200,10 +200,13 @@ class Mcp:
         return result
 
 
-def by_meaning(answer, wanted):
-    """Why this answer is no recall by meaning, or None when it is one."""
-    trace = answer["_meta"]["aicortex/trace"]
-    channels = {found["channel"]: found for found in trace["per_channel"]}
+def by_meaning(answer, explained, wanted):
+    """Why this is no recall by meaning, or None when it is one.
+
+    `answer` is what the tool gave. `explained` is the API's answer to the same
+    question with its candidates, which the tool does not offer.
+    """
+    channels = {found["channel"]: found for found in explained["trace"]["per_channel"]}
     vector = channels["vector"]
     if vector["skipped"]:
         return f"the vector channel did not run: {vector['skipped']}"
@@ -238,14 +241,16 @@ def main(origin, address, wait):
     print(f"client: captured {len(ids)} memories", flush=True)
 
     deadline = time.monotonic() + float(wait)
+    headers = {"Authorization": f"Bearer {token}"}
+    explain = {"query": QUESTION, "explain": True}
     while True:
-        answer = mcp.tool("search", {"query": QUESTION, "explain": True})
-        missing = by_meaning(answer, ids[0])
+        explained = cell.ok("the search", "POST", "/api/v1/search", headers, explain)[1]
+        answer = mcp.tool("search", {"query": QUESTION})
+        missing = by_meaning(answer, json.loads(explained), ids[0])
         if missing is None or time.monotonic() > deadline:
             break
         time.sleep(1)
 
-    headers = {"Authorization": f"Bearer {token}"}
     status = json.loads(cell.ok("the status", "GET", "/api/v1/status", headers)[1])
     need(status["outbound_calls"] == {}, f"outbound calls: {status['outbound_calls']}")
     print("client: the instance counts no outbound call")
