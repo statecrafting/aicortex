@@ -17,6 +17,8 @@ establishes:
   - "docker/compose.yml"
   - "docker/compose.model.yml"
   - "docker/smoke.sh"
+  - "docker/acceptance.sh"
+  - "docker/acceptance_client.py"
   - "apps/aicortex/src/operator.rs"
   - "apps/aicortex/tests/operator.rs"
   - "crates/aicortex-store/src/operator_reads.rs"

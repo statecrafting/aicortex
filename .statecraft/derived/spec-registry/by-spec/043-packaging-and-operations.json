@@ -32,6 +32,14 @@
       },
       {
         "kind": "file",
+        "path": "docker/acceptance.sh"
+      },
+      {
+        "kind": "file",
+        "path": "docker/acceptance_client.py"
+      },
+      {
+        "kind": "file",
         "path": "apps/aicortex/src/operator.rs"
       },
       {
@@ -325,6 +333,6 @@
     "summary": "The chassis already owns the image shape, the volume, the supervision, the four verbs, the probes, and the metrics. This spec adds only what is this product's: the build that produces the binary and fetches or embeds the local model, the operator routes the cell mounts, the configuration reference, and the runbook for the handful of things that can go wrong. It is deliberately thin, because a packaging spec that grows is a sign the chassis is being reimplemented.\n",
     "title": "Packaging: one image on the chassis, the operator surface, the runbook"
   },
-  "shardHash": "f34682252f7d692feca3525e65ad161e51180f46dfd695400ec81b0b41c45607",
+  "shardHash": "73592d4727f322973381abeb170e1ebc7d1fd2b8259e56ae01b95f3c10aafcfc",
   "specVersion": "1.11.0"
 }
