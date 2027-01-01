@@ -6,7 +6,7 @@ kind: "tooling"
 domain: "ops"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: pending
+implementation: in-progress
 risk: high
 wave: 4
 depends_on:
@@ -117,6 +117,28 @@ than this product's.
   first-class case rather than treated as a degraded cluster. It is what
   almost every user will run, and a product whose small deployment is
   untested will fail for most of its users.
+- **D-2 (2027-01-01, build, the start, by 048 D-2).** 043 is `in-progress`. What this
+  spec uses of it is on `main`: the image, its settings, the runbook and the metrics.
+  What 043 still waits for is evidence from outside.
+- **D-3 (2027-01-01, build, one replica first).** The files of B-1 to B-5 are written for
+  one replica, as B-8 has it, and checked without a cluster. Nothing has run on one, so no
+  requirement is met by that but B-5. Three replicas, the harness, the call of the script
+  in CI, and the rehearsal of a restore are not built.
+  - *No image is published*, so the image, the host and the bucket are values that an
+    operator sets. The script refuses an operator's render while one is left.
+  - *The registration setting* (043 B-9) is `token`, since the address is public.
+  - *The start has thirty minutes*, where the chassis's manifests give it ninety seconds.
+    It applies the migrations and verifies the ledger, and nothing bounds either. A pod
+    that is killed meanwhile leaves the mark of an unclean stop, and the store then
+    refuses to open until a person repairs it. The script refuses less than ten minutes.
+  - *The namespace's secrets* are three. `rahi-keys` has the name and the shape that the
+    chassis exports. This build has no client for a remote embedding provider, so B-3's
+    optional key has nothing that reads it.
+- **D-4 (2027-01-01, build, what B-2 and B-4 ask and nothing gives).** aicortex never
+  seals its ledger, and the chassis's own commands archive to a directory only. The whole
+  ledger is in each backup, and no segment goes to object storage. No metric tells the
+  age of a backup or that the ledger failed to verify; `deploy/README.md` says what to
+  watch instead. The sizes are the chassis's, not measured for the model.
 
 ## Verification
 

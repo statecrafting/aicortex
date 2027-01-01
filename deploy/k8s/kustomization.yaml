@@ -1,0 +1,25 @@
+# aicortex on Kubernetes with one replica (spec 044 B-8).
+#
+# Not to be applied as it is: a value with `set-me` or `example.com` in it is
+# yours to set, in a kustomization of your own. deploy/README.md shows one, and
+#
+#   scripts/k8s-validate.sh <its directory>
+#
+# refuses it while one of them is left.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: aicortex
+
+labels:
+  - includeTemplates: true
+    pairs:
+      app.kubernetes.io/part-of: aicortex
+
+resources:
+  - service.yaml
+  - statefulset.yaml
+  - ingress.yaml
+  - backup-cronjob.yaml
+  # Needs the Prometheus Operator. Delete it with a patch where there is none.
+  - servicemonitor.yaml

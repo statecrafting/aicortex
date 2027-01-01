@@ -1,0 +1,114 @@
+# One replica: one container, in which the chassis runs rauthy and the app, and
+# one volume (rahi://031, rahi://032). Its start is the deployment: the image's
+# entry point applies the migrations before it serves.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: aicortex
+spec:
+  serviceName: aicortex-pods
+  replicas: 1
+  # Cannot be changed later, and several replicas need it: each waits for the
+  # others to elect a leader (rahi://032 B-1).
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aicortex
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aicortex
+    spec:
+      # The chassis needs 40 seconds to stop in order, and then rauthy 10.
+      terminationGracePeriodSeconds: 50
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: aicortex
+          # No image of aicortex is published. This name can be pulled from nowhere.
+          image: registry.invalid/set-me/aicortex:set-me
+          ports:
+            - name: http
+              containerPort: 8443
+          env:
+            # The one address people and clients use. The keys are made for it.
+            - name: RAHI_PUBLIC_URL
+              value: https://aicortex.example.com
+            # The Ingress is the one proxy in front.
+            - name: RAHI_TRUSTED_PROXY_HOPS
+              value: "1"
+            # A client needs the instance's registration token. `open` lets
+            # anyone who reaches this address register one (spec 043 B-9).
+            - name: RAHI_IDP_REGISTRATION
+              value: token
+            - name: RAHI_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          envFrom:
+            # What `aicortex backup --to s3://` reads. It runs in this pod.
+            - secretRef:
+                name: aicortex-s3
+            # The secrets of features that are off without them.
+            - secretRef:
+                name: aicortex-optional
+                optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: keys
+              mountPath: /data/keys
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            # Thirty minutes. The start applies the migrations and verifies the
+            # ledger before it answers, and a large store takes longer. A pod that
+            # is killed meanwhile does not start again by itself: see "When it does
+            # not become ready" in deploy/README.md.
+            periodSeconds: 5
+            failureThreshold: 360
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+          # deploy/README.md says where these come from.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: keys
+          secret:
+            # The name that `aicortex first-boot --export` gives it.
+            secretName: rahi-keys
+            defaultMode: 0400
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        # Never shared: two stores on one volume destroy it.
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

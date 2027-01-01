@@ -1,0 +1,62 @@
+# One origin with TLS, which ends here. The annotations are those of
+# ingress-nginx; another controller needs its own.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aicortex
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 16m
+    # A client keeps a stream open for its notifications.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - aicortex.example.com
+      # Yours to make, or cert-manager's with an annotation of its own.
+      secretName: aicortex-tls
+  rules:
+    - host: aicortex.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aicortex
+                port:
+                  name: http
+---
+# /metrics and /binding ask for no sign-in and are for the cluster alone. An
+# exact path comes before the `/` above, and this one answers 403 to every
+# address (rahi://040 D-8).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aicortex-closed
+  annotations:
+    nginx.ingress.kubernetes.io/denylist-source-range: "0.0.0.0/0,::/0"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - aicortex.example.com
+      secretName: aicortex-tls
+  rules:
+    - host: aicortex.example.com
+      http:
+        paths:
+          - path: /metrics
+            pathType: Exact
+            backend:
+              service:
+                name: aicortex
+                port:
+                  name: http
+          - path: /binding
+            pathType: Exact
+            backend:
+              service:
+                name: aicortex
+                port:
+                  name: http

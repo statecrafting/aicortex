@@ -1,0 +1,27 @@
+# What the Ingress and the ServiceMonitor reach.
+apiVersion: v1
+kind: Service
+metadata:
+  name: aicortex
+  labels:
+    # The ServiceMonitor finds the Service by this.
+    app.kubernetes.io/name: aicortex
+spec:
+  selector:
+    app.kubernetes.io/name: aicortex
+  ports:
+    - name: http
+      port: 8443
+      targetPort: http
+---
+# The name of the pod inside the cluster. A StatefulSet names such a Service and
+# cannot be given another later. With one replica nothing calls it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: aicortex-pods
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: aicortex

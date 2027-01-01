@@ -1,0 +1,14 @@
+# The Prometheus Operator reads /metrics inside the cluster (B-4). The Ingress
+# refuses it to everybody else.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: aicortex
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aicortex
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
