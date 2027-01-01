@@ -280,7 +280,13 @@ async fn fr001_the_route_serves_each_clients_snippet() {
                 .unwrap()
                 .contains(&format!("{}/mcp", cell.origin))
         );
-        assert_eq!(body["matrix"]["verified"], false);
+        let matrix = Matrix::shipped();
+        let row = matrix.get(&name).unwrap();
+        assert_eq!(body["matrix"]["verified"], row.verified, "{name}");
+        assert_eq!(
+            body["matrix"]["verified_on"].as_str(),
+            row.verified_on.as_deref()
+        );
     }
     let unknown = cell
         .request(Method::GET, "/api/v1/clients/nonesuch", Some(&who))
