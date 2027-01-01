@@ -127,11 +127,10 @@ than this product's.
   - *No image is published*, so the image, the host and the bucket are values that an
     operator sets. The script refuses an operator's render while one is left.
   - *The registration setting* (043 B-9) is `token`, since the address is public.
-  - *The start has thirty minutes*, where the chassis's manifests give it ninety seconds
-    and apply migrations in a job of their own. Here the start applies them and verifies
-    the ledger, and nothing bounds either. A pod that is killed meanwhile leaves the mark
-    of an unclean stop, and the store then refuses to open until a person repairs it. The
-    script refuses less than ten minutes.
+  - *The start has thirty minutes*, where the chassis's manifests give it ninety seconds.
+    It applies the migrations and verifies the ledger, and nothing bounds either. A pod
+    that is killed meanwhile leaves the mark of an unclean stop, and the store then
+    refuses to open until a person repairs it. The script refuses less than ten minutes.
   - *The namespace's secrets* are three. `rahi-keys` has the name and the shape that the
     chassis exports. This build has no client for a remote embedding provider, so B-3's
     optional key has nothing that reads it.
