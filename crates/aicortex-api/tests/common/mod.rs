@@ -586,23 +586,12 @@ impl Cell {
     }
 
     /// A copy of the store as a backup has it: the database file, with the version of
-    /// its schema.
+    /// its schema. The store names the file once it is whole, and fails when that takes
+    /// more than its own limit of two minutes.
     pub async fn copy(&self) -> Vec<u8> {
-        let at = self.dir.path().join("hiqlite");
-        let before = backups(&at);
-        self.store.handle().backup().await.expect("a backup starts");
-        let mut size = 0;
-        for _ in 0..400_u32 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let fresh = backups(&at).into_iter().find(|one| !before.contains(one));
-            let Some(path) = fresh else { continue };
-            let bytes = std::fs::read(path).expect("the backup reads");
-            if !bytes.is_empty() && bytes.len() == size {
-                return bytes;
-            }
-            size = bytes.len();
-        }
-        panic!("no backup was written");
+        let made = self.store.handle().backup().await.expect("a whole backup");
+        let at = self.store.config().backup_dir().join(made.as_str());
+        std::fs::read(at).expect("the backup reads")
     }
 
     /// Stop the node.
@@ -610,20 +599,6 @@ impl Cell {
         drop(self.kernel);
         self.store.shutdown().await.expect("the node stops");
     }
-}
-
-/// The backup files under `at`.
-fn backups(at: &Path) -> Vec<std::path::PathBuf> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(backups(&path));
-        } else if entry.file_name().to_string_lossy().starts_with("backup_") {
-            found.push(path);
-        }
-    }
-    found
 }
 
 /// A one-candidate capture body.

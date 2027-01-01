@@ -285,8 +285,8 @@ async fn has(copy: &Cell, event: &Kept) -> bool {
 }
 
 async fn pass(copy: &Cell) {
-    let sql = "UPDATE coordination_head SET seq = seq + 1";
-    run(copy, sql, vec![]).await;
+    let sql = "UPDATE coordination_head SET seq = seq + 1 WHERE scope_id = ?1";
+    run(copy, sql, vec![Sql::from(scope_id().as_str())]).await;
 }
 
 async fn retain(live: &Cell, copy: &Cell, seq: u64) {
