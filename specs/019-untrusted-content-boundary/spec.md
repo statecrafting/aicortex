@@ -6,7 +6,7 @@ kind: "constraint"
 domain: "retrieval"
 created: "2026-09-03"
 authors: ["Bartek Kus"]
-implementation: complete
+implementation: in-progress
 risk: critical
 wave: 1
 depends_on:
@@ -66,10 +66,11 @@ on the trust type, and every spec that emits content declares a
 
 ## 3. Behavior
 
-- **B-1 (the envelope).** A memory body leaves this system only inside a
-  `MemoryEnvelope`: an opening and closing delimiter that includes the
-  memory id, the trust class, the actor kind, the source, the capture time,
-  and, when present, the `origin_erased` marker. The envelope is produced
+- **B-1 (the envelope; amended 2026-12-31, D-7).** A memory body leaves this
+  system only inside a `MemoryEnvelope`: an opening and closing delimiter that
+  includes the memory id, the trust class, the actor kind, the client when one is
+  known (B-8), the source, the capture time, and, when present, the
+  `origin_erased` marker. The envelope is produced
   by one function in `aicortex-recall`, and no other code may serialize a
   body into an outbound payload.
 - **B-2 (the framing sentence).** Every response that contains one or more
@@ -100,6 +101,28 @@ on the trust type, and every spec that emits content declares a
   bidirectional control characters on admission (013 B-8), and the
   envelope escapes any delimiter-lookalike sequence in the body so a body
   cannot forge an envelope boundary.
+- **B-8 (the client; added 2026-12-31, D-7).** The envelope of a memory that was
+  captured with a client's token has a `client` field. It holds the client's id,
+  as the token named it, and, when it is known, the name the client gave when it
+  registered. The field says that the name is the client's own claim.
+  - The name is a label for a person. It never identifies a client, and no
+    trust class, permission, filter or ranking depends on it. It never appears
+    without the id.
+  - The name is stored text that someone else chose. It leaves this system only
+    inside the envelope (B-6), with the delimiter escaping of B-7.
+  - Before the name is stored, every control character, line break, zero-width and
+    bidirectional control character is taken out of it. What is left is at most 128
+    characters. A longer name is not cut, because a part of it could say something
+    else: it is not stored, and neither is an empty one. Both count as no name. This
+    holds whatever the identity provider allows.
+  - The name is read once, at capture, and stored with the memory. A later change
+    of the name does not change the memory, and an erasure removes it with the rest.
+  - A client without a name and a name that could not be read are told apart in the
+    record. Neither fails or delays a capture beyond a fixed bound, and in both the
+    field holds the id alone.
+  - A memory stored before this behavior has the id alone. An imported memory has
+    no `client` field: what an archive says about its origin stays a claim in its
+    provenance (042 B-8).
 
 ## 4. Functional requirements
 
@@ -115,6 +138,15 @@ on the trust type, and every spec that emits content declares a
   cannot be produced from an `Actor` of kind `Agent`.
 - **FR-005.** A curator digest built from an `Assertion` memory is emitted
   at trust class `Assertion`, not higher.
+- **FR-006 (added 2026-12-31, D-7).** A memory captured with a client's token is
+  returned with that client's id in the envelope, and with the name when one is
+  known. Where the name is missing, cannot be read, or is not answered in time, the
+  capture succeeds and the envelope holds the id alone.
+- **FR-007 (added 2026-12-31, D-7).** A client whose registered name is the literal
+  string of FR-001, or contains a delimiter of the envelope, has that name in a
+  response only inside an envelope, escaped, and marked as the client's claim. A
+  name with a line break or a bidirectional control character is stored without it,
+  and a name of 129 characters is not stored.
 
 ## 5. Acceptance criteria
 
@@ -188,6 +220,22 @@ therefore does not claim.
   The frozen invariant holds: `Recall::recall` returns memory ids, ranks
   and a trace and never a body, and surfaces still serialize only
   `FramedMemories`. No requirement here changes.
+- **D-7 (2026-12-31, amendment, the owner's decision of 2026-12-31).** A reader of
+  `search` or `fetch` is shown which client captured a memory. A client that
+  registers itself has a random id, so the id alone tells two clients apart and
+  names neither (022 D-18). B-8, FR-006 and FR-007 are new and B-1 names the field.
+  - The name comes from the client's registration, through a call of the chassis
+    that rahi does not offer yet. It is not built before that call is in a release
+    this repository uses, and this spec is `in-progress` until then.
+  - The name is stored at capture, and not looked up when a memory is read, because
+    a record of origin says what was true at the time, and a deleted client would
+    lose its name.
+  - The name is chosen by the client, so two clients can have the same one and one
+    can copy a name that people trust. That is why the id is always beside it.
+  - The framing statement (B-2) keeps its version: it already calls everything in
+    the envelope untrusted data.
+  - The record keeps the name in an optional field of the actor (011 B-7, D-9).
+  - 022 B-5 is met for a self-registered client when this is built.
 
 ## Verification
 
