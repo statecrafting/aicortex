@@ -62,6 +62,7 @@ establishes:
   - "crates/aicortex-api/tests/coordination/handbacks.rs"
   - "crates/aicortex-api/tests/coordination/nine.rs"
   - "crates/aicortex-api/tests/coordination/packets.rs"
+  - "crates/aicortex-api/tests/coordination/rebuild.rs"
   - "crates/aicortex-api/tests/coordination_packet.rs"
   - "crates/aicortex-recall/tests/coordination_lines.rs"
   - "apps/aicortex/src/coordination_service.rs"
@@ -75,6 +76,7 @@ establishes:
 extends:
   - { spec: "010-chassis-adoption-and-workspace", unit: "apps/aicortex/src/cell.rs", nature: additive }
   - { spec: "012-store-schema-and-repositories", unit: "apps/aicortex/tests/notifications.rs", nature: additive }
+  - { spec: "020-http-api-and-scopes", unit: "crates/aicortex-api/tests/common/mod.rs", nature: additive }
   - { spec: "043-packaging-and-operations", unit: "crates/aicortex-store/src/operator_reads.rs", nature: additive }
   - { spec: "043-packaging-and-operations", unit: "apps/aicortex/tests/operator.rs", nature: additive }
   - { spec: "043-packaging-and-operations", unit: "docs/operations.md", nature: additive }
@@ -1514,6 +1516,25 @@ approves this spec, which stays `draft`. (Approved since: D-18.)
   order of the events that wrote their current revisions. Before, they were in the order
   of the second of recording and then of the id, so two of one second could change places.
   Every open request has that event, because only those of closed requests are removed.
+- **D-56 (2026-12-31, build, AC-4).** A rebuild is a test and no command. A state and its
+  event commit together, so a rebuild finds a fault of the program and repairs no damage.
+  - *The versioned checkpoint* is a copy of the store as a backup has it: with the version
+    of its schema, the scope's epoch and its number. The events after that number are sent
+    to it again, in the bytes they arrived in, each as its own sender.
+  - *Shown:* from a copy in the middle, and from the grants alone, every view is the same
+    at the same number, in the same order. An event that is left out makes the views that
+    it changed differ. When events after the copy were removed, the reader is told the
+    watermark and nothing is rebuilt. What was erased is in no table of the copy.
+  - *An input, not shown:* the grants, that a revision reached its recipient (D-28), and
+    the row of an event whose bytes an erasure took.
+  - *Not compared:* the states of the transport, the times of recording, and the id of an
+    erasure's own event.
+  - *One answer differs:* a request that was written and erased after the copy is not known
+    in it, where the store says that it was erased. Its bytes are gone, so it cannot be
+    sent again.
+  - *A consumer's own checkpoint,* what it saw and the changes after it, leads to which
+    requests are open and how they stand. A change has no text, no recipient and no
+    finding, so it leads to no more.
 
 ## Verification
 

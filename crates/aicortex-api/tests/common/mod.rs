@@ -140,11 +140,17 @@ fn store_config(data_dir: &Path) -> StoreConfig {
 }
 
 /// Open a single-voter store on free ports, retrying a port collision in a
-/// fresh directory.
-async fn open_store() -> (Store, tempfile::TempDir) {
+/// fresh directory. It starts from `copy`, the database file of a backup, placed
+/// as the chassis's restore places it, or empty.
+async fn open_store(copy: Option<&[u8]>) -> (Store, tempfile::TempDir) {
     let mut last = None;
     for _ in 0..5 {
         let dir = tempfile::tempdir().expect("a temporary directory");
+        if let Some(bytes) = copy {
+            let at = dir.path().join("hiqlite/state_machine/db");
+            std::fs::create_dir_all(&at).expect("the database directory");
+            std::fs::write(at.join("hiqlite.db"), bytes).expect("the copy is placed");
+        }
         match Store::open(&store_config(&dir.path().join("hiqlite"))).await {
             Ok(store) => return (store, dir),
             Err(error) if error.message().contains("Address already in use") => {
@@ -181,6 +187,20 @@ pub async fn boot() -> Cell {
 pub async fn boot_with(limits: aicortex_api::Limits) -> Cell {
     boot_inner(
         limits,
+        None,
+        None,
+        aicortex_api::Search::default(),
+        aicortex_api::Reach::default(),
+        Vec::new(),
+    )
+    .await
+}
+
+/// Boot a cell over `copy`, the bytes that [`Cell::copy`] of another gave.
+pub async fn boot_over(copy: &[u8]) -> Cell {
+    boot_inner_over(
+        Some(copy),
+        aicortex_api::Limits::default(),
         None,
         None,
         aicortex_api::Search::default(),
@@ -282,7 +302,19 @@ async fn boot_inner(
     reach: aicortex_api::Reach,
     routes: Vec<aicortex_api::ApiRoute>,
 ) -> Cell {
-    let (store, dir) = open_store().await;
+    boot_inner_over(None, limits, live, mount, search, reach, routes).await
+}
+
+async fn boot_inner_over(
+    copy: Option<&[u8]>,
+    limits: aicortex_api::Limits,
+    live: Option<&live::LiveEnv>,
+    mount: Option<Mount>,
+    search: aicortex_api::Search,
+    reach: aicortex_api::Reach,
+    routes: Vec<aicortex_api::ApiRoute>,
+) -> Cell {
+    let (store, dir) = open_store(copy).await;
     let handle = store.handle();
     handle
         .migrate(aicortex_store::migrations())
@@ -295,23 +327,10 @@ async fn boot_inner(
         )
         .await
         .expect("the work schema applies");
-    let mut txn = TxnBuilder::new();
-    ModelRegistry::activate(
-        &mut txn,
-        &ModelRevision {
-            model_id: ModelId::new("test-local").expect("a model id"),
-            revision: 1,
-            dims: 3,
-            normalized: true,
-            first_seen: UnixSeconds::new(1_700_000_000),
-            active: true,
-        },
-    )
-    .expect("the model activates");
-    handle
-        .txn(txn.into_statements())
-        .await
-        .expect("the model row commits");
+    // A copy has its model.
+    if copy.is_none() {
+        activate_model(&handle).await;
+    }
 
     let manifest = Manifest::parse(MANIFEST).expect("the test manifest parses");
     let ledger = Ledger::open(
@@ -437,6 +456,26 @@ async fn boot_inner(
     }
 }
 
+async fn activate_model(handle: &rahi_store::StoreHandle) {
+    let mut txn = TxnBuilder::new();
+    ModelRegistry::activate(
+        &mut txn,
+        &ModelRevision {
+            model_id: ModelId::new("test-local").expect("a model id"),
+            revision: 1,
+            dims: 3,
+            normalized: true,
+            first_seen: UnixSeconds::new(1_700_000_000),
+            active: true,
+        },
+    )
+    .expect("the model activates");
+    handle
+        .txn(txn.into_statements())
+        .await
+        .expect("the model row commits");
+}
+
 /// Who a token is for.
 #[derive(Clone, Debug)]
 pub struct Who {
@@ -546,11 +585,45 @@ impl Cell {
         u64::try_from(rows.first().map_or(0, |row| row.count)).expect("a non-negative count")
     }
 
+    /// A copy of the store as a backup has it: the database file, with the version of
+    /// its schema.
+    pub async fn copy(&self) -> Vec<u8> {
+        let at = self.dir.path().join("hiqlite");
+        let before = backups(&at);
+        self.store.handle().backup().await.expect("a backup starts");
+        let mut size = 0;
+        for _ in 0..400_u32 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let fresh = backups(&at).into_iter().find(|one| !before.contains(one));
+            let Some(path) = fresh else { continue };
+            let bytes = std::fs::read(path).expect("the backup reads");
+            if !bytes.is_empty() && bytes.len() == size {
+                return bytes;
+            }
+            size = bytes.len();
+        }
+        panic!("no backup was written");
+    }
+
     /// Stop the node.
     pub async fn shutdown(self) {
         drop(self.kernel);
         self.store.shutdown().await.expect("the node stops");
     }
+}
+
+/// The backup files under `at`.
+fn backups(at: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(backups(&path));
+        } else if entry.file_name().to_string_lossy().starts_with("backup_") {
+            found.push(path);
+        }
+    }
+    found
 }
 
 /// A one-candidate capture body.
