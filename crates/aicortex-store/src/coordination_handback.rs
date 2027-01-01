@@ -194,6 +194,7 @@ impl CoordinationReader {
                      'verified', json((SELECT json_group_array(json_object('finding', v.finding,
                              'by', v.subject, 'client', v.client, 'report', v.seq))
                          FROM (SELECT f.* FROM coordination_finding f
+                                 INDEXED BY coordination_finding_request
                              WHERE f.scope_id = ?1 AND f.request_id = ?6 AND f.stands = 1
                                  AND f.admitted = 1 AND f.value <> 'unknown'
                                  AND f.finding ->> '$.aspect' = 'verification'

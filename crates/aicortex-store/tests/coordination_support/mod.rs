@@ -16,7 +16,7 @@ use rahi_store::{Statement, StoreHandle, Value};
 use rahi_types::{Sub, UnixSeconds};
 use serde_json::json;
 
-use crate::common;
+use super::common;
 
 pub const RAHI: &str = "github.com/statecrafting/rahi";
 pub const NOW: UnixSeconds = UnixSeconds::new(1_700_000_000);
