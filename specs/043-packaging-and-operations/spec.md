@@ -380,6 +380,16 @@ mechanics, and the verbs themselves.
   node is stopped before a version with a migration that is not additive
   (046 B-2) is started.
 
+- **D-18 (2026-12-31, build, the documents at rahi 0.14.0).** By 076 B-5,
+  `docs/operations.md` says how an instance with a backup key of the old kind is
+  upgraded and what each archive needs, and `docs/configuration.md` how the
+  manifest lets a backup reach a bucket. `RAHI_IDP_REGISTRATION_INTERVAL` has its
+  row, and `RAHI_RUNTIME` is the 0.14.0 image.
+- **D-19 (2026-12-31, build, a restore builds its version first).** The run of 076
+  AC-4 went back to the older version as "Restore" said, and was refused: with the
+  older version checked out, `compose run` still used the newer image, since both
+  have one tag. The runbook now builds before it restores, and the run then passed.
+
 ## Verification
 
 ```verify:cli

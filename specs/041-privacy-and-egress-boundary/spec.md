@@ -261,6 +261,23 @@ which the product does not perform.
   decision of 2026-12-27 an operator exports captured queries only from scopes the
   operator owns. No requirement changes.
 
+- **D-12 (2026-12-31, build, the storage of a backup as the chassis asks for it).**
+  By 076 B-4, which the owner approved with that spec, `app.egress` reads the
+  grants of the service that uploads, `rahi-backup`, for the host that the chassis
+  will ask for.
+  - *The host.* D-10 compared the host of `RAHI_BACKUP_S3_ENDPOINT`. That is right
+    with path-style addressing. Without it the chassis asks for
+    `<bucket>.<that host>`, and the check now does too. The bucket is known only
+    to the command, so a granted name under that host passes, or a pattern that
+    covers such names; the endpoint's host alone fails. An endpoint that cannot
+    carry a bucket in its name fails and the setting is named.
+  - *One reading.* The host comes from the chassis's own function, and a test runs
+    the chassis's `backup_egress` check beside this one on every case. A `Feature`
+    may name the service whose grants count, and `GET /status` reads it the same
+    way, with `<bucket>` in the host where it is unknown.
+  - *D-9.* Since rahi 0.14.0 the identity provider in the image is told at every
+    start not to look up its latest version.
+
 ## Verification
 
 ```verify:cli
